@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "BForge"
+abstract: "Magnetic field tools for fusion devices."
+authors:
+  - family-names: "Baniassad"
+    given-names: "Sacha"
+    affiliation: "University of Pennsylvania"
+    orcid: "https://orcid.org/0009-0004-0531-3863"
+version: "0.1.0"
+license: "MIT"
+repository-code: "https://github.com/SoldierSacha/BForge"
+keywords:
+  - fusion
+  - plasma physics
+  - magnetic fields
+  - stellarator
+  - tokamak

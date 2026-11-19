@@ -1,0 +1,36 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Editor / OS
+.idea/
+.DS_Store
+
+# Claude Code personal settings
+.claude/settings.local.json
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Generated output (see CLAUDE.md)
+output/
