@@ -1,0 +1,67 @@
+# BForge
+
+Python library for magnetic field calculations in fusion devices. This (will be) a
+public repository: every commit must be clean, documented, tested, and consistent.
+The long-term vision and open research questions are in `docs/proposal.md`.
+
+# Commands
+
+- Install: `uv sync`
+- Test: `uv run pytest`
+- All lint checks (ruff format, ruff check, mypy, pylint duplicate-code, gitleaks):
+  `uv run pre-commit run --all-files`. `.pre-commit-config.yaml` is the single
+  source of truth for these; CI runs the same hooks.
+
+# Before every commit
+
+1. Use the code-simplifier agent on all files changed in this task.
+2. Then run /verify, so checks run on the simplified code.
+3. Never silence a failing check (`# noqa`, `# type: ignore`, skipped tests, config
+   changes) without asking me first. Fix the root cause.
+
+# Workflow
+
+- For new features or changes touching more than one file, run /feature-dev
+  with a description of the task, and wait for my approval of the architecture
+  before implementing. For small single-file changes, implement directly.
+- Before writing a helper, search src/ for an existing one and reuse it.
+- Ask before adding any dependency. NumPy is already approved.
+
+# Code style
+
+- Supports Python >=3.12: no newer syntax or stdlib features.
+- Type hints on everything. NumPy-style docstrings on all public modules,
+  functions, and classes, including units for every physical argument and return.
+- Descriptive names only: no `data`, `tmp`, `val`, `res`, `arr`, `x2`.
+  Loop indices `i, j, k` are fine.
+- Constants are UPPER_SNAKE_CASE.
+- Small, single-purpose functions. Prefer vectorized NumPy over Python loops.
+- No dead code, commented-out code, debug prints, or TODOs in commits.
+
+# Physics conventions
+
+- SI units everywhere, inside and outside the library.
+- Points and vectors are NumPy arrays of shape `(N, 3)` in Cartesian `(x, y, z)`.
+  A single point is `(1, 3)`, not `(3,)`.
+- Use these names in every file. Add a row when introducing a new quantity.
+
+| Quantity              | Name in code       | Units |
+|-----------------------|--------------------|-------|
+| Magnetic field        | `magnetic_field`   | T     |
+| Magnetic vector potential | `vector_potential` | T·m |
+| Coil current          | `coil_current`     | A     |
+| Position vector       | `position`         | m     |
+| Coil radius           | `coil_radius`      | m     |
+| Vacuum permeability   | `MU_0`             | H/m   |
+
+# Tests
+
+- Every new function gets tests in `tests/`, mirroring the `src/` layout.
+- Validate physics against analytic results where possible (e.g. the on-axis
+  field of a circular loop, the field of an infinite straight wire).
+- Compare floats with `numpy.testing.assert_allclose` and an explicit `rtol`.
+
+# Git
+
+- One logical change per commit. Imperative-mood messages ("Add loop field solver").
+- Never commit secrets, `.env` files, or generated output (write it to `output/`).
