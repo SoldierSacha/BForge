@@ -10,10 +10,8 @@ can trust at a glance, which becomes the PR description.
 
 Review commits, not the working tree. If files that belong to this task are
 uncommitted, commit them first as "Before every commit" in CLAUDE.md requires.
-
-The range is `main...HEAD`; list it with `git diff --stat main...HEAD`. When the
-branch's PR already carries a report, the range is the commits after the hash that
-report names.
+The range is `main...HEAD`, also when the PR is already open; list it with
+`git diff --stat main...HEAD`.
 
 ## 2. Run the reviewers with fresh context
 
@@ -43,7 +41,8 @@ findings are still appearing, the verdict is `Not ready`.
 
 The final commit must have passed /verify. Every commit on the branch is made
 after one, so run it again only if you cannot point to that run. If /verify
-changes a file, commit the change and return to step 3, because it is a fix.
+changes a file, commit the change and repeat step 2 on that commit, as for any
+other fix.
 
 The report has exactly these parts, in this order:
 
