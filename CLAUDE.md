@@ -18,10 +18,8 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 
 # Before every commit
 
-1. If the commit changes Python files, use the code-simplifier agent on them. Skip
-   it for other files.
-2. Then run /verify, so checks run on the simplified code.
-3. Never silence a failing check (`# noqa`, `# type: ignore`, `# pragma: no cover`,
+1. Run /verify.
+2. Never silence a failing check (`# noqa`, `# type: ignore`, `# pragma: no cover`,
    skipped tests, config changes) without asking me first. Fix the root cause.
    The `no-silenced-checks` hook rejects these; once I approve an exception, add
    its file to that hook's `exclude`.
@@ -31,8 +29,9 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 I look PRs over but do not review them line by line, so the review has to happen
 before the PR is opened.
 
-Run /review-pr on the committed branch. It reviews the branch, fixes what the
-review confirms, and opens or updates the PR with its report as the description.
+Run /review-pr on the committed branch. It runs the code-simplifier agent once on
+the branch's Python files, reviews the branch, fixes what the review confirms, and
+opens or updates the PR with its report as the description.
 
 # Workflow
 
