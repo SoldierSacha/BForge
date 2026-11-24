@@ -60,6 +60,12 @@ mccabe.max-complexity = 10
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D"]
 
+[tool.numpydoc_validation]
+# Every check except: examples (EX01), See Also (SA01), extended summary (ES01).
+checks = ["all", "EX01", "SA01", "ES01"]
+# Objects whose final name component starts with an underscore (private and dunder) are exempt.
+exclude = ['(^|\.)_[^.]*$']
+
 [tool.mypy]
 strict = true
 python_version = "3.12"

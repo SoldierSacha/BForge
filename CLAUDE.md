@@ -9,7 +9,7 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 - Install: `uv sync`
 - Test: `uv run pytest`
 - All checks (ruff format, ruff check, mypy, pylint duplicate-code and
-  disallowed-name, silenced-check ban, pytest, gitleaks):
+  disallowed-name, silenced-check ban, pytest, numpydoc validation, gitleaks):
   `uv run pre-commit run --all-files`. `.pre-commit-config.yaml` is the single
   source of truth for these; CI runs the same hooks.
 

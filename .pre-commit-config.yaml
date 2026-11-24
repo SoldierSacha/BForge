@@ -40,7 +40,7 @@ repos:
       # maintainer has approved is recorded by adding its file to `exclude` here.
       - id: no-silenced-checks
         name: no silenced checks or skipped tests
-        entry: '#\s*(noqa|ruff\s*:\s*noqa|type\s*:\s*ignore|mypy\s*:|pylint\s*:\s*(disable|skip-file)|pragma\s*:\s*no\s*(cover|branch))|pytest\.(mark\.)?(skip|xfail|importorskip)'
+        entry: '#\s*(noqa|ruff\s*:\s*noqa|type\s*:\s*ignore|mypy\s*:|pylint\s*:\s*(disable|skip-file)|pragma\s*:\s*no\s*(cover|branch)|numpydoc\s+ignore)|pytest\.(mark\.)?(skip|xfail|importorskip)'
         language: pygrep
         args: [--ignore-case]
         types_or: [python, pyi]
@@ -49,6 +49,13 @@ repos:
         entry: uv run pytest
         language: system
         pass_filenames: false
+  # Checks docstring completeness (every parameter and return documented).
+  # Configured in pyproject.toml under [tool.numpydoc_validation].
+  - repo: https://github.com/numpy/numpydoc
+    rev: v1.11.0
+    hooks:
+      - id: numpydoc-validation
+        files: ^src/
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:
