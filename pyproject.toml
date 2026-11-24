@@ -74,8 +74,9 @@ mypy_path = "src"
 explicit_package_bases = true
 
 [tool.pytest]
-testpaths = ["tests"]
-addopts = ["--import-mode=importlib", "--cov"]
+testpaths = ["tests", "src"]
+addopts = ["--import-mode=importlib", "--cov", "--doctest-modules"]
+doctest_optionflags = ["NUMBER"]
 strict = true
 filterwarnings = ["error"]
 

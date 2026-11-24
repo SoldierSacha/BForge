@@ -64,6 +64,7 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 - Validate physics against analytic results where possible (e.g. the on-axis
   field of a circular loop, the field of an infinite straight wire).
 - Compare floats with `numpy.testing.assert_allclose` and an explicit `rtol`.
+- Docstring examples run as doctests, so keep them correct.
 
 # Git
 
