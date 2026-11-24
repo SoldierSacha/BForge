@@ -78,14 +78,15 @@ The report has exactly these parts, in this order:
 **Needs your attention**
 - One bullet per item only the maintainer can settle: a design choice the approved
   plan did not cover, anything a reviewer could not verify, a must-fix finding
-  left unfixed after the third round, any check exclusion added. Write "Nothing."
-  if none.
+  left unfixed after the third round, any check exclusion added. A citation the
+  maintainer accepted with the plan is not an item. Write "Nothing." if none.
 
 **What changed**
 - Two or three bullets in plain language.
 
 **Physics checked**
-- One bullet per physics function: the source it cites, what was checked
+- One bullet per physics function: the source it cites and whether a reviewer
+  opened it or the maintainer accepted it with the plan, what was checked
   independently, and the numbers ("on-axis at z = 0.5 m: expected 4.4959e-07 T,
   got 4.4959e-07 T"). Write "No physics in this change." if none.
 
@@ -119,8 +120,10 @@ The verdict follows from the parts:
 | `Not ready` | A must-fix finding is unfixed, physics could not be verified, or /verify cannot be made to pass. |
 
 When more than one row applies, the lowest one wins: unverified physics is always
-`Not ready`, and it is also listed under "Needs your attention". Minor findings
-do not change the verdict.
+`Not ready`, and it is also listed under "Needs your attention". Physics is
+verified when a reviewer derived the result independently and its numbers agree
+with the code; a citation accepted with the plan does not make it unverified.
+Minor findings do not change the verdict.
 
 ## 5. Open or update the PR
 
