@@ -33,9 +33,12 @@ before the PR is opened.
 
 # Workflow
 
-- For new features or changes touching more than one file, run /feature-dev
-  with a description of the task, and wait for my approval of the architecture
-  before implementing. For small single-file changes, implement directly.
+- For new or changed library behaviour in `src/`, run /feature-dev with a
+  description of the task. It stops once, for my approval of the plan. For tooling,
+  documentation and small fixes, implement directly.
+- /feature-dev, /verify and /review-pr are this repo's process. Where a plugin's
+  process skill overlaps with them (brainstorming, TDD, code review, finishing a
+  branch), follow these and do not also run that skill.
 - Before writing a helper, search src/ for an existing one and reuse it.
 - Ask before adding any dependency. NumPy is already approved.
 

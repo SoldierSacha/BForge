@@ -1,0 +1,57 @@
+---
+name: feature-dev
+description: Use when adding or changing library behaviour in src/ of BForge, such as a new field solver or a change to an existing public function. Not for tooling, documentation or small fixes.
+argument-hint: Feature description
+---
+Build one library feature, from request to pull request. The maintainer approves the
+plan once and later looks the PR over without reviewing it line by line, so the
+plan is the one point where a wrong formula or design is cheap to catch.
+
+Feature request: $ARGUMENTS
+
+## 1. Understand
+
+Create a branch off `main`. Read the request and the code it touches. `src/bforge`
+is small, so read it directly and search it for helpers to reuse before planning new
+ones. Launch one `Explore` agent only if the answer needs a search across more
+files than you can read yourself.
+
+## 2. Specify the physics
+
+For each physics function the feature adds or changes, write down before any code:
+
+- the equation, and its source (textbook with equation number, or DOI);
+- every argument and return value, with SI unit and array shape;
+- the reference cases the tests will check, each with its expected value and where
+  that value comes from. Include at least one closed-form or limiting case that a
+  wrong prefactor or sign would fail, and the invariants CLAUDE.md lists;
+- the behaviour at singular points.
+
+If you cannot find a citable source for an equation, stop and say so. Do not
+derive one silently.
+
+## 3. Get the plan approved
+
+Present one plan, not alternatives:
+
+- the public names and signatures to add or change;
+- the physics specification from step 2;
+- the files to create or change, and the existing helpers to reuse;
+- any question only the maintainer can answer, each with your recommended answer.
+
+Then stop and wait. This is the only approval gate. Do not ask again later unless
+the plan itself has to change.
+
+## 4. Build test-first
+
+1. Write the tests from the reference cases in step 2, taking each expected value
+   from its source. Run them and watch them fail.
+2. Implement until they pass. Never change an expected value to make a test pass:
+   when the code and the reference disagree, the code is wrong until shown
+   otherwise.
+3. Commit as "Before every commit" in CLAUDE.md requires.
+
+## 5. Review and hand over
+
+Follow "Before every PR" in CLAUDE.md, which runs /review-pr. Finish with two lines
+for the maintainer: the verdict, and where the work is.
