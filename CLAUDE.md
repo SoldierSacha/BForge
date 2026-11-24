@@ -30,7 +30,8 @@ I look PRs over but do not review them line by line, so the review has to happen
 before the PR is opened.
 
 1. Run /review-pr on the committed branch and fix what it confirms.
-2. Use its report as the PR description, unedited.
+2. It ends by pushing the branch and opening the PR with its report as the
+   description, as a draft when the verdict is `Not ready`.
 
 # Workflow
 

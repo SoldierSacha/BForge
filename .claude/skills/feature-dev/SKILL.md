@@ -37,10 +37,12 @@ Present one plan, not alternatives:
 - the public names and signatures to add or change;
 - the physics specification from step 2;
 - the files to create or change, and the existing helpers to reuse;
+- any new dependency the feature needs;
 - any question only the maintainer can answer, each with your recommended answer.
 
-Then stop and wait. This is the only approval gate. Do not ask again later unless
-the plan itself has to change.
+Then stop and wait. This is the only approval gate for the design: do not ask
+about it again unless the plan itself has to change. The asks CLAUDE.md requires
+(a new dependency, silencing a check) still apply whenever they come up.
 
 ## 4. Build test-first
 
@@ -53,5 +55,5 @@ the plan itself has to change.
 
 ## 5. Review and hand over
 
-Follow "Before every PR" in CLAUDE.md, which runs /review-pr. Finish with two lines
-for the maintainer: the verdict, and where the work is.
+Follow "Before every PR" in CLAUDE.md, which runs /review-pr and opens the PR.
+Finish with two lines for the maintainer: the verdict and the PR link.
