@@ -41,8 +41,9 @@ Present one plan, not alternatives:
 - any question only the maintainer can answer, each with your recommended answer.
 
 Then stop and wait. This is the only approval gate for the design: do not ask
-about it again unless the plan itself has to change. The asks CLAUDE.md requires
-(a new dependency, silencing a check) still apply whenever they come up.
+about it again unless the plan itself has to change. Approval of the plan approves
+the dependencies it lists. The asks CLAUDE.md requires (a dependency the plan did
+not list, silencing a check) still apply whenever they come up.
 
 ## 4. Build test-first
 

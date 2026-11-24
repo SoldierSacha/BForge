@@ -29,9 +29,8 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 I look PRs over but do not review them line by line, so the review has to happen
 before the PR is opened.
 
-1. Run /review-pr on the committed branch and fix what it confirms.
-2. It ends by pushing the branch and opening the PR with its report as the
-   description, as a draft when the verdict is `Not ready`.
+Run /review-pr on the committed branch. It reviews the branch, fixes what the
+review confirms, and opens or updates the PR with its report as the description.
 
 # Workflow
 
