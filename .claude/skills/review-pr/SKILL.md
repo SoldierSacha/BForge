@@ -32,8 +32,8 @@ the numerical check, or read the lines it cites.
   physics finding is only refuted by a number or a cited source, never by argument
   alone.
 
-If you fixed anything in `src/` or `tests/`, run `physics-reviewer` again on the new
-range. Stop after three rounds: if confirmed findings are still appearing, the
+If you fixed anything, repeat step 2 on the new range, since a fix is unreviewed
+code. Stop after three rounds: if confirmed findings are still appearing, the
 verdict is `Not ready`.
 
 ## 4. Write the report
