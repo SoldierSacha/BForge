@@ -45,7 +45,11 @@ def circular_loop_on_axis_field(
 
     It is evaluated in the equivalent form :math:`\mu_0 I (R / d)^2 / (2 d)`,
     where :math:`d = \sqrt{R^2 + z^2}` is the distance from the field point to
-    the conductor, so that no intermediate power leaves the floating-point range.
+    the conductor. This form never computes :math:`R^2` or :math:`d^3`, which
+    overflow or underflow for very large or very small lengths. It is still
+    inexact at some extremes: :math:`(R / d)^2` underflows when :math:`R / d` is
+    below about 1e-154, and :math:`\mu_0 I / (2 d)` can overflow before it is
+    multiplied by that factor.
 
     References
     ----------

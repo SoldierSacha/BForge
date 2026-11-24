@@ -186,14 +186,27 @@ def test_zero_radius_loop_gives_nan_at_its_own_position() -> None:
     ("coil_radius", "expected_axial_field"),
     [(1.0e-120, 6.28318530635e113), (1.0e160, 6.28318530635e-167)],
 )
-def test_centre_field_is_right_where_the_squared_radius_leaves_float_range(
+def test_centre_field_is_right_where_powers_of_the_radius_leave_float_range(
     coil_radius: float, expected_axial_field: float
 ) -> None:
     # Griffiths Eq. 5.41 at z = 0 is MU_0 I / (2 R). With I = 1 A that is
     # MU_0 / 2 = 6.28318530635e-7 T m divided by R, which is an ordinary float
-    # even though R^2 and R^3 underflow or overflow for these radii.
+    # even though R^3 underflows for R = 1e-120 m and R^2 overflows for R = 1e160 m.
     magnetic_field = circular_loop_on_axis_field(
         axis_positions([0.0]), coil_radius, coil_current=1.0
+    )
+
+    assert_allclose(magnetic_field[0, 2], expected_axial_field, rtol=1e-12)
+
+
+def test_field_one_radius_from_the_centre_where_squared_lengths_overflow() -> None:
+    # Griffiths Eq. 5.41 at z = R is MU_0 I / (2 * 2^(3/2) R) = MU_0 I / (4 sqrt(2) R).
+    # With R = z = 1e160 m neither R^2 nor z^2 is a float, but the field is.
+    coil_radius = 1.0e160
+    expected_axial_field = MU_0_CODATA_2022 / (4.0 * np.sqrt(2.0) * coil_radius)
+
+    magnetic_field = circular_loop_on_axis_field(
+        axis_positions([coil_radius]), coil_radius, coil_current=1.0
     )
 
     assert_allclose(magnetic_field[0, 2], expected_axial_field, rtol=1e-12)
