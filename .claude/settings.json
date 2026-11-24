@@ -1,4 +1,13 @@
 {
+  "permissions": {
+    "ask": [
+      "Edit(/pyproject.toml)",
+      "Edit(/.pre-commit-config.yaml)",
+      "Edit(/.github/**)",
+      "Bash(uv add *)",
+      "Bash(uv remove *)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {

@@ -51,6 +51,7 @@ target-version = "py312"
 [tool.ruff.lint]
 select = [
     "E", "W", "F", "I", "N", "SIM", "RET", "PIE", "ERA", "ARG", "C90", "B", "UP", "RUF", "D", "NPY",
+    "PGH", "T20", "FIX",
 ]
 pydocstyle.convention = "numpy"
 mccabe.max-complexity = 10
