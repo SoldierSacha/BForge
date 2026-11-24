@@ -57,12 +57,28 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 | Coil radius           | `coil_radius`      | m     |
 | Vacuum permeability   | `MU_0`             | H/m   |
 
+- Every physics function's docstring cites its equation and source (textbook with
+  equation number, or DOI) in a `References` section.
+- Array inputs are converted to `float64` and results are returned as `float64`.
+- Every public function validates its array arguments through the one shared
+  validation helper in `src/bforge`, which raises `ValueError` on a wrong shape.
+  Never validate inline.
+- Where a field diverges (a field point on a conductor), return `nan` or `inf`
+  for that point. Never raise or emit a warning.
+- Public names are re-exported from `bforge/__init__.py` and listed in `__all__`.
+  Anything not exported there is private.
+
 # Tests
 
 - Every new function gets tests in `tests/`, mirroring the `src/` layout. pytest
   fails below 100% line and branch coverage of `bforge`.
 - Validate physics against analytic results where possible (e.g. the on-axis
   field of a circular loop, the field of an infinite straight wire).
+- Expected values come from the cited reference or an independent derivation,
+  stated in the test. Never copy them from the output of the code under test.
+- Test invariants as well as point values: zero divergence, linearity in
+  `coil_current`, symmetry, and the far-field limit. Include a case that a wrong
+  prefactor or sign would fail.
 - Compare floats with `numpy.testing.assert_allclose` and an explicit `rtol`.
 - Docstring examples run as doctests, so keep them correct.
 
