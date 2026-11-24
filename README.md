@@ -25,7 +25,7 @@ uv sync
 
 ```bash
 uv run pre-commit install          # run all checks on every commit
-uv run pre-commit run --all-files  # ruff, mypy, pylint, pytest, gitleaks
+uv run pre-commit run --all-files  # ruff, mypy, pylint, pytest, numpydoc, gitleaks
 uv run pytest                      # tests only
 ```
 
