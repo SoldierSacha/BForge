@@ -9,8 +9,8 @@ can trust at a glance, which becomes the PR description.
 ## 1. Fix the range
 
 Review commits, not the working tree. If files that belong to this task are
-uncommitted, commit them first (code-simplifier, then /verify, as CLAUDE.md
-requires). The range is `main...HEAD`; list it with `git diff --stat main...HEAD`.
+uncommitted, commit them first as "Before every commit" in CLAUDE.md requires.
+The range is `main...HEAD`; list it with `git diff --stat main...HEAD`.
 
 ## 2. Run the reviewers with fresh context
 
@@ -26,15 +26,15 @@ believe is correct: a reviewer that is handed your conclusion returns it confirm
 A reviewer's report is a claim, not a result. For each finding, reproduce it: run
 the numerical check, or read the lines it cites.
 
-- **Confirmed:** fix the root cause and add a test that would have caught it. Then
-  code-simplifier, /verify, commit.
+- **Confirmed:** fix the root cause and add a test that would have caught it, then
+  commit the same way.
 - **Not reproduced:** keep it for the report with the evidence that refutes it. A
   physics finding is only refuted by a number or a cited source, never by argument
   alone.
 
-If you fixed anything, repeat step 2 on the new range, since a fix is unreviewed
-code. Stop after three rounds: if confirmed findings are still appearing, the
-verdict is `Not ready`.
+If you fixed anything, repeat step 2 on only the commits added since the previous
+round, since a fix is unreviewed code. Stop after three rounds: if confirmed
+findings are still appearing, the verdict is `Not ready`.
 
 ## 4. Write the report
 

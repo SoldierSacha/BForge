@@ -16,7 +16,8 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 
 # Before every commit
 
-1. Use the code-simplifier agent on all files changed in this task.
+1. If the commit changes Python files, use the code-simplifier agent on them. Skip
+   it for other files.
 2. Then run /verify, so checks run on the simplified code.
 3. Never silence a failing check (`# noqa`, `# type: ignore`, `# pragma: no cover`,
    skipped tests, config changes) without asking me first. Fix the root cause.
