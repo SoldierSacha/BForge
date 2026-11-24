@@ -11,8 +11,10 @@ The long-term vision and open research questions are in `docs/proposal.md`.
   the coverage threshold.
 - All checks (ruff format, ruff check, mypy, pylint duplicate-code and
   disallowed-name, silenced-check ban, pytest, numpydoc validation, gitleaks):
-  `uv run pre-commit run --all-files`. `.pre-commit-config.yaml` is the single
-  source of truth for these; CI runs the same hooks.
+  `uv run pre-commit run --all-files --hook-stage manual`. The manual stage adds
+  the gitleaks scan of the git history; without it gitleaks sees only staged
+  changes. `.pre-commit-config.yaml` is the single source of truth for these; CI
+  runs the same hooks.
 
 # Before every commit
 
