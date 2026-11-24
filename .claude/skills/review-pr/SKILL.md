@@ -64,7 +64,8 @@ The report has exactly these parts, in this order:
 - One bullet each, with the evidence. Write "None." if none.
 
 **Checks**
-- The result of the last /verify run, including the coverage figure.
+- The result of the last /verify run. A pass means 100% coverage, because the
+  pytest hook fails below that; do not quote any other figure.
 ```
 
 The verdict follows from the parts:
