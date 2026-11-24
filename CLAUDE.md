@@ -17,10 +17,10 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 
 1. Use the code-simplifier agent on all files changed in this task.
 2. Then run /verify, so checks run on the simplified code.
-3. Never silence a failing check (`# noqa`, `# type: ignore`, skipped tests, config
-   changes) without asking me first. Fix the root cause. The `no-silenced-checks`
-   hook rejects these; once I approve an exception, add its file to that hook's
-   `exclude`.
+3. Never silence a failing check (`# noqa`, `# type: ignore`, `# pragma: no cover`,
+   skipped tests, config changes) without asking me first. Fix the root cause.
+   The `no-silenced-checks` hook rejects these; once I approve an exception, add
+   its file to that hook's `exclude`.
 
 # Workflow
 
@@ -59,7 +59,8 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 
 # Tests
 
-- Every new function gets tests in `tests/`, mirroring the `src/` layout.
+- Every new function gets tests in `tests/`, mirroring the `src/` layout. pytest
+  fails below 100% line and branch coverage of `bforge`.
 - Validate physics against analytic results where possible (e.g. the on-axis
   field of a circular loop, the field of an infinite straight wire).
 - Compare floats with `numpy.testing.assert_allclose` and an explicit `rtol`.

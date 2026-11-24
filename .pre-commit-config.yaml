@@ -40,7 +40,7 @@ repos:
       # maintainer has approved is recorded by adding its file to `exclude` here.
       - id: no-silenced-checks
         name: no silenced checks or skipped tests
-        entry: '#\s*(noqa|ruff\s*:\s*noqa|type\s*:\s*ignore|mypy\s*:|pylint\s*:\s*(disable|skip-file))|pytest\.(mark\.)?(skip|xfail|importorskip)'
+        entry: '#\s*(noqa|ruff\s*:\s*noqa|type\s*:\s*ignore|mypy\s*:|pylint\s*:\s*(disable|skip-file)|pragma\s*:\s*no\s*(cover|branch))|pytest\.(mark\.)?(skip|xfail|importorskip)'
         language: pygrep
         args: [--ignore-case]
         types_or: [python, pyi]
