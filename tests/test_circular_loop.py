@@ -182,6 +182,46 @@ def test_zero_radius_loop_gives_nan_at_its_own_position() -> None:
     assert np.all(magnetic_field[1] == 0.0)
 
 
+@pytest.mark.parametrize(
+    ("coil_radius", "expected_axial_field"),
+    [(1.0e-120, 6.28318530635e113), (1.0e160, 6.28318530635e-167)],
+)
+def test_centre_field_is_right_where_the_squared_radius_leaves_float_range(
+    coil_radius: float, expected_axial_field: float
+) -> None:
+    # Griffiths Eq. 5.41 at z = 0 is MU_0 I / (2 R). With I = 1 A that is
+    # MU_0 / 2 = 6.28318530635e-7 T m divided by R, which is an ordinary float
+    # even though R^2 and R^3 underflow or overflow for these radii.
+    magnetic_field = circular_loop_on_axis_field(
+        axis_positions([0.0]), coil_radius, coil_current=1.0
+    )
+
+    assert_allclose(magnetic_field[0, 2], expected_axial_field, rtol=1e-12)
+
+
+def test_field_too_small_for_a_float_is_zero() -> None:
+    # At z = 1e200 m from a loop with R = 1 m and I = 1 A, Griffiths Eq. 5.41 gives
+    # MU_0 / (2e600) T, below the smallest float. pytest turns any overflow warning
+    # raised on the way to that zero into an error.
+    magnetic_field = circular_loop_on_axis_field(
+        axis_positions([1.0e200]), coil_radius=1.0, coil_current=1.0
+    )
+
+    assert np.all(magnetic_field == 0.0)
+
+
+def test_negative_radius_gives_the_field_of_its_absolute_value() -> None:
+    # Griffiths Eq. 5.41 depends on R only through R^2.
+    position = axis_positions([-0.7, 0.0, 2.0])
+
+    magnetic_field = circular_loop_on_axis_field(position, coil_radius=-0.5, coil_current=30.0)
+
+    expected_magnetic_field = circular_loop_on_axis_field(
+        position, coil_radius=0.5, coil_current=30.0
+    )
+    assert_allclose(magnetic_field, expected_magnetic_field, rtol=1e-14)
+
+
 @pytest.mark.parametrize("wrong_shape", [(3,), (2, 2), (2, 3, 1)])
 def test_rejects_positions_of_the_wrong_shape(wrong_shape: tuple[int, ...]) -> None:
     with pytest.raises(ValueError, match=r"position must have shape \(N, 3\)"):

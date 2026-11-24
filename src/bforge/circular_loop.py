@@ -22,7 +22,9 @@ def circular_loop_on_axis_field(
         Field points in m, of shape ``(N, 3)``. The closed form holds only on the
         axis, where ``x`` and ``y`` are exactly zero.
     coil_radius : float
-        Radius of the loop in m.
+        Radius of the loop in m. Only its magnitude matters: the value is not
+        validated, and a negative radius gives the same field as its absolute
+        value.
     coil_current : float
         Current in the loop in A.
 
@@ -40,6 +42,10 @@ def circular_loop_on_axis_field(
     a current :math:`I`, equation (5.41) of [1]_ gives
 
     .. math:: \mathbf{B} = \frac{\mu_0 I R^2}{2 (R^2 + z^2)^{3/2}} \, \hat{\mathbf{z}}.
+
+    It is evaluated in the equivalent form :math:`\mu_0 I (R / d)^2 / (2 d)`,
+    where :math:`d = \sqrt{R^2 + z^2}` is the distance from the field point to
+    the conductor, so that no intermediate power leaves the floating-point range.
 
     References
     ----------
@@ -59,13 +65,13 @@ def circular_loop_on_axis_field(
            [0.        , 0.        , 0.00044429]])
     """
     position = validate_vector_array(position, "position")
-    axial_coordinate = position[:, 2]
-    with np.errstate(invalid="ignore"):
+    conductor_distance = np.hypot(coil_radius, position[:, 2])
+    with np.errstate(divide="ignore", invalid="ignore"):
         axial_field = (
             MU_0
             * coil_current
-            * coil_radius**2
-            / (2.0 * (coil_radius**2 + axial_coordinate**2) ** 1.5)
+            / (2.0 * conductor_distance)
+            * (coil_radius / conductor_distance) ** 2
         )
     is_off_axis = (position[:, 0] != 0.0) | (position[:, 1] != 0.0)
     magnetic_field = np.zeros_like(position)
