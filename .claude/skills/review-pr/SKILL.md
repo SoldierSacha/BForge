@@ -10,7 +10,10 @@ can trust at a glance, which becomes the PR description.
 
 Review commits, not the working tree. If files that belong to this task are
 uncommitted, commit them first as "Before every commit" in CLAUDE.md requires.
-The range is `main...HEAD`; list it with `git diff --stat main...HEAD`.
+
+The range is `main...HEAD`; list it with `git diff --stat main...HEAD`. When the
+branch's PR already carries a report, the range is the commits after the hash that
+report names.
 
 ## 2. Run the reviewers with fresh context
 
@@ -26,8 +29,8 @@ believe is correct: a reviewer that is handed your conclusion returns it confirm
 A reviewer's report is a claim, not a result. For each finding, reproduce it: run
 the numerical check, or read the lines it cites.
 
-- **Confirmed:** fix the root cause and add a test that would have caught it, then
-  commit the same way.
+- **Confirmed:** fix the root cause, then commit the same way. For a finding in
+  `src/`, first add a test that would have caught it.
 - **Not reproduced:** keep it for the report with the evidence that refutes it. A
   physics finding is only refuted by a number or a cited source, never by argument
   alone.
@@ -38,8 +41,11 @@ findings are still appearing, the verdict is `Not ready`.
 
 ## 4. Write the report
 
-Run /verify on the final commit first. The report has exactly these parts, in this
-order:
+The final commit must have passed /verify. Every commit on the branch is made
+after one, so run it again only if you cannot point to that run. If /verify
+changes a file, commit the change and return to step 3, because it is a fix.
+
+The report has exactly these parts, in this order:
 
 ```markdown
 ## Review
@@ -65,8 +71,9 @@ order:
 - One bullet each, with the evidence. Write "None." if none.
 
 **Checks**
-- The result of that /verify run. A pass means 100% coverage, because the pytest
-  hook fails below that; do not quote any other figure.
+- The result of /verify on the final commit, with that commit's short hash. A pass
+  means 100% coverage, because the pytest hook fails below that; do not quote any
+  other figure.
 ```
 
 The verdict follows from the parts:
@@ -75,14 +82,17 @@ The verdict follows from the parts:
 |---|---|
 | `Ready to merge` | "Needs your attention" is "Nothing.", every physics function was independently confirmed, and /verify passes. |
 | `Needs your decision` | The work is sound but "Needs your attention" has at least one item. |
-| `Not ready` | A confirmed finding is unfixed, physics could not be verified, or /verify fails. |
+| `Not ready` | A confirmed finding is unfixed, physics could not be verified, or /verify cannot be made to pass. |
 
 When more than one row applies, the lowest one wins: unverified physics is always
 `Not ready`, and it is also listed under "Needs your attention".
 
-## 5. Open the PR
+## 5. Open or update the PR
 
-Push the branch and open the PR with `gh pr create`, using the report, unedited, as
-the description. Add `--draft` when the verdict is `Not ready`. When the branch
-later gets new commits, run this skill again and replace the description with
+Push the branch. If the branch has no PR, open one with `gh pr create`, using the
+report, unedited, as the description. If it has one, replace the description with
 `gh pr edit`.
+
+Draft status follows the verdict. A `Not ready` PR is a draft (`--draft` on create,
+`gh pr ready --undo` on an open PR); with any other verdict it is not
+(`gh pr ready`).
