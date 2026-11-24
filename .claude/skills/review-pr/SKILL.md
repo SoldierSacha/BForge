@@ -10,8 +10,13 @@ can trust at a glance, which becomes the PR description.
 
 Review commits, not the working tree. If files that belong to this task are
 uncommitted, commit them first as "Before every commit" in CLAUDE.md requires.
-The range is `main...HEAD`, also when the PR is already open; list it with
-`git diff --stat main...HEAD`.
+
+Run `git fetch origin main`. The range is `origin/main...HEAD`, also when the PR
+is already open; list it with `git diff --stat origin/main...HEAD`.
+
+If the range changes Python files, run the `code-simplifier` agent on those files
+once, now, and commit what it changes. The reviewers then see the simplified code.
+Do not run it again in follow-up rounds.
 
 ## 2. Run the reviewers with fresh context
 
@@ -25,24 +30,46 @@ believe is correct: a reviewer that is handed your conclusion returns it confirm
 ## 3. Check every finding yourself
 
 A reviewer's report is a claim, not a result. For each finding, reproduce it: run
-the numerical check, or read the lines it cites.
+the numerical check, or read the lines it cites. Each finding then has exactly one
+of four outcomes:
 
-- **Confirmed:** fix the root cause, then commit the same way. For a finding in
-  `src/`, first add a test that would have caught it.
 - **Not reproduced:** keep it for the report with the evidence that refutes it. A
   physics finding is only refuted by a number or a cited source, never by argument
   alone.
+- **By design:** it reproduces, but the approved plan or CLAUDE.md says the
+  behaviour is intended. This covers an input whose magnitude is outside the range
+  CLAUDE.md requires. Keep it for the report with the line that says so.
+- **Must fix:** it reproduces, it is not by design, and at least one of these holds:
+  - a result is wrong, or the code raises, for inputs in the range CLAUDE.md
+    requires;
+  - a CLAUDE.md rule is broken;
+  - a docstring or comment states something false;
+  - a test would still pass with wrong physics, or an expected value has no stated
+    source;
+  - an instruction for agents (CLAUDE.md, a skill, an agent file) contradicts
+    another or cannot be carried out as written.
 
-If you fixed anything, repeat step 2 on only the commits added since the previous
-round, since a fix is unreviewed code. Stop after three rounds: if confirmed
-findings are still appearing, the verdict is `Not ready`.
+  Fix the root cause, then commit as "Before every commit" in CLAUDE.md requires.
+  For a finding about behaviour in `src/`, first add a test that would have caught
+  it.
+- **Minor:** it reproduces, it is not by design, and none of the must-fix
+  conditions holds. Do not fix it. Keep it for the report.
+
+If you fixed anything, run a follow-up round, since a fix is unreviewed code:
+repeat step 2 on only the commits added since the previous round. Tell each
+reviewer that this is a follow-up round on fixes: it checks what those commits
+change and does not re-derive what they leave untouched.
+
+Run at most three rounds. After the third, fix no further finding: a must-fix
+finding from that round stays unfixed and the verdict is `Not ready`.
 
 ## 4. Write the report
 
 The final commit must have passed /verify. Every commit on the branch is made
 after one, so run it again only if you cannot point to that run. If /verify
-changes a file, commit the change and repeat step 2 on that commit, as for any
-other fix.
+changes a file, commit the change. Review that commit in a follow-up round if
+fewer than three rounds have run. Otherwise list it under "Needs your attention"
+as a commit no round reviewed.
 
 The report has exactly these parts, in this order:
 
@@ -52,22 +79,35 @@ The report has exactly these parts, in this order:
 **Verdict:** Ready to merge | Needs your decision | Not ready
 
 **Needs your attention**
-- One bullet per item only the maintainer can settle: a design choice, anything a
-  reviewer could not verify, any check exclusion added. Write "Nothing." if none.
+- One bullet per item only the maintainer can settle: a design choice the approved
+  plan did not cover, anything a reviewer could not verify, a must-fix finding
+  left unfixed after the third round, a commit no round reviewed, any check
+  exclusion added. A citation the maintainer accepted with the plan is not an
+  item. Write "Nothing." if none.
 
 **What changed**
 - Two or three bullets in plain language.
 
 **Physics checked**
-- One bullet per physics function: the source it cites, what was checked
+- One bullet per physics function: the source it cites and whether a reviewer
+  opened it or the maintainer accepted it with the plan, what was checked
   independently, and the numbers ("on-axis at z = 0.5 m: expected 4.4959e-07 T,
   got 4.4959e-07 T"). Write "No physics in this change." if none.
 
+**Review rounds**
+- One bullet per round: the commits it covered and which reviewers reported
+  findings.
+
 **Findings fixed**
-- One bullet each, with the commit. Write "None." if none.
+- One bullet per must-fix finding, with the commit. Write "None." if none.
+
+**Findings left**
+- One bullet per minor finding, with why no must-fix condition holds. Write
+  "None." if none.
 
 **Findings rejected**
-- One bullet each, with the evidence. Write "None." if none.
+- One bullet per finding that was not reproduced or is by design, with the
+  evidence or the line that says so. Write "None." if none.
 
 **Checks**
 - The result of /verify on the final commit, with that commit's short hash. A pass
@@ -81,15 +121,19 @@ The verdict follows from the parts:
 |---|---|
 | `Ready to merge` | "Needs your attention" is "Nothing.", every physics function was independently confirmed, and /verify passes. |
 | `Needs your decision` | The work is sound but "Needs your attention" has at least one item. |
-| `Not ready` | A confirmed finding is unfixed, physics could not be verified, or /verify cannot be made to pass. |
+| `Not ready` | A must-fix finding is unfixed, physics could not be verified, or /verify cannot be made to pass. |
 
 When more than one row applies, the lowest one wins: unverified physics is always
-`Not ready`, and it is also listed under "Needs your attention".
+`Not ready`, and it is also listed under "Needs your attention". Physics is
+verified when a reviewer derived the result independently and its numbers agree
+with the code; a citation accepted with the plan does not make it unverified.
+Minor findings do not change the verdict.
 
 ## 5. Open or update the PR
 
 Push the branch. If the branch has no PR, open one with `gh pr create`, using the
-report, unedited, as the description. If it has one, replace the description with
+report as the description, followed only by the attribution line if your
+instructions require one. If it has one, replace the description with
 `gh pr edit`.
 
 Draft status follows the verdict. A `Not ready` PR is a draft (`--draft` on create,

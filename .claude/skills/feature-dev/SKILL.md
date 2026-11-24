@@ -11,20 +11,24 @@ Feature request: $ARGUMENTS
 
 ## 1. Understand
 
-Create a branch off `main`. Read the request and the code it touches. `src/bforge`
-is small, so read it directly and search it for helpers to reuse before planning new
-ones. Launch one `Explore` agent only if the answer needs a search across more
-files than you can read yourself.
+Work on a descriptively named branch off `main`. Create one even if the session
+starts on an auto-named worktree branch. Read the request and the code it
+touches. `src/bforge` is small, so read it directly and search it for helpers to
+reuse before planning new ones. Launch one `Explore` agent only if the answer
+needs a search across more files than you can read yourself.
 
 ## 2. Specify the physics
 
 For each physics function the feature adds or changes, write down before any code:
 
-- the equation, and its source (textbook with equation number, or DOI);
+- the equation, and its source (textbook with equation number, or DOI). Prefer a
+  source that can be opened from a session. Mark one that cannot, such as a
+  textbook, as "citation to confirm";
 - every argument and return value, with SI unit and array shape;
 - the reference cases the tests will check, each with its expected value and where
   that value comes from. Include at least one closed-form or limiting case that a
-  wrong prefactor or sign would fail, and the invariants CLAUDE.md lists;
+  wrong prefactor or sign would fail, and each invariant CLAUDE.md lists that
+  applies. Name any that does not apply, and why;
 - the behaviour at singular points.
 
 If you cannot find a citable source for an equation, stop and say so. Do not
@@ -44,6 +48,10 @@ Then stop and wait. This is the only approval gate for the design: do not ask
 about it again unless the plan itself has to change. Listing a dependency in the
 plan is how you ask for it, as CLAUDE.md requires. A dependency the plan did not
 list, and any silenced check, still need their own ask when they come up.
+
+Approving the plan also accepts each citation marked "citation to confirm". Say
+so when you present the plan, so the maintainer checks those against the source
+then: no reviewer can.
 
 ## 4. Build test-first
 
