@@ -38,7 +38,8 @@ findings are still appearing, the verdict is `Not ready`.
 
 ## 4. Write the report
 
-The report has exactly these parts, in this order:
+Run /verify on the final commit first. The report has exactly these parts, in this
+order:
 
 ```markdown
 ## Review
@@ -64,8 +65,8 @@ The report has exactly these parts, in this order:
 - One bullet each, with the evidence. Write "None." if none.
 
 **Checks**
-- The result of the last /verify run. A pass means 100% coverage, because the
-  pytest hook fails below that; do not quote any other figure.
+- The result of that /verify run. A pass means 100% coverage, because the pytest
+  hook fails below that; do not quote any other figure.
 ```
 
 The verdict follows from the parts:
@@ -79,9 +80,9 @@ The verdict follows from the parts:
 When more than one row applies, the lowest one wins: unverified physics is always
 `Not ready`, and it is also listed under "Needs your attention".
 
-A PR with the verdict `Not ready` is opened as a draft.
+## 5. Open the PR
 
-## 5. Hand it over
-
-Use the report, unedited, as the PR description. When the branch later gets new
-commits, run this skill again and replace the description.
+Push the branch and open the PR with `gh pr create`, using the report, unedited, as
+the description. Add `--draft` when the verdict is `Not ready`. When the branch
+later gets new commits, run this skill again and replace the description with
+`gh pr edit`.
