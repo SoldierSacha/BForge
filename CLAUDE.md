@@ -18,10 +18,8 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 
 # Before every commit
 
-1. If the commit changes Python files, use the code-simplifier agent on them. Skip
-   it for other files.
-2. Then run /verify, so checks run on the simplified code.
-3. Never silence a failing check (`# noqa`, `# type: ignore`, `# pragma: no cover`,
+1. Run /verify.
+2. Never silence a failing check (`# noqa`, `# type: ignore`, `# pragma: no cover`,
    skipped tests, config changes) without asking me first. Fix the root cause.
    The `no-silenced-checks` hook rejects these; once I approve an exception, add
    its file to that hook's `exclude`.
@@ -31,8 +29,9 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 I look PRs over but do not review them line by line, so the review has to happen
 before the PR is opened.
 
-Run /review-pr on the committed branch. It reviews the branch, fixes what the
-review confirms, and opens or updates the PR with its report as the description.
+Run /review-pr on the committed branch. It runs the code-simplifier agent once on
+the branch's Python files, reviews the branch, fixes the findings that must be fixed, and
+opens or updates the PR with its report as the description.
 
 # Workflow
 
@@ -72,14 +71,24 @@ review confirms, and opens or updates the PR with its report as the description.
 | Coil radius           | `coil_radius`      | m     |
 | Vacuum permeability   | `MU_0`             | H/m   |
 
+- `MU_0` is the CODATA 2022 value, 1.25663706127e-6 H/m
+  (DOI 10.1103/RevModPhys.97.025002), not `4e-7 * pi`.
 - Every physics function's docstring cites its equation and source (textbook with
   equation number, or DOI) in a `References` section.
 - Array inputs are converted to `float64` and results are returned as `float64`.
 - Every public function validates its array arguments through the one shared
   validation helper in `src/bforge`, which raises `ValueError` on a wrong shape.
   Never validate inline.
+- Scalar arguments are not validated. The docstring says what a non-physical
+  value (a negative `coil_radius`) gives.
 - Where a field diverges (a field point on a conductor), return `nan` or `inf`
   for that point. Never raise or emit a warning.
+- A point of the right shape that lies outside a function's domain (an off-axis
+  point given to an on-axis formula) returns `nan` for that point.
+- Overflow or underflow of an intermediate value must not spoil a result when
+  every input is zero or has a magnitude between 1e-30 and 1e30 in SI units.
+  Outside that range, overflow, underflow and NumPy's floating-point warnings are
+  acceptable: do not handle them, test them or report them in a review.
 - Public names are re-exported from `bforge/__init__.py` and listed in `__all__`.
   Anything not exported there is private.
 
@@ -92,7 +101,9 @@ review confirms, and opens or updates the PR with its report as the description.
 - Expected values come from the cited reference or an independent derivation,
   stated in the test. Never copy them from the output of the code under test.
 - Test invariants as well as point values: zero divergence, linearity in
-  `coil_current`, symmetry, and the far-field limit. Include a case that a wrong
+  `coil_current`, symmetry, and the far-field limit. Test every one that applies
+  to the function, and state in the tests which do not and why (zero divergence
+  cannot be tested for a field known only on a line). Include a case that a wrong
   prefactor or sign would fail.
 - Compare floats with `numpy.testing.assert_allclose` and an explicit `rtol`.
 - Docstring examples run as doctests, so keep them correct.
