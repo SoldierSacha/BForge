@@ -1,16 +1,8 @@
 # Exploring an Open-Source Fusion Research and Reactor Design Platform
 
-I'd like to explore a potential new project, independent of our current stellarator research.
+I'd like to explore a potential new project.
 
-**Could the tools, algorithms, and computational infrastructure we've developed in our research repository serve as the foundation for a broader, open-source fusion research and reactor design platform?**
-
-We've developed a substantial amount of software for plasma equilibrium, magnetic geometry, stability analysis, coil optimization, engineering constraints, and numerical validation. Some of these tools may have applications well beyond the specific equilibria we've been studying.
-
-I'd like to investigate whether extracting, generalizing, and expanding these capabilities into a standalone framework would be worthwhile.
-
-I'm open to investing substantial time and effort into this, including developing entirely new computational methods and infrastructure where doing so would be beneficial.
-
-The long-term vision could be something considerably more ambitious than an equilibrium solver: **a comprehensive, integrated environment for designing, simulating, analyzing, and optimizing fusion reactors.**
+The long-term vision is **a comprehensive, integrated environment for designing, simulating, analyzing, and optimizing fusion reactors.**
 
 However, this is an exploratory proposal. I don't want to assume that any particular architecture, technology, scientific approach, or development roadmap is necessarily the right one.
 
@@ -38,6 +30,8 @@ A long-term goal could be a platform capable of evaluating complete fusion react
 This is an ambitious vision, not an assumption that such a platform can be built in full or that every aspect can be simulated with equal fidelity.
 
 I want to understand what is scientifically and computationally achievable, what would be genuinely useful, and how the project could evolve toward that vision.
+
+I'm open to investing substantial time and effort into this.
 
 ## 2. Scientific and engineering capabilities
 
@@ -144,7 +138,7 @@ The objective is to arrive at the best technical approach, not to minimize depen
 
 Beyond a Python library, it would be exciting to have an interactive environment where researchers could visualize, manipulate, simulate, and optimize fusion reactor designs.
 
-One possibility is a browser-based interface. Another is an editor launched locally from a scientific computing environment. Other architectures may be better.
+One possibility is a browser-based interface; another is an editor launched locally from a scientific computing environment. It may also make sense to develop the visualization and interactive design environment as a separate repository, or even as an independent commercial product that integrates with the underlying fusion computing framework. For example, the computational framework could remain free and open-source, while a more advanced design environment could potentially be offered commercially, including to enterprise customers. A hybrid model may also be worth exploring.
 
 I don't want to commit to a particular implementation yet.
 
@@ -204,43 +198,9 @@ Where are the gaps?
 
 Are the main opportunities in new algorithms, better engineering integration, improved visualization, unified optimization, easier workflows, or something else?
 
-Could a new framework offer a genuinely superior approach, or would contributing to existing software produce more value?
+Could a new framework offer a genuinely superior approach?
 
-I don't want to assume that developing a competing framework is worthwhile merely because it's technically possible.
-
-## 6. Audit of our existing repository
-
-The first practical step should be to examine what we've already built.
-
-Identify reusable components from our current research, including:
-
-- Mathematical and numerical methods.
-- Equilibrium construction and solvers.
-- Magnetic geometry and coordinate systems.
-- Stability evaluators and certificates.
-- Coil design and magnetic-field calculations.
-- Finite-winding and engineering models.
-- Optimization routines.
-- Field-line and particle-following tools.
-- Error-field and fault-recovery methods.
-- Numerical verification and testing infrastructure.
-- Data representations, visualization utilities, and simulation workflows.
-
-For each component, assess:
-
-- Its current functionality.
-- Its generality beyond our research problem.
-- Its numerical reliability and validation status.
-- Its software quality and maintainability.
-- Its dependencies and integration requirements.
-- The effort needed to turn it into a documented, reusable public API.
-- Whether it should be extracted, rewritten, extended, or omitted.
-
-Distinguish clearly between research-specific experimental code and general-purpose tools suitable for a public scientific library.
-
-The goal is to determine whether we already have the beginnings of a useful framework and what the strongest foundation would be.
-
-## 7. Architecture and long-term extensibility
+## 6. Architecture and long-term extensibility
 
 I would like the team to explore possible software architectures without assuming that any one is correct.
 
@@ -265,7 +225,7 @@ How should those approaches interact? How should uncertainties, inconsistent ass
 
 The team should examine alternative architectures, identify their tradeoffs, and recommend the most appropriate direction.
 
-## 8. Incremental development and release strategy
+## 7. Incremental development and release strategy
 
 This would be an enormous undertaking, so **the project should be designed to produce useful results incrementally**.
 
@@ -278,7 +238,7 @@ The platform should ideally support both:
 - **Vertical development:** Improving the fidelity, accuracy, performance, and capabilities of existing scientific models.
 - **Horizontal development:** Adding new physical disciplines, engineering systems, and higher-level workflows.
 
-For example, a first release might focus on magnetic geometry and coils, equilibrium analysis, visualization, or another area where our existing tools provide an advantage.
+For example, a first release might focus on magnetic geometry and coils, equilibrium analysis, visualization, or another area where a new tool could offer a clear advantage.
 
 Later releases could expand toward coupled physics, engineering, and complete reactor optimization.
 
@@ -291,12 +251,11 @@ Each proposed stage should have:
 - An explicit scientific scope and limitations.
 - Validation and benchmarking requirements.
 - Dependencies on earlier stages.
-- A realistic estimate of implementation difficulty.
 - A clear reason why the resulting tool would be worth using.
 
 I'd also like consideration of when to make the repository public, how to organize documentation and examples, and how to encourage community contributions.
 
-## 9. What would make this project genuinely distinctive?
+## 8. What would make this project genuinely distinctive?
 
 The ultimate objective is not simply to reproduce the capabilities of existing frameworks in a new codebase.
 
@@ -320,23 +279,23 @@ Some of these may turn out to be less important than expected. Others may reveal
 
 I'd like the team to identify the most promising differentiators based on actual technical analysis rather than assumptions.
 
-## 10. Requested investigation and deliverables
+## 9. Requested investigation and deliverables
 
 For now, **this is a research, feasibility, brainstorming, and architecture-planning exercise—not a request to begin implementation**.
 
 I'd like a thorough and critical investigation covering:
 
-1. **Repository audit:** What reusable tools and infrastructure do we already have?
-2. **Landscape review:** What do existing fusion research frameworks offer, and where are their limitations?
-3. **Opportunity assessment:** Is there a meaningful need for a new framework? What would distinguish ours?
-4. **Scientific scope:** Which physics and engineering capabilities would provide the most value?
-5. **Build-versus-integrate analysis:** Where should we develop our own methods, reuse established algorithms, or support external tools?
-6. **Architecture proposals:** What are the strongest alternative approaches for the computational core, data models, execution system, and extensibility?
-7. **Visualization strategy:** What could an interactive fusion design environment look like, and how might it interact with the scientific core?
-8. **Incremental roadmap:** What sequence of independently useful releases would lead toward the broader vision?
-9. **First-release recommendation:** What is the strongest initial product we could build, considering our existing code and the needs of researchers?
-10. **Risks and feasibility:** What are the largest scientific, mathematical, engineering, and software challenges? Which parts of the vision may be unrealistic?
-11. **Long-term potential:** What could the platform eventually become if developed successfully, and what would be required to reach that point?
+1. **Landscape review:** What do existing fusion research frameworks offer, and where are their limitations?
+2. **Opportunity assessment:** Is there a meaningful need for a new framework? What would distinguish ours?
+3. **Scientific scope:** Which physics and engineering capabilities would provide the most value?
+4. **Build-versus-integrate analysis:** Where should we develop our own methods, reuse established algorithms, or support external tools?
+5. **Architecture proposals:** What are the strongest alternative approaches for the computational core, data models, execution system, and extensibility?
+6. **Visualization strategy:** What could an interactive fusion design environment look like, and how might it interact with the scientific core?
+7. **Incremental roadmap:** What sequence of independently useful releases would lead toward the broader vision?
+8. **First-release recommendation:** What is the strongest initial product we could build, considering the needs of researchers and the gaps in existing software?
+9. **Risks and feasibility:** What are the largest scientific, mathematical, engineering, and software challenges? Which parts of the vision may be unrealistic?
+10. **Long-term potential:** What could the platform eventually become if developed successfully, and what would be required to reach that point?
+11. **Licensing and commercialization:** Evaluate open-source, open-core, proprietary, and hybrid business models. Consider whether visualization, interactive design, collaboration, cloud computing, or enterprise engineering capabilities could become standalone commercial products. Assess the technical, licensing, financial, and strategic tradeoffs, including their implications for scientific openness, community adoption, and long-term sustainability. Recommend the most promising approaches without assuming any particular model in advance.
 
 I would also welcome **alternative visions that differ substantially from the ones outlined here**.
 
@@ -361,7 +320,7 @@ I'd prefer several serious alternatives, with their strengths, weaknesses, depen
 - Challenge assumptions and identify better directions when appropriate.
 - Remain open to fundamentally different architectures or project scopes.
 
-**The ultimate ambition is an open-source fusion research and design platform that could eventually support the complete process of designing, simulating, evaluating, and optimizing a fusion reactor.**
+**The ultimate ambition is to build a comprehensive fusion research and reactor design ecosystem, potentially combining an open-source computational framework with advanced visualization, engineering, and interactive design tools.** The long-term goal would be to support the complete process of designing, simulating, evaluating, and optimizing fusion reactors, while remaining open to different architectural, licensing, and commercial approaches.
 
 The immediate goal is to determine whether that ambition is worthwhile, what a compelling first step would be, and which technical direction offers the strongest foundation.
 
