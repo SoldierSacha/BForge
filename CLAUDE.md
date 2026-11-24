@@ -92,5 +92,6 @@ before the PR is opened.
 
 # Git
 
+- Work on a branch and open a PR. Never commit to `main`.
 - One logical change per commit. Imperative-mood messages ("Add loop field solver").
 - Never commit secrets, `.env` files, or generated output (write it to `output/`).
