@@ -7,23 +7,41 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 # Commands
 
 - Install: `uv sync`
-- Test: `uv run pytest`
-- All lint checks (ruff format, ruff check, mypy, pylint duplicate-code, gitleaks):
-  `uv run pre-commit run --all-files`. `.pre-commit-config.yaml` is the single
-  source of truth for these; CI runs the same hooks.
+- Test: `uv run pytest`. Add `--no-cov` when running a subset, which cannot reach
+  the coverage threshold.
+- All checks (ruff format, ruff check, mypy, pylint duplicate-code and
+  disallowed-name, silenced-check ban, pytest, numpydoc validation, gitleaks):
+  `uv run pre-commit run --all-files --hook-stage manual`. The manual stage adds
+  the gitleaks scan of the git history; without it gitleaks sees only staged
+  changes. `.pre-commit-config.yaml` is the single source of truth for these; CI
+  runs the same hooks.
 
 # Before every commit
 
-1. Use the code-simplifier agent on all files changed in this task.
+1. If the commit changes Python files, use the code-simplifier agent on them. Skip
+   it for other files.
 2. Then run /verify, so checks run on the simplified code.
-3. Never silence a failing check (`# noqa`, `# type: ignore`, skipped tests, config
-   changes) without asking me first. Fix the root cause.
+3. Never silence a failing check (`# noqa`, `# type: ignore`, `# pragma: no cover`,
+   skipped tests, config changes) without asking me first. Fix the root cause.
+   The `no-silenced-checks` hook rejects these; once I approve an exception, add
+   its file to that hook's `exclude`.
+
+# Before every PR
+
+I look PRs over but do not review them line by line, so the review has to happen
+before the PR is opened.
+
+Run /review-pr on the committed branch. It reviews the branch, fixes what the
+review confirms, and opens or updates the PR with its report as the description.
 
 # Workflow
 
-- For new features or changes touching more than one file, run /feature-dev
-  with a description of the task, and wait for my approval of the architecture
-  before implementing. For small single-file changes, implement directly.
+- For new or changed library behaviour in `src/`, run /feature-dev with a
+  description of the task. It stops once, for my approval of the plan. For tooling,
+  documentation and small fixes, implement directly.
+- /feature-dev, /verify and /review-pr are this repo's process. Where a plugin's
+  process skill overlaps with them (brainstorming, TDD, code review, finishing a
+  branch), follow these and do not also run that skill.
 - Before writing a helper, search src/ for an existing one and reuse it.
 - Ask before adding any dependency. NumPy is already approved.
 
@@ -54,14 +72,33 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 | Coil radius           | `coil_radius`      | m     |
 | Vacuum permeability   | `MU_0`             | H/m   |
 
+- Every physics function's docstring cites its equation and source (textbook with
+  equation number, or DOI) in a `References` section.
+- Array inputs are converted to `float64` and results are returned as `float64`.
+- Every public function validates its array arguments through the one shared
+  validation helper in `src/bforge`, which raises `ValueError` on a wrong shape.
+  Never validate inline.
+- Where a field diverges (a field point on a conductor), return `nan` or `inf`
+  for that point. Never raise or emit a warning.
+- Public names are re-exported from `bforge/__init__.py` and listed in `__all__`.
+  Anything not exported there is private.
+
 # Tests
 
-- Every new function gets tests in `tests/`, mirroring the `src/` layout.
+- Every new function gets tests in `tests/`, mirroring the `src/` layout. pytest
+  fails below 100% line and branch coverage of `bforge`.
 - Validate physics against analytic results where possible (e.g. the on-axis
   field of a circular loop, the field of an infinite straight wire).
+- Expected values come from the cited reference or an independent derivation,
+  stated in the test. Never copy them from the output of the code under test.
+- Test invariants as well as point values: zero divergence, linearity in
+  `coil_current`, symmetry, and the far-field limit. Include a case that a wrong
+  prefactor or sign would fail.
 - Compare floats with `numpy.testing.assert_allclose` and an explicit `rtol`.
+- Docstring examples run as doctests, so keep them correct.
 
 # Git
 
+- Work on a branch and open a PR. Never commit to `main`.
 - One logical change per commit. Imperative-mood messages ("Add loop field solver").
 - Never commit secrets, `.env` files, or generated output (write it to `output/`).
