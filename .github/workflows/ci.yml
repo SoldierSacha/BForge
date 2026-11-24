@@ -19,6 +19,8 @@ jobs:
           python-version: "3.14"
       - run: uv sync --locked
       - run: uv run pre-commit run --all-files --show-diff-on-failure --hook-stage manual
+        env:
+          SKIP: pytest # the test job runs pytest on every supported Python
 
   test:
     runs-on: ubuntu-latest

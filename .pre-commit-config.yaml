@@ -1,4 +1,4 @@
-# Single source of truth for every lint check. Local hooks check the whole tree
+# Single source of truth for every check. `language: system` hooks check the whole tree
 # (pass_filenames: false), so results match whether run on commit, by /verify, or in CI.
 repos:
   - repo: local
@@ -26,6 +26,28 @@ repos:
         entry: uv run pylint --disable=all --enable=duplicate-code src
         language: system
         types_or: [python, pyi]
+        pass_filenames: false
+      # Keep --bad-names in sync with the "Descriptive names only" rule in CLAUDE.md.
+      - id: pylint-disallowed-names
+        name: pylint disallowed-name
+        entry: >-
+          uv run pylint --disable=all --enable=disallowed-name
+          --bad-names=data,tmp,val,res,arr,x2 --recursive=y src tests
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
+      # Rejects every check-silencing comment and skipped test. An exception the
+      # maintainer has approved is recorded by adding its file to `exclude` here.
+      - id: no-silenced-checks
+        name: no silenced checks or skipped tests
+        entry: '#\s*(noqa|ruff\s*:\s*noqa|type\s*:\s*ignore|mypy\s*:|pylint\s*:\s*(disable|skip-file))|pytest\.(mark\.)?(skip|xfail|importorskip)'
+        language: pygrep
+        args: [--ignore-case]
+        types_or: [python, pyi]
+      - id: pytest
+        name: pytest
+        entry: uv run pytest
+        language: system
         pass_filenames: false
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1

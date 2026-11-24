@@ -8,7 +8,8 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 
 - Install: `uv sync`
 - Test: `uv run pytest`
-- All lint checks (ruff format, ruff check, mypy, pylint duplicate-code, gitleaks):
+- All checks (ruff format, ruff check, mypy, pylint duplicate-code and
+  disallowed-name, silenced-check ban, pytest, gitleaks):
   `uv run pre-commit run --all-files`. `.pre-commit-config.yaml` is the single
   source of truth for these; CI runs the same hooks.
 
@@ -17,7 +18,9 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 1. Use the code-simplifier agent on all files changed in this task.
 2. Then run /verify, so checks run on the simplified code.
 3. Never silence a failing check (`# noqa`, `# type: ignore`, skipped tests, config
-   changes) without asking me first. Fix the root cause.
+   changes) without asking me first. Fix the root cause. The `no-silenced-checks`
+   hook rejects these; once I approve an exception, add its file to that hook's
+   `exclude`.
 
 # Workflow
 
