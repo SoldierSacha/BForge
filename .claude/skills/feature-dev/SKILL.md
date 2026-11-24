@@ -11,10 +11,11 @@ Feature request: $ARGUMENTS
 
 ## 1. Understand
 
-Create a branch off `main`. Read the request and the code it touches. `src/bforge`
-is small, so read it directly and search it for helpers to reuse before planning new
-ones. Launch one `Explore` agent only if the answer needs a search across more
-files than you can read yourself.
+Work on a descriptively named branch off `main`. Create one even if the session
+starts on an auto-named worktree branch. Read the request and the code it
+touches. `src/bforge` is small, so read it directly and search it for helpers to
+reuse before planning new ones. Launch one `Explore` agent only if the answer
+needs a search across more files than you can read yourself.
 
 ## 2. Specify the physics
 
@@ -26,7 +27,8 @@ For each physics function the feature adds or changes, write down before any cod
 - every argument and return value, with SI unit and array shape;
 - the reference cases the tests will check, each with its expected value and where
   that value comes from. Include at least one closed-form or limiting case that a
-  wrong prefactor or sign would fail, and the invariants CLAUDE.md lists;
+  wrong prefactor or sign would fail, and each invariant CLAUDE.md lists that
+  applies. Name any that does not apply, and why;
 - the behaviour at singular points.
 
 If you cannot find a citable source for an equation, stop and say so. Do not
