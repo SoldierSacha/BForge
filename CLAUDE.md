@@ -30,7 +30,7 @@ I look PRs over but do not review them line by line, so the review has to happen
 before the PR is opened.
 
 Run /review-pr on the committed branch. It runs the code-simplifier agent once on
-the branch's Python files, reviews the branch, fixes what the review confirms, and
+the branch's Python files, reviews the branch, fixes the findings that must be fixed, and
 opens or updates the PR with its report as the description.
 
 # Workflow
@@ -85,8 +85,8 @@ opens or updates the PR with its report as the description.
   for that point. Never raise or emit a warning.
 - A point of the right shape that lies outside a function's domain (an off-axis
   point given to an on-axis formula) returns `nan` for that point.
-- A function must not overflow, underflow or lose accuracy to the float range
-  when every input is zero or has a magnitude between 1e-30 and 1e30 in SI units.
+- Overflow or underflow of an intermediate value must not spoil a result when
+  every input is zero or has a magnitude between 1e-30 and 1e30 in SI units.
   Outside that range, overflow, underflow and NumPy's floating-point warnings are
   acceptable: do not handle them, test them or report them in a review.
 - Public names are re-exported from `bforge/__init__.py` and listed in `__all__`.
@@ -102,7 +102,7 @@ opens or updates the PR with its report as the description.
   stated in the test. Never copy them from the output of the code under test.
 - Test invariants as well as point values: zero divergence, linearity in
   `coil_current`, symmetry, and the far-field limit. Test every one that applies
-  to the function, and say in the plan which do not and why (zero divergence
+  to the function, and state in the tests which do not and why (zero divergence
   cannot be tested for a field known only on a line). Include a case that a wrong
   prefactor or sign would fail.
 - Compare floats with `numpy.testing.assert_allclose` and an explicit `rtol`.

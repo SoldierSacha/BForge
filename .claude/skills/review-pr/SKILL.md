@@ -37,15 +37,17 @@ of four outcomes:
   physics finding is only refuted by a number or a cited source, never by argument
   alone.
 - **By design:** it reproduces, but the approved plan or CLAUDE.md says the
-  behaviour is intended. This covers every input outside the range CLAUDE.md
-  requires. Keep it for the report with the line that says so.
+  behaviour is intended. This covers an input whose magnitude is outside the range
+  CLAUDE.md requires. Keep it for the report with the line that says so.
 - **Must fix:** it reproduces, it is not by design, and at least one of these holds:
   - a result is wrong, or the code raises, for inputs in the range CLAUDE.md
     requires;
   - a CLAUDE.md rule is broken;
   - a docstring or comment states something false;
   - a test would still pass with wrong physics, or an expected value has no stated
-    source.
+    source;
+  - an instruction for agents (CLAUDE.md, a skill, an agent file) contradicts
+    another or cannot be carried out as written.
 
   Fix the root cause, then commit as "Before every commit" in CLAUDE.md requires.
   For a finding about behaviour in `src/`, first add a test that would have caught
@@ -58,15 +60,16 @@ repeat step 2 on only the commits added since the previous round. Tell each
 reviewer that this is a follow-up round on fixes: it checks what those commits
 change and does not re-derive what they leave untouched.
 
-Run at most three rounds. After the third, fix nothing more: a must-fix finding
-from that round stays unfixed and the verdict is `Not ready`.
+Run at most three rounds. After the third, fix no further finding: a must-fix
+finding from that round stays unfixed and the verdict is `Not ready`.
 
 ## 4. Write the report
 
 The final commit must have passed /verify. Every commit on the branch is made
 after one, so run it again only if you cannot point to that run. If /verify
-changes a file, commit the change and repeat step 2 on that commit, as for any
-other fix.
+changes a file, commit the change. Review that commit in a follow-up round if
+fewer than three rounds have run. Otherwise list it under "Needs your attention"
+as a commit no round reviewed.
 
 The report has exactly these parts, in this order:
 
@@ -78,8 +81,9 @@ The report has exactly these parts, in this order:
 **Needs your attention**
 - One bullet per item only the maintainer can settle: a design choice the approved
   plan did not cover, anything a reviewer could not verify, a must-fix finding
-  left unfixed after the third round, any check exclusion added. A citation the
-  maintainer accepted with the plan is not an item. Write "Nothing." if none.
+  left unfixed after the third round, a commit no round reviewed, any check
+  exclusion added. A citation the maintainer accepted with the plan is not an
+  item. Write "Nothing." if none.
 
 **What changed**
 - Two or three bullets in plain language.
