@@ -22,6 +22,14 @@ The long-term vision and open research questions are in `docs/proposal.md`.
    The `no-silenced-checks` hook rejects these; once I approve an exception, add
    its file to that hook's `exclude`.
 
+# Before every PR
+
+I look PRs over but do not review them line by line, so the review has to happen
+before the PR is opened.
+
+1. Run /review-pr on the committed branch and fix what it confirms.
+2. Use its report as the PR description, unedited.
+
 # Workflow
 
 - For new features or changes touching more than one file, run /feature-dev
