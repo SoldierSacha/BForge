@@ -14,6 +14,10 @@ uncommitted, commit them first as "Before every commit" in CLAUDE.md requires.
 Run `git fetch origin main`. The range is `origin/main...HEAD`, also when the PR
 is already open; list it with `git diff --stat origin/main...HEAD`.
 
+If the range changes Python files, run the `code-simplifier` agent on those files
+once, now, and commit what it changes. The reviewers then see the simplified code.
+Do not run it again in follow-up rounds.
+
 ## 2. Run the reviewers with fresh context
 
 Launch these agents in parallel. Give each only the range and one sentence on what
