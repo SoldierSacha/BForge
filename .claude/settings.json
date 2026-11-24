@@ -1,4 +1,9 @@
 {
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": false,
+    "frontend-design@claude-plugins-official": false
+  },
+  "disableClaudeAiConnectors": true,
   "permissions": {
     "ask": [
       "Edit(/pyproject.toml)",
