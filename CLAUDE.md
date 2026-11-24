@@ -7,7 +7,8 @@ The long-term vision and open research questions are in `docs/proposal.md`.
 # Commands
 
 - Install: `uv sync`
-- Test: `uv run pytest`
+- Test: `uv run pytest`. Add `--no-cov` when running a subset, which cannot reach
+  the coverage threshold.
 - All checks (ruff format, ruff check, mypy, pylint duplicate-code and
   disallowed-name, silenced-check ban, pytest, numpydoc validation, gitleaks):
   `uv run pre-commit run --all-files`. `.pre-commit-config.yaml` is the single
