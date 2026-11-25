@@ -468,7 +468,11 @@ them is users of releases 1 to 3.
    out the order. cottax does this well but was five weeks old with a changing
    interface, so its design is followed and it is not a dependency.
 7. **Optimizer.** Decided 2026-11-24: SciPy's SLSQP driven by JAX gradients. SciPy
-   becomes a declared dependency when the optimizer is added.
+   becomes a declared dependency when the optimizer is added. Added 2026-11-25: SLSQP
+   alone stops early where one variable matters far more than another, so its result
+   is tested against the second-order conditions for a minimum, and moved until it
+   passes, by an active-set Newton method of our own that uses the exact second
+   derivatives from JAX.
 8. **Scope of release 1.** Decided 2026-11-24:
    - The stellarator configuration is an input, as in PROCESS: a few numbers from a
      published configuration, around which the plant is sized.
