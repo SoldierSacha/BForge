@@ -105,21 +105,20 @@ def filament_magnetic_field(
     to_field_point = field_points[:, None, :] - vertices[None, :, :]
     distance: Array = jnp.linalg.norm(to_field_point, axis=-1, keepdims=True)
     direction = to_field_point / distance
+    start_direction, end_direction = direction[:, :-1], direction[:, 1:]
+    start_distance, end_distance = distance[:, :-1], distance[:, 1:]
 
-    direction_sum = direction[:, :-1] + direction[:, 1:]
-    direction_sum_squared = jnp.sum(direction_sum**2, axis=-1, keepdims=True)
+    direction_sum_squared = jnp.sum((start_direction + end_direction) ** 2, axis=-1, keepdims=True)
     segment_field = (
         2.0
-        * jnp.cross(direction[:, :-1], direction[:, 1:])
-        * (1.0 / distance[:, :-1] + 1.0 / distance[:, 1:])
+        * jnp.cross(start_direction, end_direction)
+        * (1.0 / start_distance + 1.0 / end_distance)
         / direction_sum_squared
     )
 
     rounding_error = _direction_rounding_error(field_points, vertices, distance)
-    on_conductor = (
-        direction_sum_squared
-        <= (_ON_CONDUCTOR_TOLERANCE * (rounding_error[:, :-1] + rounding_error[:, 1:])) ** 2
-    )
+    segment_rounding_error = rounding_error[:, :-1] + rounding_error[:, 1:]
+    on_conductor = direction_sum_squared <= (_ON_CONDUCTOR_TOLERANCE * segment_rounding_error) ** 2
     segment_field = jnp.where(on_conductor, jnp.nan, segment_field)
     return MU_0 * jnp.asarray(coil_current) / (4.0 * jnp.pi) * jnp.sum(segment_field, axis=1)
 
