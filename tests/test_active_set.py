@@ -11,11 +11,14 @@ from collections.abc import Callable, Sequence
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 from numpy.testing import assert_allclose
 
 from bforge._active_set import (
+    FEASIBILITY_TOLERANCE,
     MESSAGE_INFEASIBLE,
     MESSAGE_LIMIT,
+    MESSAGE_NO_DECREASE,
     MESSAGE_VERIFIED,
     POINT_TOLERANCE,
     ScaledProblem,
@@ -202,7 +205,7 @@ def test_a_variable_within_tolerance_of_a_limit_that_stops_the_way_down_is_put_o
     # but u0 is only 5e-8 from its lower limit, less than the tolerance on a step.
     # Once u0 is on that limit the cost is -(1/2 - u1)**2, which falls away from
     # u1 = 1/2: from just above it, to u1 = 1, where the cost is -1/4. There the
-    # gradient (2, -1) pushes both variables against their limits.
+    # gradient (4, -1) pushes both variables against their limits.
     problem = scaled_problem(2, lambda point: -((point[0] - point[1] + 0.5) ** 2) + 3.0 * point[0])
 
     result = refine(problem, np.array([5.0e-8, 0.5 + 5.0e-8]), 1.0, 10)
@@ -302,3 +305,238 @@ def test_the_shortest_step_to_linear_conditions() -> None:
     assert_allclose(shortest, [1.0, 1.0, 1.0], rtol=1e-12)
     assert _closest_step(np.array([[1.0], [-1.0]]), np.array([1.0, 0.0]), 100) is None
     assert _closest_step(rows, least, 1) is None
+
+
+@pytest.mark.parametrize("distance", [0.0, 1.0e-10, 1.0e-7, 3.0e-7, 1.0e-5, -1.0e-7])
+def test_an_inequality_that_an_equality_only_lets_touch_does_not_hold_the_point(
+    distance: float,
+) -> None:
+    # With x = 2 u0 - 1 and y = 2 u1 - 1, minimize x subject to y = x**2 and y >= 0.
+    # On the parabola y is never negative, so the inequality restricts nothing, and x
+    # falls to its lower limit: the minimum is x = -1, y = 1, which is u = (0, 1).
+    # There u0 is held by its limit and u1 is free, and the cost does not depend on
+    # u1, so the multiplier of the equality is zero, like that of the inequality.
+    # At x = 0 the parabola touches y = 0, where the two gradients are the same, and
+    # just beside it they differ by 4 x: a start there is not a minimum either.
+    problem = scaled_problem(
+        2,
+        lambda point: 2.0 * point[0] - 1.0,
+        [
+            lambda point: (2.0 * point[1] - 1.0) - (2.0 * point[0] - 1.0) ** 2,
+            lambda point: 2.0 * point[1] - 1.0,
+        ],
+        [True, False],
+    )
+    start = np.array([0.5 + distance / 2.0, 0.5 + distance**2 / 2.0])
+
+    result = refine(problem, start, 1.0, 50)
+
+    assert result.converged
+    assert_allclose(result.point, [0.0, 1.0], atol=1e-9)
+    assert_allclose(result.multipliers, [0.0, 0.0], atol=1e-9)
+
+
+@pytest.mark.parametrize("offset", [0.9e-7, 1.125e-7, 2.0e-7, -1.5e-7])
+def test_a_start_just_beyond_the_step_tolerance_of_a_minimum_converges(offset: float) -> None:
+    # 3.5 + (u - 0.3)**2 is smallest at u = 0.3. From just beyond the tolerance on a
+    # step, the fall to the minimum is offset**2, about 1e-14, which is only a few
+    # rounding errors of 3.5: the step is still to be taken, or the start accepted.
+    problem = scaled_problem(1, lambda point: 3.5 + (point[0] - 0.3) ** 2)
+
+    result = refine(problem, np.array([0.3 + offset]), 1.0, 50)
+
+    assert result.converged
+    assert_allclose(result.point, [0.3], atol=POINT_TOLERANCE)
+
+
+@pytest.mark.parametrize("distance", [0.0, 1.0e-6, 1.0e-5, 1.0e-4, 3.0e-4, -1.0e-5])
+def test_two_inequalities_that_only_touch_do_not_hold_the_point(distance: float) -> None:
+    # With x = 2 u0 - 1 and y = 3 u1 - 1, minimize x - y subject to y <= x**2 and
+    # y >= 0. On y = x**2 the cost x - x**2 falls with x all the way to the lower
+    # limit x = -1, where y = 1 and the cost is -2: that is u = (0, 2/3). There x is
+    # held by its limit, and for y the gradient of the cost, -1, is balanced by that
+    # of the margin x**2 - y, also -1: the multiplier of the first constraint is 1,
+    # and the second, far from its bound, has none. At x = 0 the two constraints
+    # touch. Just beside it both are within tolerance of holding with equality, but
+    # at no point near the start do they both: it is no corner of the feasible set.
+    problem = scaled_problem(
+        2,
+        lambda point: (2.0 * point[0] - 1.0) - (3.0 * point[1] - 1.0),
+        [
+            lambda point: (2.0 * point[0] - 1.0) ** 2 - (3.0 * point[1] - 1.0),
+            lambda point: 3.0 * point[1] - 1.0,
+        ],
+        [False, False],
+    )
+    start = np.array([0.5 + distance / 2.0, (1.0 + distance**2) / 3.0])
+
+    result = refine(problem, start, 1.0, 100)
+
+    assert result.converged
+    assert_allclose(result.point, [0.0, 2.0 / 3.0], atol=1e-9)
+    assert_allclose(result.multipliers, [1.0, 0.0], atol=1e-9)
+
+
+@pytest.mark.parametrize("distance", [1.0e-6, 1.0e-5, 1.0e-3, 1.0e-2])
+def test_an_equality_that_only_touches_a_limit_does_not_hold_the_point(distance: float) -> None:
+    # With x = 2 u0 - 1 and y = 2 u1, minimize x subject to y = x**2, where y cannot
+    # be negative because of its lower limit. On the parabola x falls to its lower
+    # limit -1, where y = 1: that is u = (0, 1/2), and the multiplier of the equality
+    # is zero because the cost does not depend on y. The parabola touches the limit
+    # of y at x = 0: a start beside it, on the limit or within rounding of it, is not
+    # held there, although the limit and the equality leave it no way to first order.
+    problem = scaled_problem(
+        2,
+        lambda point: 2.0 * point[0] - 1.0,
+        [lambda point: 2.0 * point[1] - (2.0 * point[0] - 1.0) ** 2],
+        [True],
+    )
+    start = np.array([0.5 + distance / 2.0, distance**2 / 2.0])
+
+    result = refine(problem, start, 1.0, 100)
+
+    assert result.converged
+    assert_allclose(result.point, [0.0, 0.5], atol=1e-9)
+    assert_allclose(result.multipliers, [0.0], atol=1e-9)
+
+
+def test_an_equality_met_within_tolerance_beside_an_inequality_it_touches() -> None:
+    # With x = 3 u0 - 3/2 and y = 3 u1 - 3/2, minimize y on the circle
+    # x**2 + y**2 = b, with b = 1, subject to x <= 1. The lowest point of the circle
+    # is (0, -1), which is u = (1/2, 1/6). The cost there is -sqrt(b), whose
+    # derivative with respect to b is -1 / (2 sqrt(b)) = -1/2. The line x = 1 touches
+    # the circle at (1, 0): on the way down from above it, the point (1, y) violates
+    # the equality by y**2, within tolerance for a small y, yet is no corner to stop at.
+    problem = scaled_problem(
+        2,
+        lambda point: 3.0 * point[1] - 1.5,
+        [
+            lambda point: (3.0 * point[0] - 1.5) ** 2 + (3.0 * point[1] - 1.5) ** 2 - 1.0,
+            lambda point: 1.0 - (3.0 * point[0] - 1.5),
+        ],
+        [True, False],
+    )
+    start = np.array([(np.cos(0.01) + 1.5) / 3.0, (np.sin(0.01) + 1.5) / 3.0])
+
+    result = refine(problem, start, 1.0, 100)
+
+    assert result.converged
+    assert_allclose(result.point, [0.5, 1.0 / 6.0], atol=1e-9)
+    assert_allclose(result.multipliers, [-0.5, 0.0], atol=1e-9)
+
+
+def test_a_saddle_beside_a_limit_that_a_variable_has_all_but_reached() -> None:
+    # Minimize u H u / 2 + g u subject to 2 u0 - u1 + u2 = 2, with the H and g below.
+    # At s = (1, 1/4, 1/4, 0) the gradient H s + g vanishes and the equality holds:
+    # the point is stationary with every multiplier zero. But along (-1, -1, 1, 0),
+    # which keeps the equality and takes u0 inside its limit, the cost changes by
+    # -5 t**2 / 2: it is a saddle. The start is within 3e-8 of it, with u3 not quite
+    # on its lower limit, and the direction of negative curvature that the cost has
+    # there needs u3 to fall or u0 to rise: only with u3 on its limit, which costs
+    # 1e-17, does the way out show.
+    #
+    # At (1/2, 0, 1, 0) the gradient is (0, 7/4, -1/2, 5/2): u1 and u3 are held by
+    # their lower limits and u2 by its upper limit, and u0 is free with no slope, so
+    # the multiplier of the equality is zero. The equality and those three limits
+    # leave no direction to move in: it is a minimum, where u H u vanishes and the
+    # cost is g u = -1/2. The start violates the equality by 2e-8, within tolerance,
+    # and u0 ends as far from 1/2 as that allows.
+    curvature = jnp.array(
+        [
+            [0.0, 0.0, 0.0, -1.0],
+            [0.0, -1.0, 2.0, -2.0],
+            [0.0, 2.0, 0.0, 2.0],
+            [-1.0, -2.0, 2.0, 0.0],
+        ]
+    )
+    slope = jnp.array([0.0, -0.25, -0.5, 1.0])
+
+    def cost(point: jax.Array) -> jax.Array:
+        return 0.5 * point @ curvature @ point + slope @ point
+
+    problem = scaled_problem(
+        4, cost, [lambda point: 2.0 * point[0] - point[1] + point[2] - 2.0], [True]
+    )
+
+    result = refine(problem, np.array([1.0 - 4.0e-9, 0.25, 0.25 - 1.0e-8, 2.0e-8]), 1.0, 50)
+
+    assert result.converged
+    assert_allclose(result.point, [0.5, 0.0, 1.0, 0.0], atol=1e-7)
+    assert_allclose(float(cost(jnp.asarray(result.point))), -0.5, rtol=1e-12)
+    assert_allclose(result.multipliers, [0.0], atol=1e-9)
+
+
+@pytest.mark.parametrize("offset", [-1.0e-8, -1.0e-10, 1.0e-10])
+def test_a_valley_floor_along_a_curved_constraint_is_a_minimum(offset: float) -> None:
+    # Minimize (a - c - 1/4)**2 / 2 on the surface b = 1/4 + (a + 2 c - 1)**2 / 2. The
+    # cost is zero wherever a - c = 1/4: a whole curve of minima on the surface, along
+    # which the cost has no curvature. The start is on the surface, with
+    # a - c - 1/4 equal to the offset: it is a minimum to within that. The gradient
+    # of the cost there is the offset times (1, 0, -1), and the multiplier that best
+    # balances it against the gradient (-q, 1, -2 q) of the margin, with
+    # q = a + 2 c - 1 = 0.6, is q times the offset over 1 + 5 q**2. It is zero to
+    # within tolerance, but gives the Lagrangian a curvature of nine times itself
+    # along the valley, which is negative on one side of the floor.
+    def cost(point: jax.Array) -> jax.Array:
+        return 0.5 * (point[0] - point[2] - 0.25) ** 2
+
+    problem = scaled_problem(
+        3,
+        cost,
+        [lambda point: point[1] - 0.25 - 0.5 * (point[0] + 2.0 * point[2] - 1.0) ** 2],
+        [True],
+    )
+    start = np.array([0.7, 0.25 + 0.5 * (0.6 - 2.0 * offset) ** 2, 0.45 - offset])
+
+    result = refine(problem, start, 1.0, 50)
+
+    assert result.converged
+    assert_allclose(result.point, start, atol=POINT_TOLERANCE)
+    assert_allclose(float(cost(jnp.asarray(result.point))), 0.0, atol=1e-15)
+    assert_allclose(result.multipliers, [0.0], atol=1e-8)
+
+
+def test_an_equality_that_a_limit_keeps_from_being_met_exactly() -> None:
+    # Minimize -u subject to u = 1 + 2e-8, with u between 0 and 1. The equality
+    # cannot be met within the limits, but is within the tolerance on a constraint
+    # at u = 1, which is the largest u and so the minimum. There the limit holds the
+    # point and the equality does not: its multiplier is zero. The start is on the
+    # way: closing the equality lowers the cost, and the limit stops the step.
+    problem = scaled_problem(
+        1, lambda point: -point[0], [lambda point: point[0] - 1.0 - 2.0e-8], [True]
+    )
+
+    result = refine(problem, np.array([1.0 - 3.0e-8]), 1.0, 20)
+
+    assert FEASIBILITY_TOLERANCE > 2.0e-8
+    assert result.converged
+    assert_allclose(result.point, [1.0], rtol=1e-15)
+    assert_allclose(result.multipliers, [0.0], atol=1e-12)
+
+
+def test_equalities_that_touch_at_the_only_point_that_meets_both_are_not_left() -> None:
+    # With x = 2 u0 - 1 and y = 2 u1 - 1, the equalities x = y**2 and
+    # x = y**2 - y**3 are both met only where y**3 = 0: at the origin, u = (1/2, 1/2),
+    # which is therefore the minimum of any cost. Their gradients are the same there,
+    # so the second-order conditions cannot be verified and the point is reported as
+    # not converged. The cost -y falls along either curve, but following one leaves
+    # the other: the point may only go as far as the rounding error of the margins
+    # hides the difference, y**3, which is no further than 1e-4 for an error of 1e-12.
+    problem = scaled_problem(
+        2,
+        lambda point: -(2.0 * point[1] - 1.0),
+        [
+            lambda point: (2.0 * point[0] - 1.0) - (2.0 * point[1] - 1.0) ** 2,
+            lambda point: (
+                (2.0 * point[0] - 1.0) - (2.0 * point[1] - 1.0) ** 2 + (2.0 * point[1] - 1.0) ** 3
+            ),
+        ],
+        [True, True],
+    )
+
+    result = refine(problem, np.array([0.5, 0.5]), 1.0, 200)
+
+    assert not result.converged
+    assert result.message == MESSAGE_NO_DECREASE
+    assert_allclose(result.point, [0.5, 0.5], atol=1e-4)
+    assert_allclose(np.asarray(problem.margins(jnp.asarray(result.point))), [0.0, 0.0], atol=1e-12)

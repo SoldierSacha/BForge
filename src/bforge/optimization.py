@@ -225,23 +225,35 @@ def optimize(
     are not clearly positive are then released, in every combination, to see whether
     the model falls on their feasible side. A move is taken only as far as the
     minimized quantity itself is lower once the constraints are restored, so that
-    the point stays feasible and the quantity does not rise. A point that violates a
-    constraint is first brought back to the constraints, by the trust-region
-    reflective method for bounded least squares [4]_ and then by Newton steps. The
-    result is ``converged`` only if no move is left and every constraint holds,
-    whatever SLSQP itself reports.
+    the point stays feasible and the quantity does not rise, each to within its
+    rounding error. A point that violates a constraint is first brought back to the
+    constraints, by the trust-region reflective method for bounded least squares
+    [4]_ and then by Newton steps. The result is ``converged`` only if no move is
+    left and every constraint holds, whatever SLSQP itself reports.
 
     The test relies on second derivatives, on tolerances and on double precision, so
     that:
 
     - along a direction with neither slope nor curvature the minimized quantity is
       level to second order, and the point passes although it may be a point of
-      inflection, such as the origin for ``x**3``. A level stretch is followed only to
-      the nearest point where a limit or an inequality stops holding the point;
+      inflection or a maximum of higher order, such as the origin for ``x**3`` or for
+      ``-x**4``. A level stretch is followed only to the nearest point where a limit
+      or an inequality stops holding the point. Along a curved constraint, a
+      negative curvature counts as none if moving the point by 1e-7 of the distance
+      between the limits would cancel it by changing the multipliers;
     - a minimum is kept however small the region around it in which nothing is
-      lower, down to 1e-7 of the distance between the limits of a variable;
-    - a point may violate a constraint by up to 1e-7 of its scale, but no move adds
-      to a violation: that tolerance is not spent to lower the minimized quantity;
+      lower, down to 1e-7 of the distance between the limits of a variable. A
+      variable closer to a limit than 1e-9 of that distance is put on the limit,
+      which changes the minimized quantity and the constraints by up to 1e-9 of
+      what they change across the limits;
+    - a limit or a constraint counts as holding the point from within that 1e-7,
+      but several of them only if they are all met within it of the point: beside
+      the place where two constraints touch, the point is not taken for a corner of
+      the feasible set;
+    - a point may violate a constraint by up to 1e-7 of its scale. Apart from
+      putting such a variable on its limit, the refinement does not add to a
+      violation, beyond the rounding error of the constraint, to lower the minimized
+      quantity, but the point SLSQP hands it may already do so;
     - a slope or a curvature smaller than the rounding error of the terms it is
       computed from counts as zero. Where a direction is coupled, through a cross
       derivative or a constraint, to one that is much steeper, the position along it
@@ -256,9 +268,9 @@ def optimize(
     - with more than ten limits and inequalities that may be released, only each of
       them alone and all of them together are released, and the result is not
       converged unless that is conclusive;
-    - where curved constraints that hold with equality have gradients that depend
-      on one another or on the limits, the test may be inconclusive, and the result
-      is then not converged;
+    - where curved constraints that hold with equality have gradients that vanish,
+      or that depend on one another or on the limits, at the point or within 1e-7 of
+      it, the test may be inconclusive, and the result is then not converged;
     - a point where a quantity or one of its derivatives is not finite is never
       converged.
 

@@ -1614,6 +1614,69 @@ def test_a_level_stretch_is_followed_to_where_a_limit_lets_go() -> None:
     assert_allclose(result.values["cost"], -0.25, rtol=1e-12)
 
 
+@pytest.mark.parametrize(
+    "start", [{"x": 0.8, "y": 0.64, "z": 0.5}, {"x": 0.5, "y": 0.25, "z": 0.9}, None]
+)
+def test_an_inequality_that_an_equality_only_lets_touch(start: dict[str, float] | None) -> None:
+    # Minimize x + (z - 0.3)**2 subject to y = x**2 and y >= 0, with x between -1 and
+    # 1. On the parabola y is never negative, so the inequality restricts nothing: x
+    # falls to its lower limit -1, where y = 1, and z = 0.3, for a cost of -1. Moving
+    # either bound changes y alone, which the cost does not depend on: both
+    # multipliers are zero. From x > 0 the way there passes x = 0, where the parabola
+    # touches y = 0 and the two constraints have the same gradient.
+    assembly = assemble(
+        {
+            "cost": lambda x, z: x + (z - 0.3) ** 2,
+            "curve": lambda x, y: y - x**2,
+            "height": lambda y: y,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"x": (-1.0, 1.0), "y": (-1.0, 2.0), "z": (0.0, 1.0)},
+        constraints=[equal_to("curve", 0.0), at_least("height", 0.0)],
+        start=start,
+    )
+
+    assert result.converged
+    assert_allclose(result.values["x"], -1.0, rtol=1e-12)
+    assert_allclose(result.values["y"], 1.0, rtol=1e-9)
+    assert_allclose(result.values["z"], 0.3, rtol=1e-6)
+    assert_allclose(result.values["cost"], -1.0, rtol=1e-12)
+    assert_allclose(result.multipliers, [0.0, 0.0], atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    "start", [None, {"first": 0.9, "second": 300.0}, {"first": 0.2, "second": -1500.0}]
+)
+def test_a_curved_constraint_over_limits_far_wider_than_its_bound(
+    start: dict[str, float] | None,
+) -> None:
+    # Minimize x subject to x - y**2 >= b with b = 1/2 and y between -2000 and 2000.
+    # Then x >= b + y**2 >= b, with equality at y = 0: the optimum is (b, 0), where
+    # the cost is b, so its derivative with respect to the bound is 1. Over limits
+    # this wide the second derivative of the constraint, in the variables scaled to
+    # their limits, is millions of times its gradient.
+    assembly = assemble(
+        {"cost": lambda first: first, "gap": lambda first, second: first - second**2}
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (0.0, 1.0), "second": (-2000.0, 2000.0)},
+        constraints=[at_least("gap", 0.5)],
+        start=start,
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.5, rtol=1e-9)
+    assert_allclose(result.values["second"], 0.0, atol=1e-3)
+    assert_allclose(result.multipliers, [1.0], rtol=1e-9)
+
+
 @pytest.mark.parametrize("start", [None, {"x": 0.1, "y": 0.1}, {"x": -2.0, "y": -2.0 + 1.0e-12}])
 def test_a_start_that_almost_meets_an_equality_with_a_bound_of_zero(
     start: dict[str, float] | None,
@@ -1640,3 +1703,98 @@ def test_a_start_that_almost_meets_an_equality_with_a_bound_of_zero(
     assert_allclose(result.values["y"], 1.5, rtol=1e-7)
     assert_allclose(result.values["cost"], 0.5, rtol=1e-9)
     assert_allclose(result.multipliers, [-1.0], rtol=1e-6)
+
+
+def test_the_same_curved_equality_given_twice() -> None:
+    # Minimize x + y subject to x**2 + y**2 = b, given twice, with b = 2. On that
+    # circle x + y is smallest where x = y = -sqrt(b / 2) = -1, and is -sqrt(2 b)
+    # there. Its derivative when both bounds move together is -1 / sqrt(2 b) = -1/2,
+    # which the two multipliers share.
+    assembly = assemble({"cost": lambda x, y: x + y, "radius_squared": lambda x, y: x**2 + y**2})
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"x": (-5.0, 5.0), "y": (-5.0, 5.0)},
+        constraints=[equal_to("radius_squared", 2.0), equal_to("radius_squared", 2.0)],
+        start={"x": 1.0, "y": 0.5},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["x"], -1.0, rtol=1e-7)
+    assert_allclose(result.values["y"], -1.0, rtol=1e-7)
+    assert_allclose(sum(result.multipliers), -0.5, rtol=1e-7)
+
+
+def test_a_stretch_that_is_level_only_to_second_order_is_not_followed() -> None:
+    # y (3/4 - x) + (x - 0.7)**4 with both variables between 0 and 1, from (0.7, 0).
+    # Neither term can be negative near the start, where both vanish: it is a
+    # minimum, with a cost of zero. Along x the cost has neither slope nor curvature
+    # there, and the limit of y would stop holding the point at x = 3/4, as for the
+    # level stretch above. But the cost at (3/4, 0) is 0.05**4, not zero: the stretch
+    # is level to second order only, and the move along it is not taken.
+    assembly = assemble(
+        {"cost": lambda first, second: second * (0.75 - first) + (first - 0.7) ** 4}
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (0.0, 1.0), "second": (0.0, 1.0)},
+        start={"first": 0.7, "second": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.7, rtol=1e-12)
+    assert_allclose(result.values["second"], 0.0, atol=1e-15)
+    assert_allclose(result.values["cost"], 0.0, atol=1e-15)
+
+
+def test_a_constraint_that_only_a_variable_held_at_its_limit_can_change() -> None:
+    # With u = (x - 100) / 0.01 and v = (y - 2) / 0.01, both between 0 and 1, minimize
+    # 2 u**2 - v**2 - u - 2 v subject to (u - 1) (v + 1.75) >= 0 and, with
+    # w = v - 0.75, to -2 u**2 - 3 u w - w**2 - 2 w = b, where b = -1/4. The first
+    # constraint asks for u >= 1, so u is at its upper limit, and the second is then
+    # w**2 + 5 w + 2 + b = 0, whose root within the limits is w = (-5 + sqrt(18)) / 2
+    # for b = -1/4. With u = 1 the cost changes with v at the rate -2 v - 2 and w
+    # with b at the rate -1 / (2 w + 5), so the derivative of the optimal cost with
+    # respect to b is (2 v + 2) / (2 w + 5) = 1 - 1 / (2 sqrt(2)). At the optimum the
+    # first constraint does not change with v at all, and the offset of x leaves its
+    # computed derivative a rounding error instead of zero.
+    def from_lower(first: jax.Array) -> jax.Array:
+        return (first - 100.0) / 0.01
+
+    def above_centre(second: jax.Array) -> jax.Array:
+        return (second - 2.0) / 0.01 - 0.75
+
+    assembly = assemble(
+        {
+            "cost": lambda first, second: (
+                2.0 * from_lower(first) ** 2
+                - (above_centre(second) + 0.75) ** 2
+                - from_lower(first)
+                - 2.0 * (above_centre(second) + 0.75)
+            ),
+            "gate": lambda first, second: (from_lower(first) - 1.0) * (above_centre(second) + 2.5),
+            "curve": lambda first, second: (
+                -2.0 * from_lower(first) ** 2
+                - 3.0 * from_lower(first) * above_centre(second)
+                - above_centre(second) ** 2
+                - 2.0 * above_centre(second)
+            ),
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (100.0, 100.01), "second": (2.0, 2.01)},
+        constraints=[at_least("gate", 0.0), equal_to("curve", -0.25)],
+    )
+
+    root = (-5.0 + np.sqrt(18.0)) / 2.0
+    assert result.converged
+    assert_allclose(result.values["first"], 100.01, rtol=1e-14)
+    assert_allclose(result.values["second"], 2.0 + 0.01 * (0.75 + root), rtol=1e-12)
+    assert result.multipliers[0] >= 0.0
+    assert_allclose(result.multipliers[1], 1.0 - 1.0 / (2.0 * np.sqrt(2.0)), rtol=1e-9)
