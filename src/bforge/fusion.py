@@ -101,7 +101,8 @@ def deuterium_tritium_reactivity(ion_temperature: ArrayLike) -> Array:
         * jnp.sqrt(xi / (_REDUCED_MASS_ENERGY * safe_temperature**3))
         * jnp.exp(-3.0 * xi)
     )
-    return jnp.where(is_positive, reactivity, jnp.where(temperature == 0.0, 0.0, jnp.nan))
+    cold_or_unphysical_reactivity = jnp.where(temperature == 0.0, 0.0, jnp.nan)
+    return jnp.where(is_positive, reactivity, cold_or_unphysical_reactivity)
 
 
 def fusion_power(
