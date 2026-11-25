@@ -35,6 +35,7 @@ def test_public_names_are_exported() -> None:
         "poincare_section",
         "sudo_density_limit",
         "thermal_energy",
+        "torus_volume",
         "trace_field_line",
     ]
     assert all(hasattr(bforge, name) for name in bforge.__all__)
