@@ -197,6 +197,29 @@ def test_section_of_a_helical_line_matches_closed_form(coil_current: float) -> N
     assert_allclose(section, expected, rtol=1e-12)
 
 
+def test_section_of_a_helix_about_an_off_axis_wire_matches_closed_form() -> None:
+    # A field that is not symmetric about the z axis, so that the result depends on the
+    # toroidal angle at every stage of every step. The wire is parallel to z through
+    # (0.2, -0.1). The line is a helix about the wire at its starting distance r_0 from
+    # it, and it encloses the z axis, so one turn about the z axis is one turn about the
+    # wire: the line returns to the same (x, y), higher by 4 pi**2 r_0**2 B_z / (MU_0 I),
+    # the rise derived in `helix_rise_per_turn` with the wire as the axis.
+    wire_offset = np.array([0.2, -0.1, 0.0])
+    coil_current, vertical_field, turn_count = 2.0e3, 1.0e-4, 3
+    start_position = np.array([[0.9 * np.cos(0.4), 0.9 * np.sin(0.4), 0.2]])
+    distance_from_wire = float(np.linalg.norm((start_position[0] - wire_offset)[:2]))
+
+    def field_function(position: jax.Array) -> jax.Array:
+        return wire_and_vertical_field(position - wire_offset, coil_current, vertical_field)
+
+    section = poincare_section(field_function, start_position, turn_count, 256)
+
+    rise = helix_rise_per_turn(distance_from_wire, coil_current, vertical_field)
+    expected = np.repeat(start_position[None, :, :], turn_count + 1, axis=0)
+    expected[:, 0, 2] += rise * np.arange(turn_count + 1)
+    assert_allclose(section, expected, rtol=1e-8)
+
+
 def test_section_points_of_an_axisymmetric_field_share_one_flux_surface() -> None:
     # A wire along the axis adds a toroidal field to the poloidal field of a loop. The
     # toroidal field does not change psi = rho A_phi of the loop, so every return of a

@@ -313,6 +313,29 @@ def test_point_on_the_loop_is_nan_for_that_point_only(loop_function: LoopFunctio
     assert np.all(np.isfinite(result[1]))
 
 
+@pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])
+@pytest.mark.parametrize("coil_radius", [1.0e-30, 0.8, 3.0, 1.0e30])
+def test_point_computed_on_the_loop_is_nan(loop_function: LoopFunction, coil_radius: float) -> None:
+    # Points (R cos t, R sin t, 0) are on the loop only to rounding: their computed
+    # radius differs from R by up to a few machine epsilons, which the allowance covers.
+    angles = np.linspace(0.1, 6.2, 41)
+    position = np.column_stack(
+        [coil_radius * np.cos(angles), coil_radius * np.sin(angles), np.zeros_like(angles)]
+    )
+
+    assert np.all(np.isnan(loop_function(position, coil_radius, 40.0)))
+
+
+@pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])
+def test_zero_radius_or_a_nan_position_gives_nan_in_every_component(
+    loop_function: LoopFunction,
+) -> None:
+    assert np.all(np.isnan(loop_function(OFF_CONDUCTOR_POINTS, 0.0, 40.0)))
+    with_nan = np.asarray(loop_function([[np.nan, 0.2, 0.1], [0.3, 0.9, 0.2]], 0.8, 40.0))
+    assert np.all(np.isnan(with_nan[0]))
+    assert np.all(np.isfinite(with_nan[1]))
+
+
 def test_point_a_few_hundred_rounding_errors_from_the_loop_is_finite() -> None:
     # The allowance for rounding must not swallow points that are off the conductor:
     # 1e-13 of the radius is about 450 machine epsilons.

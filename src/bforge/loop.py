@@ -69,10 +69,16 @@ def loop_magnetic_field(
 
     where :math:`\mathrm{cel}` is Bulirsch's complete elliptic integral. These are
     the usual expressions in the complete elliptic integrals :math:`K` and
-    :math:`E`, rearranged so that no step subtracts nearly equal numbers; they keep
-    full precision on the axis, far from the loop and close to it. The factors of
+    :math:`E`, rearranged so that they keep full precision on the axis and far from
+    the loop, where the usual form subtracts nearly equal numbers. Close to the
+    conductor, at a distance :math:`d` from it, the relative error grows as
+    :math:`\epsilon a / d`, with :math:`\epsilon` the machine epsilon. The factors of
     :math:`\bar\rho` that vanish on the axis are cancelled analytically here, so the
     axis needs no special case.
+
+    The minus sign of :math:`B_z` is absent from Eq. (17b) of [1]_ as printed. It
+    follows from Eqs. (5b) and (14) of the same paper, and it is the sign that gives
+    :math:`B_z = +\mu_0 I / (2a)` at the centre of a counter-clockwise loop.
 
     References
     ----------
@@ -242,7 +248,11 @@ class _LoopGeometry(NamedTuple):
     complementary_modulus: Array
     """The complementary modulus ``q``, of shape ``(N,)``."""
     on_conductor: Array
-    """Whether each field point lies on the loop, to rounding, of shape ``(N,)``."""
+    """Whether each field point lies on the loop, to rounding, of shape ``(N,)``.
+
+    Also true where the geometry is not finite, so that a zero radius or a ``nan``
+    position gives ``nan`` in every component.
+    """
 
 
 def _loop_geometry(position: ArrayLike, coil_radius: ArrayLike) -> _LoopGeometry:
@@ -290,5 +300,8 @@ def _loop_geometry(position: ArrayLike, coil_radius: ArrayLike) -> _LoopGeometry
         modulus_ratio=modulus_ratio,
         complementary_modulus_squared=complementary_modulus_squared,
         complementary_modulus=jnp.sqrt(complementary_modulus_squared),
-        on_conductor=near_distance_squared <= _ON_CONDUCTOR_TOLERANCE**2,
+        on_conductor=~(
+            jnp.isfinite(near_distance_squared)
+            & (near_distance_squared > _ON_CONDUCTOR_TOLERANCE**2)
+        ),
     )
