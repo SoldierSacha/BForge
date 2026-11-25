@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "BForge"
-abstract: "Magnetic field tools for fusion devices."
+abstract: "Fusion reactor design and optimization, starting with stellarators."
 authors:
   - family-names: "Baniassad"
     given-names: "Sacha"

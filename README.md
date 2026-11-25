@@ -1,14 +1,20 @@
 # BForge
 
-Magnetic field tools for fusion devices.
+An open-source platform for designing and optimizing fusion reactors, starting with
+stellarators.
 
-BForge is in early development: the public API is not yet stable.
+BForge is in early development: the public API is not yet stable, and most of the
+platform does not exist yet. The first releases cover magnetic field calculations.
+[`docs/proposal.md`](docs/proposal.md) describes the vision and
+[`docs/investigation.md`](docs/investigation.md) the roadmap.
 
 ## Conventions
 
 - SI units everywhere: positions in m, currents in A, magnetic fields in T.
-- Points and vectors are NumPy arrays of shape `(N, 3)` in Cartesian `(x, y, z)`
+- Points and vectors are arrays of shape `(N, 3)` in Cartesian `(x, y, z)`
   coordinates. A single point has shape `(1, 3)`.
+- BForge is built on [JAX](https://docs.jax.dev/), so its functions can be
+  differentiated. They accept NumPy or JAX arrays and return JAX arrays.
 
 ## Installation
 
