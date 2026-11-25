@@ -9,7 +9,7 @@ authors:
     affiliation: "University of Pennsylvania"
     orcid: "https://orcid.org/0009-0004-0531-3863"
 version: "0.1.0"
-license: "MIT"
+license: "Apache-2.0"
 repository-code: "https://github.com/SoldierSacha/BForge"
 keywords:
   - fusion
