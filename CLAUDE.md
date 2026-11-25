@@ -75,6 +75,7 @@ opens or updates the PR with its report as the description.
 | Coil current          | `coil_current`     | A     |
 | Position vector       | `position`         | m     |
 | Coil radius           | `coil_radius`      | m     |
+| Vertices of a filamentary coil | `filament_vertices` | m |
 | Vacuum permeability   | `MU_0`             | H/m   |
 
 - `MU_0` is the CODATA 2022 value, 1.25663706127e-6 H/m
