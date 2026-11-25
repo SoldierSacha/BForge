@@ -1,5 +1,19 @@
 from importlib.resources import files
 
+import jax.numpy as jnp
+
+import bforge
+
 
 def test_package_ships_py_typed_marker() -> None:
     assert files("bforge").joinpath("py.typed").is_file()
+
+
+def test_importing_bforge_enables_64_bit_jax() -> None:
+    # JAX computes in float32 unless 64-bit mode is on.
+    assert jnp.asarray(1.0).dtype == jnp.float64
+
+
+def test_public_names_are_exported() -> None:
+    assert bforge.__all__ == ["MU_0", "filament_magnetic_field"]
+    assert all(hasattr(bforge, name) for name in bforge.__all__)
