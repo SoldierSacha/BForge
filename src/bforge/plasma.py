@@ -381,11 +381,11 @@ def thermal_energy(
     """
     density_exponent = jnp.asarray(density_peaking, dtype=jnp.float64)
     temperature_exponent = jnp.asarray(temperature_peaking, dtype=jnp.float64)
-    core_pressure = jnp.asarray(core_electron_density, dtype=jnp.float64) * jnp.asarray(
-        core_electron_temperature, dtype=jnp.float64
-    ) + jnp.asarray(core_ion_density, dtype=jnp.float64) * jnp.asarray(
-        core_ion_temperature, dtype=jnp.float64
-    )
+    electron_density = jnp.asarray(core_electron_density, dtype=jnp.float64)
+    ion_density = jnp.asarray(core_ion_density, dtype=jnp.float64)
+    electron_temperature = jnp.asarray(core_electron_temperature, dtype=jnp.float64)
+    ion_temperature = jnp.asarray(core_ion_temperature, dtype=jnp.float64)
+    core_pressure = electron_density * electron_temperature + ion_density * ion_temperature
     energy = (
         1.5
         * core_pressure
