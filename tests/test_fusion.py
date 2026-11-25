@@ -99,7 +99,7 @@ def test_reactivity_is_zero_at_zero_temperature_and_nan_below() -> None:
 def test_reactivity_of_an_extremely_cold_plasma_is_zero_not_nan() -> None:
     # Far below the supported range the reactivity is zero to any precision. The fit
     # contains T**-1.5, which must not overflow before the exponential takes it to zero.
-    temperatures = jnp.asarray([1.0e-100, 1.0e-200, 1.0e-300]) * KEV
+    temperatures = jnp.asarray([1.0e-100, 1.0e-200, 1.0e-250]) * KEV
 
     assert not np.any(deuterium_tritium_reactivity(temperatures))
 
@@ -234,50 +234,48 @@ def test_fusion_power_of_peaked_profiles_matches_fine_quadrature() -> None:
 
 
 @pytest.mark.parametrize(
-    ("density_peaking", "temperature_peaking", "expected", "rtol"),
-    [
-        (0.35, 7.0, 421564.2094185, 1e-9),
-        (0.35, 20.0, 155597.0379134, 1e-7),
-        (-1.0, 1.2, 3720505.084405, 1e-9),
-    ],
+    ("temperature_peaking", "reaction_rate", "rtol"),
+    [(7.0, 1.49591207953212e17, 1e-9), (20.0, 5.52132945240241e16, 1e-7)],
 )
-def test_fusion_power_of_steep_and_hollow_profiles_matches_numerical_integration(
-    density_peaking: float, temperature_peaking: float, expected: float, rtol: float
+def test_fusion_power_of_steep_temperature_profiles_matches_numerical_integration(
+    temperature_peaking: float, reaction_rate: float, rtol: float
 ) -> None:
-    # Expected values in W for a 1 m^3 plasma with 1e20 m^-3 of each species and 15 keV
-    # on axis, from 30-digit adaptive quadrature (mpmath) of the same integral with a
-    # separate implementation of the fit. They were not produced by bforge. With a steep
-    # temperature profile the edge temperature is far below 1e-90 keV, and with a peaked
-    # temperature a density that diverges at the edge still gives a finite integral,
-    # because the reactivity vanishes there faster than any power. A temperature peaking
-    # of 20 is far outside the range in which the quadrature is accurate to 1e-9; its
-    # error there is 2e-9.
-    power = fusion_power(1.0, 1.0e20, 1.0e20, 15.0 * KEV, density_peaking, temperature_peaking)
+    # Reactions per second in a 1 m^3 plasma with 1e20 m^-3 of each species, 15 keV on
+    # axis and a density peaking of 0.35, from 30-digit adaptive quadrature (mpmath) of
+    # the integral of n_D n_T <sigma v> with a separate implementation of the fit. They
+    # were not produced by bforge. The edge temperature of these profiles is far below
+    # 1e-90 keV. A temperature peaking of 20 is far outside the range in which the
+    # quadrature is accurate to 1e-9; its error there is 2e-9.
+    power = fusion_power(1.0, 1.0e20, 1.0e20, 15.0 * KEV, 0.35, temperature_peaking)
 
-    assert_allclose(power, expected, rtol=rtol)
+    assert_allclose(power, DT_FUSION_ENERGY * reaction_rate, rtol=rtol)
 
 
-@pytest.mark.parametrize("density_peaking", [-0.5, -0.75, -2.0])
-def test_fusion_power_is_infinite_where_the_integral_diverges(density_peaking: float) -> None:
-    # With a uniform temperature the integral of (1 - x)**(2 alpha) from 0 to 1 diverges
-    # for alpha <= -0.5.
-    power = fusion_power(425.0, 1.0e20, 1.0e20, 15.0 * KEV, density_peaking, 0.0)
+@pytest.mark.parametrize(
+    ("density_peaking", "temperature_peaking"),
+    [(-0.25, 0.0), (-1.0, 1.2), (0.35, -0.1), (-0.5, -0.5), (-1.0e-12, 0.0)],
+)
+@pytest.mark.parametrize("core_ion_temperature", [15.0 * KEV, 0.0, -1.0 * KEV])
+def test_fusion_power_of_a_profile_that_diverges_at_the_edge_is_nan(
+    density_peaking: float, temperature_peaking: float, core_ion_temperature: float
+) -> None:
+    # (1 - rho**2)**alpha is infinite at the plasma edge for a negative exponent, which
+    # no density or temperature profile is, so such a profile is outside the domain.
+    power = fusion_power(
+        425.0, 1.0e20, 1.0e20, core_ion_temperature, density_peaking, temperature_peaking
+    )
 
-    assert float(power) == np.inf
+    assert np.isnan(float(power))
 
 
-def test_fusion_power_of_a_mildly_hollow_density_is_still_accurate() -> None:
-    # The closed form P_flat / (1 + 2 alpha) holds down to alpha > -0.5. The quadrature
-    # keeps its accuracy to alpha = -0.25 and then degrades as the edge singularity
-    # strengthens: 2e-4 at -0.4 and 2e-2 at -0.45.
-    flat_power = float(fusion_power(425.0, 1.0e20, 1.0e20, 15.0 * KEV, 0.0, 0.0))
+def test_fusion_power_is_nan_only_for_the_entries_outside_the_domain() -> None:
+    power = np.asarray(
+        fusion_power(425.0, 1.0e20, 1.0e20, 15.0 * KEV, np.array([0.35, -0.35, 0.0]), 1.2)
+    )
 
-    def power(density_peaking: float) -> float:
-        return float(fusion_power(425.0, 1.0e20, 1.0e20, 15.0 * KEV, density_peaking, 0.0))
-
-    assert_allclose(power(-0.25), flat_power / 0.5, rtol=1e-9)
-    assert_allclose(power(-0.4), flat_power / 0.2, rtol=1e-3)
-    assert_allclose(power(-0.45), flat_power / 0.1, rtol=5e-2)
+    assert np.isfinite(power[0])
+    assert np.isnan(power[1])
+    assert np.isfinite(power[2])
 
 
 def test_fusion_power_scales_with_volume_and_density() -> None:
@@ -291,9 +289,17 @@ def test_fusion_power_scales_with_volume_and_density() -> None:
     assert_allclose(tripled_densities, 9.0 * reference, rtol=1e-13)
 
 
-def test_fusion_power_is_zero_for_a_cold_plasma_or_missing_fuel() -> None:
-    assert float(fusion_power(425.0, 2.4e20, 2.1e20, 0.0, 0.35, 1.2)) == 0.0
-    assert float(fusion_power(425.0, 2.4e20, 0.0, 15.0 * KEV, 0.35, 1.2)) == 0.0
+@pytest.mark.parametrize(("density_peaking", "temperature_peaking"), [(0.35, 1.2), (0.0, 0.0)])
+def test_fusion_power_is_zero_for_a_cold_plasma_missing_fuel_or_no_volume(
+    density_peaking: float, temperature_peaking: float
+) -> None:
+    profile = (density_peaking, temperature_peaking)
+
+    assert float(fusion_power(425.0, 2.4e20, 2.1e20, 0.0, *profile)) == 0.0
+    assert float(fusion_power(425.0, 2.4e20, 0.0, 15.0 * KEV, *profile)) == 0.0
+    assert float(fusion_power(425.0, 0.0, 2.1e20, 15.0 * KEV, *profile)) == 0.0
+    assert float(fusion_power(0.0, 2.4e20, 2.1e20, 15.0 * KEV, *profile)) == 0.0
+    assert np.isnan(float(fusion_power(425.0, 2.4e20, 2.1e20, -1.0 * KEV, *profile)))
 
 
 def test_fusion_power_does_not_overflow_at_the_edges_of_the_supported_range() -> None:

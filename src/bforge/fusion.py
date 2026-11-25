@@ -130,14 +130,12 @@ def fusion_power(
         gives zero power and a negative value gives ``nan``.
     density_peaking : ArrayLike
         Exponent :math:`\alpha_n` of the density profile, dimensionless. Zero is a flat
-        profile and a negative value a hollow one, whose density diverges at the edge.
-        With a flat temperature profile the integral then diverges for -0.5 and below,
-        and the result is ``inf``.
+        profile. A negative value describes a density that is infinite at the plasma
+        edge and gives ``nan``.
     temperature_peaking : ArrayLike
         Exponent :math:`\alpha_T` of the temperature profile, dimensionless. Zero is a
-        flat profile. A negative value makes the temperature diverge at the edge, far
-        outside the range of the reactivity fit: the result is then not meaningful, and
-        is ``nan`` below about -8.
+        flat profile. A negative value describes a temperature that is infinite at the
+        plasma edge and gives ``nan``.
 
     Returns
     -------
@@ -165,10 +163,9 @@ def fusion_power(
     with :math:`u = 1 - \rho^2`. The integral is evaluated with 64 Gauss-Legendre
     points after the substitution :math:`u = s^4`, which smooths the integrand at the
     plasma edge. For peaking exponents between 0 and 3 its relative error is below
-    1e-9. The fixed points do not adapt, so the error grows outside that range:
+    1e-9. The fixed points do not adapt, so the error grows for more strongly peaked
+    profiles:
 
-    - with a flat temperature and a hollow density, it is 2e-4 at
-      :math:`\alpha_n = -0.4` and 2e-2 at -0.45;
     - with a flat temperature and a density peaking of several hundred, the profile is
       narrower than the spacing of the points, and the error is about 1e-2 at 300;
     - with a temperature peaking of 20, it is 2e-9.
@@ -207,13 +204,14 @@ def fusion_power(
         * reactivity,
         axis=-1,
     )
-    # With a flat temperature the integrand is u**(2 alpha_n) times a constant, whose
-    # integral diverges at the edge for 2 alpha_n <= -1. The fixed points cannot see that.
-    diverges = (density_exponent <= -1.0) & (temperature_exponent == 0.0)
-    return (
+    power = (
         DT_FUSION_ENERGY
         * jnp.asarray(plasma_volume, dtype=jnp.float64)
         * jnp.asarray(core_deuterium_density, dtype=jnp.float64)
         * jnp.asarray(core_tritium_density, dtype=jnp.float64)
-        * jnp.where(diverges, jnp.inf, profile_integral)
+        * profile_integral
     )
+    # A negative exponent is a profile that is infinite at the plasma edge. The fixed
+    # points never reach the edge, so the sum above would be finite and meaningless.
+    is_physical_profile = (density_exponent >= 0.0) & (temperature_exponent >= 0.0)
+    return jnp.where(is_physical_profile, power, jnp.nan)
