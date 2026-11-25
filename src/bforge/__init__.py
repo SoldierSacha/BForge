@@ -18,6 +18,7 @@ from bforge.constants import (
 from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.fusion import deuterium_tritium_reactivity, fusion_power
+from bforge.geometry import torus_volume
 from bforge.loop import loop_magnetic_field, loop_vector_potential
 from bforge.plasma import (
     bremsstrahlung_power,
@@ -53,5 +54,6 @@ __all__ = [
     "poincare_section",
     "sudo_density_limit",
     "thermal_energy",
+    "torus_volume",
     "trace_field_line",
 ]
