@@ -19,6 +19,7 @@ from numpy.typing import NDArray
 from bforge import MU_0, filament_magnetic_field, filament_vector_potential
 
 FloatArray = NDArray[np.float64]
+FilamentFunction = Callable[[jax.Array, FloatArray, float], jax.Array]
 
 # A proper rotation: 0.7 rad about z, then 1.1 rad about x.
 ROTATION: FloatArray = np.array(
@@ -32,7 +33,6 @@ OPEN_POLYLINE: FloatArray = np.array(
 OFF_CONDUCTOR_POINTS: FloatArray = np.array(
     [[0.3, 0.9, 0.2], [2.0, -1.0, 0.5], [-1.2, 0.4, -0.8], [0.7, 0.7, 2.5]]
 )
-
 
 # Coordinates that are exact binary fractions, so that a point a binary fraction of the
 # way along a segment is on it exactly, with no rounding.
@@ -211,9 +211,6 @@ def test_far_field_is_a_magnetic_dipole() -> None:
     )
 
     assert_allclose(magnetic_field, expected, rtol=1e-5, atol=1e-5 * np.abs(expected).max())
-
-
-FilamentFunction = Callable[[jax.Array, FloatArray, float], jax.Array]
 
 
 def jacobian_at(
