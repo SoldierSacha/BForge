@@ -1,10 +1,13 @@
-"""Tests of the magnetic field of a filamentary coil made of straight segments.
+"""Tests of the field and vector potential of a filamentary coil of straight segments.
 
 Expected values come from Griffiths, Introduction to Electrodynamics, 4th edition, or
 from a derivation written out beside the test. Every invariant CLAUDE.md lists applies
-to this function and is tested here: zero divergence, linearity in ``coil_current``,
-symmetry and the far-field limit.
+to both functions and is tested here: zero divergence, linearity in ``coil_current``,
+symmetry and the far-field limit. The divergence of the vector potential is zero only
+for a closed coil, which is the case tested.
 """
+
+from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
@@ -13,7 +16,7 @@ import pytest
 from numpy.testing import assert_allclose
 from numpy.typing import NDArray
 
-from bforge import MU_0, filament_magnetic_field
+from bforge import MU_0, filament_magnetic_field, filament_vector_potential
 
 FloatArray = NDArray[np.float64]
 
@@ -210,19 +213,35 @@ def test_far_field_is_a_magnetic_dipole() -> None:
     assert_allclose(magnetic_field, expected, rtol=1e-5, atol=1e-5 * np.abs(expected).max())
 
 
-def field_jacobian(filament_vertices: FloatArray, point: FloatArray) -> FloatArray:
-    """Jacobian d B_i / d x_j at one point, by automatic differentiation."""
+FilamentFunction = Callable[[jax.Array, FloatArray, float], jax.Array]
 
-    def field_at(single_point: jax.Array) -> jax.Array:
-        return filament_magnetic_field(single_point[None, :], filament_vertices, 1.0e3)[0]
 
-    return np.asarray(jax.jacfwd(field_at)(jnp.asarray(point)))
+def jacobian_at(
+    filament_function: FilamentFunction, filament_vertices: FloatArray, point: FloatArray
+) -> FloatArray:
+    """Jacobian d F_i / d x_j of a filament function at one point, by automatic differentiation."""
+
+    def value_at(single_point: jax.Array) -> jax.Array:
+        return filament_function(single_point[None, :], filament_vertices, 1.0e3)[0]
+
+    return np.asarray(jax.jacfwd(value_at)(jnp.asarray(point)))
+
+
+def curl_from_jacobian(jacobian: FloatArray) -> FloatArray:
+    """Curl of a vector field from its Jacobian d F_i / d x_j."""
+    return np.array(
+        [
+            jacobian[2, 1] - jacobian[1, 2],
+            jacobian[0, 2] - jacobian[2, 0],
+            jacobian[1, 0] - jacobian[0, 1],
+        ]
+    )
 
 
 @pytest.mark.parametrize("point", OFF_CONDUCTOR_POINTS)
 def test_divergence_is_zero(point: FloatArray) -> None:
     # div B = 0 everywhere off the conductor, for an open polyline too.
-    jacobian = field_jacobian(OPEN_POLYLINE, point)
+    jacobian = jacobian_at(filament_magnetic_field, OPEN_POLYLINE, point)
 
     assert abs(np.trace(jacobian)) < 1e-12 * np.linalg.norm(jacobian)
 
@@ -232,7 +251,7 @@ def test_curl_is_zero_for_a_closed_coil(point: FloatArray) -> None:
     # Ampere's law: curl B = 0 where no current flows. This holds only for a closed
     # coil, because an open polyline does not carry a steady current.
     closed_coil = np.vstack([OPEN_POLYLINE, OPEN_POLYLINE[:1]])
-    jacobian = field_jacobian(closed_coil, point)
+    jacobian = jacobian_at(filament_magnetic_field, closed_coil, point)
 
     assert np.linalg.norm(jacobian - jacobian.T) < 1e-12 * np.linalg.norm(jacobian)
 
@@ -516,3 +535,266 @@ def test_wrong_shape_raises_value_error(
 ) -> None:
     with pytest.raises(ValueError, match=argument_name):
         filament_magnetic_field(position, filament_vertices, 1.0)
+
+
+def segment_potential(
+    distance_along: float, perpendicular_distance: float, length: float, coil_current: float
+) -> float:
+    """Vector potential of one straight segment, along the direction of its current.
+
+    Derived by direct integration of A = MU_0 I / (4 pi) * integral of dl / |r - r'|.
+    With u the distance of the field point along the segment from its start and s its
+    perpendicular distance from the line,
+
+        integral from 0 to L of dz / sqrt((u - z)**2 + s**2)
+            = asinh((L - u) / s) + asinh(u / s).
+    """
+    return float(
+        MU_0
+        * coil_current
+        / (4.0 * np.pi)
+        * (
+            np.arcsinh((length - distance_along) / perpendicular_distance)
+            + np.arcsinh(distance_along / perpendicular_distance)
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("distance_along", "perpendicular_distance"),
+    [(0.4, 0.7), (-0.9, 0.3), (2.6, 1.5), (0.7, 1.0e-6), (0.7, 5.0e3)],
+)
+def test_potential_of_a_segment_matches_closed_form(
+    distance_along: float, perpendicular_distance: float
+) -> None:
+    length, coil_current = 1.4, 250.0
+    axis = np.array([0.6, 0.48, 0.64])
+    normal = np.array([0.8, -0.36, -0.48])
+    position = (distance_along * axis + perpendicular_distance * normal)[None, :]
+    expected = (
+        segment_potential(distance_along, perpendicular_distance, length, coil_current) * axis
+    )
+
+    vector_potential = filament_vector_potential(
+        position, np.vstack([np.zeros(3), length * axis]), coil_current
+    )
+
+    assert_allclose(vector_potential, expected[None, :], rtol=1e-9)
+
+
+@pytest.mark.parametrize("far_distance", [1.0e8, 1.0e12, 1.0e17, 1.0e25])
+def test_potential_far_from_a_single_segment_matches_closed_form(far_distance: float) -> None:
+    # On the perpendicular bisector the closed form above is 2 asinh(L / (2 r)).
+    length, coil_current = 1.0, 40.0
+    axis = np.array([0.6, 0.48, 0.64])
+    radial = np.array([0.8, -0.36, -0.48])
+    expected = segment_potential(0.5 * length, far_distance, length, coil_current) * axis
+
+    vector_potential = filament_vector_potential(
+        (far_distance * radial)[None, :],
+        np.vstack([-0.5 * length * axis, 0.5 * length * axis]),
+        coil_current,
+    )
+
+    assert_allclose(vector_potential, expected[None, :], rtol=1e-12)
+
+
+def test_potential_on_the_extension_of_a_segment_matches_closed_form() -> None:
+    # At a distance D beyond the end of a segment of length L, on its line,
+    # the integral of dz / (L + D - z) from 0 to L is log((L + D) / D).
+    length, beyond, coil_current = 1.0, 2.0, 40.0
+    expected = MU_0 * coil_current / (4.0 * np.pi) * np.log((length + beyond) / beyond)
+
+    vector_potential = filament_vector_potential(
+        [[0.0, 0.0, length + beyond]], [[0.0, 0.0, 0.0], [0.0, 0.0, length]], coil_current
+    )
+
+    assert_allclose(vector_potential, [[0.0, 0.0, expected]], rtol=1e-13)
+
+
+def test_potential_difference_beside_a_long_wire() -> None:
+    # The field of an infinite wire is MU_0 I / (2 pi s) around it (Griffiths Eq. 5.38).
+    # With A along the wire, B = curl A gives B_phi = -dA_z/ds, so
+    # A_z(s_1) - A_z(s_2) = MU_0 I / (2 pi) * log(s_2 / s_1). The potential itself
+    # diverges with the length of the wire; only this difference has a limit.
+    near, far, coil_current = 0.02, 0.07, 1.5e4
+    half_length = 1.0e6
+    expected = MU_0 * coil_current / (2.0 * np.pi) * np.log(far / near)
+
+    vector_potential = np.asarray(
+        filament_vector_potential(
+            [[near, 0.0, 0.0], [0.0, far, 0.0]],
+            [[0.0, 0.0, -half_length], [0.0, 0.0, half_length]],
+            coil_current,
+        )
+    )
+
+    assert_allclose(vector_potential[0, 2] - vector_potential[1, 2], expected, rtol=1e-9)
+    assert not np.any(vector_potential[:, :2])
+
+
+@pytest.mark.parametrize("point", OFF_CONDUCTOR_POINTS)
+def test_curl_of_the_potential_is_the_magnetic_field(point: FloatArray) -> None:
+    # B = curl A holds segment by segment, so it holds for an open polyline too.
+    curl = curl_from_jacobian(jacobian_at(filament_vector_potential, OPEN_POLYLINE, point))
+
+    magnetic_field = filament_magnetic_field(point[None, :], OPEN_POLYLINE, 1.0e3)
+
+    assert_allclose(curl[None, :], magnetic_field, rtol=1e-11)
+
+
+@pytest.mark.parametrize("point", OFF_CONDUCTOR_POINTS)
+def test_divergence_of_the_potential_is_zero_for_a_closed_coil(point: FloatArray) -> None:
+    # div A = MU_0 I / (4 pi) * (1 / R_start - 1 / R_end) summed over the segments, which
+    # cancels only when the coil closes (the Coulomb gauge of a steady current).
+    closed_coil = np.vstack([OPEN_POLYLINE, OPEN_POLYLINE[:1]])
+    jacobian = jacobian_at(filament_vector_potential, closed_coil, point)
+
+    assert abs(np.trace(jacobian)) < 1e-12 * np.linalg.norm(jacobian)
+
+
+def test_potential_vanishes_on_the_axis_of_a_regular_polygon() -> None:
+    # Every side is equally far from a point on the axis, so the sides contribute
+    # equal multiples of their direction vectors, which sum to zero around the polygon.
+    polygon = regular_polygon(0.5, 7)
+    side_scale = MU_0 * 1200.0 / (4.0 * np.pi)
+
+    vector_potential = filament_vector_potential([[0.0, 0.0, 0.25]], polygon, 1200.0)
+
+    assert_allclose(vector_potential, np.zeros((1, 3)), atol=1e-14 * side_scale)
+
+
+def test_far_potential_is_that_of_a_magnetic_dipole() -> None:
+    # Griffiths Eq. 5.85: A = MU_0 / (4 pi) * m x r_hat / r**2, with the dipole moment m
+    # of a planar loop equal to its current times its area, along the normal set by the
+    # right-hand rule. The next multipole is smaller by (R / r)**2, which is 1e-6 here.
+    circumradius, side_count, coil_current = 1.0, 6, 3.0e3
+    area = 0.5 * side_count * circumradius**2 * np.sin(2 * np.pi / side_count)
+    dipole_moment = np.array([0.0, 0.0, coil_current * area])
+    directions = np.array([[1.0, 0.0, 0.0], [0.6, -0.48, 0.64], [-0.36, 0.8, -0.48]])
+    expected = MU_0 / (4.0 * np.pi * 1.0e6) * np.cross(dipole_moment, directions)
+
+    vector_potential = filament_vector_potential(
+        1.0e3 * directions, regular_polygon(circumradius, side_count), coil_current
+    )
+
+    assert_allclose(vector_potential, expected, rtol=1e-5, atol=1e-5 * np.abs(expected).max())
+
+
+def test_potential_is_linear_in_coil_current() -> None:
+    unit_current_potential = np.asarray(
+        filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE, 1.0)
+    )
+
+    for coil_current in (3.7e4, -2.0, 1e-30, 1e30):
+        assert_allclose(
+            filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE, coil_current),
+            coil_current * unit_current_potential,
+            rtol=1e-13,
+        )
+    assert not np.any(filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE, 0.0))
+
+
+def test_potential_rotates_and_reflects_as_a_vector() -> None:
+    # A is a polar vector: it follows the coil under a rotation and under a reflection,
+    # without the sign change that the field has under a reflection.
+    reflection = np.diag([1.0, 1.0, -1.0])
+    reference = np.asarray(filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE, 40.0))
+
+    for transform in (ROTATION, reflection):
+        transformed = filament_vector_potential(
+            OFF_CONDUCTOR_POINTS @ transform.T, OPEN_POLYLINE @ transform.T, 40.0
+        )
+        assert_allclose(transformed, reference @ transform.T, rtol=1e-12, atol=1e-18)
+
+
+def test_potential_is_unchanged_by_translation_and_reversed_with_the_current() -> None:
+    shift = np.array([3.0, -7.0, 11.0])
+    reference = np.asarray(filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE, 40.0))
+
+    shifted = filament_vector_potential(OFF_CONDUCTOR_POINTS + shift, OPEN_POLYLINE + shift, 40.0)
+    reversed_coil = filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE[::-1], 40.0)
+
+    assert_allclose(shifted, reference, rtol=1e-11, atol=1e-18)
+    assert_allclose(reversed_coil, -reference, rtol=1e-13)
+
+
+def test_potential_of_a_polyline_is_the_sum_of_its_parts() -> None:
+    whole = filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE, 40.0)
+    first_part = np.asarray(
+        filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE[:3], 40.0)
+    )
+    second_part = np.asarray(
+        filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE[2:], 40.0)
+    )
+
+    assert_allclose(whole, first_part + second_part, rtol=1e-12, atol=1e-18)
+
+
+@pytest.mark.parametrize("length_scale", [1e-30, 1e30])
+def test_potential_does_not_depend_on_the_length_scale(length_scale: float) -> None:
+    # A = MU_0 I / (4 pi) * integral of dl / |r - r'| is unchanged when every length is
+    # scaled by the same factor.
+    reference = np.asarray(filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE, 40.0))
+
+    scaled = filament_vector_potential(
+        length_scale * OFF_CONDUCTOR_POINTS, length_scale * OPEN_POLYLINE, 40.0
+    )
+
+    assert_allclose(scaled, reference, rtol=1e-12)
+
+
+@pytest.mark.parametrize("shift", [0.0, 1024.0, -1048576.0])
+@pytest.mark.parametrize("fraction", [0.125, 0.25, 0.5, 0.875])
+def test_potential_exactly_on_a_slanted_segment_is_nan(shift: float, fraction: float) -> None:
+    coil = DYADIC_POLYLINE + shift
+    on_a_segment = coil[1] + fraction * (coil[2] - coil[1])
+    position = np.vstack([on_a_segment, coil[3], OFF_CONDUCTOR_POINTS[0] + shift])
+
+    vector_potential = np.asarray(filament_vector_potential(position, coil, 40.0))
+
+    assert np.all(np.isnan(vector_potential[:2]))
+    assert np.all(np.isfinite(vector_potential[2]))
+
+
+def test_potential_ignores_a_repeated_vertex_and_is_zero_for_a_single_vertex() -> None:
+    with_repeat = np.insert(OPEN_POLYLINE, 2, OPEN_POLYLINE[2], axis=0)
+
+    assert_allclose(
+        filament_vector_potential(OFF_CONDUCTOR_POINTS, with_repeat, 40.0),
+        np.asarray(filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE, 40.0)),
+        rtol=1e-13,
+    )
+    single_vertex = filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE[:1], 40.0)
+    assert single_vertex.shape == OFF_CONDUCTOR_POINTS.shape
+    assert not np.any(single_vertex)
+
+
+def test_potential_is_a_float64_jax_array_and_validates_its_arguments() -> None:
+    vector_potential = filament_vector_potential([[2, 0, 0], [0, 3, 1]], [[0, 0, 0], [0, 0, 1]], 1)
+
+    assert isinstance(vector_potential, jax.Array)
+    assert vector_potential.dtype == jnp.float64
+    assert vector_potential.shape == (2, 3)
+    with pytest.raises(ValueError, match="position"):
+        filament_vector_potential([1.0, 0.0, 0.0], [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 1.0)
+    with pytest.raises(ValueError, match="filament_vertices"):
+        filament_vector_potential([[1.0, 0.0, 0.0]], [[0.0, 0.0], [0.0, 1.0]], 1.0)
+
+
+def test_gradient_of_the_potential_with_respect_to_vertices_is_finite() -> None:
+    # Includes a repeated vertex, whose zero-length segment must not spoil the gradient.
+    with_repeat = np.insert(OPEN_POLYLINE, 2, OPEN_POLYLINE[2], axis=0)
+
+    def potential_component(filament_vertices: jax.Array) -> jax.Array:
+        return filament_vector_potential(OFF_CONDUCTOR_POINTS, filament_vertices, 40.0)[0, 2]
+
+    gradient = np.asarray(jax.grad(potential_component)(jnp.asarray(with_repeat)))
+    compiled = jax.jit(filament_vector_potential)(OFF_CONDUCTOR_POINTS, with_repeat, 40.0)
+
+    assert np.all(np.isfinite(gradient))
+    assert_allclose(
+        compiled,
+        np.asarray(filament_vector_potential(OFF_CONDUCTOR_POINTS, with_repeat, 40.0)),
+        rtol=1e-13,
+    )
