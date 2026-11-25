@@ -220,8 +220,6 @@ class _WorkingSet:
     """For each variable, +1 if it is on its lower limit and -1 otherwise."""
     base: _Solution
     """The model minimized on the whole set."""
-    base_closing: NDArray[np.float64]
-    """The step onto the members of the whole set that pull the point."""
     is_guide: bool
     """Whether the multipliers of the whole set tell which members hold the point."""
     member_limits: NDArray[np.intp]
@@ -268,14 +266,18 @@ class _Assessment:
 
 @dataclass(frozen=True)
 class _Leeway:
-    """What a move may do to the constraints, and how short a part of it may be taken."""
+    """What a move may do to the constraints, and whether it may get nowhere."""
 
     lowest: NDArray[np.float64]
     """The lowest margin each constraint may be left with, dimensionless."""
     highest: NDArray[np.float64]
     """The highest margin each constraint may be left with, dimensionless, or infinity."""
-    is_short_allowed: bool
-    """Whether a part of a move that is shorter than `POINT_TOLERANCE` may be taken."""
+    is_idle_allowed: bool
+    """Whether a step that gets nowhere may be taken whatever it does.
+
+    Such a step is shorter than `POINT_TOLERANCE`, or lowers the minimized quantity
+    by no more than its rounding error.
+    """
 
 
 _MoveTrial = Callable[
@@ -321,8 +323,8 @@ def refine(
     the set unchanged, and a move to the limits along such a direction of negative
     curvature, or of no curvature and a slope. The limits and inequalities of the
     set whose multipliers are not clearly positive are then released, in every
-    combination, and the model is minimized again: only a move that takes no
-    released member beyond its bound counts [2]_.
+    combination, and the model is minimized again: only a move that takes each
+    released member into its feasible side counts [2]_.
 
     Constraints whose gradients depend on one another, as far as can be told within
     `POINT_TOLERANCE`, are not all followed (see `_factor_gradients`). And a working
@@ -333,10 +335,9 @@ def refine(
 
     A move is taken only if the minimized quantity itself is lower at its end, once
     the constraints are restored there by Newton steps, and no constraint is violated
-    by more than it has been since the point was last brought back to the
-    constraints (see `_try_move` and `_kept_ranges`). The point therefore stays
-    feasible and the minimized quantity does not rise, each to within its rounding
-    error.
+    by more than it has been at a feasible point before (see `_try_move` and
+    `_kept_ranges`). The point therefore stays feasible and the minimized quantity
+    does not rise, each to within its rounding error.
 
     The exceptions concern the limits. A variable within `ACTIVE_TOLERANCE` of a
     limit is put on it, at the start and after every step, which changes the
@@ -345,9 +346,16 @@ def refine(
     may raise the quantity by an amount of second order in that tolerance.
 
     Only part of a move may be feasible, and that part may be shorter than
-    `POINT_TOLERANCE`. Such parts are taken only a few times in a row, one for each
-    variable: beyond that the point is not getting anywhere, as beside constraints
-    that touch, where each part is a fixed share of what is left of the way.
+    `POINT_TOLERANCE`. And a step may be taken although it lowers the minimized
+    quantity by no more than its rounding error. Steps of either kind are taken only
+    a few times in a row, one for each variable, unless they put a variable on a
+    limit and take none off its limit: beyond that the point is not getting
+    anywhere. It is so beside constraints that touch, where each part is a fixed
+    share of what is left of the way, and between two corners of the feasible set
+    that are within tolerance of each other, or equally low to within rounding,
+    which the point would otherwise go back and forth between. A step counts among
+    them unless it is longer than `POINT_TOLERANCE` and ends lower, by more than the
+    rounding error, than every feasible point before it.
 
     If none of those moves is taken, two kinds of step that leave the minimized
     quantity where it is are tried: one that puts on its limit a variable that is
@@ -375,7 +383,9 @@ def refine(
     point = _on_limits(point)
     step_count = 0
     level_count = 0
-    short_count = 0
+    idle_count = 0
+    lowest_value = np.inf
+    is_short = False
     kept = None
     while True:
         expansion = _expand(problem, point, objective_scale)
@@ -383,14 +393,20 @@ def refine(
             return _unconverged(expansion, step_count, MESSAGE_NOT_FINITE)
         if _largest_violation(expansion) > FEASIBILITY_TOLERANCE:
             assessment = _restoration(problem, expansion)
-            kept = None
         else:
             kept = _kept_ranges(expansion, kept)
-            # A move along which nothing changes, and a part of a move that is shorter
-            # than the tolerance, are only worth a few tries in a row. The first is
-            # worth none if no step is left to follow it with.
+            # The step that led here got somewhere if it was long enough and the
+            # quantity is lower, by more than its rounding error, than it has been.
+            # The first feasible point has none before it.
+            value_noise = _VALUE_NOISE * (abs(expansion.value) + abs(lowest_value))
+            is_new_low = np.isinf(lowest_value) or expansion.value < lowest_value - value_noise
+            idle_count = 0 if is_new_low and not is_short else idle_count + 1
+            lowest_value = min(lowest_value, expansion.value)
+            # A move along which nothing changes, and a step that gets nowhere, are
+            # only worth a few tries in a row. The first is worth none if no step is
+            # left to follow it with.
             is_exploring = step_count < step_limit and level_count < point.size
-            leeway = _Leeway(*kept, short_count < point.size)
+            leeway = _Leeway(*kept, idle_count < point.size)
             assessment = _assess(
                 expansion,
                 partial(_try_move, problem, expansion, objective_scale, leeway),
@@ -410,7 +426,6 @@ def refine(
         point = assessment.moved_to
         step_count += 1
         level_count = level_count + 1 if assessment.is_level else 0
-        short_count = short_count + 1 if is_short else 0
 
 
 def _unconverged(expansion: _Expansion, step_count: int, message: str) -> Refinement:
@@ -852,8 +867,7 @@ def _try_move(
         The scale of the minimized quantity, in its units.
     leeway : _Leeway
         The range the margin of each constraint is kept in (see `_kept_ranges`), and
-        whether a part of the move that is shorter than `POINT_TOLERANCE` may be
-        taken.
+        whether a step that gets nowhere may be taken.
     move : NDArray[np.float64]
         The move, in scaled variables, which stays within the limits.
     reach : float
@@ -874,21 +888,26 @@ def _try_move(
     tuple[NDArray[np.float64], bool] or None
         The point reached by the whole move, or by the part of it that the
         linearized constraints allow, half of that, a quarter of it and so on, with
-        whether it is one of the first two. A part is taken, once
-        the constraints are restored, if the minimized quantity is lower there by
-        at least `_DECREASE_FRACTION` of what the model predicts, and either that
-        prediction or the fall itself is larger than the rounding error of the
-        quantity. A part of the move that is shorter than `POINT_TOLERANCE` and puts
-        no variable on a limit is taken only if the leeway allows it. A fall that
-        the model predicts to be smaller than that rounding error cannot be seen:
-        that part of the move is then taken if it moves a variable by more than
-        `POINT_TOLERANCE` or onto a limit, the quantity does not rise there, and it
-        did not rise for a longer part that kept to the move. A part shorter than
-        `POINT_TOLERANCE` that puts a variable on a limit is also taken if the
-        quantity rises by less than the second derivatives of the model change its
-        slope over a step of that tolerance, times the length of the part: a
-        variable that close to a limit counts as on it. None if no part of the move
-        is taken.
+        whether it is one of the first two: a move counts as taken whole when it
+        goes as far as the constraints let it. None if no part of the move is taken.
+        Once the constraints are restored, a part is taken in three cases:
+
+        - the minimized quantity is lower there by at least `_DECREASE_FRACTION` of
+          what the model predicts, and either that prediction or the fall itself is
+          larger than the rounding error of the quantity;
+        - the model predicts a fall smaller than that rounding error, which cannot
+          be seen, the part moves a variable by more than `POINT_TOLERANCE`, the
+          quantity does not rise there, and it did not rise for a longer part that
+          kept to the move;
+        - the part is shorter than `POINT_TOLERANCE`, puts a variable on a limit,
+          and the quantity rises by less than the second derivatives of the model
+          change its slope over a step of that tolerance, times the length of the
+          part: a variable that close to a limit counts as on it.
+
+        In each case a step that gets nowhere, being shorter than `POINT_TOLERANCE`
+        or lowering the quantity by no more than its rounding error, is taken only
+        if it puts a variable on a limit and takes none off its limit, or if the
+        leeway allows it.
 
     Notes
     -----
@@ -897,23 +916,14 @@ def _try_move(
     brought to where its linearization puts it at the end of the move, or closer to
     zero: this follows a curved constraint that the move, which is straight, leaves
     at second order. No constraint is let out of the range it has been kept in: an
-    equality whose gradient depends on the others stays between its margin and zero,
-    and any other constraint is only kept from being violated by more than it has
-    been. All are met to within the rounding error of the margin, so that a fall
-    bought by a violation does not count.
+    equality stays between its margin and zero, and an inequality is kept from being
+    violated by more than it has been. All are met to within the rounding error of
+    the margin, so that a fall bought by a violation does not count.
     """
-    is_bound = expansion.is_equality | (is_held & solution.is_followed)
-    # A rate of change of a margin below the rounding error of its terms is zero: the
-    # move then keeps that constraint where it is.
-    raw_rates = expansion.jacobian @ move
-    is_meant = solution.is_followed & (
-        np.abs(raw_rates) > _MARGIN_NOISE * (np.abs(expansion.jacobian) @ np.abs(move))
-    )
-    rates = np.where(is_meant, raw_rates, 0.0)
-    # The minimized quantity changes with the margins that the move changes, through
-    # their multipliers, as well as along the slope of the model.
-    linear = float(solution.slope @ move + (solution.multiplier_map @ expansion.gradient) @ rates)
+    linear = float(solution.slope @ move)
     quadratic = float(move @ solution.hessian @ move)
+    is_bound = expansion.is_equality | (is_held & solution.is_followed)
+    rates = expansion.jacobian @ move
     is_inside = (expansion.point > 0.0) & (expansion.point < 1.0)
     lowest, highest = leeway.lowest, leeway.highest
     margins = np.clip(expansion.margins, lowest, highest)
@@ -937,17 +947,13 @@ def _try_move(
         # are restored: the others make up for it, or the move is too long.
         reached = _on_limits(expansion.point + fraction * move)
         is_put_on_limit = is_inside & ((reached <= 0.0) | (reached >= 1.0))
-        # The Newton steps aim each margin half its rounding error outside its range:
-        # exact values for constraints with nearly the same gradient would ask for a
-        # long step that the constraints do not need.
-        slack = 0.5 * allowances
         trial = _restore(
             problem,
             reached,
             is_free & ~is_put_on_limit,
-            np.where(is_bound, np.minimum(levels, 0.0), lowest) - slack,
-            np.where(is_bound, np.maximum(levels, 0.0), highest) + slack,
-            allowances - slack,
+            np.where(is_bound, np.minimum(levels, 0.0), lowest),
+            np.where(is_bound, np.maximum(levels, 0.0), highest),
+            allowances,
             _CORRECTION_LIMIT,
         )
         if trial is None:
@@ -957,20 +963,26 @@ def _try_move(
         change = value - expansion.value
         predicted = fraction * linear + 0.5 * fraction**2 * quadratic
         is_unseen = abs(predicted) <= noise
-        # A fall too small to be seen is taken on trust only if it gets somewhere.
         shift = np.abs(trial - expansion.point)
         is_short = bool(np.max(shift) <= POINT_TOLERANCE)
-        is_progress = not is_short or bool(np.any(is_put_on_limit))
+        is_on_limit = (trial <= 0.0) | (trial >= 1.0)
+        is_reaching = bool(np.any(is_inside & is_on_limit))
+        is_leaving = bool(np.any(~is_inside & ~is_on_limit))
         is_fall = change <= _DECREASE_FRACTION * predicted and min(change, predicted) < -noise
-        is_long_enough = is_progress or fraction == 1.0 or leeway.is_short_allowed
-        if is_fall or (is_unseen and is_progress and not is_contradicted and change <= noise):
-            return (trial, fraction in (1.0, reach)) if is_long_enough else None
+        # A step that gets nowhere but only adds to the variables on their limits
+        # cannot go on for ever. Any other is one of the few that the leeway allows in
+        # a row.
+        is_idle = is_short or change >= -noise
+        is_allowed = not is_idle or (is_reaching and not is_leaving) or leeway.is_idle_allowed
+        # A fall too small to be seen is taken on trust only if it gets somewhere.
+        is_trusted = is_unseen and not is_short and not is_contradicted and change <= noise
         # A variable within tolerance of a limit counts as on it. Putting it there
         # changes the quantity by no more than its second derivatives make of a step
         # that short, which is within what the tolerance on the point means for it.
         within_tolerance = POINT_TOLERANCE * float(shift @ np.sum(np.abs(solution.hessian), axis=1))
-        if is_short and np.any(is_put_on_limit) and change <= noise + within_tolerance:
-            return trial, fraction in (1.0, reach)
+        is_settled = is_short and is_reaching and change <= noise + within_tolerance
+        if is_fall or is_trusted or is_settled:
+            return (trial, fraction in (1.0, reach)) if is_allowed else None
         if is_unseen:
             return None
         # A rise where the model predicts a fall contradicts the model, unless
@@ -1012,9 +1024,8 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
     move that can be taken whole is preferred to part of a move, whichever group it
     comes from: where constraints nearly touch, the model that follows the wrong one
     of them still gets a little way at each step. If none is taken, the steps that
-    put on its limit a variable that stops a move at once are tried, each with its
-    own model, then the moves along which the model does not change. If none of
-    those is taken either,
+    put on its limit a variable that stops a move at once are tried, then the moves
+    along which the model does not change. If none of those is taken either,
     `_verified_multipliers` says whether the second-order conditions hold.
     """
     working = _working_set(expansion)
@@ -1024,7 +1035,7 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
 
     records: dict[int, _Record] = {}
     candidates: list[_Candidate] = []
-    lasts: list[tuple[_Way, _Solution, NDArray[np.bool_], NDArray[np.bool_]]] = []
+    settlings: list[_Way] = []
     parts: list[NDArray[np.float64]] = []
     for group in _release_groups(member_count, is_exhaustive):
         release = _release(expansion, working, group)
@@ -1035,20 +1046,14 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
             if trial is not None and trial[1]:
                 return _Assessment(trial[0], nothing, MESSAGE_LIMIT)
             parts += [] if trial is None else [trial[0]]
-        lasts += [
-            (way, release.solution, release.is_free, release.is_active) for way in release.settlings
-        ]
+        settlings += release.settlings
         candidates += release.candidates
         records[group] = release.record
     if parts:
         return _Assessment(parts[0], nothing, MESSAGE_LIMIT)
 
-    lasts += [
-        (way, working.base, working.is_free, working.is_active)
-        for way in (_level_moves(expansion, working) if is_exploring else [])
-    ]
-    for (move, allowed), solution, is_free, is_active in lasts:
-        trial = try_move(move, allowed, solution, is_free, is_active, False)
+    for move, allowed in settlings + (_level_moves(expansion, working) if is_exploring else []):
+        trial = try_move(move, allowed, working.base, working.is_free, working.is_active, False)
         if trial is not None:
             return _Assessment(trial[0], nothing, MESSAGE_LIMIT, True)
 
@@ -1074,33 +1079,25 @@ def _working_set(expansion: _Expansion) -> _WorkingSet:
     -------
     _WorkingSet
         The variables on a limit, the equalities, and the inequalities that a move
-        within `POINT_TOLERANCE` that keeps the equalities would reach to first
-        order, unless they are out of reach to second order (see
-        `_is_out_of_reach`). With them, the members that
+        within `POINT_TOLERANCE` would reach to first order, unless they are out of
+        reach to second order (see `_is_out_of_reach`). With them, the members that
         may be released: the limits and the inequalities, not violated, whose
         multipliers are not clearly positive. Where the multipliers of the whole set
-        are no guide, because the set is not stationary, has a wrong sign, is
-        balanced by other multipliers that give another curvature, or does not hold
-        within `POINT_TOLERANCE` of the point (see `_closing_step`), every limit
-        and every such inequality may be released.
+        are no guide, because the set is not stationary, has a wrong sign, or is
+        balanced by other multipliers that give another curvature, every limit and
+        every such inequality may be released.
     """
     point = expansion.point
     is_free = (point > 0.0) & (point < 1.0)
-    # An inequality is reached by a move that keeps the equalities, to first order.
-    basis, triangle, _ = qr(expansion.jacobian[expansion.is_equality].T, pivoting=True)
-    pivots = np.abs(np.diag(triangle))
-    keeping = basis[:, int(np.sum(pivots > _RANK_TOLERANCE * np.max(pivots, initial=0.0))) :]
-    reach = np.sum(np.abs(expansion.jacobian @ keeping @ keeping.T), axis=1)
+    reach = np.sum(np.abs(expansion.jacobian), axis=1)
     is_active = expansion.is_equality | (
         (expansion.margins <= POINT_TOLERANCE * reach) & ~_is_out_of_reach(expansion, is_free)
     )
     limit_sign = np.where(point <= 0.0, 1.0, -1.0)
     base = _solve(expansion, is_free, is_active)
-    base_closing = _closing_step(expansion, base, is_free, is_active)
     is_guide = (
         base.is_stationary
         and not base.is_ambiguous
-        and _length(base_closing) <= POINT_TOLERANCE
         and _has_valid_signs(expansion, limit_sign, base, ~is_free)
     )
     weak_limits, weak_constraints = _is_weakly_held(expansion, limit_sign, base)
@@ -1112,7 +1109,6 @@ def _working_set(expansion: _Expansion) -> _WorkingSet:
         is_active=is_active,
         limit_sign=limit_sign,
         base=base,
-        base_closing=base_closing,
         is_guide=is_guide,
         member_limits=np.flatnonzero(~is_free & (weak_limits | (not is_guide))),
         member_constraints=np.flatnonzero(is_releasable & (weak_constraints | (not is_guide))),
@@ -1141,7 +1137,7 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
         sign, and all hold within `POINT_TOLERANCE` of the point (see
         `_closing_step`). The step onto the members that pull the point is one of
         the moves, cut where it meets a limit, unless it is then shorter than
-        `ACTIVE_TOLERANCE` or takes a released constraint beyond its bound.
+        `ACTIVE_TOLERANCE`.
 
     Notes
     -----
@@ -1173,13 +1169,9 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
     )
     # The step onto the members that pull the point, as far as the limits allow, is
     # worth taking unless the point is as good as on them already.
-    closing = (
-        working.base_closing
-        if group == 0
-        else _closing_step(expansion, solution, is_free, is_active)
-    )
+    closing = _closing_step(expansion, solution, is_free, is_active)
     within = closing * _limit_fraction(expansion.point, closing)
-    if _length(within) > ACTIVE_TOLERANCE and _keeps(expansion, within, released_constraints):
+    if _length(within) > ACTIVE_TOLERANCE:
         landings = [*landings, (within, 1.0)]
     candidates = []
     if (
@@ -1374,8 +1366,8 @@ def _ways_down(
     Returns
     -------
     ways : list of tuple[NDArray[np.float64], float]
-        The moves, each cut where it meets a limit, that take no released limit or
-        constraint beyond its bound and along which the model falls by more than its
+        The moves, each cut where it meets a limit, that take every released member
+        into its feasible side and along which the model falls by more than its
         rounding error before a constraint outside the working set stops them to
         first order. Each is given at its length within the limits, since a curved
         constraint may be further than its linearization says, with the fraction of
@@ -1401,52 +1393,22 @@ def _ways_down(
     for move in solution.moves + reversed_moves:
         within = move * _limit_fraction(expansion.point, move)
         keeps_limits = bool(np.all(released_limits * within >= 0.0))
+        keeps_constraints = bool(np.all((expansion.jacobian @ within)[released_constraints] >= 0.0))
         allowed = _constraint_fraction(expansion, within, ~is_active)
-        if not (keeps_limits and _keeps(expansion, within, released_constraints)):
+        if not (keeps_limits and keeps_constraints):
             continue
         if _lowers_model(solution, within * allowed, is_free):
             # A limit that stops a move within tolerance counts as reached: the part
             # of the move before it is worth taking, but is no way down if it is not.
             (landings if _length(within) <= POINT_TOLERANCE else ways).append((within, allowed))
-        elif _length(within) <= POINT_TOLERANCE and _lowers_model(solution, move, is_free):
-            settling = _settling_step(expansion, solution, is_active, move)
+        elif _lowers_model(solution, move, is_free):
+            settling = _settling_step(expansion, solution, is_free, is_active, move)
             settlings += [(settling, 1.0)] if settling.any() else []
     landing_fraction = _limit_fraction(expansion.point, solution.step)
     is_whole_set = not (np.any(released_limits) or np.any(released_constraints))
     if is_whole_set and not solution.moves and landing_fraction < 1.0:
         landings.append((solution.step * landing_fraction, 1.0))
     return ways, landings, settlings
-
-
-def _keeps(
-    expansion: _Expansion, move: NDArray[np.float64], is_released: NDArray[np.bool_]
-) -> bool:
-    """Tell whether a move leaves the released constraints within their bounds.
-
-    Parameters
-    ----------
-    expansion : _Expansion
-        The problem at the point.
-    move : NDArray[np.float64]
-        The move, in scaled variables.
-    is_released : NDArray[np.bool_]
-        Which constraints were released from the working set.
-
-    Returns
-    -------
-    bool
-        Whether the margin of every released constraint, taken as linear in the
-        move, is positive or zero at its end. A margin that is negative at the
-        start, within tolerance, counts as zero: the move may not lower it. A fall
-        of the margin smaller than twice what its second derivatives change over a
-        move of the point by `POINT_TOLERANCE` does not count: the gradient of the
-        constraint is then perpendicular to the move as far as can be told, and
-        whether the move is taken is left to the constraint itself.
-    """
-    bends = np.sum(np.abs(expansion.margins_hessian), axis=2)
-    doubt = 2.0 * POINT_TOLERANCE * (bends @ np.abs(move))
-    ends = np.maximum(expansion.margins, 0.0) + expansion.jacobian @ move + doubt
-    return bool(np.all(ends[is_released] >= 0.0))
 
 
 def _length(step: NDArray[np.float64]) -> float:
@@ -1468,6 +1430,7 @@ def _length(step: NDArray[np.float64]) -> float:
 def _settling_step(
     expansion: _Expansion,
     solution: _Solution,
+    is_free: NDArray[np.bool_],
     is_active: NDArray[np.bool_],
     move: NDArray[np.float64],
 ) -> NDArray[np.float64]:
@@ -1479,8 +1442,10 @@ def _settling_step(
         The problem at the point.
     solution : _Solution
         The model the move comes from.
+    is_free : NDArray[np.bool_]
+        Which variables the working set of that model lets move.
     is_active : NDArray[np.bool_]
-        Which constraints are in the working set of that model.
+        Which constraints are in that working set.
     move : NDArray[np.float64]
         A move, in scaled variables, that leaves the limits.
 
@@ -1490,35 +1455,28 @@ def _settling_step(
         The shortest step that takes to its limit each variable that the move would
         take beyond it and that is within `POINT_TOLERANCE` of it, and keeps where
         they are, to first order, the members of the working set that the model
-        follows. Only the variables that are not on a limit move. A zero step if no
-        such variable stops the move.
+        follows. A zero step if no such variable stops the move.
 
     Notes
     -----
     Keeping the members that the model follows keeps the minimized quantity where it
     is, to first order, where the model is stationary: moving the variable alone
-    would take the point off a constraint that holds it. Moving no other variable
-    than that takes keeps the step from leaving a second limit as it reaches the
-    first, which would start it again from the other side.
+    would take the point off a constraint that holds it.
     """
     point = expansion.point
     room = np.where(move > 0.0, 1.0 - point, point)
-    is_stopping = (np.abs(move) > room) & (room > 0.0) & (room <= POINT_TOLERANCE)
-    inside = np.flatnonzero((point > 0.0) & (point < 1.0))
+    is_stopping = (np.abs(move) > room) & (room <= POINT_TOLERANCE)
+    free = np.flatnonzero(is_free)
     followed = np.flatnonzero(is_active & solution.is_followed)
+    landing = (np.sign(move) * room)[is_stopping]
+    rows = np.vstack(
+        [np.eye(point.size)[np.ix_(is_stopping, free)], expansion.jacobian[np.ix_(followed, free)]]
+    )
     step = np.zeros(point.size)
-    if is_stopping.any():
-        landing = (np.sign(move) * room)[is_stopping]
-        rows = np.vstack(
-            [
-                np.eye(point.size)[np.ix_(is_stopping, inside)],
-                expansion.jacobian[np.ix_(followed, inside)],
-            ]
-        )
-        step[inside] = np.linalg.lstsq(
-            rows, np.concatenate([landing, np.zeros(followed.size)]), rcond=None
-        )[0]
-        step[is_stopping] = landing
+    step[free] = np.linalg.lstsq(
+        rows, np.concatenate([landing, np.zeros(followed.size)]), rcond=None
+    )[0]
+    step[is_stopping] = landing
     return step
 
 
