@@ -1,4 +1,6 @@
-"""Magnetic field of filamentary coils made of straight segments."""
+"""Magnetic field and vector potential of filamentary coils made of straight segments."""
+
+from typing import NamedTuple
 
 import jax.numpy as jnp
 import numpy as np
@@ -112,6 +114,166 @@ def filament_magnetic_field(
     >>> float(magnetic_field[0, 2])
     5.6569e-07
     """
+    geometry = _segment_geometry(position, filament_vertices)
+    segment_field = (
+        2.0
+        * jnp.cross(geometry.segment_vector[None, :, :], geometry.start_direction)
+        / geometry.end_distance
+        * (1.0 / geometry.start_distance + 1.0 / geometry.end_distance)
+        / geometry.direction_sum_squared
+    )
+    segment_field = jnp.where(geometry.on_conductor, jnp.nan, segment_field)
+    return MU_0 * jnp.asarray(coil_current) / (4.0 * jnp.pi) * jnp.sum(segment_field, axis=1)
+
+
+def filament_vector_potential(
+    position: ArrayLike, filament_vertices: ArrayLike, coil_current: ArrayLike
+) -> Array:
+    r"""Magnetic vector potential of a filamentary coil made of straight segments.
+
+    The coil is the polyline that joins consecutive vertices, and the current flows
+    from the first vertex to the last. To close the coil, repeat the first vertex at
+    the end.
+
+    Parameters
+    ----------
+    position : ArrayLike
+        Points at which to evaluate the potential, in m, of shape ``(N, 3)``.
+    filament_vertices : ArrayLike
+        Vertices of the polyline, in m, of shape ``(M, 3)``. A single vertex is a
+        coil with no segments and gives zero potential. A vertex repeated
+        consecutively makes a segment of zero length, which contributes nothing.
+    coil_current : ArrayLike
+        Current in the coil, in A, a scalar. A negative value reverses the potential.
+
+    Returns
+    -------
+    Array
+        The vector potential at each point, in T·m, of shape ``(N, 3)``. A point on
+        the conductor, where the potential diverges, gets ``nan``, by the same rule
+        as in `filament_magnetic_field`.
+
+    Raises
+    ------
+    ValueError
+        If ``position`` or ``filament_vertices`` does not have shape ``(N, 3)``.
+
+    Notes
+    -----
+    The potential is the integral
+
+    .. math::
+
+        \mathbf{A}(\mathbf{r}) = \frac{\mu_0 I}{4 \pi}
+        \int \frac{d\mathbf{r}'}{|\mathbf{r} - \mathbf{r}'|}
+
+    along the polyline, whose curl is the Biot-Savart field. It has a closed form for
+    each straight segment [1]_. With :math:`R_i` and :math:`R_f` the distances from
+    the start and the end of a segment to the field point, and :math:`\mathbf{L}` the
+    vector from its start to its end, of length :math:`L`, one segment gives
+
+    .. math::
+
+        \mathbf{A} = \frac{\mu_0 I}{4 \pi} \frac{\mathbf{L}}{L}
+        \ln \frac{R_i + R_f + L}{R_i + R_f - L}.
+
+    Two steps of this expression subtract nearly equal numbers, and are rewritten.
+    The difference in the denominator is computed as
+
+    .. math::
+
+        R_i + R_f - L = \frac{R_i R_f\, |\hat{\mathbf{u}}_i + \hat{\mathbf{u}}_f|^2}
+        {R_i + R_f + L},
+
+    with :math:`\hat{\mathbf{u}}_i` and :math:`\hat{\mathbf{u}}_f` the unit vectors
+    from the two ends to the field point, and the logarithm as
+    :math:`\ln(1 + 2L / (R_i + R_f - L))`, which stays accurate far from the segment.
+
+    The potential of an open polyline is not divergence-free; that of a closed coil
+    is, which is the Coulomb gauge.
+
+    References
+    ----------
+    .. [1] J. D. Hanson and S. P. Hirshman, "Compact expressions for the Biot-Savart
+       fields of a filamentary segment", Phys. Plasmas 9, 4410 (2002),
+       DOI 10.1063/1.1507589.
+
+    Examples
+    --------
+    The potential beside the middle of a straight wire points along its current:
+
+    >>> import bforge
+    >>> wire = [[0, 0, -1], [0, 0, 1]]
+    >>> vector_potential = bforge.filament_vector_potential([[1, 0, 0]], wire, 1.0)
+    >>> float(vector_potential[0, 2])
+    1.7627e-07
+    """
+    geometry = _segment_geometry(position, filament_vertices)
+    # A segment of zero length is given a harmless stand-in before each operation whose
+    # derivative is undefined at zero, so that gradients stay finite.
+    length_squared = jnp.sum(geometry.segment_vector**2, axis=-1, keepdims=True)
+    is_zero_length = length_squared == 0.0
+    segment_length = jnp.where(
+        is_zero_length, 0.0, jnp.sqrt(jnp.where(is_zero_length, 1.0, length_squared))
+    )
+    distance_excess = (
+        geometry.start_distance
+        * geometry.end_distance
+        * geometry.direction_sum_squared
+        / (geometry.start_distance + geometry.end_distance + segment_length)
+    )
+    logarithm_argument = jnp.where(is_zero_length, 1.0, 2.0 * segment_length / distance_excess)
+    logarithm_over_argument = jnp.where(
+        is_zero_length, 1.0, jnp.log1p(logarithm_argument) / logarithm_argument
+    )
+    segment_potential = (
+        geometry.segment_vector[None, :, :] * 2.0 / distance_excess * logarithm_over_argument
+    )
+    segment_potential = jnp.where(geometry.on_conductor, jnp.nan, segment_potential)
+    return MU_0 * jnp.asarray(coil_current) / (4.0 * jnp.pi) * jnp.sum(segment_potential, axis=1)
+
+
+class _SegmentGeometry(NamedTuple):
+    """Geometry of every field point relative to every segment of a polyline.
+
+    The first axis runs over the ``N`` field points and the second over the ``M - 1``
+    segments.
+    """
+
+    segment_vector: Array
+    """Vector from the start of each segment to its end, in m, of shape ``(M - 1, 3)``."""
+    start_direction: Array
+    """Unit vector from the start of each segment to each field point, ``(N, M - 1, 3)``."""
+    start_distance: Array
+    """Distance from the start of each segment to each field point, in m, ``(N, M - 1, 1)``."""
+    end_distance: Array
+    """Distance from the end of each segment to each field point, in m, ``(N, M - 1, 1)``."""
+    direction_sum_squared: Array
+    """Squared norm of the sum of the two unit vectors of a segment, ``(N, M - 1, 1)``."""
+    on_conductor: Array
+    """Whether each field point lies on each segment, to rounding, ``(N, M - 1, 1)``."""
+
+
+def _segment_geometry(position: ArrayLike, filament_vertices: ArrayLike) -> _SegmentGeometry:
+    """Compute what the field and the potential of a polyline both need.
+
+    Parameters
+    ----------
+    position : ArrayLike
+        Field points, in m, of shape ``(N, 3)``.
+    filament_vertices : ArrayLike
+        Vertices of the polyline, in m, of shape ``(M, 3)``.
+
+    Returns
+    -------
+    _SegmentGeometry
+        The geometry of each field point relative to each segment.
+
+    Raises
+    ------
+    ValueError
+        If ``position`` or ``filament_vertices`` does not have shape ``(N, 3)``.
+    """
     field_points = as_vectors(position, "position")
     vertices = as_vectors(filament_vertices, "filament_vertices")
 
@@ -119,23 +281,19 @@ def filament_magnetic_field(
     distance: Array = jnp.linalg.norm(to_field_point, axis=-1, keepdims=True)
     direction = to_field_point / distance
     start_direction, end_direction = direction[:, :-1], direction[:, 1:]
-    start_distance, end_distance = distance[:, :-1], distance[:, 1:]
-
     direction_sum_squared = jnp.sum((start_direction + end_direction) ** 2, axis=-1, keepdims=True)
-    segment_vector = vertices[1:] - vertices[:-1]
-    segment_field = (
-        2.0
-        * jnp.cross(segment_vector[None, :, :], start_direction)
-        / end_distance
-        * (1.0 / start_distance + 1.0 / end_distance)
-        / direction_sum_squared
-    )
 
     rounding_error = _direction_rounding_error(field_points, vertices, distance)
     segment_rounding_error = rounding_error[:, :-1] + rounding_error[:, 1:]
     on_conductor = direction_sum_squared <= (_ON_CONDUCTOR_TOLERANCE * segment_rounding_error) ** 2
-    segment_field = jnp.where(on_conductor, jnp.nan, segment_field)
-    return MU_0 * jnp.asarray(coil_current) / (4.0 * jnp.pi) * jnp.sum(segment_field, axis=1)
+    return _SegmentGeometry(
+        segment_vector=vertices[1:] - vertices[:-1],
+        start_direction=start_direction,
+        start_distance=distance[:, :-1],
+        end_distance=distance[:, 1:],
+        direction_sum_squared=direction_sum_squared,
+        on_conductor=on_conductor,
+    )
 
 
 def _direction_rounding_error(field_points: Array, vertices: Array, distance: Array) -> Array:
