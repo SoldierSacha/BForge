@@ -351,9 +351,9 @@ def refine(
 
     If none of those moves is taken, two kinds of step that leave the minimized
     quantity where it is are tried: one that puts on its limit a variable that is
-    within `POINT_TOLERANCE` of it and stops a way down, and one along a direction of
-    neither slope nor curvature, to where a limit or an inequality stops holding the
-    point (see `_level_moves`).
+    within `POINT_TOLERANCE` of it and stops a way down (see `_settling_step`), and
+    one along a direction of neither slope nor curvature, to where a limit or an
+    inequality stops holding the point (see `_level_moves`).
 
     If no step is taken at all, the point is converged if some group of its limits
     and constraints balances the gradient with no wrong sign, and the model has no
@@ -1011,9 +1011,10 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
     `_release_groups` say, and every way down that the model then has is tried. A
     move that can be taken whole is preferred to part of a move, whichever group it
     comes from: where constraints nearly touch, the model that follows the wrong one
-    of them still gets a little way at each step. If
-    none is taken, the steps that only put the point on a limit are tried, then the
-    moves along which the model does not change. If none of those is taken either,
+    of them still gets a little way at each step. If none is taken, the steps that
+    put on its limit a variable that stops a move at once are tried, each with its
+    own model, then the moves along which the model does not change. If none of
+    those is taken either,
     `_verified_multipliers` says whether the second-order conditions hold.
     """
     working = _working_set(expansion)
@@ -1023,7 +1024,7 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
 
     records: dict[int, _Record] = {}
     candidates: list[_Candidate] = []
-    settlings: list[_Way] = []
+    lasts: list[tuple[_Way, _Solution, NDArray[np.bool_], NDArray[np.bool_]]] = []
     parts: list[NDArray[np.float64]] = []
     for group in _release_groups(member_count, is_exhaustive):
         release = _release(expansion, working, group)
@@ -1034,14 +1035,20 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
             if trial is not None and trial[1]:
                 return _Assessment(trial[0], nothing, MESSAGE_LIMIT)
             parts += [] if trial is None else [trial[0]]
-        settlings += release.settlings
+        lasts += [
+            (way, release.solution, release.is_free, release.is_active) for way in release.settlings
+        ]
         candidates += release.candidates
         records[group] = release.record
     if parts:
         return _Assessment(parts[0], nothing, MESSAGE_LIMIT)
 
-    for move, allowed in settlings + (_level_moves(expansion, working) if is_exploring else []):
-        trial = try_move(move, allowed, working.base, working.is_free, working.is_active, False)
+    lasts += [
+        (way, working.base, working.is_free, working.is_active)
+        for way in (_level_moves(expansion, working) if is_exploring else [])
+    ]
+    for (move, allowed), solution, is_free, is_active in lasts:
+        trial = try_move(move, allowed, solution, is_free, is_active, False)
         if trial is not None:
             return _Assessment(trial[0], nothing, MESSAGE_LIMIT, True)
 
@@ -1382,10 +1389,10 @@ def _ways_down(
         set. That step is only given for the whole working set, with no member
         released.
     settlings : list of tuple[NDArray[np.float64], float]
-        For each move along which the model would fall, but too little to tell
-        before a limit stops it within `POINT_TOLERANCE`, the step that puts on
-        their limits the variables that stop it, and moves no other, unless they
-        are on their limits already.
+        For each move along which the model would fall, but does not before a limit
+        stops it within `POINT_TOLERANCE`, the step that puts on their limits the
+        variables that stop it (see `_settling_step`). They count as on those limits
+        already, and being there may show the way that they hid.
     """
     ways: list[_Way] = []
     landings: list[_Way] = []
@@ -1397,13 +1404,13 @@ def _ways_down(
         allowed = _constraint_fraction(expansion, within, ~is_active)
         if not (keeps_limits and _keeps(expansion, within, released_constraints)):
             continue
-        settling = _settling_step(expansion.point, move)
         if _lowers_model(solution, within * allowed, is_free):
             # A limit that stops a move within tolerance counts as reached: the part
             # of the move before it is worth taking, but is no way down if it is not.
             (landings if _length(within) <= POINT_TOLERANCE else ways).append((within, allowed))
-        elif settling.any() and _lowers_model(solution, move, is_free):
-            settlings.append((settling, 1.0))
+        elif _length(within) <= POINT_TOLERANCE and _lowers_model(solution, move, is_free):
+            settling = _settling_step(expansion, solution, is_active, move)
+            settlings += [(settling, 1.0)] if settling.any() else []
     landing_fraction = _limit_fraction(expansion.point, solution.step)
     is_whole_set = not (np.any(released_limits) or np.any(released_constraints))
     if is_whole_set and not solution.moves and landing_fraction < 1.0:
@@ -1458,25 +1465,61 @@ def _length(step: NDArray[np.float64]) -> float:
     return float(np.max(np.abs(step), initial=0.0))
 
 
-def _settling_step(point: NDArray[np.float64], move: NDArray[np.float64]) -> NDArray[np.float64]:
+def _settling_step(
+    expansion: _Expansion,
+    solution: _Solution,
+    is_active: NDArray[np.bool_],
+    move: NDArray[np.float64],
+) -> NDArray[np.float64]:
     """Find the step that puts on their limits the variables that stop a move at once.
 
     Parameters
     ----------
-    point : NDArray[np.float64]
-        The scaled variables, dimensionless.
+    expansion : _Expansion
+        The problem at the point.
+    solution : _Solution
+        The model the move comes from.
+    is_active : NDArray[np.bool_]
+        Which constraints are in the working set of that model.
     move : NDArray[np.float64]
         A move, in scaled variables, that leaves the limits.
 
     Returns
     -------
     NDArray[np.float64]
-        The step that takes to its limit each variable that the move would take
-        beyond it and that is within `POINT_TOLERANCE` of it, and moves no other.
+        The shortest step that takes to its limit each variable that the move would
+        take beyond it and that is within `POINT_TOLERANCE` of it, and keeps where
+        they are, to first order, the members of the working set that the model
+        follows. Only the variables that are not on a limit move. A zero step if no
+        such variable stops the move.
+
+    Notes
+    -----
+    Keeping the members that the model follows keeps the minimized quantity where it
+    is, to first order, where the model is stationary: moving the variable alone
+    would take the point off a constraint that holds it. Moving no other variable
+    than that takes keeps the step from leaving a second limit as it reaches the
+    first, which would start it again from the other side.
     """
+    point = expansion.point
     room = np.where(move > 0.0, 1.0 - point, point)
-    is_stopping = (np.abs(move) > room) & (room <= POINT_TOLERANCE)
-    return np.asarray(np.where(is_stopping, np.sign(move) * room, 0.0), dtype=np.float64)
+    is_stopping = (np.abs(move) > room) & (room > 0.0) & (room <= POINT_TOLERANCE)
+    inside = np.flatnonzero((point > 0.0) & (point < 1.0))
+    followed = np.flatnonzero(is_active & solution.is_followed)
+    step = np.zeros(point.size)
+    if is_stopping.any():
+        landing = (np.sign(move) * room)[is_stopping]
+        rows = np.vstack(
+            [
+                np.eye(point.size)[np.ix_(is_stopping, inside)],
+                expansion.jacobian[np.ix_(followed, inside)],
+            ]
+        )
+        step[inside] = np.linalg.lstsq(
+            rows, np.concatenate([landing, np.zeros(followed.size)]), rcond=None
+        )[0]
+        step[is_stopping] = landing
+    return step
 
 
 def _closing_step(
