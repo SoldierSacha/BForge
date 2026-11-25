@@ -68,16 +68,22 @@ def test_line_average_of_simple_profiles(density_peaking: float, expected_ratio:
     )
 
 
-def test_line_average_matches_numerical_integration_and_a_published_ratio() -> None:
-    # For a density peaking of 0.35 the line average is 1.1275 times the volume average
-    # n_0 / (1 + alpha) (the ratio quoted for the PROCESS stellarator profiles).
+def test_line_average_matches_numerical_integration() -> None:
     chord_positions = (np.arange(400000) + 0.5) / 400000
     expected = 2.0e20 * float(np.mean((1.0 - chord_positions**2) ** 0.35))
 
-    line_average = float(line_averaged_density(2.0e20, 0.35))
+    assert_allclose(line_averaged_density(2.0e20, 0.35), expected, rtol=1e-7)
 
-    assert_allclose(line_average, expected, rtol=1e-7)
-    assert_allclose(line_average / (2.0e20 / 1.35), 1.1275, rtol=1e-4)
+
+@pytest.mark.parametrize("density_peaking", [1.0e6, 1.0e12, 1.0e20, 1.0e30])
+def test_line_average_of_an_extremely_peaked_profile(density_peaking: float) -> None:
+    # For a large exponent the ratio of gamma functions has the Stirling expansion
+    # Gamma(a + 1) / Gamma(a + 3/2) = a**-0.5 (1 - 3 / (8 a) + O(a**-2)), so the line
+    # average tends to n_0 sqrt(pi / a) / 2. The two gamma functions are nearly equal
+    # there, and their ratio must not be formed by subtracting their logarithms.
+    expected = 0.5 * np.sqrt(np.pi / density_peaking) * (1.0 - 0.375 / density_peaking)
+
+    assert_allclose(line_averaged_density(1.0, density_peaking), expected, rtol=1e-9)
 
 
 def test_confinement_time_at_unit_inputs_is_the_published_prefactor() -> None:
@@ -108,8 +114,9 @@ def test_confinement_time_of_a_published_design_point() -> None:
     # confinement time 1.46 s, so a loss power of 345.6 MW, with no enhancement over
     # ISS04. Two inputs are not published and are assumed here: a rotational transform
     # of 0.9 at two-thirds radius (0.86 on axis, 0.98 at the edge), and a line averaged
-    # density of 1.1275 times the published volume average of 3.17e20 m^-3. The
-    # tolerance of 5% reflects those two assumptions.
+    # density of 1.1275 times the published volume average of 3.17e20 m^-3, which is
+    # the ratio for a density peaking of 0.35 (line average 0.83519 n_0 against volume
+    # average n_0 / 1.35). The tolerance of 5% reflects those two assumptions.
     confinement_time = iss04_confinement_time(*CONFINEMENT_ARGUMENTS)
     loss_power = iss04_loss_power(504.65e6, *CONFINEMENT_ARGUMENTS[:2], *CONFINEMENT_ARGUMENTS[3:])
 
@@ -279,6 +286,19 @@ def test_extreme_inputs_do_not_overflow() -> None:
         rtol=1e-12,
     )
     assert_allclose(plasma_beta(1.0e-30, 1.0e30, 1.0e-30), 4.0 * MU_0 / 3.0, rtol=1e-12)
+    assert_allclose(line_averaged_density(1.0e30, 0.0), 1.0e30, rtol=1e-12)
+    assert_allclose(line_averaged_density(1.0e-30, 1.0), 1.0e-30 * 2.0 / 3.0, rtol=1e-12)
+    # P = (W / C)**(1 / 0.39) in MW, with W in MJ and C = 0.134 s at unit inputs.
+    assert_allclose(
+        iss04_loss_power(1.0e30, 1.0, 1.0, 1.0e19, 1.0, 1.0, 1.0),
+        MEGAWATT * (1.0e24 / 0.134) ** (1.0 / 0.39),
+        rtol=1e-12,
+    )
+    assert_allclose(
+        iss04_loss_power(1.0e-30, 1.0, 1.0, 1.0e19, 1.0, 1.0, 1.0),
+        MEGAWATT * (1.0e-36 / 0.134) ** (1.0 / 0.39),
+        rtol=1e-12,
+    )
 
 
 def test_gradients_match_finite_differences() -> None:

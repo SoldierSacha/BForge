@@ -2,7 +2,7 @@
 
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.special import gammaln
+from jax.scipy.special import betaln
 from numpy.typing import ArrayLike
 
 from bforge.constants import KEV, MU_0
@@ -57,8 +57,9 @@ def line_averaged_density(core_density: ArrayLike, density_peaking: ArrayLike) -
                = n_0\, \frac{\sqrt{\pi}}{2}\,
                  \frac{\Gamma(\alpha_n + 1)}{\Gamma(\alpha_n + 3/2)},
 
-    a beta function. Confinement scalings and density limits are stated in this
-    density, which an interferometer measures, and not in the volume average.
+    which is half the beta function :math:`B(\alpha_n + 1, 1/2)`. Confinement scalings
+    and density limits are stated in this density, which an interferometer measures,
+    and not in the volume average.
 
     References
     ----------
@@ -75,7 +76,10 @@ def line_averaged_density(core_density: ArrayLike, density_peaking: ArrayLike) -
     2e+20
     """
     peaking = jnp.asarray(density_peaking, dtype=jnp.float64)
-    ratio = 0.5 * jnp.sqrt(jnp.pi) * jnp.exp(gammaln(peaking + 1.0) - gammaln(peaking + 1.5))
+    # The beta function B(alpha + 1, 1/2) is the ratio of gamma functions above. For a
+    # large exponent the two gamma functions are nearly equal, and the difference of
+    # their logarithms would lose all its digits.
+    ratio = 0.5 * jnp.exp(betaln(peaking + 1.0, 0.5))
     line_average = jnp.asarray(core_density, dtype=jnp.float64) * ratio
     return jnp.where(peaking >= 0.0, line_average, jnp.nan)
 
@@ -116,7 +120,8 @@ def iss04_confinement_time(
     -------
     Array
         The energy confinement time, in s, with the broadcast shape of the arguments.
-        A negative length, power, density, field strength or transform gives ``nan``.
+        A negative length, power, density, field strength or transform gives ``nan``,
+        and a negative enhancement a negative time.
 
     Notes
     -----
@@ -201,7 +206,9 @@ def iss04_loss_power(
     -------
     Array
         The power lost by transport, in W, with the broadcast shape of the arguments.
-        A negative energy, length, density, field strength or transform gives ``nan``.
+        A negative length, density, field strength or transform gives ``nan``. So does
+        a negative energy or a negative enhancement, unless both are negative, which
+        gives a positive power with no meaning.
 
     Notes
     -----
@@ -272,8 +279,10 @@ def sudo_density_limit(
     -------
     Array
         The limit on the line-averaged electron density, in m^-3, with the broadcast
-        shape of the arguments. A negative power, field strength or major radius gives
-        ``nan``.
+        shape of the arguments. The formula takes the square root of the product of
+        power and field strength over major radius, so one negative value among those
+        three gives ``nan``, and two give a positive number with no meaning. A zero
+        major radius gives ``inf`` and a negative minor radius a negative density.
 
     Notes
     -----
@@ -501,8 +510,9 @@ def bremsstrahlung_power(
     :math:`V / (1 + 2 \alpha_n + \alpha_T / 2)`.
 
     The coefficient of [2]_, converted to these units, is 5.34e-3. This is the
-    non-relativistic expression: it leaves out the relativistic correction, which the
-    form used in the code cfspopcon puts at 8% for a hydrogen plasma at 10 keV. It is
+    non-relativistic expression. The code cfspopcon takes the same coefficient from
+    [1]_ and multiplies it by a relativistic correction, which is 8% for a hydrogen
+    plasma at 10 keV and is left out here. It is
     also the only radiation loss computed so far: line radiation from impurities and
     synchrotron radiation are not included.
 
