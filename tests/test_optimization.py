@@ -1304,8 +1304,16 @@ def test_the_message_says_why_the_optimization_stopped() -> None:
         ({"first": (-5.0, 5.0, 7.0), "second": (-5.0, 5.0)}, None),
         ({"first": -5.0, "second": (-5.0, 5.0)}, None),
         ({"first": (-5.0, np.inf), "second": (-5.0, 5.0)}, None),
+        ({"first": (True, 5.0), "second": (-5.0, 5.0)}, None),
+        ({"first": (-5.0, 5.0j), "second": (-5.0, 5.0)}, None),
+        ({"first": None, "second": (-5.0, 5.0)}, None),
+        ({"first": [[-5.0, 5.0]], "second": (-5.0, 5.0)}, None),
         (PLANE_VARIABLES, {"first": "middle"}),
         (PLANE_VARIABLES, {"first": np.nan}),
+        (PLANE_VARIABLES, {"first": True}),
+        (PLANE_VARIABLES, {"first": None}),
+        (PLANE_VARIABLES, {"first": 1.0j}),
+        (PLANE_VARIABLES, {"first": [1.0]}),
     ],
 )
 def test_limits_and_starts_that_are_not_numbers_are_refused(variables: Any, start: Any) -> None:
