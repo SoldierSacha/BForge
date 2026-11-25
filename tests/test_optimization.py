@@ -1612,3 +1612,31 @@ def test_a_level_stretch_is_followed_to_where_a_limit_lets_go() -> None:
     assert_allclose(result.values["first"], 1.0, rtol=1e-12)
     assert_allclose(result.values["second"], 1.0, rtol=1e-12)
     assert_allclose(result.values["cost"], -0.25, rtol=1e-12)
+
+
+@pytest.mark.parametrize("start", [None, {"x": 0.1, "y": 0.1}, {"x": -2.0, "y": -2.0 + 1.0e-12}])
+def test_a_start_that_almost_meets_an_equality_with_a_bound_of_zero(
+    start: dict[str, float] | None,
+) -> None:
+    # Minimize (x - 1)**2 + (y - 2)**2 subject to y - x = b with b = 0. On that line
+    # the cost is (x - 1)**2 + (x + b - 2)**2, smallest at x = (3 - b) / 2, where it
+    # is (1 - b)**2 / 2: the optimum is x = y = 3/2 with a cost of 1/2, whose
+    # derivative with respect to the bound is b - 1 = -1. A start on the line, or a
+    # rounding error from it, gives the constrained quantity no size to scale by.
+    assembly = assemble(
+        {"cost": lambda x, y: (x - 1.0) ** 2 + (y - 2.0) ** 2, "gap": lambda x, y: y - x}
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"x": (-5.0, 5.0), "y": (-3.0, 7.0)},
+        constraints=[equal_to("gap", 0.0)],
+        start=start,
+    )
+
+    assert result.converged
+    assert_allclose(result.values["x"], 1.5, rtol=1e-7)
+    assert_allclose(result.values["y"], 1.5, rtol=1e-7)
+    assert_allclose(result.values["cost"], 0.5, rtol=1e-9)
+    assert_allclose(result.multipliers, [-1.0], rtol=1e-6)
