@@ -1754,7 +1754,10 @@ def test_a_stretch_that_is_level_only_to_second_order_is_not_followed() -> None:
     assert_allclose(result.values["cost"], 0.0, rtol=0.0, atol=1e-15)
 
 
-def test_a_constraint_that_only_a_variable_held_at_its_limit_can_change() -> None:
+@pytest.mark.parametrize("curve_bound", [equal_to, at_least])
+def test_a_constraint_that_only_a_variable_held_at_its_limit_can_change(
+    curve_bound: Callable[[str, float], Constraint],
+) -> None:
     # With u = (x - 100) / 0.01 and v = (y - 2) / 0.01, both between 0 and 1, minimize
     # 2 u**2 - v**2 - u - 2 v subject to (u - 1) (v + 1.75) >= 0 and, with
     # w = v - 0.75, to -2 u**2 - 3 u w - w**2 - 2 w = b, where b = -1/4. The first
@@ -1765,6 +1768,11 @@ def test_a_constraint_that_only_a_variable_held_at_its_limit_can_change() -> Non
     # respect to b is (2 v + 2) / (2 w + 5) = 1 - 1 / (2 sqrt(2)). At the optimum the
     # first constraint does not change with v at all, and the offset of x leaves its
     # computed derivative a rounding error instead of zero.
+    #
+    # Asking only that the second quantity be at least b gives w**2 + 5 w + 2 + b <= 0,
+    # which holds below that root. The cost falls as v grows, so the root is the
+    # optimum again, with the same multiplier. Both constraints are then
+    # inequalities, and the one whose derivative is a rounding error comes first.
     def from_lower(first: jax.Array) -> jax.Array:
         return (first - 100.0) / 0.01
 
@@ -1793,7 +1801,7 @@ def test_a_constraint_that_only_a_variable_held_at_its_limit_can_change() -> Non
         assembly,
         "cost",
         {"first": (100.0, 100.01), "second": (2.0, 2.01)},
-        constraints=[at_least("gate", 0.0), equal_to("curve", -0.25)],
+        constraints=[at_least("gate", 0.0), curve_bound("curve", -0.25)],
     )
 
     root = (-5.0 + np.sqrt(18.0)) / 2.0
@@ -1867,3 +1875,35 @@ def test_the_size_of_a_margin_around_a_point() -> None:
     sizes = _margin_sizes(margins, jnp.array([0.5, 0.5]))
 
     assert_allclose(sizes, [3.0, 0.01], rtol=1e-12)
+
+
+@pytest.mark.parametrize("bending", [1.0, 0.01])
+@pytest.mark.parametrize("gap", [5.0e-8, 2.0e-8])
+def test_a_constraint_that_cuts_a_corner_of_the_limits_within_tolerance(
+    bending: float, gap: float
+) -> None:
+    # Minimize -c (x - y)**2 - (x + y) subject to x + y <= b, with b = 2 - gap, and
+    # both variables between 0 and 1. On the line x + y = b the cost is
+    # -c (x - y)**2 - b, largest in the middle and smallest at its two ends,
+    # (1 - gap, 1) and (1, 1 - gap), where it is -c gap**2 - b. As b moves, an end
+    # moves along its limit and the cost there is -c (b - 2)**2 - b, whose
+    # derivative is 2 c gap - 1. Each end is within the tolerance on a step of the
+    # corner (1, 1), and of the other end.
+    assembly = assemble(
+        {
+            "cost": lambda x, y: -bending * (x - y) ** 2 - (x + y),
+            "total": lambda x, y: x + y,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"x": (0.0, 1.0), "y": (0.0, 1.0)},
+        constraints=[at_most("total", 2.0 - gap)],
+    )
+
+    assert result.converged
+    ends = sorted([float(result.values["x"]), float(result.values["y"])])
+    assert_allclose(ends, [1.0 - gap, 1.0], rtol=1e-12)
+    assert_allclose(result.multipliers, [2.0 * bending * gap - 1.0], rtol=1e-9)

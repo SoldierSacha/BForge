@@ -246,7 +246,10 @@ def optimize(
       lower, down to 1e-7 of the distance between the limits of a variable. A
       variable closer to a limit than 1e-9 of that distance is put on the limit,
       which changes the minimized quantity and the constraints by up to 1e-9 of
-      what they change across the limits;
+      what they change across the limits. Where a constraint that holds with
+      equality needs a variable to be that close to a limit without being on it,
+      the refinement cannot follow it past that place, and the result is not
+      converged;
     - a limit or a constraint counts as holding the point from within that 1e-7,
       but several of them only if they are all met within it of the point: beside
       the place where two constraints touch, the point is not taken for a corner of
