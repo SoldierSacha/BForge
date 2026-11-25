@@ -1,0 +1,462 @@
+# Investigation: is a new fusion design platform worth building, and where to start
+
+Response to `docs/proposal.md`. Research date: 2026-11-24.
+
+**How to read the evidence.** Repository facts (licence, latest release, commit and
+contributor counts) were read from the GitHub API on the research date. Other claims
+carry a source link. Claims marked *(snippet)* were seen only as a search-result
+summary of the linked page, not read in full. Estimates marked *(estimate)* are ours.
+Section 12 lists what could not be verified.
+
+**Decision, 2026-11-24.** After reading this report the project owner chose to pursue
+the full platform of `docs/proposal.md`: every discipline, requirements in and an
+optimized design out, whole-system optimization, on our own computational foundation.
+Sections 2 to 4 are the evidence as assessed before that choice. The choice overrides
+two verdicts in section 4, on our own equilibrium solvers and on whole-system
+optimization. The later sections were written or revised to pursue it.
+
+## 1. Summary
+
+1. **The full vision is not buildable from scratch by a small team, and nobody has
+   built it yet.** The three serious whole-plant frameworks (PROCESS, Bluemira, FUSE)
+   each have 26 to 36 all-time contributors and institutional backing, and none
+   delivers "requirements in, consistent optimized reactor out". Bluemira's own 2026
+   paper reports that its higher-fidelity results disagree with the systems-code inputs
+   and are not fed back.
+2. **The plasma and coil optimization layer is crowded, active and free.** DESC,
+   SIMSOPT, VMEC++, ESSOS and VMEX are all MIT-licensed and each had 200 to 570 commits
+   in the last 12 months. A new code that solves 3D equilibria or optimizes filament
+   coils would duplicate them and lose.
+3. **Three gaps are real and well evidenced:**
+   - Magnet engineering arrives late and in pieces. Finite-build coils, forces, HTS
+     strain, stress and quench each live in a separate paper or near-abandoned
+     repository. There is no maintained open quench or conductor design tool for fusion.
+   - Nothing interactive exists. No maintained tool, open or commercial, lets a designer
+     move a coil and see the field respond. The closest prior art is two hobby
+     repositories with zero stars.
+   - Fidelity levels disagree and are reconciled by hand. This is the central unsolved
+     problem of whole-plant design, documented by the PROCESS, Bluemira and FUSE teams
+     themselves.
+4. **Chosen direction: the full platform, built breadth-first.** A thin plant model
+   that spans every discipline at low fidelity comes first, so the central promise
+   exists early. Each discipline is then deepened in turn, starting with magnets, where
+   the open gap is. The report's original recommendation, a coil and magnet engineering
+   library with an editor, becomes that first depth track.
+5. **Three things can make it better than PROCESS, Bluemira and FUSE, not only newer:**
+   gradients through the whole plant model, fidelity levels that correct each other
+   automatically, and an interactive editor. None of the three has all of these, and
+   the first two cannot be added to a codebase afterwards.
+6. **As a business, seat licences for a fusion-specific design tool are not viable
+   today.** About 27 companies work on magnetic confinement, the best funded build
+   in-house, and the tools they use are free. Keep commercial options open cheaply, but
+   plan this as an open-source research project for its first two years.
+
+Section 13 records the decisions taken: JAX as the differentiation backbone,
+stellarators as the first device class, and the Apache-2.0 licence.
+
+## 2. Landscape
+
+### 2.1 Stellarator equilibrium and coil codes
+
+| Code | What it does | Gradients | Stack | Licence | Activity (12 months) |
+|---|---|---|---|---|---|
+| [DESC](https://github.com/PlasmaControl/DESC) | 3D equilibrium, plasma and coil optimization | JAX autodiff | Python, JAX | MIT | v0.17.4; 208 commits, ~40 contributors |
+| [SIMSOPT](https://github.com/hiddenSymmetries/simsopt) | Optimization framework, Biot-Savart, wraps VMEC and SPEC | Analytic for coils, finite difference for equilibria | Python, C++, Fortran | MIT | v1.11.1; 417 commits, ~46 contributors |
+| [VMEC++](https://github.com/proximafusion/vmecpp) | Rewrite of VMEC by Proxima Fusion | Finite difference; implicit derivatives in progress | C++, Python bindings | MIT | v0.9.4; 459 commits, ~21 contributors |
+| [ESSOS](https://github.com/uwplasma/ESSOS) | Coil optimization, field-line and particle tracing | JAX autodiff | Python, JAX | MIT | v0.23.0; 567 commits, ~5 contributors |
+| [VMEX](https://github.com/uwplasma/vmex) | JAX reimplementation of VMEC (new in 2026) | Implicit adjoints | Python, JAX | MIT | v0.15.0 |
+
+Supporting codes include GVEC, SPEC and its successor SPECTRE (equilibria with magnetic
+islands), REGCOIL and QUADCOIL (current-potential coil methods), pyQSC and pyQIC
+(near-axis expansion), and SIMPLE, ASCOT5 and firm3d (particle tracing).
+
+Two large open datasets now exist: [QUASR](https://quasr.flatironinstitute.org/) with
+about 370,000 devices, and Proxima's ConStellaration (about 158,000 plasma boundaries)
+and [CoilStellaration](https://arxiv.org/pdf/2611.12689) (177,000 coil sets) *(snippet)*.
+
+### 2.2 Tokamak equilibrium and transport
+
+| Code | What it does | Licence | Activity |
+|---|---|---|---|
+| [FreeGSNKE](https://github.com/FusionComputingLab/freegsnke) | Static and time-evolving free-boundary Grad-Shafranov, pure Python | LGPL-3.0 | v3.1.1; 510 commits |
+| [TokaMaker](https://github.com/OpenFUSIONToolkit/OpenFUSIONToolkit) | Free-boundary Grad-Shafranov on finite elements, plus eddy currents | LGPL-3.0 | v26.9; 185 commits |
+| [TORAX](https://github.com/google-deepmind/torax) | 1D core transport in JAX, by Google DeepMind | Apache-2.0 | v2.0.0; 1007 commits, ~62 contributors |
+| [FreeGS](https://github.com/freegs-plasma/freegs) | Static free-boundary Grad-Shafranov | LGPL-3.0 | 6 commits; maintenance only |
+
+### 2.3 Whole-plant frameworks
+
+| | [PROCESS](https://github.com/ukaea/PROCESS) | [Bluemira](https://github.com/Fusion-Power-Plant-Framework/bluemira) | [FUSE](https://github.com/ProjectTorreyPines/FUSE.jl) |
+|---|---|---|---|
+| Owner, language | UKAEA, Python | UKAEA and KIT, Python | General Atomics, Julia |
+| Level | 0D/1D systems code | 0D to 3D CAD and neutronics | 1.5D integrated modelling plus reduced engineering |
+| Optimizer | SQP, finite-difference gradients | Local, per subsystem | Multi-objective genetic algorithm |
+| Stellarators | Sizing around an externally supplied configuration | Spin-off repo dormant since April 2025 | None |
+| Licence | MIT | LGPL-2.1 | Apache-2.0 |
+| Latest release | v3.4.2 | v2.16.0 | v1.2.1 |
+| All-time contributors | 26 | 31 | 36 |
+
+What each one's own authors report:
+
+- **Bluemira** averages 8.7 minutes per design point, and 8.25% of runs fail (against
+  1.25% for PROCESS), most often when building and running the neutronics model, and
+  sometimes in CAD boolean and offset operations. Its magnets module covers only the
+  toroidal field coil so far. Peak toroidal field, field ripple and the vertical
+  stability margin computed at higher fidelity differ from the PROCESS values; net
+  electric power differs only slightly. The flow is one-way: the results are not fed
+  back to PROCESS
+  ([Coleman et al. 2026](https://iopscience.iop.org/article/10.1088/1741-4326/aea584)).
+- **PROCESS** constraints assessed with surrogates "quickly break" under higher-fidelity
+  checks ([Morris et al. 2021](https://iopscience.iop.org/article/10.1088/1741-4326/ac18dd)).
+  The STEP programme calls PROCESS and JETTO "assumption integrators"
+  ([STEP overview](https://pmc.ncbi.nlm.nih.gov/articles/PMC11423680/)).
+- **FUSE** is the closest thing to "requirements in, design out" for tokamaks: more
+  than 10,000 designs in hours on a small cluster. Its engineering is reduced-order, it
+  produces no CAD, and installation takes 20 to 40 minutes through a private Julia
+  registry ([paper](https://arxiv.org/html/2409.05894v1),
+  [install docs](https://fuse.help/dev/install.html)).
+
+A fourth entrant matters: [cottax](https://github.com/timobogaarts/cottax) (October
+2026, MIT) rebuilds PROCESS models on a JAX computation graph and reports optimization
+runtimes 100 to 1000 times lower ([arXiv 2610.22687](https://arxiv.org/abs/2610.22687)).
+It is being considered as the basis of a stellarator plant framework. It has 7 stars,
+so it is early, but it is aimed squarely at the "unified optimization" gap.
+
+Neutronics is the healthiest open ecosystem (OpenMC, DAGMC, Paramak, cad_to_dagmc), and
+all of it sits on the OpenCASCADE CAD kernel. Tritium (PathSim, FESTIM) and exhaust
+(Hermes-3, UEDGE) have open tools of their own.
+
+### 2.4 Visualization
+
+- DESC plots with Matplotlib and Plotly. SIMSOPT plots with Matplotlib, Mayavi or
+  Plotly and exports VTK files for ParaView. Bluemira has a CAD viewer. None edits a
+  design.
+- FUSE has a desktop results viewer and, since May 2026, a website for browsing
+  precomputed design points *(snippet)*.
+- The digital twins built on NVIDIA Omniverse (UKAEA, General Atomics, Thea, CFS with
+  Siemens) are closed, server-class systems for operations and design review. They are
+  not installable design tools.
+- Two hobby projects show that the idea works in a browser:
+  [omaraflak/stellarator](https://github.com/omaraflak/stellarator) lets you drag coils
+  in a three.js scene, and [passarin55/stellarator](https://github.com/passarin55/stellarator)
+  traces Poincaré sections on an interpolated grid. Both have zero stars and a handful
+  of commits.
+
+## 3. What researchers struggle with
+
+Well evidenced:
+
+| Problem | Evidence |
+|---|---|
+| Fidelity levels disagree and are reconciled by hand | Bluemira, PROCESS and FUSE papers (section 2.3) |
+| Coupling between codes is hard-coded and opaque | [arXiv 2610.22687](https://arxiv.org/html/2610.22687); STEP reports difficulty coupling solvers |
+| No stellarator path from requirements to a plant | PROCESS needs an external configuration; FUSE has none; stellarator codes are called "few-discipline codes that cannot be readily coupled" |
+| Engineering constraints on coils are fragmented | In-loop stress and joint coil-support optimization were presented as firsts in 2026 ([arXiv 2607.05749](https://arxiv.org/abs/2607.05749), [arXiv 2603.15240](https://arxiv.org/abs/2603.15240)) *(snippet)*; PROCESS quench issue open since 2017 |
+| Installing compiled stacks | SIMSOPT issues on Boost, illegal instructions, Python 3.13 and MPI; CoilStellaration recommends a container |
+| JAX compile time and memory | DESC issue #2405: about 50 s of an 80 to 100 s solve is compilation; 70 issues mention memory |
+| 3D equilibria with islands or free boundaries | All production optimizers assume nested flux surfaces; VMEC++ issue #628 "Solve free boundary once and for all" is open |
+| Single-stage optimization | DESC issue #1014 has listed four competing formulations since May 2024 |
+| No standard benchmarks | Stated motivation of the ConStellaration paper |
+
+Inferred, without direct evidence:
+
+- Interactive and exploratory use is under-served. No user study confirms that this
+  hurts; the absence of tools is the only evidence.
+- Reproducibility is weakened by closed pieces (Bluemira's transport solver, OMFIT, the
+  STEP repository).
+
+## 4. Is there a need, and what would be distinctive
+
+Tested against the evidence, the differentiators proposed in `docs/proposal.md` sort
+as follows.
+
+| Proposed advantage | Verdict |
+|---|---|
+| Interactive visualization tied to validated physics | **Strong.** Nothing exists. The viewer alone is easy to copy, so the value is the link to a trusted core. |
+| Stronger engineering realism for magnets | **Strong.** Fragmented today, and the methods are published and tractable. |
+| Easy installation | **Real but modest.** A pure-Python install is a genuine convenience, not a reason to switch. |
+| Built-in validation and uncertainty | **Real.** Manufacturing tolerance and error-field analysis fits naturally with coils. |
+| Coherent integrated architecture | **Unproven.** Every framework claims it. It only shows once several disciplines exist. |
+| Better numerical performance | **Weak.** SIMSOPT's C++ Biot-Savart and JAX on GPU are already fast. |
+| Own equilibrium solvers | **Negative.** High cost, no advantage, and the open problems are research-grade. |
+| Whole-system optimization | **Long-term only.** cottax and FUSE are ahead and better staffed. |
+
+## 5. Build versus integrate
+
+Under the chosen direction the platform's own models run inside the optimization
+loop. "Reference" means an external code used to validate and calibrate them, and
+available as an optional high-fidelity run.
+
+| Capability | Decision | Reason |
+|---|---|---|
+| Filament Biot-Savart, vector potential, derivatives | Build | Mature, analytic checks exist, core of everything else |
+| Field-line tracing, Poincaré sections | Build | Simple and needed for interactivity |
+| Finite-build coils, self-field, forces | Build | Published formulas, moderate effort, an open niche |
+| HTS critical-current margin and strain | Build | Small models, high value, no dominant tool |
+| Current-potential coil design (REGCOIL-style) | Build later | A linear least-squares problem |
+| Plant-level systems models | Build, porting published models | PROCESS is MIT-licensed; PROCESS and cottax are references |
+| Near-axis expansion | Build | Small, gives a differentiable stellarator plasma model |
+| Fixed-boundary Grad-Shafranov | Build | Tractable, analytic Solov'ev checks |
+| Free-boundary Grad-Shafranov | Build, with FreeGSNKE and TokaMaker as references | Doable in pure Python, but robust inverse solves take sustained effort |
+| 3D equilibrium | Reference only (VMEC++, DESC, VMEX) | A funded team's multi-year rewrite still has open free-boundary problems |
+| Transport | Build reduced models; gyrokinetic and neoclassical codes as references | First-principles solvers need years of work and cross-code benchmarking |
+| MHD stability | Build operational limits and local criteria; global codes as references | Same |
+| Neutronics | Build reduced transport; OpenMC as reference | Monte Carlo transport is a healthy ecosystem already |
+| CAD export | Integrate (build123d on OpenCASCADE), optional | No reason to write a kernel |
+| Quench and structural mechanics | Start with reduced models, integrate finite elements | Coupled quench is hard |
+
+Interchange should use the formats the community already relies on: VMEC `wout` and
+input files, MAKEGRID coil files, SIMSOPT JSON, and IMAS where tokamak data is
+involved.
+
+Licence constraint: code may be copied from MIT, BSD and Apache projects with
+attribution. LGPL projects (FreeGS, FreeGSNKE, TokaMaker, Bluemira) may be called as
+optional dependencies but their source must not be copied in. Reimplement from the
+published equations.
+
+## 6. Alternative directions
+
+| | A. Full platform from scratch | B. Coil and magnet engineering library with editor | C. Editor over existing codes | D. Differentiable stellarator systems framework | E. Contribute to DESC or SIMSOPT |
+|---|---|---|---|---|---|
+| What it is | The proposal as written | Validated magnetics core, engineering checks, interactive front end | A workbench that drives DESC, SIMSOPT, VMEC++ | Whole-plant optimization with gradients | No new project |
+| Strength | Maximum coherence | Fills two evidenced gaps; small first release | Fastest route to a visible product | Hits the central unsolved problem | Immediate users and reviewers |
+| Weakness | Years before anything useful; competes with funded teams everywhere | Narrow at first | Inherits their install pain; no core of our own | cottax and FUSE are ahead; needs many models before it is useful | No independent identity or commercial option |
+| First useful release | Far | Near | Near | Far | Immediate |
+| Outcome | **Chosen** | First depth track inside A | Adapters serve as validation references | Its method (gradients through the plant model) is adopted in A | Do alongside for credibility |
+
+The report first recommended B, on the grounds of time to a useful release. A was
+chosen because breadth, the requirements-to-design promise and whole-system
+optimization are the purpose of the project. Section 7 takes from B and D what makes A
+tractable.
+
+## 7. Roadmap toward the full platform
+
+### Principles
+
+1. **Breadth first at low fidelity, then depth.** A thin end-to-end plant model comes
+   early. Every later release deepens one discipline without changing the overall
+   shape. This is the proposal's horizontal and vertical development, in that order.
+2. **Differentiable from the first line.** PROCESS uses finite-difference gradients
+   and FUSE a genetic algorithm. Exact gradients through the whole plant model are the
+   clearest technical advantage available, and cottax's reported 100 to 1000 times
+   speed-up shows the size of it.
+3. **Fidelity consistency is the centre of the design.** Each quantity has one
+   interface and several implementations. A higher-fidelity result corrects the
+   lower-fidelity model that the optimizer uses, automatically. Section 3 shows this is
+   the problem every existing framework reconciles by hand.
+4. **Own the models, borrow the knowledge.** PROCESS is MIT-licensed, so its published
+   models can be ported with attribution. Existing codes become validation references,
+   not runtime dependencies.
+5. **The editor grows with the model.** Each release adds what it computes to the same
+   3D scene.
+
+### Releases
+
+Each release is usable on its own. No durations are given because they depend on how
+much time you commit.
+
+| Release | Deliverable | Users | Validation | Why use it |
+|---|---|---|---|---|
+| 0. Foundations | Differentiable array core, units and conventions, field and vector potential of loops and filament coils, field-line tracing | Students, anyone needing fields without a compiled stack | Analytic loop and wire results, zero divergence, cross-check against SIMSOPT | One-line install, documented accuracy |
+| 1. Plant spine | Low-fidelity model of a whole stellarator plant: plasma power balance, radial build, magnet limits, blanket and shield, heating, power conversion, net electric power, cost. Requirements in, optimized design point out, with exact gradients and sensitivities | Systems designers, students of reactor design | PROCESS on the same inputs; published design points | The central promise, at low fidelity, with gradients |
+| 2. Editor | A `show(design)` call in the editor package, which lives in its own repository (section 9): 3D geometry generated from the design point, parameter editing with immediate re-solve, coil dragging with live field, Pareto fronts | Designers, teachers | Editor output identical to library output | Nothing comparable exists |
+| 3. Magnet depth | Finite-build winding packs, self-field, forces, HTS margin and strain, clearances, coil optimization. Results correct the spine's magnet model: the first fidelity loop | Coil designers | Published self-force results, SIMSOPT force module, analytic solenoids | "Can this coil set be built", fed back into the plant optimum |
+| 4. Equilibrium | Our own axisymmetric Grad-Shafranov solver and near-axis stellarator model, both differentiable. 3D equilibria through VMEC++ or DESC until we have our own | Plasma designers | Solov'ev solutions, FreeGSNKE, VMEC++ | Plasma shape consistent with the coils and the plant |
+| 5. Neutronics and blanket | Reduced neutron transport for wall loading, shielding and breeding; OpenMC as the high-fidelity reference | Blanket designers | OpenMC benchmarks | Breeding and shielding inside the optimization loop |
+| 6+. Remaining disciplines | Transport, stability limits, exhaust, fuel cycle, structures, control, CAD export | | | Order decided by what users of releases 1 to 5 ask for |
+
+Uncertainty runs through every release: the gradients from release 1 give sensitivities
+directly, and manufacturing tolerances enter with release 3.
+
+### What this path costs
+
+- Release 1 competes directly with PROCESS, FUSE and cottax, all better staffed. It
+  must be visibly better on gradients, fidelity correction or stellarator coverage, or
+  it will not be used.
+- Releases 0 and 1 produce little that is new to the field. The first distinctive
+  results are release 2 (the editor) and release 3 (the fidelity loop).
+- Three methods stay external longest: 3D equilibrium, gyrokinetic transport and Monte
+  Carlo neutron transport. Each took a funded team years. The platform uses its own
+  reduced models in the optimization loop and these codes as references, and replaces
+  a reference with its own solver only when users justify it.
+
+**Going public.** Open the repository at release 0, once the first validated functions
+and their tests exist. Publish a software paper (JOSS) and a Zenodo DOI at release 1.
+The open-source fusion conference [OSSFE](https://ossfe.org/OSSFE_2026/programme/list-of-posters/)
+is the right venue to present releases 1 and 2.
+
+## 8. Architecture
+
+**Core.** Whole-system optimization needs gradients through every model, and
+retrofitting automatic differentiation onto NumPy code is a rewrite. JAX was adopted
+as a core dependency on 2026-11-24; DESC, TORAX, ESSOS, VMEX and cottax use it too.
+The rejected alternative was NumPy with hand-written derivatives, as SIMSOPT does for
+coils, which stays light but does not scale to a plant model with dozens of coupled
+disciplines.
+
+What the choice means in practice:
+
+- Library code computes with `jax.numpy`. Public functions accept NumPy or JAX arrays
+  and return JAX arrays. Returning NumPy arrays would cut the gradient between one
+  model and the next.
+- JAX computes in 32-bit unless 64-bit mode is switched on, and the switch is
+  process-wide. `bforge` switches it on at import, as the project's `float64` rule
+  requires. Other JAX code in the same process is affected.
+- Checked on this machine with JAX 0.12.1 on Python 3.12 and 3.14: the default is
+  32-bit, 64-bit mode works, and gradients flow through NumPy inputs. JAX installs
+  SciPy as well.
+- Known costs: compilation delays (DESC issue #2405), a wheel of 50 to 90 MB,
+  experimental native Windows support and no in-browser Python.
+
+**Plant model.** Models are nodes in a dependency graph, not calls in a hand-written
+order. The solver works out the execution order and the coupled loops from the graph.
+Hard-coded ordering is the published criticism of PROCESS, Bluemira and FUSE
+([arXiv 2610.22687](https://arxiv.org/html/2610.22687)).
+
+**Design, run, session.** The precedents (Onshape, Luminary, AiiDA, signac) agree:
+
+- A **design** is an immutable revision identified by a hash of its content.
+- A **run** is an immutable record keyed by the hash of design revision, model,
+  fidelity, parameters and code version. Identical requests return cached results.
+- A **session** is the only mutable object: a pointer to a head revision plus view
+  state.
+
+Designs therefore exist independently of any editor, simulations have their own
+lifecycle, and everything is local files first. Real-time collaboration can be added
+to the session layer later without touching designs or runs.
+
+**Fidelity.** One interface per physical quantity, with interchangeable
+implementations tagged by fidelity, as FUSE does with its generic and specific actors.
+Every result records which implementation produced it, so a low-fidelity number is
+never mistaken for a high-fidelity one. When a higher-fidelity run exists for a design,
+its result calibrates the low-fidelity model near that design, and the optimizer
+continues with the corrected model. No existing framework does this automatically
+(section 3), so it is both the main research risk and the main opportunity.
+
+## 9. Visualization strategy
+
+**Feasibility.** Measured Biot-Savart throughput, in segment-point pairs per second:
+
+| Backend | Pairs per second | Source |
+|---|---|---|
+| NumPy, one laptop | about 3e7 | Our timing, one machine |
+| SIMSOPT C++, 8 threads | about 2e9 | [benchmark PR](https://github.com/jungdaesuh/simsopt/pull/68) |
+| JAX on an A100 GPU | about 4e10 | Same |
+
+For a 4096-segment coil set *(estimate)*:
+
+- Moving one coil and updating the normal field on a 1024-point surface takes about
+  4 ms in NumPy. Live feedback while dragging is easy.
+- A Poincaré section (8 lines, 40 transits) takes about a minute in NumPy and about a
+  second in threaded native code.
+
+So the "approximate now, refine in the background" idea in the proposal is sound, in
+two tiers: per-frame incremental updates, and Poincaré sections on release using
+compiled code, which a JAX core provides. Nobody has demonstrated Poincaré sections updating
+continuously during a drag.
+
+**Stack.**
+
+1. Prototype the editor with [Viser](https://viser.studio/main/): one `pip install`, a
+   browser client, drag handles and notebook support.
+2. If its limits bite, write a TypeScript and three.js client served by a local Python
+   process over WebSocket, embeddable in notebooks through anywidget. WebGPU is now on
+   by default in Chrome, Edge, Safari and most Firefox builds; use it as an enhancement
+   over WebGL.
+3. The same front end can later talk to a hosted backend unchanged.
+4. No desktop shell and no in-browser CAD kernel until users ask.
+
+Keep the editor in a separate repository from its first commit, depending on the core
+only through its public API.
+
+## 10. Licensing and commercialization
+
+**Market.** The Fusion Industry Association's July 2026 report counts 56 companies,
+$14.24 billion in cumulative funding and more than 16,000 employees; 48% of companies
+pursue magnetic confinement
+([FIA](https://www.fusionindustryassociation.org/fusion-industry-attracts-record-annual-funding-of-4-48bn-raising-total-to-14-24bn/)).
+About six are stellarator companies. Type One and Thea designed with free academic
+codes *(snippet)*. Proxima, CFS, General Atomics and Tokamak Energy open-source their
+own tools. No public evidence was found of any fusion organization paying for
+fusion-specific physics design software. A few small vendors exist (Next Step Fusion,
+nTtau Digital, VeloAlpha); none has disclosed meaningful revenue.
+
+*(estimate)* 100 to 400 seats worldwide could realistically be paid for, across fewer
+than 15 buyers, giving a ceiling of low single-digit millions of dollars a year.
+
+**Models.**
+
+| Model | Fit |
+|---|---|
+| Permissive open core, proprietary editor and hosted compute (Flexcompute, Seqera) | Best fit if a product emerges. Their markets are far larger than fusion. |
+| Copyleft core with paid commercial licence (Posit, Qt) | Keeps leverage over well-funded users, but every widely used stellarator code is MIT, so it would cost adoption. |
+| Relicensing later (HashiCorp, Redis) | Avoid. Both triggered forks. |
+| Grants and foundations | Plausible only with a university or lab partner; funders pay institutions. |
+| Consulting and design services | The most realistic early revenue. |
+
+**Recommendation.**
+
+- Core: permissive. Apache-2.0 was adopted on 2026-11-24, replacing MIT while there
+  was a single copyright holder, for its explicit patent grant. MIT, which DESC and
+  SIMSOPT use, was the alternative.
+- Contributions: sign-off (DCO), no contributor licence agreement. A permissive core
+  never needs relicensing.
+- Editor: separate private repository, licence undecided.
+- State publicly that the core stays open.
+- Export control: published magnetics and equilibrium software is low risk under US
+  rules. A closed product, or tritium-breeding features, would need legal advice.
+
+**Strongest counter-argument.** Funding grew 69% in a year, new entrants cannot each
+afford a software team, and a permissive core gives away the only moat. The reply is
+that without adoption there is nothing to sell, and adoption in this community
+requires a permissive licence.
+
+## 11. Risks and long-term potential
+
+| Risk | Assessment |
+|---|---|
+| One-person project | The largest risk. Mitigate with a narrow scope and public validation. |
+| Fast, funded neighbours | Proxima releases weekly; a five-person group ships JAX ports of most codes; the US Department of Energy is funding a public AI design platform *(snippet)*. Any gap may close. |
+| The viewer is easy to copy | True. The defensible part is the validated core and engineering models. |
+| Validation burden | Every engineering model needs an independent reference. This sets the pace. |
+| JAX costs | Compile time and memory are documented problems in DESC; see section 8. |
+| Breadth without depth | A plant model that is shallow everywhere convinces nobody. Release 3 must follow release 1 closely. |
+| Fidelity correction does not work well | It is unproven at plant scale. The fallback is recording and displaying the disagreement, which is still more than existing tools do. |
+
+Parts of the vision that will not be ours for a long time: a 3D equilibrium solver,
+gyrokinetic transport and Monte Carlo neutron transport. Whole-plant design at uniform
+high fidelity is not realistic for anyone; the platform's claim is consistency between
+fidelities, not high fidelity everywhere.
+
+**If it succeeds.** A researcher states requirements and gets an optimized,
+internally consistent plant design with its sensitivities, sees it in 3D, changes a
+requirement and watches the design move, and then deepens any discipline while the
+plant-level optimum updates to match. Reaching that across all disciplines needs a
+team, an institutional partner and funding. The evidence that would justify seeking
+them is users of releases 1 to 3.
+
+## 12. Not verified
+
+- Claims marked *(snippet)* throughout.
+- The exact tokamak and stellarator company counts in the FIA report.
+- Whether Type One, Proxima, Gauss or Renaissance have unreleased in-house tools.
+- Licences of GX, GENE, stella, EFIT, CHEASE and Terpsichore.
+- SIMSOPT's finite-build winding-pack support.
+- The 2026 papers on SPECTRE, coil finite elements and CoilStellaration were not read
+  in full.
+- Tools not assessed: CERN's quench codes, FISPACT-II, SOLPS-ITER, JINTRAC.
+- The claims made by the two hobby stellarator repositories were read, not reproduced.
+- No review article or workshop report listing user pain points was found; section 3
+  rests on issue trackers and paper introductions.
+- Whether "BForge" is free as a trademark.
+
+## 13. Decisions
+
+1. **Differentiation backbone.** Decided 2026-11-24: JAX is a core dependency. See
+   section 8.
+2. **First device class.** Decided 2026-11-24: stellarator first, with device-neutral
+   interfaces. No existing tool goes from requirements to a stellarator plant, and the
+   magnet depth track matters most here. The cost is fewer published design points to
+   validate against than tokamaks have.
+3. **Licence.** Decided 2026-11-24: the core is Apache-2.0.
+4. **Project description.** Done 2026-11-24: `README.md`, `CLAUDE.md`,
+   `pyproject.toml` and `CITATION.cff` describe the platform scope.
