@@ -21,6 +21,8 @@ def test_public_names_are_exported() -> None:
         "DT_NEUTRON_ENERGY",
         "KEV",
         "MU_0",
+        "Assembly",
+        "assemble",
         "bremsstrahlung_power",
         "deuterium_tritium_reactivity",
         "filament_magnetic_field",
