@@ -750,9 +750,9 @@ def _constraint_scale(
     float
         The size of the bound, in the units of the constrained quantity, if the bound
         is a number other than zero. Otherwise the size of the margin around the
-        start, which does not depend on how nearly the start happens to meet the
-        constraint. If that is zero or not finite, the size of the constrained
-        quantity at the start, or 1.
+        start, which does not vanish where the start happens to meet the constraint.
+        If that is zero or not finite, the size of the constrained quantity at the
+        start, or 1.
     """
     if not isinstance(constraint.bound, str) and float(constraint.bound) != 0.0:
         return _scale_of(constraint.bound)
