@@ -44,7 +44,7 @@ opens or updates the PR with its report as the description.
   process skill overlaps with them (brainstorming, TDD, code review, finishing a
   branch), follow these and do not also run that skill.
 - Before writing a helper, search src/ for an existing one and reuse it.
-- Ask before adding any dependency. NumPy and JAX are already approved.
+- Ask before adding any dependency. NumPy, JAX and SciPy are already approved.
 
 # Code style
 
@@ -60,7 +60,8 @@ opens or updates the PR with its report as the description.
 
 # Physics conventions
 
-- SI units everywhere, inside and outside the library.
+- SI units everywhere, inside and outside the library: W, m^-3, J, not MW, 1e20 m^-3
+  or keV. A plasma temperature is the energy `k_B T` in J; write `15 * KEV`.
 - Points and vectors are arrays of shape `(N, 3)` in Cartesian `(x, y, z)`.
   A single point is `(1, 3)`, not `(3,)`.
 - Library code computes with `jax.numpy`, so that every public function can be
@@ -78,6 +79,15 @@ opens or updates the PR with its report as the description.
 | Vertices of a filamentary coil | `filament_vertices` | m |
 | Starting point of a field line | `start_position` | m |
 | Arc-length step of a field line | `step_length` | m |
+| Ion temperature, as `k_B T` | `ion_temperature` | J |
+| Fusion reactivity | `reactivity` | m^3/s |
+| Plasma volume | `plasma_volume` | m^3 |
+| Density of a species on the magnetic axis | `core_deuterium_density`, `core_tritium_density` | m^-3 |
+| Ion temperature on the magnetic axis | `core_ion_temperature` | J |
+| Exponent of a `(1 - rho^2)^alpha` profile | `density_peaking`, `temperature_peaking` | 1 |
+| Fusion power | `fusion_power` | W |
+| One kiloelectronvolt | `KEV` | J |
+| Energy of one D-T reaction and of its products | `DT_FUSION_ENERGY`, `DT_ALPHA_ENERGY`, `DT_NEUTRON_ENERGY` | J |
 | Vacuum permeability   | `MU_0`             | H/m   |
 
 - `MU_0` is the CODATA 2022 value, 1.25663706127e-6 H/m
@@ -86,7 +96,9 @@ opens or updates the PR with its report as the description.
   equation number, or DOI) in a `References` section.
 - Array inputs are converted to `float64` and results are returned as `float64`.
   JAX computes in 32-bit unless 64-bit mode is on, so `bforge` enables it on import.
-- Every public function validates its array arguments through the one shared
+- Plasma and plant quantities (temperatures, densities, powers, sizes) are scalars.
+  Functions broadcast over arrays of them and do not validate their shape.
+- Every public function validates its point and vector arguments through the one shared
   validation helper in `src/bforge`, which raises `ValueError` on a wrong shape.
   Never validate inline.
 - Scalar arguments are not validated. The docstring says what a non-physical
