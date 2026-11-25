@@ -39,4 +39,4 @@ If you use BForge in your research, please cite it using the metadata in
 
 ## License
 
-BForge is released under the [MIT License](LICENSE).
+BForge is released under the [Apache License 2.0](LICENSE).
