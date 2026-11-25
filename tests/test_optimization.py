@@ -6,6 +6,8 @@ problem whose optimum a brute-force scan finds independently, and on the conditi
 that any constrained optimum must satisfy.
 """
 
+from typing import Any
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -351,3 +353,218 @@ def test_a_problem_that_names_unknown_quantities_is_refused(
 def test_a_start_outside_the_bounds_is_refused() -> None:
     with pytest.raises(ValueError, match="first"):
         optimize(PLANE, "squared_distance", PLANE_VARIABLES, start={"first": 9.0, "second": 0.0})
+
+
+@pytest.mark.parametrize("shift", [0.9999, 0.999999, 1.0 - 1.0e-9, 1.0])
+def test_an_objective_that_is_nearly_zero_at_the_start_is_still_minimized(shift: float) -> None:
+    # Minimize x**2 + y**2 - c subject to x + y >= 1, starting at (0.6, 0.8), where the
+    # objective is 1 - c. The constant does not move the optimum: x = y = 1/2, where the
+    # objective is 1/2 - c and its derivative with respect to the bound is 1.
+    plane = assemble(
+        {"shifted": lambda first, second: first**2 + second**2 - shift, "total": total}
+    )
+
+    result = optimize(
+        plane,
+        "shifted",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0)],
+        start={"first": 0.6, "second": 0.8},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.5, rtol=1e-5)
+    assert_allclose(result.values["second"], 0.5, rtol=1e-5)
+    assert_allclose(result.multipliers, [1.0], rtol=1e-4)
+
+
+@pytest.mark.parametrize("limit", [1.0e3, 1.0e10, 1.0e30])
+def test_an_objective_that_is_zero_at_the_start_with_wide_limits(limit: float) -> None:
+    # Minimize x between -L and L. The start is the middle, where the objective is zero;
+    # the minimum is at the lower limit.
+    line = assemble({"cost": lambda position: position})
+
+    result = optimize(line, "cost", {"position": (-limit, limit)})
+
+    assert result.converged
+    assert_allclose(result.values["position"], -limit, rtol=1e-9)
+
+
+def test_a_point_that_is_not_an_optimum_is_never_reported_as_converged() -> None:
+    # 1e6 (x - 2)**4 + (y - 1)**2 has its minimum at (2, 1). The steep first term hides
+    # the slow second one from the optimizer's own stopping test, which stops with y far
+    # from 1. Whatever point is returned, it may be called converged only if it is one.
+    valley = assemble(
+        {"cost": lambda first, second: 1.0e6 * (first - 2.0) ** 4 + (second - 1.0) ** 2}
+    )
+
+    result = optimize(
+        valley,
+        "cost",
+        {"first": (-10.0, 10.0), "second": (-10.0, 10.0)},
+        start={"first": 9.0, "second": -7.0},
+    )
+
+    is_at_the_optimum = abs(float(result.values["second"]) - 1.0) < 1e-3
+    assert is_at_the_optimum or not result.converged
+
+
+def test_a_point_that_violates_a_constraint_is_not_reported_as_converged() -> None:
+    # With one iteration from (3, -4) the optimizer cannot reach the constraint
+    # x + y >= 1, so the point it returns is neither feasible nor an optimum.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0)],
+        start={"first": 3.0, "second": -4.0},
+        iteration_limit=1,
+    )
+
+    assert not result.converged
+    assert result.iteration_count <= 1
+
+
+def test_no_iterations_returns_the_start_as_not_converged() -> None:
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        start={"first": 3.0, "second": -4.0},
+        iteration_limit=0,
+    )
+
+    assert not result.converged
+    assert_allclose(result.values["first"], 3.0, rtol=1e-12)
+    assert_allclose(result.values["second"], -4.0, rtol=1e-12)
+
+
+@pytest.mark.parametrize(("start_position", "expected"), [(0.5, 1.0), (-0.5, -1.0)])
+def test_the_start_decides_which_local_minimum_is_found(
+    start_position: float, expected: float
+) -> None:
+    # (x**2 - 1)**2 has two minima, at x = 1 and x = -1.
+    double_well = assemble({"cost": lambda position: (position**2 - 1.0) ** 2})
+
+    result = optimize(
+        double_well, "cost", {"position": (-3.0, 3.0)}, start={"position": start_position}
+    )
+
+    assert result.converged
+    assert_allclose(result.values["position"], expected, rtol=1e-4)
+
+
+def test_an_equality_with_a_negative_sensitivity() -> None:
+    # Minimize (x - 4)**2 + y**2 subject to y = -2. The optimum is (4, -2) with value 4.
+    # Raising the required value to -2 + e gives (2 - e)**2: a derivative of -4, which an
+    # inequality y >= -2 could not have, since relaxing it can only lower the optimum.
+    assembly = assemble(
+        {
+            "cost": lambda first, second: (first - 4.0) ** 2 + second**2,
+            "second_copy": lambda second: second,
+        }
+    )
+
+    result = optimize(
+        assembly, "cost", PLANE_VARIABLES, constraints=[equal_to("second_copy", -2.0)]
+    )
+
+    assert result.converged
+    assert_allclose(result.values["second"], -2.0, rtol=1e-8)
+    assert_allclose(result.multipliers, [-4.0], rtol=1e-5)
+
+
+def test_multiplier_when_the_bound_is_another_quantity() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= x**2 + y**2 + 3/8, whose optimum is
+    # x = y = 1/4. Adding e to the bound quantity moves the optimum along the diagonal to
+    # the smaller root of 2 x = 2 x**2 + 3/8 + e, where dx/de = 1 / (2 - 4 x) = 1, so
+    # the minimized 2 x**2 changes by 4 x dx/de = 1.
+    plane = assemble(
+        {
+            "squared_distance": squared_distance,
+            "total": total,
+            "shifted_distance": lambda squared_distance: squared_distance + 0.375,
+        }
+    )
+
+    result = optimize(
+        plane,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", "shifted_distance")],
+        start={"first": 0.5, "second": 0.5},
+    )
+
+    assert result.converged
+    assert_allclose(result.multipliers, [1.0], rtol=1e-4)
+
+
+def test_sensitivities_of_the_smallest_plasma_match_their_closed_forms() -> None:
+    # At the optimum the density limit is not reached, so the temperature is free and
+    # sits where the fusion power per volume is highest for the allowed beta. At that
+    # temperature the power per volume does not depend on the size, so V = P / (P / V)
+    # and dV/dP = V / P. Density is proportional to beta at fixed temperature and the
+    # power per volume to density squared, so V is proportional to beta**-2 and
+    # dV/dbeta = -2 V / beta.
+    result = optimize(
+        stellarator_plasma(),
+        "plasma_volume",
+        PLASMA_VARIABLES,
+        fixed=PLASMA_FIXED,
+        constraints=PLASMA_CONSTRAINTS,
+    )
+
+    volume = float(result.values["plasma_volume"])
+    assert float(result.values["density_fraction"]) < 0.99
+    assert_allclose(result.multipliers[0], volume / 2.7e9, rtol=1e-5)
+    assert_allclose(result.multipliers[1], 0.0, atol=1e-9)
+    assert_allclose(result.multipliers[2], -2.0 * volume / 0.03, rtol=1e-5)
+
+
+def constraint_from_untyped_input(**fields: Any) -> Constraint:
+    """Build a constraint as a caller without type checking could, with any field values."""
+    return Constraint(**fields)
+
+
+@pytest.mark.parametrize(
+    ("variables", "fixed", "constraints", "message"),
+    [
+        ({"first": (-np.inf, 5.0), "second": (-5.0, 5.0)}, {}, [], "first"),
+        ({"first": (-5.0, np.nan), "second": (-5.0, 5.0)}, {}, [], "first"),
+        ({}, {"first": 1.0, "second": 2.0}, [], "variable"),
+        (
+            PLANE_VARIABLES,
+            {},
+            [constraint_from_untyped_input(quantity="total", relation="above", bound=1.0)],
+            "above",
+        ),
+        (
+            PLANE_VARIABLES,
+            {},
+            [constraint_from_untyped_input(quantity="total", relation="at_least", bound=None)],
+            "total",
+        ),
+    ],
+)
+def test_a_malformed_problem_is_refused(
+    variables: dict[str, tuple[float, float]],
+    fixed: dict[str, float],
+    constraints: list[Constraint],
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        optimize(PLANE, "squared_distance", variables, fixed=fixed, constraints=constraints)
+
+
+def test_a_quantity_that_is_not_a_scalar_cannot_be_minimized_or_constrained() -> None:
+    pair = assemble(
+        {
+            "both": lambda first, second: jnp.stack([first, second]),
+            "squared_distance": squared_distance,
+        }
+    )
+
+    with pytest.raises(ValueError, match="both"):
+        optimize(pair, "both", PLANE_VARIABLES)
+    with pytest.raises(ValueError, match="both"):
+        optimize(pair, "squared_distance", PLANE_VARIABLES, constraints=[at_least("both", 0.0)])

@@ -16,7 +16,7 @@ def test_volume_is_the_cross_section_times_the_path_of_its_centre() -> None:
     # Pappus's centroid theorem: a disc of area pi a**2 whose centre travels around a
     # circle of length 2 pi R sweeps the volume 2 pi**2 R a**2. For R = 12.74 m and
     # a = 1.3 m this is 425 m^3, the plasma volume published for the Stellaris design
-    # (Lion et al., Fusion Eng. Des. 214, 114868 (2025), Table 2).
+    # (Lion et al., Fusion Eng. Des. 214, 114868 (2025)).
     volume = torus_volume(12.74, 1.3)
 
     assert_allclose(volume, (2.0 * np.pi * 12.74) * (np.pi * 1.3**2), rtol=1e-14)
