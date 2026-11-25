@@ -206,9 +206,10 @@ def optimize(
     quantity by the size of its gradient in those variables, and each constraint by
     the size of its bound, so that quantities of very different sizes can be
     optimized together. A bound that is zero or another quantity has no size of its
-    own: the constraint is then scaled by the largest change, at the start, of the
-    difference between the constrained quantity and its bound across the limits of
-    one variable. The scaled problem is first solved by sequential least-squares
+    own: the constraint is then scaled by the size, around the start, of the
+    difference between the constrained quantity and its bound, which is the larger
+    of its value there and of its largest change across the limits of one variable,
+    to first order. The scaled problem is first solved by sequential least-squares
     quadratic programming, SLSQP [1]_, as implemented in SciPy, with the gradients
     of the minimized quantity and of the constraints computed exactly by JAX.
 
@@ -338,11 +339,12 @@ def optimize(
         margins = [_margin(constraint, values) for constraint in constraints]
         return jnp.stack(margins) if margins else jnp.zeros((0,))
 
-    start_rates = np.asarray(jax.jacfwd(_margins)(jnp.asarray(point)), dtype=np.float64)
     constraint_scales = np.array(
         [
-            _constraint_scale(constraint, start_quantities, float(np.max(np.abs(rates))))
-            for constraint, rates in zip(constraints, start_rates, strict=True)
+            _constraint_scale(constraint, start_quantities, float(size))
+            for constraint, size in zip(
+                constraints, _margin_sizes(_margins, jnp.asarray(point)), strict=True
+            )
         ],
         dtype=np.float64,
     )
@@ -693,8 +695,39 @@ def _scale_of(value: Array | float) -> float:
     return size if np.isfinite(size) and size > 0.0 else 1.0
 
 
+def _margin_sizes(
+    margins: Callable[[Array], Array], scaled_variables: Array
+) -> NDArray[np.float64]:
+    """Measure how large the margin of each constraint is around a point.
+
+    Parameters
+    ----------
+    margins : Callable[[Array], Array]
+        Takes the scaled variables and returns the margin of every constraint, each
+        in the units of its constrained quantity.
+    scaled_variables : Array
+        The point, in variables that run from 0 to 1 between their limits.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        For each constraint, the larger of the size of the margin at the point and
+        of its largest change across the limits of one variable, to first order, in
+        the units of the constrained quantity. Not finite where one of them is not.
+
+    Notes
+    -----
+    Neither will do alone. The margin vanishes, up to a rounding error, where the
+    point meets the constraint, and its first derivatives do where the point is a
+    stationary point of the constrained quantity, such as the centre of a circle.
+    """
+    values = np.abs(np.asarray(margins(scaled_variables), dtype=np.float64))
+    rates = np.abs(np.asarray(jax.jacfwd(margins)(scaled_variables), dtype=np.float64))
+    return np.asarray(np.maximum(values, np.max(rates, axis=1, initial=0.0)), dtype=np.float64)
+
+
 def _constraint_scale(
-    constraint: Constraint, quantities: Mapping[str, Array], largest_rate: float
+    constraint: Constraint, quantities: Mapping[str, Array], margin_size: float
 ) -> float:
     """Choose the scale of a constraint.
 
@@ -705,23 +738,23 @@ def _constraint_scale(
     quantities : Mapping[str, Array]
         Every quantity of the assembly at the starting point, in the units of its
         model.
-    largest_rate : float
-        The largest change of the margin of the constraint across the limits of one
-        variable, to first order at the starting point, in the units of the
-        constrained quantity.
+    margin_size : float
+        The size of the margin of the constraint around the starting point (see
+        `_margin_sizes`), in the units of the constrained quantity.
 
     Returns
     -------
     float
         The size of the bound, in the units of the constrained quantity, if the bound
-        is a number other than zero. Otherwise that largest change, which does not
-        depend on how nearly the start happens to meet the constraint. If that is
-        zero or not finite, the size of the constrained quantity at the start, or 1.
+        is a number other than zero. Otherwise the size of the margin around the
+        start, which does not depend on how nearly the start happens to meet the
+        constraint. If that is zero or not finite, the size of the constrained
+        quantity at the start, or 1.
     """
     if not isinstance(constraint.bound, str) and float(constraint.bound) != 0.0:
         return _scale_of(constraint.bound)
-    if np.isfinite(largest_rate) and largest_rate > 0.0:
-        return largest_rate
+    if np.isfinite(margin_size) and margin_size > 0.0:
+        return margin_size
     return _scale_of(quantities[constraint.quantity])
 
 

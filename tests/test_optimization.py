@@ -36,6 +36,7 @@ from bforge import (
     thermal_energy,
     torus_volume,
 )
+from bforge.optimization import _constraint_scale, _margin_sizes
 
 
 def squared_distance(first: jax.Array, second: jax.Array) -> jax.Array:
@@ -1801,3 +1802,68 @@ def test_a_constraint_that_only_a_variable_held_at_its_limit_can_change() -> Non
     assert_allclose(result.values["second"], 2.0 + 0.01 * (0.75 + root), rtol=1e-12)
     assert result.multipliers[0] >= 0.0
     assert_allclose(result.multipliers[1], 1.0 - 1.0 / (2.0 * np.sqrt(2.0)), rtol=1e-9)
+
+
+@pytest.mark.parametrize("ring_bound", [equal_to, at_most])
+def test_a_start_at_a_stationary_point_of_a_constraint_with_a_bound_of_zero(
+    ring_bound: Callable[[str, float], Constraint],
+) -> None:
+    # Minimize x + y on the circle (x - 0.1)**2 + (y - 0.1)**2 - r**2 = b, with
+    # r = 0.05 and b = 0, or inside it. The lowest point is at 45 degrees below the
+    # centre, x = y = 0.1 - sqrt((r**2 + b) / 2), where the cost is
+    # 0.2 - sqrt(2 (r**2 + b)): its derivative with respect to b is
+    # -1 / sqrt(2 r**2) = -10 sqrt(2). The default start, the middle of the limits,
+    # is the centre of the circle: the constrained quantity is stationary there, and
+    # its change across the limits, to first order, is a rounding error.
+    assembly = assemble(
+        {
+            "cost": lambda x, y: x + y,
+            "ring": lambda x, y: (x - 0.1) ** 2 + (y - 0.1) ** 2 - 0.05**2,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"x": (-0.9, 1.1), "y": (-0.9, 1.1)},
+        constraints=[ring_bound("ring", 0.0)],
+    )
+
+    lowest = 0.1 - 0.05 / np.sqrt(2.0)
+    assert result.converged
+    assert_allclose(result.values["x"], lowest, rtol=1e-6)
+    assert_allclose(result.values["y"], lowest, rtol=1e-6)
+    assert_allclose(result.multipliers, [-10.0 * np.sqrt(2.0)], rtol=1e-6)
+
+
+def test_the_scale_of_a_constraint() -> None:
+    # The scale is the size of the bound if that is a number other than zero. A bound
+    # of zero, or another quantity, has none: the scale is then the size of the
+    # margin around the start, or failing that the size of the constrained quantity
+    # there, or 1.
+    quantities = {"height": jnp.asarray(-4.0), "width": jnp.asarray(0.0)}
+
+    assert _constraint_scale(at_least("height", 5.0), quantities, 123.0) == 5.0
+    assert _constraint_scale(at_most("height", -3.0e-4), quantities, 123.0) == 3.0e-4
+    assert _constraint_scale(equal_to("height", 0.0), quantities, 7.0) == 7.0
+    assert _constraint_scale(at_least("height", "width"), quantities, 0.25) == 0.25
+    assert _constraint_scale(equal_to("height", 0.0), quantities, 0.0) == 4.0
+    assert _constraint_scale(equal_to("height", 0.0), quantities, np.nan) == 4.0
+    assert _constraint_scale(equal_to("width", 0.0), quantities, np.inf) == 1.0
+
+
+def test_the_size_of_a_margin_around_a_point() -> None:
+    # At (1/2, 1/2) the first margin, u0 - 3 u1 + 1, is zero and changes by 1 and by
+    # -3 across the limits: its size is 3. The second, the squared distance to that
+    # point less 0.01, is -0.01 there and stationary: its size is 0.01.
+    def margins(point: jax.Array) -> jax.Array:
+        return jnp.stack(
+            [
+                point[0] - 3.0 * point[1] + 1.0,
+                (point[0] - 0.5) ** 2 + (point[1] - 0.5) ** 2 - 0.01,
+            ]
+        )
+
+    sizes = _margin_sizes(margins, jnp.array([0.5, 0.5]))
+
+    assert_allclose(sizes, [3.0, 0.01], rtol=1e-12)
