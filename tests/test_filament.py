@@ -152,19 +152,12 @@ def test_polygon_error_falls_at_second_order() -> None:
     coil_radius, height, coil_current = 0.8, 0.4, 1.0
     expected = loop_axis_field(coil_radius, height, coil_current)
 
-    errors = [
-        abs(
-            float(
-                filament_magnetic_field(
-                    [[0.0, 0.0, height]], regular_polygon(coil_radius, side_count), coil_current
-                )[0, 2]
-            )
-            - expected
-        )
-        for side_count in (64, 128)
-    ]
+    def axial_field_error(side_count: int) -> float:
+        polygon = regular_polygon(coil_radius, side_count)
+        magnetic_field = filament_magnetic_field([[0.0, 0.0, height]], polygon, coil_current)
+        return abs(float(magnetic_field[0, 2]) - expected)
 
-    assert_allclose(errors[0] / errors[1], 4.0, rtol=1e-2)
+    assert_allclose(axial_field_error(64) / axial_field_error(128), 4.0, rtol=1e-2)
 
 
 def test_reversed_loop_reverses_the_axial_field() -> None:
