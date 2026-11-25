@@ -19,6 +19,15 @@ from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.fusion import deuterium_tritium_reactivity, fusion_power
 from bforge.loop import loop_magnetic_field, loop_vector_potential
+from bforge.plasma import (
+    bremsstrahlung_power,
+    iss04_confinement_time,
+    iss04_loss_power,
+    line_averaged_density,
+    plasma_beta,
+    sudo_density_limit,
+    thermal_energy,
+)
 
 # `jax.config.update` has no type annotations, so its signature is stated here.
 _update_jax_config: Callable[[str, bool], None] = jax.config.update
@@ -30,12 +39,19 @@ __all__ = [
     "DT_NEUTRON_ENERGY",
     "KEV",
     "MU_0",
+    "bremsstrahlung_power",
     "deuterium_tritium_reactivity",
     "filament_magnetic_field",
     "filament_vector_potential",
     "fusion_power",
+    "iss04_confinement_time",
+    "iss04_loss_power",
+    "line_averaged_density",
     "loop_magnetic_field",
     "loop_vector_potential",
+    "plasma_beta",
     "poincare_section",
+    "sudo_density_limit",
+    "thermal_energy",
     "trace_field_line",
 ]
