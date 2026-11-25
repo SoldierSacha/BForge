@@ -15,5 +15,5 @@ def test_importing_bforge_enables_64_bit_jax() -> None:
 
 
 def test_public_names_are_exported() -> None:
-    assert bforge.__all__ == ["MU_0", "filament_magnetic_field"]
+    assert bforge.__all__ == ["MU_0", "filament_magnetic_field", "filament_vector_potential"]
     assert all(hasattr(bforge, name) for name in bforge.__all__)
