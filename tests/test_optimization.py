@@ -520,7 +520,7 @@ def test_sensitivities_of_the_smallest_plasma_match_their_closed_forms() -> None
     volume = float(result.values["plasma_volume"])
     assert float(result.values["density_fraction"]) < 0.99
     assert_allclose(result.multipliers[0], volume / 2.7e9, rtol=1e-5)
-    assert_allclose(result.multipliers[1], 0.0, atol=1e-9)
+    assert_allclose(result.multipliers[1], 0.0, rtol=0.0, atol=1e-9)
     assert_allclose(result.multipliers[2], -2.0 * volume / 0.03, rtol=1e-5)
 
 
@@ -651,7 +651,7 @@ def test_a_start_on_a_maximum_is_left_for_a_minimum() -> None:
 
     assert result.converged
     assert_allclose(abs(float(result.values["position"])), 1.0, rtol=1e-5)
-    assert_allclose(result.values["cost"], 0.0, atol=1e-9)
+    assert_allclose(result.values["cost"], 0.0, rtol=0.0, atol=1e-9)
 
 
 @pytest.mark.parametrize(("peak", "expected"), [(1.0, -3.0), (-1.0, 3.0)])
@@ -715,7 +715,7 @@ def test_a_constraint_that_holds_the_point_back_is_released() -> None:
 
     assert result.converged
     assert_allclose(result.values["position"], 1.0, rtol=1e-6)
-    assert_allclose(result.multipliers, [0.0], atol=1e-9)
+    assert_allclose(result.multipliers, [0.0], rtol=0.0, atol=1e-9)
 
 
 def test_a_start_on_a_saddle_is_left_for_a_minimum() -> None:
@@ -731,7 +731,7 @@ def test_a_start_on_a_saddle_is_left_for_a_minimum() -> None:
     )
 
     assert result.converged
-    assert_allclose(result.values["first"], 0.0, atol=1e-6)
+    assert_allclose(result.values["first"], 0.0, rtol=0.0, atol=1e-6)
     assert_allclose(abs(float(result.values["second"])), 3.0, rtol=1e-9)
     assert_allclose(result.values["cost"], -9.0, rtol=1e-9)
 
@@ -828,7 +828,7 @@ def test_a_newton_step_that_a_limit_stops_is_followed_along_the_limit(steepness:
     )
 
     assert result.converged
-    assert_allclose(result.values["first"], 0.0, atol=1e-9)
+    assert_allclose(result.values["first"], 0.0, rtol=0.0, atol=1e-9)
     assert_allclose(result.values["second"], 2.0, rtol=1e-6)
     assert_allclose(result.values["third"], 2.0, rtol=1e-9)
 
@@ -889,7 +889,7 @@ def test_a_constraint_that_holds_the_point_back_is_released_beside_a_steep_varia
     assert result.converged
     assert_allclose(result.values["position"], 1.0, rtol=1e-6)
     assert_allclose(result.values["third"], 2.0, rtol=1e-9)
-    assert_allclose(result.multipliers, [0.0], atol=1e-9)
+    assert_allclose(result.multipliers, [0.0], rtol=0.0, atol=1e-9)
 
 
 @pytest.mark.parametrize("steepness", [1.0, 1.0e3, 1.0e6, 1.0e9])
@@ -959,7 +959,7 @@ def test_a_maximum_on_a_constraint_is_left_into_the_feasible_side() -> None:
 
     assert result.converged
     assert_allclose(result.values["position"], 3.0, rtol=1e-9)
-    assert_allclose(result.multipliers, [0.0], atol=1e-9)
+    assert_allclose(result.multipliers, [0.0], rtol=0.0, atol=1e-9)
 
 
 def test_a_saddle_on_a_constraint_is_left_into_the_feasible_side() -> None:
@@ -979,7 +979,7 @@ def test_a_saddle_on_a_constraint_is_left_into_the_feasible_side() -> None:
     )
 
     assert result.converged
-    assert_allclose(result.values["first"], 0.0, atol=1e-6)
+    assert_allclose(result.values["first"], 0.0, rtol=0.0, atol=1e-6)
     assert_allclose(result.values["second"], 3.0, rtol=1e-9)
     assert_allclose(result.values["cost"], -9.0, rtol=1e-9)
 
@@ -1036,8 +1036,8 @@ def test_a_corner_that_is_a_minimum_between_two_ways_up_is_kept() -> None:
     )
 
     assert result.converged
-    assert_allclose(result.values["first"], 0.0, atol=1e-12)
-    assert_allclose(result.values["second"], 0.0, atol=1e-12)
+    assert_allclose(result.values["first"], 0.0, rtol=0.0, atol=1e-12)
+    assert_allclose(result.values["second"], 0.0, rtol=0.0, atol=1e-12)
 
 
 def test_a_wide_variable_beside_a_narrow_one() -> None:
@@ -1076,7 +1076,7 @@ def test_a_curved_constraint_makes_a_point_a_minimum() -> None:
 
     assert result.converged
     assert_allclose(result.values["first"], 1.0, rtol=1e-6)
-    assert_allclose(result.values["second"], 0.0, atol=1e-6)
+    assert_allclose(result.values["second"], 0.0, rtol=0.0, atol=1e-6)
     assert_allclose(result.multipliers, [-0.5], rtol=1e-6)
 
 
@@ -1176,7 +1176,7 @@ def test_multipliers_of_two_inequalities_that_pin_a_variable(is_upper_first: boo
     assert result.converged
     assert_allclose(result.values["position"], 0.5, rtol=1e-9)
     expected = [0.0, 1.0] if is_upper_first else [1.0, 0.0]
-    assert_allclose(result.multipliers, expected, atol=1e-9)
+    assert_allclose(result.multipliers, expected, rtol=0.0, atol=1e-9)
 
 
 IDLE_NAMES = [f"idle_{index}" for index in range(12)]
@@ -1396,7 +1396,7 @@ def test_a_constraint_that_touches_its_bound_without_binding() -> None:
 
         assert result.converged
         assert_allclose(result.values["position"], 1.0, rtol=1e-12)
-        assert_allclose(result.multipliers, [0.0], atol=1e-12)
+        assert_allclose(result.multipliers, [0.0], rtol=0.0, atol=1e-12)
 
 
 def test_a_saddle_on_a_limit_near_where_the_optimizer_stops() -> None:
@@ -1467,7 +1467,7 @@ def test_a_direction_along_which_nothing_changes_at_the_optimum() -> None:
     assert_allclose(result.values["cost"], -1.5, rtol=1e-9)
     assert_allclose(result.values["second"], 0.75, rtol=1e-9)
     assert_allclose(result.values["third"], 0.75, rtol=1e-9)
-    assert_allclose(result.values["fourth"], 0.0, atol=1e-9)
+    assert_allclose(result.values["fourth"], 0.0, rtol=0.0, atol=1e-9)
     level = float(result.values["first"])
     assert_allclose(result.multipliers, [(1.0 - level) / 2.0, (5.25 - level) / 2.0], rtol=1e-6)
 
@@ -1496,8 +1496,8 @@ def test_a_curved_constraint_that_meets_a_limit_at_the_optimum() -> None:
         )
 
         assert result.converged
-        assert_allclose(result.values["first"], 0.0, atol=1e-7)
-        assert_allclose(result.values["second"], 0.0, atol=1e-6)
+        assert_allclose(result.values["first"], 0.0, rtol=0.0, atol=1e-7)
+        assert_allclose(result.values["second"], 0.0, rtol=0.0, atol=1e-6)
         assert 0.5 - 1e-6 <= result.multipliers[0] <= 1.0 + 1e-6
 
 
@@ -1572,8 +1572,8 @@ def test_two_curved_constraints_with_the_same_gradient_at_the_optimum(
     )
 
     assert result.converged
-    assert_allclose(result.values["first"], 0.0, atol=1e-6)
-    assert_allclose(result.values["second"], 0.0, atol=1e-9)
+    assert_allclose(result.values["first"], 0.0, rtol=0.0, atol=1e-6)
+    assert_allclose(result.values["second"], 0.0, rtol=0.0, atol=1e-9)
     multipliers = dict(zip(order, result.multipliers, strict=True))
     assert 0.5 - 1e-9 <= multipliers["up"] <= 1.0 + 1e-9
     assert -1e-9 <= multipliers["down"] <= 0.5 + 1e-9
@@ -1593,7 +1593,7 @@ def test_a_minimum_a_hair_from_a_corner_is_kept() -> None:
 
     assert result.converged
     assert result.iteration_count < 10
-    assert_allclose(result.values["cost"], 0.0, atol=1e-15)
+    assert_allclose(result.values["cost"], 0.0, rtol=0.0, atol=1e-15)
 
 
 def test_a_level_stretch_is_followed_to_where_a_limit_lets_go() -> None:
@@ -1648,7 +1648,7 @@ def test_an_inequality_that_an_equality_only_lets_touch(start: dict[str, float] 
     assert_allclose(result.values["y"], 1.0, rtol=1e-9)
     assert_allclose(result.values["z"], 0.3, rtol=1e-6)
     assert_allclose(result.values["cost"], -1.0, rtol=1e-12)
-    assert_allclose(result.multipliers, [0.0, 0.0], atol=1e-9)
+    assert_allclose(result.multipliers, [0.0, 0.0], rtol=0.0, atol=1e-9)
 
 
 @pytest.mark.parametrize(
@@ -1676,7 +1676,7 @@ def test_a_curved_constraint_over_limits_far_wider_than_its_bound(
 
     assert result.converged
     assert_allclose(result.values["first"], 0.5, rtol=1e-9)
-    assert_allclose(result.values["second"], 0.0, atol=1e-3)
+    assert_allclose(result.values["second"], 0.0, rtol=0.0, atol=1e-3)
     assert_allclose(result.multipliers, [1.0], rtol=1e-9)
 
 
@@ -1749,8 +1749,8 @@ def test_a_stretch_that_is_level_only_to_second_order_is_not_followed() -> None:
 
     assert result.converged
     assert_allclose(result.values["first"], 0.7, rtol=1e-12)
-    assert_allclose(result.values["second"], 0.0, atol=1e-15)
-    assert_allclose(result.values["cost"], 0.0, atol=1e-15)
+    assert_allclose(result.values["second"], 0.0, rtol=0.0, atol=1e-15)
+    assert_allclose(result.values["cost"], 0.0, rtol=0.0, atol=1e-15)
 
 
 def test_a_constraint_that_only_a_variable_held_at_its_limit_can_change() -> None:
