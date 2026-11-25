@@ -94,12 +94,14 @@ def deuterium_tritium_reactivity(ion_temperature: ArrayLike) -> Array:
     )
     theta = safe_temperature / (1.0 - correction)
     xi = (_GAMOW_CONSTANT**2 / (4.0 * theta)) ** (1.0 / 3.0)
+    # The factor T**-1.5 is taken into the exponent. On its own it overflows for an
+    # extremely cold plasma, where the exponential makes the product zero.
     reactivity = (
         _CUBIC_CENTIMETRE
         * first
         * theta
-        * jnp.sqrt(xi / (_REDUCED_MASS_ENERGY * safe_temperature**3))
-        * jnp.exp(-3.0 * xi)
+        * jnp.sqrt(xi / _REDUCED_MASS_ENERGY)
+        * jnp.exp(-3.0 * xi - 1.5 * jnp.log(safe_temperature))
     )
     cold_or_unphysical_reactivity = jnp.where(temperature == 0.0, 0.0, jnp.nan)
     return jnp.where(is_positive, reactivity, cold_or_unphysical_reactivity)
@@ -128,11 +130,14 @@ def fusion_power(
         gives zero power and a negative value gives ``nan``.
     density_peaking : ArrayLike
         Exponent :math:`\alpha_n` of the density profile, dimensionless. Zero is a flat
-        profile. A value of -0.5 or below makes the integral diverge at the edge.
+        profile and a negative value a hollow one, whose density diverges at the edge.
+        With a flat temperature profile the integral then diverges for -0.5 and below,
+        and the result is ``inf``.
     temperature_peaking : ArrayLike
         Exponent :math:`\alpha_T` of the temperature profile, dimensionless. Zero is a
-        flat profile. A negative value makes the temperature diverge at the edge,
-        outside the range of the reactivity fit.
+        flat profile. A negative value makes the temperature diverge at the edge, far
+        outside the range of the reactivity fit: the result is then not meaningful, and
+        is ``nan`` below about -8.
 
     Returns
     -------
@@ -144,7 +149,10 @@ def fusion_power(
     -----
     Both fuel densities follow :math:`n(\rho) = n_0 (1 - \rho^2)^{\alpha_n}` and the
     temperature follows :math:`T(\rho) = T_0 (1 - \rho^2)^{\alpha_T}`, with
-    :math:`\rho` the normalized minor radius and :math:`dV = 2 V \rho\, d\rho` [1]_.
+    :math:`\rho` the normalized minor radius. These are the electron profiles of
+    [1]_, Eqs. (12) and (13), applied to the fuel ions, whose profiles [1]_ takes to
+    be multiples of them. The volume element is :math:`dV = 2 V \rho\, d\rho`, from
+    the Jacobian proportional to :math:`\rho` in Eqs. (10) and (11) of [1]_.
     The power is the reaction rate integrated over the volume, times the energy
     :math:`E` of one reaction:
 
@@ -157,13 +165,19 @@ def fusion_power(
     with :math:`u = 1 - \rho^2`. The integral is evaluated with 64 Gauss-Legendre
     points after the substitution :math:`u = s^4`, which smooths the integrand at the
     plasma edge. For peaking exponents between 0 and 3 its relative error is below
-    1e-9.
+    1e-9. The fixed points do not adapt, so the error grows outside that range:
+
+    - with a flat temperature and a hollow density, it is 2e-4 at
+      :math:`\alpha_n = -0.4` and 2e-2 at -0.45;
+    - with a flat temperature and a density peaking of several hundred, the profile is
+      narrower than the spacing of the points, and the error is about 1e-2 at 300;
+    - with a temperature peaking of 20, it is 2e-9.
 
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
-       Eqs. (12) and (13).
+       Eqs. (10) to (13).
 
     Examples
     --------
@@ -174,29 +188,32 @@ def fusion_power(
     >>> float(power) > 1e8
     True
     """
-    density_exponent = 2.0 * jnp.asarray(density_peaking, dtype=jnp.float64)[..., None]
-    temperature_exponent = jnp.asarray(temperature_peaking, dtype=jnp.float64)[..., None]
-    core_temperature = jnp.asarray(core_ion_temperature, dtype=jnp.float64)[..., None]
+    density_exponent = 2.0 * jnp.asarray(density_peaking, dtype=jnp.float64)
+    temperature_exponent = jnp.asarray(temperature_peaking, dtype=jnp.float64)
+    core_temperature = jnp.asarray(core_ion_temperature, dtype=jnp.float64)
 
     # u = s**4 with s between 0 and 1, so du = 4 s**3 ds.
     edge_coordinate = 0.5 * (_QUADRATURE_NODES + 1.0)
     edge_distance = edge_coordinate**4
     reactivity = deuterium_tritium_reactivity(
-        core_temperature * edge_distance**temperature_exponent
+        core_temperature[..., None] * edge_distance ** temperature_exponent[..., None]
     )
     profile_integral = jnp.sum(
         0.5
         * _QUADRATURE_WEIGHTS
         * 4.0
         * edge_coordinate**3
-        * edge_distance**density_exponent
+        * edge_distance ** density_exponent[..., None]
         * reactivity,
         axis=-1,
     )
+    # With a flat temperature the integrand is u**(2 alpha_n) times a constant, whose
+    # integral diverges at the edge for 2 alpha_n <= -1. The fixed points cannot see that.
+    diverges = (density_exponent <= -1.0) & (temperature_exponent == 0.0)
     return (
         DT_FUSION_ENERGY
         * jnp.asarray(plasma_volume, dtype=jnp.float64)
         * jnp.asarray(core_deuterium_density, dtype=jnp.float64)
         * jnp.asarray(core_tritium_density, dtype=jnp.float64)
-        * profile_integral
+        * jnp.where(diverges, jnp.inf, profile_integral)
     )
