@@ -841,19 +841,17 @@ def _check_problem(
 
     if not variables:
         raise ValueError("there is no variable to optimize")
-    unordered = [
-        name
-        for name, (low, high) in variables.items()
-        if not (np.isfinite(low) and np.isfinite(high) and low < high)
-    ]
+    unordered = [name for name, limits in variables.items() if not _are_ordered_limits(limits)]
     if unordered:
         raise ValueError(
-            f"limits not finite with the lower below the upper: {', '.join(unordered)}"
+            f"limits not two finite numbers with the lower below the upper: {', '.join(unordered)}"
         )
     outside = [
         name
         for name, value in start.items()
-        if name not in variables or not variables[name][0] <= value <= variables[name][1]
+        if name not in variables
+        or not _is_finite_number(value)
+        or not variables[name][0] <= value <= variables[name][1]
     ]
     if outside:
         raise ValueError(f"start is not a variable within its limits: {', '.join(outside)}")
@@ -861,34 +859,69 @@ def _check_problem(
     relations = [str(c.relation) for c in constraints if c.relation not in _RELATIONS]
     if relations:
         raise ValueError(f"unknown relations in constraints: {', '.join(relations)}")
-    bounds = [c.quantity for c in constraints if not _is_name_or_finite_number(c.bound)]
+    bounds = [
+        c.quantity
+        for c in constraints
+        if not (isinstance(c.bound, str) or _is_finite_number(c.bound))
+    ]
     if bounds:
         raise ValueError(f"bound is neither a finite number nor a name, for: {', '.join(bounds)}")
 
 
-def _is_name_or_finite_number(bound: object) -> bool:
-    """Tell whether a value can serve as the bound of a constraint.
+def _are_ordered_limits(limits: object) -> bool:
+    """Tell whether a value can serve as the limits of a variable.
 
     Parameters
     ----------
-    bound : object
-        The value given as a bound.
+    limits : object
+        The value given as the limits of a variable.
 
     Returns
     -------
     bool
-        Whether it is a string, or a real scalar that is finite and not a boolean,
-        such as a Python number or a NumPy or JAX scalar.
+        Whether it is a pair of real numbers that are finite, with the first below
+        the second.
     """
-    if isinstance(bound, str):
-        return True
-    if isinstance(bound, bool) or bound is None:
+    as_array = np.asarray(limits)
+    if as_array.shape != (2,) or not _is_real(as_array):
         return False
-    as_array = np.asarray(bound)
-    is_real_scalar = as_array.ndim == 0 and (
-        np.issubdtype(as_array.dtype, np.floating) or np.issubdtype(as_array.dtype, np.integer)
-    )
-    return bool(is_real_scalar and np.isfinite(as_array))
+    return bool(np.all(np.isfinite(as_array)) and as_array[0] < as_array[1])
+
+
+def _is_finite_number(value: object) -> bool:
+    """Tell whether a value is a finite real number.
+
+    Parameters
+    ----------
+    value : object
+        The value given as a bound or a start.
+
+    Returns
+    -------
+    bool
+        Whether it is a real scalar that is finite and not a boolean, such as a
+        Python number or a NumPy or JAX scalar.
+    """
+    if isinstance(value, bool) or value is None:
+        return False
+    as_array = np.asarray(value)
+    return bool(as_array.ndim == 0 and _is_real(as_array) and np.isfinite(as_array))
+
+
+def _is_real(values: NDArray[np.generic]) -> bool:
+    """Tell whether an array holds real numbers.
+
+    Parameters
+    ----------
+    values : NDArray[np.generic]
+        An array of any type.
+
+    Returns
+    -------
+    bool
+        Whether its elements are floating-point numbers or integers.
+    """
+    return bool(np.issubdtype(values.dtype, np.floating) or np.issubdtype(values.dtype, np.integer))
 
 
 def _check_scalars(

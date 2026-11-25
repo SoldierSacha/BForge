@@ -794,3 +794,19 @@ def test_a_quantity_that_is_not_finite_does_not_converge_and_does_not_raise(
     result = optimize(undefined, "cost", {"position": limits}, start={"position": start_position})
 
     assert not result.converged
+
+
+@pytest.mark.parametrize(
+    ("variables", "start"),
+    [
+        ({"first": ("low", 5.0), "second": (-5.0, 5.0)}, None),
+        ({"first": (-5.0, 5.0, 7.0), "second": (-5.0, 5.0)}, None),
+        ({"first": -5.0, "second": (-5.0, 5.0)}, None),
+        ({"first": (-5.0, np.inf), "second": (-5.0, 5.0)}, None),
+        (PLANE_VARIABLES, {"first": "middle"}),
+        (PLANE_VARIABLES, {"first": np.nan}),
+    ],
+)
+def test_limits_and_starts_that_are_not_numbers_are_refused(variables: Any, start: Any) -> None:
+    with pytest.raises(ValueError, match="first"):
+        optimize(PLANE, "squared_distance", variables, start=start)
