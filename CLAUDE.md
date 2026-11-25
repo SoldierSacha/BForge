@@ -55,6 +55,17 @@ opens or updates the PR with its report as the description.
 - Small, single-purpose functions. Prefer vectorized NumPy over Python loops.
 - No dead code, commented-out code, debug prints, or TODOs in commits.
 
+# Code structure
+
+- A current source (a loop, a filament, a coil set) is a class: a frozen
+  dataclass holding its geometry and `coil_current`. Its field comes from a
+  `magnetic_field(position)` method, with the same name and signature on every
+  source.
+- Each formula is a private module-level function that the method calls, so a
+  test can check it directly against its reference.
+- No class that only groups functions or constants: those stay at module level.
+- Sources share no base class or `Protocol` yet. Ask before adding one.
+
 # Physics conventions
 
 - SI units everywhere, inside and outside the library.
