@@ -79,6 +79,15 @@ opens or updates the PR with its report as the description.
 | Vertices of a filamentary coil | `filament_vertices` | m |
 | Starting point of a field line | `start_position` | m |
 | Arc-length step of a field line | `step_length` | m |
+| Ion temperature, as `k_B T` | `ion_temperature` | J |
+| Fusion reactivity | `reactivity` | m^3/s |
+| Plasma volume | `plasma_volume` | m^3 |
+| Density of a species on the magnetic axis | `core_deuterium_density`, `core_tritium_density` | m^-3 |
+| Ion temperature on the magnetic axis | `core_ion_temperature` | J |
+| Exponent of a `(1 - rho^2)^alpha` profile | `density_peaking`, `temperature_peaking` | 1 |
+| Fusion power | `fusion_power` | W |
+| One kiloelectronvolt | `KEV` | J |
+| Energy of one D-T reaction and of its products | `DT_FUSION_ENERGY`, `DT_ALPHA_ENERGY`, `DT_NEUTRON_ENERGY` | J |
 | Vacuum permeability   | `MU_0`             | H/m   |
 
 - `MU_0` is the CODATA 2022 value, 1.25663706127e-6 H/m

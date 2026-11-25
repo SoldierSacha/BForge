@@ -16,9 +16,15 @@ def test_importing_bforge_enables_64_bit_jax() -> None:
 
 def test_public_names_are_exported() -> None:
     assert bforge.__all__ == [
+        "DT_ALPHA_ENERGY",
+        "DT_FUSION_ENERGY",
+        "DT_NEUTRON_ENERGY",
+        "KEV",
         "MU_0",
+        "deuterium_tritium_reactivity",
         "filament_magnetic_field",
         "filament_vector_potential",
+        "fusion_power",
         "loop_magnetic_field",
         "loop_vector_potential",
         "poincare_section",
