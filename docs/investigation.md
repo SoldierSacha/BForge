@@ -11,8 +11,9 @@ Section 12 lists what could not be verified.
 **Decision, 2026-11-24.** After reading this report the project owner chose to pursue
 the full platform of `docs/proposal.md`: every discipline, requirements in and an
 optimized design out, whole-system optimization, on our own computational foundation.
-Sections 2 to 4 are the evidence and are unchanged. Sections 5 to 8, 11 and 13 describe
-how to pursue that choice.
+Sections 2 to 4 are the evidence as assessed before that choice. The choice overrides
+two verdicts in section 4, on our own equilibrium solvers and on whole-system
+optimization. The later sections were written or revised to pursue it.
 
 ## 1. Summary
 
@@ -257,7 +258,7 @@ much time you commit.
 |---|---|---|---|---|
 | 0. Foundations | Differentiable array core, units and conventions, field and vector potential of loops and filament coils, field-line tracing | Students, anyone needing fields without a compiled stack | Analytic loop and wire results, zero divergence, cross-check against SIMSOPT | One-line install, documented accuracy |
 | 1. Plant spine | Low-fidelity model of a whole stellarator plant: plasma power balance, radial build, magnet limits, blanket and shield, heating, power conversion, net electric power, cost. Requirements in, optimized design point out, with exact gradients and sensitivities | Systems designers, students of reactor design | PROCESS on the same inputs; published design points | The central promise, at low fidelity, with gradients |
-| 2. Editor | `bforge.show(design)`: 3D geometry generated from the design point, parameter editing with immediate re-solve, coil dragging with live field, Pareto fronts | Designers, teachers | Editor output identical to library output | Nothing comparable exists |
+| 2. Editor | A `show(design)` call in the editor package, which lives in its own repository (section 9): 3D geometry generated from the design point, parameter editing with immediate re-solve, coil dragging with live field, Pareto fronts | Designers, teachers | Editor output identical to library output | Nothing comparable exists |
 | 3. Magnet depth | Finite-build winding packs, self-field, forces, HTS margin and strain, clearances, coil optimization. Results correct the spine's magnet model: the first fidelity loop | Coil designers | Published self-force results, SIMSOPT force module, analytic solenoids | "Can this coil set be built", fed back into the plant optimum |
 | 4. Equilibrium | Our own axisymmetric Grad-Shafranov solver and near-axis stellarator model, both differentiable. 3D equilibria through VMEC++ or DESC until we have our own | Plasma designers | Solov'ev solutions, FreeGSNKE, VMEC++ | Plasma shape consistent with the coils and the plant |
 | 5. Neutronics and blanket | Reduced neutron transport for wall loading, shielding and breeding; OpenMC as the high-fidelity reference | Blanket designers | OpenMC benchmarks | Breeding and shielding inside the optimization loop |
