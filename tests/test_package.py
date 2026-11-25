@@ -21,5 +21,7 @@ def test_public_names_are_exported() -> None:
         "filament_vector_potential",
         "loop_magnetic_field",
         "loop_vector_potential",
+        "poincare_section",
+        "trace_field_line",
     ]
     assert all(hasattr(bforge, name) for name in bforge.__all__)
