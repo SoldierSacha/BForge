@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 import jax
 
+from bforge.assembly import Assembly, assemble
 from bforge.constants import (
     DT_ALPHA_ENERGY,
     DT_FUSION_ENERGY,
@@ -40,6 +41,8 @@ __all__ = [
     "DT_NEUTRON_ENERGY",
     "KEV",
     "MU_0",
+    "Assembly",
+    "assemble",
     "bremsstrahlung_power",
     "deuterium_tritium_reactivity",
     "filament_magnetic_field",
