@@ -88,6 +88,25 @@ def test_negative_step_traces_backwards() -> None:
     assert_allclose(traced[-1], [[1.0, 2.0 - 0.3, 3.0 - 0.4]], rtol=1e-13)
 
 
+def test_line_of_the_weakest_field_in_the_supported_range_is_traced() -> None:
+    # A loop of radius 1e-30 m carrying 1e-30 A, seen from 1e30 m along its axis, has a
+    # field of MU_0 I R**2 / (2 z**3) = 6e-187 T (Griffiths Eq. 5.41), whose square is
+    # below the smallest float64. The field there is along +z, so the line is straight.
+    field_function = partial(loop_magnetic_field, coil_radius=1.0e-30, coil_current=1.0e-30)
+
+    traced = trace_field_line(field_function, [[0.0, 0.0, 1.0e30]], 1.0e29, 3)
+    section_field = poincare_section(
+        lambda position: field_function(position) + wire_field(position, 1.0e-30),
+        [[1.0e30, 0.0, 0.0]],
+        1,
+        8,
+    )
+
+    assert_allclose(traced[:, 0, 2], 1.0e30 + 1.0e29 * np.arange(4), rtol=1e-13)
+    assert not np.any(traced[:, 0, :2])
+    assert np.all(np.isfinite(section_field))
+
+
 def test_line_around_a_wire_is_a_circle() -> None:
     # The line through (rho, 0, z) follows B around the wire: after an arc length s it
     # is at the angle s / rho, at the same radius and height.

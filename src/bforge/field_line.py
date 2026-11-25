@@ -87,8 +87,11 @@ def trace_field_line(
     def _unit_tangent(_: Array, points: Array) -> Array:
         """Return the direction of the field at each point; the arc length does not enter."""
         field = field_function(points)
-        magnitude: Array = jnp.linalg.norm(field, axis=-1, keepdims=True)
-        return field / magnitude
+        # Dividing by the largest component first keeps the squares in the norm from
+        # underflowing for a weak field or overflowing for a strong one.
+        scaled_field = field / jnp.max(jnp.abs(field), axis=-1, keepdims=True)
+        magnitude: Array = jnp.linalg.norm(scaled_field, axis=-1, keepdims=True)
+        return scaled_field / magnitude
 
     def _advance(points: Array, _: None) -> tuple[Array, Array]:
         """Move every line one step and record where it is."""
@@ -192,7 +195,8 @@ def poincare_section(
         field = field_function(jnp.stack([radius * cosine, radius * sine, height], axis=-1))
         radial_field = field[:, 0] * cosine + field[:, 1] * sine
         toroidal_field = field[:, 1] * cosine - field[:, 0] * sine
-        return (radius / toroidal_field)[:, None] * jnp.stack([radial_field, field[:, 2]], axis=-1)
+        slope_ratio = jnp.stack([radial_field, field[:, 2]], axis=-1) / toroidal_field[:, None]
+        return radius[:, None] * slope_ratio
 
     def _advance_one_step(radius_and_height: Array, step_index: Array) -> tuple[Array, None]:
         """Move every line one step in toroidal angle."""
