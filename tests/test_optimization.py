@@ -1851,13 +1851,17 @@ def test_the_scale_of_a_constraint() -> None:
     # there, or 1.
     quantities = {"height": jnp.asarray(-4.0), "width": jnp.asarray(0.0)}
 
-    assert _constraint_scale(at_least("height", 5.0), quantities, 123.0) == 5.0
-    assert _constraint_scale(at_most("height", -3.0e-4), quantities, 123.0) == 3.0e-4
-    assert _constraint_scale(equal_to("height", 0.0), quantities, 7.0) == 7.0
-    assert _constraint_scale(at_least("height", "width"), quantities, 0.25) == 0.25
-    assert _constraint_scale(equal_to("height", 0.0), quantities, 0.0) == 4.0
-    assert _constraint_scale(equal_to("height", 0.0), quantities, np.nan) == 4.0
-    assert _constraint_scale(equal_to("width", 0.0), quantities, np.inf) == 1.0
+    assert_allclose(_constraint_scale(at_least("height", 5.0), quantities, 123.0), 5.0, rtol=1e-12)
+    assert_allclose(
+        _constraint_scale(at_most("height", -3.0e-4), quantities, 123.0), 3.0e-4, rtol=1e-12
+    )
+    assert_allclose(_constraint_scale(equal_to("height", 0.0), quantities, 7.0), 7.0, rtol=1e-12)
+    assert_allclose(
+        _constraint_scale(at_least("height", "width"), quantities, 0.25), 0.25, rtol=1e-12
+    )
+    assert_allclose(_constraint_scale(equal_to("height", 0.0), quantities, 0.0), 4.0, rtol=1e-12)
+    assert_allclose(_constraint_scale(equal_to("height", 0.0), quantities, np.nan), 4.0, rtol=1e-12)
+    assert_allclose(_constraint_scale(equal_to("width", 0.0), quantities, np.inf), 1.0, rtol=1e-12)
 
 
 def test_the_size_of_a_margin_around_a_point() -> None:
