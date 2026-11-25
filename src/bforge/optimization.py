@@ -569,13 +569,13 @@ def _are_ordered_limits(limits: object) -> bool:
     Returns
     -------
     bool
-        Whether it is a pair of real numbers that are finite, with the first below
-        the second.
+        Whether it is a pair of finite real numbers, neither of them a boolean, with
+        the first below the second.
     """
-    as_array = np.asarray(limits)
-    if as_array.shape != (2,) or not _is_real(as_array):
+    pair = np.asarray(limits, dtype=object)
+    if pair.shape != (2,) or not all(_is_finite_number(limit) for limit in pair):
         return False
-    return bool(np.all(np.isfinite(as_array)) and as_array[0] < as_array[1])
+    return bool(pair[0] < pair[1])
 
 
 def _is_finite_number(value: object) -> bool:
@@ -592,8 +592,6 @@ def _is_finite_number(value: object) -> bool:
         Whether it is a real scalar that is finite and not a boolean, such as a
         Python number or a NumPy or JAX scalar.
     """
-    if isinstance(value, bool) or value is None:
-        return False
     as_array = np.asarray(value)
     return bool(as_array.ndim == 0 and _is_real(as_array) and np.isfinite(as_array))
 
