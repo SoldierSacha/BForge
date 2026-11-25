@@ -21,6 +21,14 @@ from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.fusion import deuterium_tritium_reactivity, fusion_power
 from bforge.geometry import torus_volume
 from bforge.loop import loop_magnetic_field, loop_vector_potential
+from bforge.optimization import (
+    Constraint,
+    OptimizationResult,
+    at_least,
+    at_most,
+    equal_to,
+    optimize,
+)
 from bforge.plasma import (
     bremsstrahlung_power,
     iss04_confinement_time,
@@ -42,9 +50,14 @@ __all__ = [
     "KEV",
     "MU_0",
     "Assembly",
+    "Constraint",
+    "OptimizationResult",
     "assemble",
+    "at_least",
+    "at_most",
     "bremsstrahlung_power",
     "deuterium_tritium_reactivity",
+    "equal_to",
     "filament_magnetic_field",
     "filament_vector_potential",
     "fusion_power",
@@ -53,6 +66,7 @@ __all__ = [
     "line_averaged_density",
     "loop_magnetic_field",
     "loop_vector_potential",
+    "optimize",
     "plasma_beta",
     "poincare_section",
     "sudo_density_limit",
