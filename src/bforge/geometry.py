@@ -20,7 +20,9 @@ def torus_volume(major_radius: ArrayLike, minor_radius: ArrayLike) -> Array:
     -------
     Array
         The volume, in m^3, with the broadcast shape of the arguments. A negative major
-        radius gives a negative volume.
+        radius gives a negative volume. A minor radius larger than the major radius
+        gives a number that is not the volume of a solid, because the disc then
+        crosses the axis.
 
     Notes
     -----
@@ -46,7 +48,7 @@ def torus_volume(major_radius: ArrayLike, minor_radius: ArrayLike) -> Array:
     --------
     >>> import bforge
     >>> float(bforge.torus_volume(12.74, 1.3))
-    424.99
+    424.997
     """
     plasma_major_radius = jnp.asarray(major_radius, dtype=jnp.float64)
     plasma_minor_radius = jnp.asarray(minor_radius, dtype=jnp.float64)

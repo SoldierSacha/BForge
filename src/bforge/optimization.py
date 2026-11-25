@@ -9,17 +9,31 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 from numpy.typing import NDArray
-from scipy.optimize import NonlinearConstraint
+from scipy.optimize import NonlinearConstraint, OptimizeResult
 from scipy.optimize import minimize as scipy_minimize
 
 from bforge.assembly import Assembly
 
-# The optimizer works on scaled quantities of order one. It stops when the scaled
-# objective changes by less than the first number, and a result counts as converged
-# only if no scaled constraint is violated by more than the second.
+# The optimizer works on scaled quantities of order one. It stops a run when the
+# scaled objective changes by less than this.
 _OBJECTIVE_TOLERANCE = 1.0e-12
+# A result counts as converged only if no scaled constraint is violated by more than
+# the first number, a fresh run from it moves no scaled variable by more than the
+# second, and the scaled gradient of the Lagrangian is below the third.
 _FEASIBILITY_TOLERANCE = 1.0e-7
+_POINT_TOLERANCE = 1.0e-7
+_STATIONARITY_TOLERANCE = 1.0e-5
+# A scaled variable this close to a limit counts as being on it.
+_LIMIT_TOLERANCE = 1.0e-9
+# The objective is rescaled at the start of each run by its gradient there, but never
+# below this fraction of the first scale.
+_SCALE_FLOOR = 1.0e-9
+# A run that moves no scaled variable by more than this refines a point that an earlier
+# run reached; a run that moves one further reaches a new point.
+_REFINEMENT_MOVE = 1.0e-4
+_RUN_LIMIT = 8
 _DEFAULT_ITERATION_LIMIT = 500
+_RELATIONS = ("at_least", "at_most", "equal_to")
 
 
 @dataclass(frozen=True)
@@ -111,14 +125,20 @@ class OptimizationResult:
         Every quantity of the assembly at the final point, by name, each in the units
         of its model.
     converged : bool
-        Whether the optimizer reported success and every constraint holds at the
-        final point. If not, ``values`` is the last point tried and is not an optimum.
+        Whether the final point satisfies the conditions for a constrained local
+        optimum: every constraint holds, the gradient of the minimized quantity is
+        balanced by those of the active constraints and limits, and a further run
+        from it does not move it. If not, ``values`` is the last point tried and is
+        not an optimum.
     multipliers : tuple of float
         For each constraint, in the order given, the derivative of the minimized
         quantity at the optimum with respect to that constraint's bound, in the units
         of the minimized quantity per unit of the bound. It is zero for a constraint
         that does not limit the optimum. Where the bound is another quantity, it is
-        the derivative with respect to a number added to that quantity.
+        the derivative with respect to a number added to that quantity. Where a
+        constraint coincides with a limit of a variable or with another constraint,
+        the derivative differs on the two sides of the bound and one of them is
+        given. The values have no meaning unless ``converged`` is true.
     iteration_count : int
         Number of iterations the optimizer took.
     message : str
@@ -149,23 +169,24 @@ def optimize(
     assembly : Assembly
         The models to optimize.
     minimize : str
-        Name of the quantity to minimize. To maximize a quantity, add a model that
-        returns its negative and minimize that.
+        Name of the quantity to minimize, which must be a scalar. To maximize a
+        quantity, add a model that returns its negative and minimize that.
     variables : Mapping[str, tuple[float, float]]
         The inputs to vary, each with its lower and upper limit in the units of the
-        input. Both limits are required: they also set the scale of the variable.
+        input. Both limits are required and must be finite: they also set the scale
+        of the variable. At least one variable is needed.
     fixed : Mapping[str, float], optional
         The value of every other input, in the units of the input.
     constraints : Sequence[Constraint], optional
         Relations the optimum must satisfy, made with `at_least`, `at_most` and
-        `equal_to`.
+        `equal_to`. The quantities they relate must be scalars.
     start : Mapping[str, float], optional
         Where to start each variable, in the units of the input. The default is the
         middle of its limits. The method finds a local optimum, so the start matters
         when there are several.
     iteration_limit : int, optional
-        Largest number of iterations. A value below 1 returns the starting point as
-        not converged.
+        Largest number of iterations, over all runs. A value below 1 returns the
+        starting point as not converged.
 
     Returns
     -------
@@ -177,18 +198,30 @@ def optimize(
     ------
     ValueError
         If a name is not a quantity of the assembly, the variables and fixed inputs
-        are not exactly its inputs, a lower limit is not below its upper limit, or a
-        start lies outside its limits. An optimization that fails to converge raises
-        nothing: see ``converged``.
+        are not exactly its inputs, there is no variable, a limit is not finite or a
+        lower limit is not below its upper limit, a start lies outside its limits, a
+        constraint has an unknown relation or a bound that is neither a number nor a
+        name, or the minimized quantity or a constrained one is not a scalar. An
+        optimization that fails to converge raises nothing: see ``converged``.
 
     Notes
     -----
     The problem is solved by sequential least-squares quadratic programming, SLSQP
     [1]_, as implemented in SciPy, with the gradients of the minimized quantity and
     of the constraints computed exactly by JAX. Each variable is scaled to run from 0
-    to 1 between its limits, the minimized quantity by its value at the start, and
-    each constraint by its bound, so that quantities of very different sizes can be
-    optimized together.
+    to 1 between its limits, the minimized quantity by the size of its gradient in
+    those variables, and each constraint by its bound, so that quantities of very
+    different sizes can be optimized together.
+
+    The method can stop early when the minimized quantity varies much more steeply in
+    some directions than in others. It is therefore run again from where it stopped,
+    with the minimized quantity rescaled there, until a run no longer moves the point.
+    The result is reported as converged only if that happened and the conditions for
+    a local optimum hold at the final point, whatever the method itself reports.
+
+    A minimized quantity that is a small variation on top of a constant millions of
+    times larger is known only to the rounding error of that constant, and such a
+    problem may be reported as not converged. Subtract the constant in a model.
 
     The models run under JAX, but the optimizer does not: this function cannot itself
     be differentiated or compiled.
@@ -229,7 +262,7 @@ def optimize(
     start_point = np.array(
         [start_values.get(name, 0.5 * sum(variables[name])) for name in names], dtype=np.float64
     )
-    scaled_start = (start_point - lower) / span
+    point = (start_point - lower) / span
 
     def _quantities(scaled_variables: Array) -> dict[str, Array]:
         """Evaluate the assembly at a point given in scaled variables."""
@@ -238,16 +271,16 @@ def optimize(
         inputs.update({name: physical[index] for index, name in enumerate(names)})
         return assembly.evaluate(inputs)
 
-    start_quantities = _quantities(jnp.asarray(scaled_start))
-    objective_scale = _scale_of(start_quantities[minimize])
+    start_quantities = _quantities(jnp.asarray(point))
+    _check_scalars(minimize, constraints, start_quantities)
     constraint_scales = np.array(
         [_constraint_scale(constraint, start_quantities) for constraint in constraints],
         dtype=np.float64,
     )
 
-    def _scaled_objective(scaled_variables: Array) -> Array:
-        """Return the minimized quantity over its scale."""
-        return _quantities(scaled_variables)[minimize] / objective_scale
+    def _objective(scaled_variables: Array) -> Array:
+        """Return the minimized quantity, in its own units."""
+        return _quantities(scaled_variables)[minimize]
 
     def _scaled_margins(scaled_variables: Array) -> Array:
         """Return the margin of every constraint over its scale."""
@@ -258,68 +291,254 @@ def optimize(
         ]
         return jnp.stack(margins) if margins else jnp.zeros((0,))
 
-    objective_and_gradient = jax.jit(jax.value_and_grad(_scaled_objective))
-    margins_function = jax.jit(_scaled_margins)
-    margins_jacobian = jax.jit(jax.jacfwd(_scaled_margins))
-
-    # SLSQP reports the multipliers of the equalities first, so they are passed first.
-    solver_order = sorted(
-        range(len(constraints)), key=lambda index: constraints[index].relation != "equal_to"
+    problem = _ScaledProblem(
+        objective_and_gradient=jax.jit(jax.value_and_grad(_objective)),
+        margins=jax.jit(_scaled_margins),
+        margins_jacobian=jax.jit(jax.jacfwd(_scaled_margins)),
+        is_equality=np.array(
+            [constraint.relation == "equal_to" for constraint in constraints], dtype=bool
+        ),
     )
-    solver_constraints = [
-        NonlinearConstraint(
-            _component(margins_function, index),
-            0.0,
-            0.0 if constraints[index].relation == "equal_to" else np.inf,
-            jac=_component(margins_jacobian, index),
-        )
-        for index in solver_order
-    ]
+
+    remaining_iterations = max(iteration_limit, 0)
+    iteration_count = 0
+    largest_move = np.inf
+    first_scale = 0.0
+    objective_scale = 1.0
+    reached_scale = 0.0
+    solver_multipliers = np.zeros(len(constraints))
+    message = "no iteration was allowed"
+    run_count = 0
+    while run_count < _RUN_LIMIT and remaining_iterations >= 1 and largest_move > _POINT_TOLERANCE:
+        run_count += 1
+        objective_scale = max(_gradient_scale(problem, point), _SCALE_FLOOR * first_scale)
+        first_scale = first_scale or objective_scale
+        solution = _run(problem, point, objective_scale, remaining_iterations)
+        new_point = np.clip(np.asarray(solution.x, dtype=np.float64), 0.0, 1.0)
+        largest_move = float(np.max(np.abs(new_point - point)))
+        # The scale under which the point was reached. A later run that only refines
+        # the point rescales by the small gradient left there, which says nothing
+        # about how close to stationary the point is.
+        if largest_move > _REFINEMENT_MOVE or reached_scale == 0.0:
+            reached_scale = objective_scale
+        point = new_point
+        iteration_count += int(solution.nit)
+        remaining_iterations -= max(int(solution.nit), 1)
+        solver_multipliers = _multipliers_in_given_order(solution, problem.is_equality)
+        message = str(solution.message)
+
+    converged = largest_move <= _POINT_TOLERANCE and _is_local_optimum(
+        problem,
+        point,
+        solver_multipliers * objective_scale / (reached_scale or 1.0),
+        reached_scale or 1.0,
+    )
+    bound_signs = np.array(
+        [-1.0 if constraint.relation == "at_most" else 1.0 for constraint in constraints]
+    )
+    # Adding zero turns the negative zero of an inactive upper bound into zero.
+    multipliers = bound_signs * solver_multipliers * objective_scale / constraint_scales + 0.0
+
+    return OptimizationResult(
+        values=_quantities(jnp.asarray(point)),
+        converged=converged,
+        multipliers=tuple(float(multiplier) for multiplier in multipliers),
+        iteration_count=iteration_count,
+        message=message,
+    )
+
+
+@dataclass(frozen=True)
+class _ScaledProblem:
+    """An optimization problem as functions of variables scaled to run from 0 to 1."""
+
+    objective_and_gradient: Callable[[Array], tuple[Array, Array]]
+    """The minimized quantity, in its own units, and its gradient."""
+    margins: Callable[[Array], Array]
+    """The margin of every constraint over its scale, in the order given."""
+    margins_jacobian: Callable[[Array], Array]
+    """The derivatives of the margins, one row per constraint."""
+    is_equality: NDArray[np.bool_]
+    """Which constraints are equalities, in the order given."""
+
+
+def _gradient_scale(problem: _ScaledProblem, point: NDArray[np.float64]) -> float:
+    """Choose the scale of the minimized quantity at a point.
+
+    Parameters
+    ----------
+    problem : _ScaledProblem
+        The problem.
+    point : NDArray[np.float64]
+        The scaled variables, dimensionless.
+
+    Returns
+    -------
+    float
+        The largest component of the gradient with respect to the scaled variables, in
+        the units of the minimized quantity: how much it changes across the limits of
+        one variable. Where the gradient is zero or not finite, the size of the
+        quantity itself, or 1.
+    """
+    value, gradient = problem.objective_and_gradient(jnp.asarray(point))
+    steepest = float(np.max(np.abs(np.asarray(gradient))))
+    if np.isfinite(steepest) and steepest > 0.0:
+        return steepest
+    return _scale_of(value)
+
+
+def _run(
+    problem: _ScaledProblem,
+    point: NDArray[np.float64],
+    objective_scale: float,
+    iteration_limit: int,
+) -> OptimizeResult:
+    """Run SLSQP once from a point.
+
+    Parameters
+    ----------
+    problem : _ScaledProblem
+        The problem.
+    point : NDArray[np.float64]
+        The scaled variables to start from, dimensionless.
+    objective_scale : float
+        The scale of the minimized quantity for this run, in its units.
+    iteration_limit : int
+        Largest number of iterations for this run.
+
+    Returns
+    -------
+    OptimizeResult
+        SciPy's result, for the minimized quantity measured from its value at the
+        start of the run and divided by its scale.
+    """
+    reference_value = float(problem.objective_and_gradient(jnp.asarray(point))[0])
 
     def _objective_for_solver(
         scaled_variables: NDArray[np.float64],
     ) -> tuple[float, NDArray[np.float64]]:
         """Return the scaled objective and its gradient as NumPy values."""
-        value, gradient = objective_and_gradient(jnp.asarray(scaled_variables))
-        return float(value), np.asarray(gradient, dtype=np.float64)
+        value, gradient = problem.objective_and_gradient(jnp.asarray(scaled_variables))
+        return (
+            (float(value) - reference_value) / objective_scale,
+            np.asarray(gradient, dtype=np.float64) / objective_scale,
+        )
 
-    solution = scipy_minimize(
+    # SLSQP reports the multipliers of the equalities first, so they are passed first.
+    solver_constraints = [
+        NonlinearConstraint(
+            _component(problem.margins, index),
+            0.0,
+            0.0 if problem.is_equality[index] else np.inf,
+            jac=_component(problem.margins_jacobian, index),
+        )
+        for index in _solver_order(problem.is_equality)
+    ]
+    return scipy_minimize(
         _objective_for_solver,
-        scaled_start,
+        point,
         method="SLSQP",
         jac=True,
-        bounds=[(0.0, 1.0)] * len(names),
+        bounds=[(0.0, 1.0)] * point.size,
         constraints=solver_constraints,
-        options={"maxiter": max(iteration_limit, 0), "ftol": _OBJECTIVE_TOLERANCE},
+        options={"maxiter": iteration_limit, "ftol": _OBJECTIVE_TOLERANCE},
     )
 
-    final_point = jnp.asarray(np.clip(solution.x, 0.0, 1.0))
-    final_margins = np.asarray(_scaled_margins(final_point))
-    is_equality = np.array(
-        [constraint.relation == "equal_to" for constraint in constraints], dtype=bool
-    )
-    violation = np.where(is_equality, np.abs(final_margins), np.maximum(-final_margins, 0.0))
-    is_feasible = bool(np.all(violation <= _FEASIBILITY_TOLERANCE))
 
-    solver_multipliers = np.zeros(len(constraints))
-    solver_multipliers[solver_order] = np.asarray(
-        getattr(solution, "multipliers", np.zeros(len(constraints))), dtype=np.float64
-    )[: len(constraints)]
-    bound_signs = np.array(
-        [-1.0 if constraint.relation == "at_most" else 1.0 for constraint in constraints]
-    )
-    # Adding zero turns the negative zero of an inactive upper bound into zero.
-    multipliers = (
-        bound_signs * solver_multipliers * float(objective_scale) / constraint_scales + 0.0
-    )
+def _solver_order(is_equality: NDArray[np.bool_]) -> list[int]:
+    """Order the constraints with the equalities first, as SLSQP reports them.
 
-    return OptimizationResult(
-        values=_quantities(final_point),
-        converged=bool(solution.success) and is_feasible,
-        multipliers=tuple(float(multiplier) for multiplier in multipliers),
-        iteration_count=int(solution.nit),
-        message=str(solution.message),
+    Parameters
+    ----------
+    is_equality : NDArray[np.bool_]
+        Which constraints are equalities, in the order given.
+
+    Returns
+    -------
+    list of int
+        The positions of the constraints in the order they are passed to the solver.
+    """
+    return sorted(range(is_equality.size), key=lambda index: not is_equality[index])
+
+
+def _multipliers_in_given_order(
+    solution: OptimizeResult, is_equality: NDArray[np.bool_]
+) -> NDArray[np.float64]:
+    """Return the solver's multipliers in the order the constraints were given.
+
+    Parameters
+    ----------
+    solution : OptimizeResult
+        SciPy's result.
+    is_equality : NDArray[np.bool_]
+        Which constraints are equalities, in the order given.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        One multiplier per constraint, for the scaled problem, dimensionless. Zeros if
+        the solver reported none.
+    """
+    multipliers = np.zeros(is_equality.size)
+    reported = np.asarray(getattr(solution, "multipliers", multipliers), dtype=np.float64)
+    multipliers[_solver_order(is_equality)] = reported[: is_equality.size]
+    return multipliers
+
+
+def _is_local_optimum(
+    problem: _ScaledProblem,
+    point: NDArray[np.float64],
+    solver_multipliers: NDArray[np.float64],
+    objective_scale: float,
+) -> bool:
+    """Check the conditions for a constrained local optimum at a point.
+
+    Parameters
+    ----------
+    problem : _ScaledProblem
+        The problem.
+    point : NDArray[np.float64]
+        The scaled variables, dimensionless.
+    solver_multipliers : NDArray[np.float64]
+        The multiplier of each constraint for the problem scaled by ``objective_scale``,
+        dimensionless.
+    objective_scale : float
+        The scale of the minimized quantity under which the point was reached, in its
+        units.
+
+    Returns
+    -------
+    bool
+        Whether every constraint holds, no inequality has a negative multiplier or a
+        multiplier while it is slack, and the gradient of the minimized quantity less
+        the multiplier-weighted gradients of the constraints has no component along
+        which a variable is free to move.
+    """
+    margins = np.asarray(problem.margins(jnp.asarray(point)), dtype=np.float64)
+    violation = np.where(problem.is_equality, np.abs(margins), np.maximum(-margins, 0.0))
+    is_inequality = ~problem.is_equality
+    slack_weight = np.where(is_inequality, solver_multipliers * np.maximum(margins, 0.0), 0.0)
+    wrong_sign = np.where(is_inequality, np.maximum(-solver_multipliers, 0.0), 0.0)
+
+    gradient = np.asarray(problem.objective_and_gradient(jnp.asarray(point))[1], dtype=np.float64)
+    jacobian = np.asarray(problem.margins_jacobian(jnp.asarray(point)), dtype=np.float64)
+    residual = gradient / objective_scale - solver_multipliers @ jacobian.reshape(
+        margins.size, point.size
     )
+    # At a lower limit a variable can only rise, so only a negative component matters,
+    # and at an upper limit only a positive one.
+    free_residual = np.where(
+        point <= _LIMIT_TOLERANCE,
+        np.maximum(-residual, 0.0),
+        np.where(point >= 1.0 - _LIMIT_TOLERANCE, np.maximum(residual, 0.0), np.abs(residual)),
+    )
+    checks = (
+        (violation, _FEASIBILITY_TOLERANCE),
+        (slack_weight, _STATIONARITY_TOLERANCE),
+        (wrong_sign, _STATIONARITY_TOLERANCE),
+        (free_residual, _STATIONARITY_TOLERANCE),
+    )
+    return all(bool(np.all(values <= tolerance)) for values, tolerance in checks)
 
 
 def _check_problem(
@@ -352,8 +571,9 @@ def _check_problem(
     ------
     ValueError
         If the problem names something that is not a quantity of the assembly, does
-        not give every input exactly once, or has limits or a start that are out of
-        order.
+        not give every input exactly once, has no variable, has limits or a start that
+        are out of order or not finite, or has a constraint with an unknown relation or
+        a bound that is neither a number nor a name.
     """
     known = {*assembly.inputs, *assembly.outputs}
     named = [minimize, *(constraint.quantity for constraint in constraints)]
@@ -373,9 +593,17 @@ def _check_problem(
     if extra:
         raise ValueError(f"not inputs of this assembly: {', '.join(extra)}")
 
-    unordered = [name for name, (low, high) in variables.items() if not low < high]
+    if not variables:
+        raise ValueError("there is no variable to optimize")
+    unordered = [
+        name
+        for name, (low, high) in variables.items()
+        if not (np.isfinite(low) and np.isfinite(high) and low < high)
+    ]
     if unordered:
-        raise ValueError(f"lower limit not below upper limit: {', '.join(unordered)}")
+        raise ValueError(
+            f"limits not finite with the lower below the upper: {', '.join(unordered)}"
+        )
     outside = [
         name
         for name, value in start.items()
@@ -383,6 +611,45 @@ def _check_problem(
     ]
     if outside:
         raise ValueError(f"start is not a variable within its limits: {', '.join(outside)}")
+
+    relations = [str(c.relation) for c in constraints if c.relation not in _RELATIONS]
+    if relations:
+        raise ValueError(f"unknown relations in constraints: {', '.join(relations)}")
+    bounds = [
+        c.quantity
+        for c in constraints
+        if isinstance(c.bound, bool) or not isinstance(c.bound, (int, float, str))
+    ]
+    if bounds:
+        raise ValueError(f"bound is neither a number nor a name, for: {', '.join(bounds)}")
+
+
+def _check_scalars(
+    minimize: str, constraints: Sequence[Constraint], quantities: Mapping[str, Array]
+) -> None:
+    """Refuse a problem whose minimized or constrained quantities are not scalars.
+
+    Parameters
+    ----------
+    minimize : str
+        Name of the quantity to minimize.
+    constraints : Sequence[Constraint]
+        The constraints.
+    quantities : Mapping[str, Array]
+        Every quantity of the assembly at the starting point, in the units of its
+        model.
+
+    Raises
+    ------
+    ValueError
+        If the minimized quantity, a constrained quantity or a bound quantity is an
+        array with more than one dimension or element.
+    """
+    named = [minimize, *(constraint.quantity for constraint in constraints)]
+    named += [constraint.bound for constraint in constraints if isinstance(constraint.bound, str)]
+    arrays = [name for name in dict.fromkeys(named) if quantities[name].ndim != 0]
+    if arrays:
+        raise ValueError(f"not scalars: {', '.join(arrays)}")
 
 
 def _scale_of(value: Array | float) -> float:
