@@ -153,7 +153,11 @@ class _Expansion:
     is_equality: NDArray[np.bool_]
     """Which constraints are equalities."""
     is_finite: bool
-    """Whether every number above is finite."""
+    """Whether the value, the margins and their derivatives are all finite.
+
+    Where they are not, the two sums of magnitudes of terms are not computed: they
+    are `nan`.
+    """
 
 
 @dataclass(frozen=True)
@@ -544,23 +548,31 @@ def _expand(
         for values in (gradient, hessian, margins, jacobian, margins_hessian)
     )
     magnitude = np.abs(problem.offsets + point)
+    # Where a quantity is not finite the point is given up, and the sizes of the terms
+    # are not needed: multiplying values that are not finite would only make NumPy
+    # warn on some platforms.
+    value_terms = np.nan
+    margin_terms = np.full(margins.size, np.nan)
+    if is_finite:
+        value_terms = float(
+            np.abs(gradient) @ magnitude + 0.5 * magnitude @ np.abs(hessian) @ magnitude
+        )
+        margin_terms = (
+            np.abs(margins)
+            + np.abs(jacobian) @ magnitude
+            + 0.5 * np.einsum("j,ijk,k->i", magnitude, np.abs(margins_hessian), magnitude)
+        )
     return _Expansion(
         point=point,
         magnitude=magnitude,
         value=value,
-        value_terms=float(
-            np.abs(gradient) @ magnitude + 0.5 * magnitude @ np.abs(hessian) @ magnitude
-        ),
+        value_terms=value_terms,
         gradient=gradient,
         hessian=hessian,
         margins=margins,
         jacobian=jacobian,
         margins_hessian=margins_hessian,
-        margin_terms=(
-            np.abs(margins)
-            + np.abs(jacobian) @ magnitude
-            + 0.5 * np.einsum("j,ijk,k->i", magnitude, np.abs(margins_hessian), magnitude)
-        ),
+        margin_terms=margin_terms,
         is_equality=problem.is_equality,
         is_finite=is_finite,
     )
