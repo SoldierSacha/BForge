@@ -248,8 +248,11 @@ def optimize(
       which changes the minimized quantity and the constraints by up to 1e-9 of
       what they change across the limits. Where a constraint that holds with
       equality needs a variable to be that close to a limit without being on it,
-      the refinement cannot follow it past that place, and the result is not
-      converged;
+      the variable is put on the limit all the same. If the constraint is still
+      met there within its tolerance, the result may be that point, converged,
+      with the multipliers found there, which are not those of the point just
+      off the limit. Otherwise the refinement cannot follow the constraint past
+      that place, and the result is not converged;
     - a limit or a constraint counts as holding the point from within that 1e-7,
       but several of them only if they are all met within it of the point: beside
       the place where two constraints touch, the point is not taken for a corner of
