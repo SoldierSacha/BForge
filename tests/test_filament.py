@@ -31,6 +31,13 @@ OFF_CONDUCTOR_POINTS: FloatArray = np.array(
 )
 
 
+# Coordinates that are exact binary fractions, so that a point a binary fraction of the
+# way along a segment is on it exactly, with no rounding.
+DYADIC_POLYLINE: FloatArray = np.array(
+    [[0.5, 0.25, -1.0], [2.0, -1.25, 0.75], [-0.5, 1.5, 2.25], [-1.75, 0.5, 0.125]]
+)
+
+
 def regular_polygon(circumradius: float, side_count: int) -> FloatArray:
     """Closed polygon in the plane z = 0, counter-clockwise seen from +z."""
     angles = 2.0 * np.pi * np.arange(side_count + 1) / side_count
@@ -315,30 +322,79 @@ def test_extreme_coil_currents_do_not_overflow() -> None:
 
 
 def test_point_on_the_conductor_is_nan_for_that_point_only() -> None:
-    on_a_segment = 0.5 * (OPEN_POLYLINE[1] + OPEN_POLYLINE[2])
-    at_a_vertex = OPEN_POLYLINE[3]
+    on_a_segment = 0.5 * (DYADIC_POLYLINE[1] + DYADIC_POLYLINE[2])
+    at_a_vertex = DYADIC_POLYLINE[3]
     position = np.vstack([on_a_segment, OFF_CONDUCTOR_POINTS[0], at_a_vertex])
 
-    magnetic_field = np.asarray(filament_magnetic_field(position, OPEN_POLYLINE, 40.0))
+    magnetic_field = np.asarray(filament_magnetic_field(position, DYADIC_POLYLINE, 40.0))
 
     assert np.all(np.isnan(magnetic_field[[0, 2]]))
     assert_allclose(
         magnetic_field[1],
-        np.asarray(filament_magnetic_field(OFF_CONDUCTOR_POINTS[:1], OPEN_POLYLINE, 40.0))[0],
+        np.asarray(filament_magnetic_field(OFF_CONDUCTOR_POINTS[:1], DYADIC_POLYLINE, 40.0))[0],
         rtol=1e-13,
     )
 
 
-@pytest.mark.parametrize("shift", [0.0, 1.0e3, -1.0e6])
-@pytest.mark.parametrize("fraction", [0.1, 1.0 / 3.0, 0.5, 0.97])
-def test_point_computed_on_a_slanted_segment_is_nan(shift: float, fraction: float) -> None:
-    # Rounding leaves such a point a few 1e-16 of the coordinates off the segment.
-    coil = OPEN_POLYLINE + shift
+@pytest.mark.parametrize("shift", [0.0, 1024.0, -1048576.0])
+@pytest.mark.parametrize("fraction", [0.125, 0.25, 0.5, 0.875])
+def test_point_exactly_on_a_slanted_segment_is_nan(shift: float, fraction: float) -> None:
+    # The shifts are powers of two, so the shifted coordinates stay exact. The cross
+    # product of the two directions is not exactly zero here because of rounding, so
+    # the result is nan only if that rounding is allowed for.
+    coil = DYADIC_POLYLINE + shift
     on_a_segment = coil[1] + fraction * (coil[2] - coil[1])
 
     magnetic_field = filament_magnetic_field(on_a_segment[None, :], coil, 40.0)
 
     assert np.all(np.isnan(magnetic_field))
+
+
+def test_point_a_hundred_rounding_errors_from_a_segment_is_finite() -> None:
+    # The allowance for rounding must not swallow points that are off the conductor.
+    # At s = 3e-14 m beside the middle of a 2 m segment the field is that of an
+    # infinite wire, MU_0 I / (2 pi s) (Griffiths Eq. 5.38). The coordinates are of
+    # order 1 m, so their rounding error of 1e-16 m limits the accuracy to about 1%.
+    distance, coil_current = 3.0e-14, 40.0
+    axis = np.array([0.6, 0.48, 0.64])
+    normal = np.array([0.8, -0.36, -0.48])
+
+    magnetic_field = filament_magnetic_field(
+        (distance * normal)[None, :], np.vstack([-axis, axis]), coil_current
+    )
+
+    expected = MU_0 * coil_current / (2.0 * np.pi * distance) * np.cross(axis, normal)
+    assert_allclose(
+        magnetic_field, expected[None, :], rtol=5e-2, atol=5e-2 * np.abs(expected).max()
+    )
+
+
+@pytest.mark.parametrize("far_distance", [1.0e8, 1.0e12, 1.0e17, 1.0e25])
+def test_field_far_from_a_single_segment_matches_closed_form(far_distance: float) -> None:
+    # Griffiths Eq. 5.37 on the perpendicular bisector of a segment of length L, where
+    # sin(theta_2) = -sin(theta_1) = (L / 2) / sqrt(r**2 + L**2 / 4):
+    # B = MU_0 I L / (4 pi r sqrt(r**2 + L**2 / 4)), along (current direction) x (radial).
+    # The directions are oblique to the axes so that no component is exact by chance.
+    coil_current, length = 40.0, 1.0
+    axis = np.array([0.6, 0.48, 0.64])
+    radial = np.array([0.8, -0.36, -0.48])
+    expected = (
+        MU_0
+        * coil_current
+        * length
+        / (4.0 * np.pi * far_distance * np.hypot(far_distance, 0.5 * length))
+        * np.cross(axis, radial)
+    )
+
+    magnetic_field = filament_magnetic_field(
+        (far_distance * radial)[None, :],
+        np.vstack([-0.5 * length * axis, 0.5 * length * axis]),
+        coil_current,
+    )
+
+    assert_allclose(
+        magnetic_field, expected[None, :], rtol=1e-12, atol=1e-12 * np.abs(expected).max()
+    )
 
 
 def test_point_very_close_to_a_segment_is_finite_and_correct() -> None:

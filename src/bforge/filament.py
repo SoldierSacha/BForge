@@ -10,8 +10,9 @@ from bforge._validation import as_vectors
 from bforge.constants import MU_0
 
 # A point counts as lying on a segment when the sum of its two unit vectors is below
-# this many times the bound on the rounding error of that sum. Points computed to lie
-# on a segment reach about half that bound.
+# this many times the bound on the rounding error this module makes in that sum. It
+# covers a point that is exactly on a segment. A point that the caller computed to lie
+# on a segment also carries the caller's rounding error and can fall outside it.
 _ON_CONDUCTOR_TOLERANCE = 2.0
 _FLOAT64_EPSILON = float(np.finfo(np.float64).eps)
 
@@ -41,8 +42,10 @@ def filament_magnetic_field(
     Array
         The magnetic field at each point, in T, of shape ``(N, 3)``. A point that
         lies on a segment or on a vertex, where the field diverges, gets ``nan``.
-        So does a point closer to a segment than the rounding error of its
-        coordinates, which cannot be told from a point on it.
+        So does a point within a few rounding errors of the coordinates from a
+        segment, which cannot be told from a point on it. A point that was computed
+        to lie on a segment may be farther from it than that, and then gets the
+        large finite field at its actual position.
 
     Raises
     ------
@@ -61,20 +64,29 @@ def filament_magnetic_field(
 
     which has a closed form for each straight segment [2]_. With
     :math:`\mathbf{R}_i` and :math:`\mathbf{R}_f` the vectors from the start and the
-    end of a segment to the field point, and :math:`\hat{\mathbf{u}}_i`,
-    :math:`\hat{\mathbf{u}}_f` their directions, one segment gives
+    end of a segment to the field point, :math:`\hat{\mathbf{u}}_i` and
+    :math:`\hat{\mathbf{u}}_f` their directions, and :math:`\mathbf{L}` the vector
+    from the start of the segment to its end, one segment gives
 
     .. math::
 
         \mathbf{B} = \frac{\mu_0 I}{4 \pi}
-        \frac{2\, \hat{\mathbf{u}}_i \times \hat{\mathbf{u}}_f}
-        {|\hat{\mathbf{u}}_i + \hat{\mathbf{u}}_f|^2}
+        \frac{2\, \mathbf{L} \times \hat{\mathbf{u}}_i}
+        {R_f\, |\hat{\mathbf{u}}_i + \hat{\mathbf{u}}_f|^2}
         \left( \frac{1}{R_i} + \frac{1}{R_f} \right).
 
-    This is the expression of [2]_ with its denominator rewritten through
+    This is the expression of [2]_ rewritten in two places so that no step subtracts
+    nearly equal numbers. Its numerator uses
+    :math:`\mathbf{R}_i \times \mathbf{R}_f = \mathbf{L} \times \mathbf{R}_i`, which
+    stays accurate far from the segment. Its denominator uses
     :math:`1 + \hat{\mathbf{u}}_i \cdot \hat{\mathbf{u}}_f
-    = |\hat{\mathbf{u}}_i + \hat{\mathbf{u}}_f|^2 / 2`, which keeps its accuracy for
-    points close to a long segment.
+    = |\hat{\mathbf{u}}_i + \hat{\mathbf{u}}_f|^2 / 2`, which limits the relative
+    error at a distance :math:`s` from a segment of length :math:`L` to the order of
+    :math:`\epsilon L / s`, where :math:`\epsilon` is the machine epsilon.
+
+    Far from a closed coil the fields of its segments nearly cancel, so the relative
+    error of their sum grows as :math:`\epsilon r / a` at a distance :math:`r` from a
+    coil of size :math:`a`.
 
     A polyline whose vertices lie on a smooth curve approximates the field of that
     curve with an error of second order in the number of segments [1]_.
@@ -109,9 +121,11 @@ def filament_magnetic_field(
     start_distance, end_distance = distance[:, :-1], distance[:, 1:]
 
     direction_sum_squared = jnp.sum((start_direction + end_direction) ** 2, axis=-1, keepdims=True)
+    segment_vector = vertices[1:] - vertices[:-1]
     segment_field = (
         2.0
-        * jnp.cross(start_direction, end_direction)
+        * jnp.cross(segment_vector[None, :, :], start_direction)
+        / end_distance
         * (1.0 / start_distance + 1.0 / end_distance)
         / direction_sum_squared
     )
