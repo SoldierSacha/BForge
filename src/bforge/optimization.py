@@ -138,7 +138,8 @@ class OptimizationResult:
         the curvature along the directions left free is not negative. If not,
         ``values`` is the last point tried and is not an optimum. A point where both
         the slope and the curvature vanish, such as the origin for ``x**3``, passes
-        without being a minimum.
+        without being a minimum. A point where a quantity or one of its derivatives
+        is not finite is never converged.
     multipliers : tuple of float
         For each constraint, in the order given, the derivative of the minimized
         quantity at the optimum with respect to that constraint's bound, in the units
@@ -634,6 +635,20 @@ def _analyse(
             margins.size, point.size, point.size
         ),
     )
+
+    is_defined = np.isfinite(float(value)) and all(
+        bool(np.all(np.isfinite(values))) for values in (gradient, margins, jacobian, curvature)
+    )
+    if not is_defined:
+        # The quantities or their derivatives are not numbers here, so there is no
+        # optimum to check and no step to take.
+        return _Analysis(
+            is_feasible=False,
+            is_minimum=False,
+            step=np.zeros(point.size),
+            needs_run=False,
+            multipliers=multipliers,
+        )
 
     violation = np.where(problem.is_equality, np.abs(margins), np.maximum(-margins, 0.0))
     is_feasible = bool(np.all(violation <= _FEASIBILITY_TOLERANCE))
