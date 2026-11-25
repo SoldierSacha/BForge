@@ -12,34 +12,14 @@ from numpy.typing import NDArray
 from scipy.optimize import NonlinearConstraint, OptimizeResult
 from scipy.optimize import minimize as scipy_minimize
 
+from bforge._active_set import ACTIVE_TOLERANCE, ScaledProblem, refine
 from bforge.assembly import Assembly
 
 # The optimizer works on scaled quantities of order one. It stops a run when the
 # scaled objective changes by less than this.
 _OBJECTIVE_TOLERANCE = 1.0e-12
-# A result counts as converged only if no scaled constraint is violated by more than
-# the first number and the Newton step to the nearest stationary point moves no scaled
-# variable by more than the second.
-_FEASIBILITY_TOLERANCE = 1.0e-7
-_POINT_TOLERANCE = 1.0e-7
-# A scaled variable this close to a limit counts as being on it, and an inequality
-# with a scaled margin below the second number counts as active.
-_LIMIT_TOLERANCE = 1.0e-9
-_ACTIVE_MARGIN = 1.0e-6
-# A multiplier or an eigenvalue of the curvature counts as negative only below minus
-# this fraction of the largest one.
-_SIGN_TOLERANCE = 1.0e-8
-# A slope along a direction without curvature counts only if following it to a limit
-# changes the minimized quantity by more than this fraction of its size and gradient,
-# which is a few rounding errors.
-_SLOPE_TOLERANCE = 64.0 * float(np.finfo(np.float64).eps)
-# A Newton step this short keeps the same constraints active, so it is taken without
-# running the optimizer again. A stationary point that is not a minimum is left by a
-# step of this length along its direction of negative curvature.
-_SHORT_STEP = 1.0e-2
-_STEP_LIMIT = 6
-_RUN_LIMIT = 8
 _DEFAULT_ITERATION_LIMIT = 500
+_MESSAGE_NO_ITERATION = "no iteration was allowed"
 _RELATIONS = ("at_least", "at_most", "equal_to")
 
 
@@ -132,27 +112,30 @@ class OptimizationResult:
         Every quantity of the assembly at the final point, by name, each in the units
         of its model.
     converged : bool
-        Whether the final point satisfies the second-order conditions for a
-        constrained local minimum: every constraint holds, no inequality pulls the
-        wrong way, the Newton step to the nearest stationary point is negligible, and
-        the curvature along the directions left free is not negative. If not,
-        ``values`` is the last point tried and is not an optimum. A point where both
-        the slope and the curvature vanish, such as the origin for ``x**3``, passes
-        without being a minimum. A point where a quantity or one of its derivatives
-        is not finite is never converged.
+        Whether the final point was verified as a constrained local minimum: every
+        constraint holds to 1e-7 of its scale, and the exact second derivatives show
+        no way to lower the minimized quantity by moving a variable more than 1e-7 of
+        the distance between its limits, either along the limits and constraints that
+        hold with equality there or off them into the feasible side. The notes of
+        `optimize` say what this test cannot tell. If false, ``values`` is the last
+        point tried and has not been verified.
     multipliers : tuple of float
         For each constraint, in the order given, the derivative of the minimized
         quantity at the optimum with respect to that constraint's bound, in the units
         of the minimized quantity per unit of the bound. It is zero for a constraint
         that does not limit the optimum. Where the bound is another quantity, it is
-        the derivative with respect to a number added to that quantity. Where a
-        constraint coincides with a limit of a variable or with another constraint,
-        the derivative differs on the two sides of the bound and one of them is
-        given. The values have no meaning unless ``converged`` is true.
+        the derivative with respect to a number added to that quantity. Where the
+        limits and constraints that hold with equality at the optimum are not
+        independent, as when a constraint coincides with a limit of a variable or
+        with another constraint, the derivative differs on the two sides of the bound
+        and the value given is from one of the sets of multipliers that balance the
+        gradient: it need not be either of the two. All are zero unless ``converged``
+        is true.
     iteration_count : int
-        Number of iterations the optimizer took.
+        Number of iterations of the optimizer plus the number of steps of the
+        refinement that follows it.
     message : str
-        The optimizer's own description of why it stopped.
+        Why the optimization stopped.
     """
 
     values: dict[str, Array]
@@ -195,8 +178,9 @@ def optimize(
         middle of its limits. The method finds a local optimum, so the start matters
         when there are several.
     iteration_limit : int, optional
-        Largest number of iterations, over all runs. A value below 1 returns the
-        starting point as not converged.
+        Largest number of iterations of the optimizer and steps of the refinement
+        that follows it, together. A value below 1 returns the starting point as not
+        converged.
 
     Returns
     -------
@@ -208,34 +192,60 @@ def optimize(
     ------
     ValueError
         If a name is not a quantity of the assembly, the variables and fixed inputs
-        are not exactly its inputs, there is no variable, a limit is not finite or a
-        lower limit is not below its upper limit, a start lies outside its limits, a
-        constraint has an unknown relation or a bound that is neither a finite number
-        nor a name, or the minimized quantity or a constrained one is not a scalar. An
-        optimization that fails to converge raises nothing: see ``converged``.
+        are not exactly its inputs, there is no variable, the limits of a variable are
+        not two finite numbers with the lower below the upper, a start is not a number
+        within its limits, a constraint has an unknown relation or a bound that is
+        neither a finite number nor a name, or the minimized quantity or a constrained
+        one is not a scalar. An optimization that fails to converge raises nothing:
+        see ``converged``.
 
     Notes
     -----
-    The problem is solved by sequential least-squares quadratic programming, SLSQP
-    [1]_, as implemented in SciPy, with the gradients of the minimized quantity and
-    of the constraints computed exactly by JAX. Each variable is scaled to run from 0
-    to 1 between its limits, the minimized quantity by the size of its gradient in
-    those variables, and each constraint by its bound, so that quantities of very
-    different sizes can be optimized together.
+    Each variable is scaled to run from 0 to 1 between its limits, the minimized
+    quantity by the size of its gradient in those variables, and each constraint by
+    its bound, so that quantities of very different sizes can be optimized together.
+    The scaled problem is first solved by sequential least-squares quadratic
+    programming, SLSQP [1]_, as implemented in SciPy, with the gradients of the
+    minimized quantity and of the constraints computed exactly by JAX.
 
-    The method can stop early, at a point that is not an optimum, when the minimized
-    quantity varies much more steeply in some directions than in others. Its result is
-    therefore checked with the exact second derivatives, which JAX provides: the
-    Newton step from the final point to the nearest stationary point of the
-    Lagrangian is computed for the constraints and limits that are active there. If
-    that step is not negligible it is taken, and the method is run again when the step
-    is long. A stationary point with negative curvature, a maximum or a saddle, is
-    left along that curvature. The result is reported as converged only if the checks
-    listed under ``converged`` hold, whatever the method itself reports.
+    That method can stop early, at a point that is not an optimum, when the minimized
+    quantity varies much more steeply in some directions than in others. Its result
+    is therefore tested against the second-order conditions for a constrained local
+    minimum [2]_ with the exact second derivatives, which JAX provides, and moved by
+    an active-set Newton method [3]_ until it passes. At each point the limits the
+    variables are on and the constraints that hold with equality form the working
+    set, and the quadratic model of the Lagrangian is minimized on it: a Newton step
+    along the directions of positive curvature, and a move to the edge of the
+    feasible set along a direction of negative curvature, which leaves a maximum or a
+    saddle, or along one of no curvature and a slope. Where no such move is longer
+    than 1e-7 of the distance between a variable's limits, the limits and
+    inequalities whose multipliers are not clearly positive are released, in every
+    combination, to see whether the model then falls on their feasible side. A move
+    is cut where it meets a limit or a constraint, and is taken only as far as it
+    lowers the minimized quantity plus a penalty on the constraint violations [3]_.
+    The result is ``converged`` only if no move is left and every constraint holds,
+    whatever SLSQP itself reports.
 
-    A minimized quantity that is a small variation on top of a constant millions of
-    times larger is known only to the rounding error of that constant, and such a
-    problem may be reported as not converged. Subtract the constant in a model.
+    The test relies on second derivatives and on double precision, so that:
+
+    - a point where the slope and the curvature both vanish along some direction,
+      such as the origin for ``x**3``, passes without being a minimum;
+    - a slope or a curvature smaller than the rounding error of the terms it is
+      computed from counts as zero. Where a direction is coupled, through a cross
+      derivative or a constraint, to one that is much steeper, the position along it
+      is known only to about 1e-15 times the ratio of the two curvatures, as a
+      fraction of the distance between the limits, and beyond a ratio of about 1e14
+      only its slope is tested;
+    - with more than ten limits and inequalities that hold with equality without a
+      clearly positive multiplier, only each of them alone and all of them together
+      are released, and the result is not converged unless that is conclusive;
+    - a point where a quantity or one of its derivatives is not finite is never
+      converged.
+
+    The steps are judged by the value of the minimized quantity. Where that is a
+    small variation on top of a constant many orders of magnitude larger, the
+    variation is lost in the rounding error of the constant and the steps are taken
+    unchecked. Subtract the constant in a model.
 
     The models run under JAX, but the optimizer does not: this function cannot itself
     be differentiated or compiled.
@@ -245,6 +255,10 @@ def optimize(
     .. [1] D. Kraft, "A software package for sequential quadratic programming",
        DFVLR-FB 88-28, DLR German Aerospace Center, Institute for Flight Mechanics,
        Cologne (1988).
+    .. [2] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
+       (2006), Theorems 12.5 and 12.6. DOI 10.1007/978-0-387-40065-5
+    .. [3] Ibid., Section 16.2 (null-space method), Algorithm 16.3 (active-set method)
+       and Algorithm 18.3 with equation 18.36 (line search on the l1 merit function).
 
     Examples
     --------
@@ -305,7 +319,7 @@ def optimize(
         ]
         return jnp.stack(margins) if margins else jnp.zeros((0,))
 
-    problem = _ScaledProblem(
+    problem = ScaledProblem(
         objective_and_gradient=jax.jit(jax.value_and_grad(_objective)),
         objective_hessian=jax.jit(jax.hessian(_objective)),
         margins=jax.jit(_scaled_margins),
@@ -314,87 +328,49 @@ def optimize(
         is_equality=np.array(
             [constraint.relation == "equal_to" for constraint in constraints], dtype=bool
         ),
+        offsets=lower / span,
     )
 
-    remaining_iterations = max(iteration_limit, 0)
-    iteration_count = 0
-    run_count = 0
-    converged = False
-    objective_scale = 1.0
-    solver_multipliers = np.zeros(len(constraints))
-    message = "no iteration was allowed"
-    while run_count < _RUN_LIMIT and remaining_iterations >= 1 and not converged:
-        run_count += 1
-        objective_scale = _free_gradient_scale(problem, point)
-        solution = _run(problem, point, objective_scale, remaining_iterations)
-        point = np.clip(np.asarray(solution.x, dtype=np.float64), 0.0, 1.0)
-        iteration_count += int(solution.nit)
-        remaining_iterations -= max(int(solution.nit), 1)
-        message = str(solution.message)
-        point, solver_multipliers, converged, has_moved = _refine(
-            problem,
-            point,
-            _multipliers_in_given_order(solution, problem.is_equality),
-            objective_scale,
+    if iteration_limit < 1:
+        return OptimizationResult(
+            values=start_quantities,
+            converged=False,
+            multipliers=(0.0,) * len(constraints),
+            iteration_count=0,
+            message=_MESSAGE_NO_ITERATION,
         )
-        if not has_moved:
-            break
+
+    objective_scale = _free_gradient_scale(problem, point)
+    solution = _run(problem, point, objective_scale, iteration_limit)
+    solver_iterations = int(solution.nit)
+    refinement = refine(
+        problem,
+        np.clip(np.asarray(solution.x, dtype=np.float64), 0.0, 1.0),
+        objective_scale,
+        iteration_limit - max(solver_iterations, 1),
+    )
 
     bound_signs = np.array(
         [-1.0 if constraint.relation == "at_most" else 1.0 for constraint in constraints]
     )
     # Adding zero turns the negative zero of an inactive upper bound into zero.
-    multipliers = bound_signs * solver_multipliers * objective_scale / constraint_scales + 0.0
+    multipliers = bound_signs * refinement.multipliers * objective_scale / constraint_scales + 0.0
 
     return OptimizationResult(
-        values=_quantities(jnp.asarray(point)),
-        converged=converged,
+        values=_quantities(jnp.asarray(refinement.point)),
+        converged=refinement.converged,
         multipliers=tuple(float(multiplier) for multiplier in multipliers),
-        iteration_count=iteration_count,
-        message=message,
+        iteration_count=solver_iterations + refinement.step_count,
+        message=refinement.message,
     )
 
 
-@dataclass(frozen=True)
-class _ScaledProblem:
-    """An optimization problem as functions of variables scaled to run from 0 to 1."""
-
-    objective_and_gradient: Callable[[Array], tuple[Array, Array]]
-    """The minimized quantity, in its own units, and its gradient."""
-    objective_hessian: Callable[[Array], Array]
-    """The second derivatives of the minimized quantity."""
-    margins: Callable[[Array], Array]
-    """The margin of every constraint over its scale, in the order given."""
-    margins_jacobian: Callable[[Array], Array]
-    """The derivatives of the margins, one row per constraint."""
-    margins_hessian: Callable[[Array], Array]
-    """The second derivatives of the margins, one matrix per constraint."""
-    is_equality: NDArray[np.bool_]
-    """Which constraints are equalities, in the order given."""
-
-
-@dataclass(frozen=True)
-class _Analysis:
-    """What the second derivatives say about a point."""
-
-    is_feasible: bool
-    """Whether every constraint holds."""
-    is_minimum: bool
-    """Whether the second-order conditions for a local minimum hold."""
-    step: NDArray[np.float64]
-    """The move, in scaled variables, towards a point where they would hold."""
-    needs_run: bool
-    """Whether the move changes which constraints are active or leaves a saddle."""
-    multipliers: NDArray[np.float64]
-    """The multipliers after that move, for the scaled problem."""
-
-
-def _free_gradient_scale(problem: _ScaledProblem, point: NDArray[np.float64]) -> float:
+def _free_gradient_scale(problem: ScaledProblem, point: NDArray[np.float64]) -> float:
     """Choose the scale of the minimized quantity at a point.
 
     Parameters
     ----------
-    problem : _ScaledProblem
+    problem : ScaledProblem
         The problem.
     point : NDArray[np.float64]
         The scaled variables, dimensionless.
@@ -438,13 +414,13 @@ def _is_held_by_limit(
         or on its upper limit with a negative one. A variable on a limit with no
         gradient is not held: the curvature decides whether it should leave.
     """
-    at_lower = point <= _LIMIT_TOLERANCE
-    at_upper = point >= 1.0 - _LIMIT_TOLERANCE
+    at_lower = point <= ACTIVE_TOLERANCE
+    at_upper = point >= 1.0 - ACTIVE_TOLERANCE
     return (at_lower & (gradient > 0.0)) | (at_upper & (gradient < 0.0))
 
 
 def _run(
-    problem: _ScaledProblem,
+    problem: ScaledProblem,
     point: NDArray[np.float64],
     objective_scale: float,
     iteration_limit: int,
@@ -453,7 +429,7 @@ def _run(
 
     Parameters
     ----------
-    problem : _ScaledProblem
+    problem : ScaledProblem
         The problem.
     point : NDArray[np.float64]
         The scaled variables to start from, dimensionless.
@@ -480,15 +456,14 @@ def _run(
             np.asarray(gradient, dtype=np.float64) / objective_scale,
         )
 
-    # SLSQP reports the multipliers of the equalities first, so they are passed first.
     solver_constraints = [
         NonlinearConstraint(
             _component(problem.margins, index),
             0.0,
-            0.0 if problem.is_equality[index] else np.inf,
+            0.0 if is_equality else np.inf,
             jac=_component(problem.margins_jacobian, index),
         )
-        for index in _solver_order(problem.is_equality)
+        for index, is_equality in enumerate(problem.is_equality)
     ]
     return scipy_minimize(
         _objective_for_solver,
@@ -499,292 +474,6 @@ def _run(
         constraints=solver_constraints,
         options={"maxiter": iteration_limit, "ftol": _OBJECTIVE_TOLERANCE},
     )
-
-
-def _solver_order(is_equality: NDArray[np.bool_]) -> list[int]:
-    """Order the constraints with the equalities first, as SLSQP reports them.
-
-    Parameters
-    ----------
-    is_equality : NDArray[np.bool_]
-        Which constraints are equalities, in the order given.
-
-    Returns
-    -------
-    list of int
-        The positions of the constraints in the order they are passed to the solver.
-    """
-    return sorted(range(is_equality.size), key=lambda index: not is_equality[index])
-
-
-def _multipliers_in_given_order(
-    solution: OptimizeResult, is_equality: NDArray[np.bool_]
-) -> NDArray[np.float64]:
-    """Return the solver's multipliers in the order the constraints were given.
-
-    Parameters
-    ----------
-    solution : OptimizeResult
-        SciPy's result.
-    is_equality : NDArray[np.bool_]
-        Which constraints are equalities, in the order given.
-
-    Returns
-    -------
-    NDArray[np.float64]
-        One multiplier per constraint, for the scaled problem, dimensionless. Zeros if
-        the solver reported none.
-    """
-    multipliers = np.zeros(is_equality.size)
-    reported = np.asarray(getattr(solution, "multipliers", multipliers), dtype=np.float64)
-    multipliers[_solver_order(is_equality)] = reported[: is_equality.size]
-    return multipliers
-
-
-def _refine(
-    problem: _ScaledProblem,
-    point: NDArray[np.float64],
-    multipliers: NDArray[np.float64],
-    objective_scale: float,
-) -> tuple[NDArray[np.float64], NDArray[np.float64], bool, bool]:
-    """Check a point with second derivatives and take short Newton steps towards a minimum.
-
-    Parameters
-    ----------
-    problem : _ScaledProblem
-        The problem.
-    point : NDArray[np.float64]
-        The scaled variables where the optimizer stopped, dimensionless.
-    multipliers : NDArray[np.float64]
-        The multiplier of each constraint there, for the scaled problem, dimensionless.
-    objective_scale : float
-        The scale of the minimized quantity in that problem, in its units.
-
-    Returns
-    -------
-    point : NDArray[np.float64]
-        The point after the steps, dimensionless.
-    multipliers : NDArray[np.float64]
-        The multipliers there, dimensionless.
-    is_minimum : bool
-        Whether the second-order conditions for a local minimum hold there.
-    has_moved : bool
-        Whether the point was moved by a step too long to keep the same constraints
-        active, so that the optimizer should run again from it.
-    """
-    for _ in range(_STEP_LIMIT):
-        analysis = _analyse(problem, point, multipliers, objective_scale)
-        if analysis.is_minimum:
-            # The multipliers that balance the gradient exactly at this point, which
-            # are more accurate than those the optimizer stopped with.
-            return point, analysis.multipliers, True, False
-        if np.max(np.abs(analysis.step)) <= _POINT_TOLERANCE:
-            # No step improves the point, and it is not a minimum: the constraints
-            # cannot all be met near it.
-            return point, multipliers, False, False
-        point = np.clip(point + analysis.step, 0.0, 1.0)
-        multipliers = analysis.multipliers
-        if analysis.needs_run or np.max(np.abs(analysis.step)) > _SHORT_STEP:
-            return point, multipliers, False, True
-    return point, multipliers, False, True
-
-
-def _analyse(
-    problem: _ScaledProblem,
-    point: NDArray[np.float64],
-    multipliers: NDArray[np.float64],
-    objective_scale: float,
-) -> _Analysis:
-    """Test the second-order conditions for a local minimum and find the step to meet them.
-
-    Parameters
-    ----------
-    problem : _ScaledProblem
-        The problem.
-    point : NDArray[np.float64]
-        The scaled variables, dimensionless.
-    multipliers : NDArray[np.float64]
-        The multiplier of each constraint for the scaled problem, dimensionless.
-    objective_scale : float
-        The scale of the minimized quantity in that problem, in its units.
-
-    Returns
-    -------
-    _Analysis
-        Whether the point is feasible and a minimum, and otherwise the Newton step of
-        the Lagrangian for the limits and constraints active there, a move to a limit
-        along a slope without curvature, or a move along negative curvature.
-    """
-    jax_point = jnp.asarray(point)
-    value, raw_gradient = problem.objective_and_gradient(jax_point)
-    gradient = np.asarray(raw_gradient, dtype=np.float64) / objective_scale
-    margins = np.asarray(problem.margins(jax_point), dtype=np.float64)
-    jacobian = np.asarray(problem.margins_jacobian(jax_point), dtype=np.float64).reshape(
-        margins.size, point.size
-    )
-    # An inequality whose multiplier has the wrong sign is holding the point back from a
-    # lower value, so it is released: its multiplier is dropped and it is not active.
-    largest_multiplier = float(np.max(np.abs(multipliers), initial=0.0))
-    pulls_wrong_way = (~problem.is_equality) & (multipliers < -_SIGN_TOLERANCE * largest_multiplier)
-    multipliers = np.where(pulls_wrong_way, 0.0, multipliers)
-    curvature = np.asarray(problem.objective_hessian(jax_point), dtype=np.float64) / objective_scale
-    curvature = curvature - np.einsum(
-        "i,ijk->jk",
-        multipliers,
-        np.asarray(problem.margins_hessian(jax_point), dtype=np.float64).reshape(
-            margins.size, point.size, point.size
-        ),
-    )
-
-    is_defined = np.isfinite(float(value)) and all(
-        bool(np.all(np.isfinite(values))) for values in (gradient, margins, jacobian, curvature)
-    )
-    if not is_defined:
-        # The quantities or their derivatives are not numbers here, so there is no
-        # optimum to check and no step to take.
-        return _Analysis(
-            is_feasible=False,
-            is_minimum=False,
-            step=np.zeros(point.size),
-            needs_run=False,
-            multipliers=multipliers,
-        )
-
-    violation = np.where(problem.is_equality, np.abs(margins), np.maximum(-margins, 0.0))
-    is_feasible = bool(np.all(violation <= _FEASIBILITY_TOLERANCE))
-    is_active = (
-        problem.is_equality
-        | (margins <= _ACTIVE_MARGIN)
-        | (multipliers > _SIGN_TOLERANCE * largest_multiplier)
-    ) & ~pulls_wrong_way
-
-    residual = gradient - multipliers @ jacobian
-    is_free = ~_is_held_by_limit(point, residual)
-    free_curvature = curvature[np.ix_(is_free, is_free)]
-    active_jacobian = jacobian[np.ix_(is_active, is_free)]
-    free_count, active_count = int(np.sum(is_free)), int(np.sum(is_active))
-
-    # Newton step of the Lagrangian: curvature * step - jacobian^T * change = -residual,
-    # and jacobian * step = -margins, for the free variables and active constraints.
-    system = np.block(
-        [
-            [free_curvature, -active_jacobian.T],
-            [active_jacobian, np.zeros((active_count, active_count))],
-        ]
-    )
-    target = np.concatenate([-residual[is_free], -margins[is_active]])
-    solved = np.linalg.lstsq(system, target, rcond=None)[0]
-    step = np.zeros(point.size)
-    step[is_free] = solved[:free_count]
-    new_multipliers = multipliers.copy()
-    new_multipliers[is_active] += solved[free_count:]
-
-    # Where the curvature vanishes, a slope cannot be removed by a Newton step: the
-    # minimum along it is on a limit.
-    remaining_slope = np.zeros(point.size)
-    remaining_slope[is_free] = (system @ solved - target)[:free_count]
-    noise = _SLOPE_TOLERANCE * (
-        abs(float(value)) / objective_scale + float(np.max(np.abs(gradient)))
-    )
-    has_slope = np.abs(remaining_slope) > noise
-    step = np.where(has_slope, np.where(remaining_slope > 0.0, -point, 1.0 - point), step)
-
-    # Along negative curvature a Newton step leads to a maximum or a saddle, so the
-    # point is moved along that curvature instead, downhill if there is a slope.
-    escape = _negative_curvature_direction(free_curvature, active_jacobian)
-    if escape is not None:
-        direction = np.zeros(point.size)
-        direction[is_free] = _SHORT_STEP * escape
-        if residual @ direction > 0.0 or not np.any(np.clip(point + direction, 0.0, 1.0) != point):
-            direction = -direction
-        step = direction
-
-    fraction = _feasible_fraction(point, step, margins, jacobian, ~is_active)
-    step = fraction * step
-    new_multipliers = multipliers + fraction * (new_multipliers - multipliers)
-    is_stationary = bool(np.max(np.abs(step), initial=0.0) <= _POINT_TOLERANCE)
-    return _Analysis(
-        is_feasible=is_feasible,
-        is_minimum=is_feasible and is_stationary,
-        step=step,
-        needs_run=escape is not None or bool(np.any(has_slope)),
-        multipliers=new_multipliers,
-    )
-
-
-def _feasible_fraction(
-    point: NDArray[np.float64],
-    step: NDArray[np.float64],
-    margins: NDArray[np.float64],
-    jacobian: NDArray[np.float64],
-    is_inactive: NDArray[np.bool_],
-) -> float:
-    """Find how much of a step can be taken before a limit or an inactive constraint stops it.
-
-    Parameters
-    ----------
-    point : NDArray[np.float64]
-        The scaled variables, dimensionless.
-    step : NDArray[np.float64]
-        The intended move, in scaled variables.
-    margins : NDArray[np.float64]
-        The scaled margin of every constraint at the point, dimensionless.
-    jacobian : NDArray[np.float64]
-        The derivatives of the margins, one row per constraint, dimensionless.
-    is_inactive : NDArray[np.bool_]
-        Which constraints are inequalities that are not active at the point.
-
-    Returns
-    -------
-    float
-        The largest fraction of the step, between 0 and 1, that keeps every variable
-        within its limits and, to first order, every inactive constraint satisfied.
-    """
-    room = np.where(step > 0.0, 1.0 - point, point)
-    margin_change = jacobian @ step
-    is_approached = is_inactive & (margin_change < 0.0)
-    needed = np.concatenate([np.abs(step), -margin_change[is_approached]])
-    available = np.concatenate([room, np.maximum(margins[is_approached], 0.0)])
-    is_limiting = needed > available
-    ratios = available[is_limiting] / needed[is_limiting]
-    return float(np.min(ratios, initial=1.0))
-
-
-def _negative_curvature_direction(
-    curvature: NDArray[np.float64], active_jacobian: NDArray[np.float64]
-) -> NDArray[np.float64] | None:
-    """Find a direction of negative curvature that keeps the active constraints.
-
-    Parameters
-    ----------
-    curvature : NDArray[np.float64]
-        The second derivatives of the Lagrangian for the free variables, a square
-        matrix, in units of the scaled minimized quantity.
-    active_jacobian : NDArray[np.float64]
-        The derivatives of the active constraints for the free variables, one row per
-        constraint, dimensionless.
-
-    Returns
-    -------
-    NDArray[np.float64] or None
-        A direction of unit largest component, in the free variables, along which the
-        active constraints do not change to first order and the curvature is negative.
-        None if there is none, which is the second-order condition for a minimum.
-    """
-    if curvature.size == 0:
-        return None
-    # The rows of the right singular vectors beyond the rank span the directions that
-    # leave the active constraints unchanged.
-    _, singular_values, right_vectors = np.linalg.svd(active_jacobian, full_matrices=True)
-    rank = int(np.sum(singular_values > _SIGN_TOLERANCE * np.max(singular_values, initial=0.0)))
-    tangent = right_vectors[rank:].T
-    if tangent.shape[1] == 0:
-        return None
-    eigenvalues, eigenvectors = np.linalg.eigh(tangent.T @ curvature @ tangent)
-    if eigenvalues[0] >= -_SIGN_TOLERANCE * np.max(np.abs(eigenvalues)):
-        return None
-    direction = tangent @ eigenvectors[:, 0]
-    return np.asarray(direction / np.max(np.abs(direction)), dtype=np.float64)
 
 
 def _check_problem(
@@ -817,9 +506,10 @@ def _check_problem(
     ------
     ValueError
         If the problem names something that is not a quantity of the assembly, does
-        not give every input exactly once, has no variable, has limits or a start that
-        are out of order or not finite, or has a constraint with an unknown relation or
-        a bound that is neither a finite number nor a name.
+        not give every input exactly once, has no variable, has limits that are not
+        two finite numbers in order or a start that is not a number within them, or
+        has a constraint with an unknown relation or a bound that is neither a finite
+        number nor a name.
     """
     known = {*assembly.inputs, *assembly.outputs}
     named = [minimize, *(constraint.quantity for constraint in constraints)]

@@ -6,6 +6,7 @@ problem whose optimum a brute-force scan finds independently, and on the conditi
 that any constrained optimum must satisfy.
 """
 
+import inspect
 from collections.abc import Callable
 from typing import Any
 
@@ -624,7 +625,7 @@ def test_a_valley_much_steeper_in_one_direction_than_the_other(steepness: float)
     assert_allclose(result.values["second"], 1.0, rtol=1e-6)
 
 
-@pytest.mark.parametrize("steepness", [1.0e6, 1.0e10])
+@pytest.mark.parametrize("steepness", [1.0e6, 1.0e10, 1.0e14])
 def test_a_flat_direction_beside_a_steep_linear_term(steepness: float) -> None:
     # A x + y is smallest at the lower limit of both variables.
     slope = assemble({"cost": lambda first, second: steepness * first + second})
@@ -796,6 +797,506 @@ def test_a_quantity_that_is_not_finite_does_not_converge_and_does_not_raise(
     assert not result.converged
 
 
+STEEP_HOLD = [1.0, 1.0e4, 1.0e8, 1.0e12]
+
+
+@pytest.mark.parametrize("steepness", STEEP_HOLD)
+def test_a_newton_step_that_a_limit_stops_is_followed_along_the_limit(steepness: float) -> None:
+    # q = (x**2 + y**2) / 2 + 0.9 x y - 0.91 x - 2 y with x and y between 0 and 4 is
+    # strictly convex: its Hessian [[1, 0.9], [0.9, 1]] has determinant 0.19. At (0, 2)
+    # dq/dy = 2 - 2 = 0 and dq/dx = 1.8 - 0.91 = 0.89 > 0 with x on its lower limit, so
+    # that is the minimum, where q = 2 - 4 = -2. From the start (0, 1) the Newton step
+    # of the free pair points to x = -4.89 and is stopped by the limit at once. The
+    # steep term A (z - 3)**2 holds z at its upper limit 2 and adds A.
+    assembly = assemble(
+        {
+            "cost": lambda first, second, third: (
+                steepness * (third - 3.0) ** 2
+                + 0.5 * (first**2 + second**2)
+                + 0.9 * first * second
+                - 0.91 * first
+                - 2.0 * second
+            )
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (0.0, 4.0), "second": (0.0, 4.0), "third": (-2.0, 2.0)},
+        start={"first": 0.0, "second": 1.0, "third": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.0, atol=1e-9)
+    assert_allclose(result.values["second"], 2.0, rtol=1e-6)
+    assert_allclose(result.values["third"], 2.0, rtol=1e-9)
+
+
+@pytest.mark.parametrize("steepness", STEEP_HOLD)
+def test_multiplier_of_a_constraint_beside_a_limit_and_a_steep_variable(steepness: float) -> None:
+    # Minimize A (z - 3)**2 + (x - 2)**2 + (y - 0.9)**2 with x in (0, 4), y in (0, 1)
+    # and z in (-2, 2), subject to x - y <= c with c = 0.5. On the line x = y + c the
+    # cost of x and y is smallest at y = 1.2, beyond the limit of y, so y = 1, x = 1.5
+    # and z = 2. There the cost is A + (c - 1)**2 + 0.01, whose derivative with respect
+    # to c is 2 (c - 1) = -1, whatever A is.
+    assembly = assemble(
+        {
+            "cost": lambda first, second, third: (
+                steepness * (third - 3.0) ** 2 + (first - 2.0) ** 2 + (second - 0.9) ** 2
+            ),
+            "gap": lambda first, second: first - second,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (0.0, 4.0), "second": (0.0, 1.0), "third": (-2.0, 2.0)},
+        constraints=[at_most("gap", 0.5)],
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 1.5, rtol=1e-6)
+    assert_allclose(result.values["second"], 1.0, rtol=1e-9)
+    assert_allclose(result.values["third"], 2.0, rtol=1e-9)
+    assert_allclose(result.multipliers, [-1.0], rtol=1e-5)
+
+
+@pytest.mark.parametrize("steepness", STEEP_HOLD)
+def test_a_constraint_that_holds_the_point_back_is_released_beside_a_steep_variable(
+    steepness: float,
+) -> None:
+    # Minimize A (z - 3)**2 + (x - 1)**2 subject to x <= 3, from x = 3 on the
+    # constraint. The steep term holds z at its upper limit 2. The constraint is not
+    # what limits x: its minimum is at x = 1, with the constraint slack and a zero
+    # multiplier, however large the multiplier of the limit on z is beside it.
+    assembly = assemble(
+        {
+            "cost": lambda position, third: steepness * (third - 3.0) ** 2 + (position - 1.0) ** 2,
+            "copy": lambda position: position,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"position": (-5.0, 5.0), "third": (-2.0, 2.0)},
+        constraints=[at_most("copy", 3.0)],
+        start={"position": 3.0, "third": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["position"], 1.0, rtol=1e-6)
+    assert_allclose(result.values["third"], 2.0, rtol=1e-9)
+    assert_allclose(result.multipliers, [0.0], atol=1e-9)
+
+
+@pytest.mark.parametrize("steepness", [1.0, 1.0e3, 1.0e6, 1.0e9])
+@pytest.mark.parametrize("start", [None, {"first": 9.0, "second": -7.0}])
+def test_a_valley_that_is_not_aligned_with_the_variables(
+    steepness: float, start: dict[str, float] | None
+) -> None:
+    # A (x - y)**2 + (y - 1)**2 is a sum of squares that vanishes only at x = y = 1,
+    # for every A > 0. Its Hessian [[2 A, -2 A], [-2 A, 2 A + 2]] couples the two
+    # variables: the valley floor runs along x = y.
+    valley = assemble(
+        {"cost": lambda first, second: steepness * (first - second) ** 2 + (second - 1.0) ** 2}
+    )
+
+    result = optimize(
+        valley, "cost", {"first": (-10.0, 10.0), "second": (-10.0, 10.0)}, start=start
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 1.0, rtol=1e-6)
+    assert_allclose(result.values["second"], 1.0, rtol=1e-6)
+
+
+@pytest.mark.parametrize("steepness", [1.0, 1.0e6, 1.0e11])
+@pytest.mark.parametrize(
+    ("start", "expected"),
+    [
+        ({"first": 9.0, "second": -7.0}, [-102.01]),
+        ({"first": 2.0, "second": 0.1}, [-102.01, -98.01]),
+    ],
+)
+def test_a_saddle_beside_a_steep_direction_is_left(
+    steepness: float, start: dict[str, float], expected: list[float]
+) -> None:
+    # A (x - 2)**2 - (y - 0.1)**2 curves downwards along y everywhere, so no point
+    # between the limits is a minimum: the minima are at x = 2 with y = -10, where the
+    # cost is -10.1**2 = -102.01, and with y = +10, where it is -9.9**2 = -98.01. From
+    # y = -7 the slope leads to the first. The saddle itself, (2, 0.1), has no slope
+    # and may be left either way.
+    saddle = assemble(
+        {"cost": lambda first, second: steepness * (first - 2.0) ** 2 - (second - 0.1) ** 2}
+    )
+
+    result = optimize(
+        saddle, "cost", {"first": (-10.0, 10.0), "second": (-10.0, 10.0)}, start=start
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 2.0, rtol=1e-6)
+    assert_allclose(abs(float(result.values["second"])), 10.0, rtol=1e-9)
+    assert min(abs(float(result.values["cost"]) - value) for value in expected) < 1e-6
+
+
+def test_a_maximum_on_a_constraint_is_left_into_the_feasible_side() -> None:
+    # -x**2 with x between -3 and 3 and the constraint x >= 0, from x = 0: the
+    # constraint holds with equality and a zero multiplier there, and the cost falls
+    # on its feasible side all the way to x = 3, where it is -9.
+    hill = assemble({"cost": lambda position: -(position**2), "copy": lambda position: position})
+
+    result = optimize(
+        hill,
+        "cost",
+        {"position": (-3.0, 3.0)},
+        constraints=[at_least("copy", 0.0)],
+        start={"position": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["position"], 3.0, rtol=1e-9)
+    assert_allclose(result.multipliers, [0.0], atol=1e-9)
+
+
+def test_a_saddle_on_a_constraint_is_left_into_the_feasible_side() -> None:
+    # x**2 - y**2 with both variables between -3 and 3 and the constraint y >= 0, from
+    # (1, 0). On the constraint the cost is x**2, smallest at the origin, but it falls
+    # as y grows: the minimum is at (0, 3), where the cost is -9.
+    saddle = assemble(
+        {"cost": lambda first, second: first**2 - second**2, "copy": lambda second: second}
+    )
+
+    result = optimize(
+        saddle,
+        "cost",
+        {"first": (-3.0, 3.0), "second": (-3.0, 3.0)},
+        constraints=[at_least("copy", 0.0)],
+        start={"first": 1.0, "second": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.0, atol=1e-6)
+    assert_allclose(result.values["second"], 3.0, rtol=1e-9)
+    assert_allclose(result.values["cost"], -9.0, rtol=1e-9)
+
+
+def test_a_maximum_in_a_corner_is_left_along_a_limit() -> None:
+    # -(x + y)**2 with x between 0 and 3 and y between -3 and 0, from the corner (0, 0),
+    # which is the largest value on the square. The direction of negative curvature,
+    # along x = y, leaves the square both ways, but the cost also falls along either
+    # limit alone, to (3, 0) or (0, -3), where it is -9.
+    ridge = assemble({"cost": lambda first, second: -((first + second) ** 2)})
+
+    result = optimize(
+        ridge,
+        "cost",
+        {"first": (0.0, 3.0), "second": (-3.0, 0.0)},
+        start={"first": 0.0, "second": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["cost"], -9.0, rtol=1e-9)
+    assert_allclose(float(result.values["first"]) - float(result.values["second"]), 3.0, rtol=1e-9)
+
+
+def test_a_saddle_in_a_corner_is_left_only_by_leaving_both_limits() -> None:
+    # x y with x between 0 and 1 and y between -1 and 0, from the corner (0, 0). Along
+    # either limit alone the cost stays zero. It falls only where x grows and y
+    # shrinks together, to (1, -1), where it is -1.
+    saddle = assemble({"cost": lambda first, second: first * second})
+
+    result = optimize(
+        saddle,
+        "cost",
+        {"first": (0.0, 1.0), "second": (-1.0, 0.0)},
+        start={"first": 0.0, "second": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 1.0, rtol=1e-9)
+    assert_allclose(result.values["second"], -1.0, rtol=1e-9)
+
+
+def test_a_corner_that_is_a_minimum_between_two_ways_up_is_kept() -> None:
+    # -x y with x between 0 and 1 and y between -1 and 0 is zero on both limits through
+    # the corner (0, 0) and positive everywhere else on the square, so the corner is a
+    # minimum, although the curvature along x = y is negative: that direction leaves
+    # the square both ways.
+    saddle = assemble({"cost": lambda first, second: -first * second})
+
+    result = optimize(
+        saddle,
+        "cost",
+        {"first": (0.0, 1.0), "second": (-1.0, 0.0)},
+        start={"first": 0.0, "second": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.0, atol=1e-12)
+    assert_allclose(result.values["second"], 0.0, atol=1e-12)
+
+
+def test_a_wide_variable_beside_a_narrow_one() -> None:
+    # 1e6 (x - 1)**2 + (y - 0.3)**2 has its minimum at (1, 0.3). With x between 0 and
+    # 1e6 that minimum is a millionth of the way between the limits of x.
+    assembly = assemble(
+        {"cost": lambda first, second: 1.0e6 * (first - 1.0) ** 2 + (second - 0.3) ** 2}
+    )
+
+    result = optimize(assembly, "cost", {"first": (0.0, 1.0e6), "second": (0.0, 1.0)})
+
+    assert result.converged
+    assert_allclose(result.values["first"], 1.0, rtol=1e-6)
+    assert_allclose(result.values["second"], 0.3, rtol=1e-6)
+
+
+def test_a_curved_constraint_makes_a_point_a_minimum() -> None:
+    # Minimize -x subject to x**2 + y**2 <= b with b = 1. The optimum is (sqrt(b), 0)
+    # with cost -sqrt(b), whose derivative with respect to b is -1 / (2 sqrt(b)) = -1/2.
+    # The cost has no curvature: the point is a minimum only through the curvature of
+    # the constraint in the Lagrangian.
+    disc = assemble(
+        {
+            "cost": lambda first: -first,
+            "radius_squared": lambda first, second: first**2 + second**2,
+        }
+    )
+
+    result = optimize(
+        disc,
+        "cost",
+        {"first": (-5.0, 5.0), "second": (-5.0, 5.0)},
+        constraints=[at_most("radius_squared", 1.0)],
+        start={"first": 0.3, "second": 0.7},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 1.0, rtol=1e-6)
+    assert_allclose(result.values["second"], 0.0, atol=1e-6)
+    assert_allclose(result.multipliers, [-0.5], rtol=1e-6)
+
+
+def test_a_curved_constraint_makes_a_stationary_point_a_maximum() -> None:
+    # Minimize -x subject to x - y**2 <= b with b = 1, x between -5 and 5 and y between
+    # -1.5 and 1.5, from the origin. By symmetry the optimizer reaches (1, 0), where the
+    # gradient is balanced by the constraint. But along the boundary x = 1 + y**2 the
+    # cost -1 - y**2 falls both ways: the minima are at y = +1.5 and -1.5 with
+    # x = b + 2.25 = 3.25 and cost -b - 2.25, whose derivative with respect to b is -1.
+    parabola = assemble(
+        {"cost": lambda first: -first, "gap": lambda first, second: first - second**2}
+    )
+
+    result = optimize(
+        parabola,
+        "cost",
+        {"first": (-5.0, 5.0), "second": (-1.5, 1.5)},
+        constraints=[at_most("gap", 1.0)],
+        start={"first": 0.0, "second": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 3.25, rtol=1e-6)
+    assert_allclose(abs(float(result.values["second"])), 1.5, rtol=1e-9)
+    assert_allclose(result.multipliers, [-1.0], rtol=1e-6)
+
+
+def test_a_curved_equality() -> None:
+    # Minimize x + y subject to x**2 + y**2 = b with b = 2. The optimum is
+    # x = y = -sqrt(b / 2) = -1 with cost -sqrt(2 b), whose derivative with respect to
+    # b is -1 / sqrt(2 b) = -1/2. The start (1, 1) is the maximum on the circle.
+    circle = assemble(
+        {
+            "cost": lambda first, second: first + second,
+            "radius_squared": lambda first, second: first**2 + second**2,
+        }
+    )
+
+    result = optimize(
+        circle,
+        "cost",
+        {"first": (-5.0, 5.0), "second": (-5.0, 5.0)},
+        constraints=[equal_to("radius_squared", 2.0)],
+        start={"first": 1.0, "second": 1.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], -1.0, rtol=1e-6)
+    assert_allclose(result.values["second"], -1.0, rtol=1e-6)
+    assert_allclose(result.multipliers, [-0.5], rtol=1e-6)
+
+
+def test_multiplier_of_a_constraint_through_a_corner_of_the_limits() -> None:
+    # Minimize -x + y / 2 with x and y between 0 and 1, subject to y - x >= b with
+    # b = 0. The optimum is the corner (1, 1), where the constraint and both upper
+    # limits hold with equality. For b > 0 it moves to (1 - b, 1), where the cost is
+    # -1/2 + b: a derivative of 1. For b < 0 it moves to (1, 1 + b), where the cost is
+    # -1/2 + b / 2: a derivative of 1/2. The multipliers that balance the gradient give
+    # the constraint any value between the two.
+    assembly = assemble(
+        {
+            "cost": lambda first, second: -first + 0.5 * second,
+            "gap": lambda first, second: second - first,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (0.0, 1.0), "second": (0.0, 1.0)},
+        constraints=[at_least("gap", 0.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 1.0, rtol=1e-9)
+    assert_allclose(result.values["second"], 1.0, rtol=1e-9)
+    assert 0.5 - 1e-9 <= result.multipliers[0] <= 1.0 + 1e-9
+
+
+@pytest.mark.parametrize("is_upper_first", [True, False])
+def test_multipliers_of_two_inequalities_that_pin_a_variable(is_upper_first: bool) -> None:
+    # Minimize x between 0 and 1 subject to x >= 1/2 and x <= 1/2, whose gradients are
+    # opposite. Lowering the first bound to b lets x follow it, a derivative of 1.
+    # Raising the second bound changes nothing, a derivative of 0. No other change of
+    # either bound leaves a feasible point.
+    line = assemble({"cost": lambda position: position, "copy": lambda position: position})
+    lower, upper = at_least("copy", 0.5), at_most("copy", 0.5)
+
+    result = optimize(
+        line,
+        "cost",
+        {"position": (0.0, 1.0)},
+        constraints=[upper, lower] if is_upper_first else [lower, upper],
+        start={"position": 0.5},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["position"], 0.5, rtol=1e-9)
+    expected = [0.0, 1.0] if is_upper_first else [1.0, 0.0]
+    assert_allclose(result.multipliers, expected, atol=1e-9)
+
+
+IDLE_NAMES = [f"idle_{index}" for index in range(12)]
+
+
+class ModelOfNamedInputs:
+    """A model whose parameter names are given as a list, which `assemble` reads."""
+
+    def __init__(self, names: list[str], combine: Callable[[list[jax.Array]], jax.Array]) -> None:
+        self.__signature__ = inspect.Signature(
+            [inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD) for name in names]
+        )
+        self._names = names
+        self._combine = combine
+
+    def __call__(self, **values: jax.Array) -> jax.Array:
+        return self._combine([values[name] for name in self._names])
+
+
+def named_sum(names: list[str]) -> Callable[..., jax.Array]:
+    return ModelOfNamedInputs(names, lambda values: sum(values[1:], values[0]))
+
+
+def negated_products(names: list[str]) -> Callable[..., jax.Array]:
+    return ModelOfNamedInputs(
+        names,
+        lambda values: (
+            -sum(
+                (values[index] * values[index + 1] for index in range(2, len(values), 2)),
+                values[0] * values[1],
+            )
+        ),
+    )
+
+
+def test_many_variables_that_do_not_matter_on_their_limits() -> None:
+    # (x - 1/4)**2 does not depend on the twelve other variables, which start on their
+    # lower limits with no slope and no curvature. Each may leave its limit without
+    # changing the cost, so the point with x = 1/4 is a minimum.
+    models: dict[str, Callable[..., jax.Array]] = {
+        "cost": lambda lead, total: (lead - 0.25) ** 2 + 0.0 * total,
+        "total": named_sum(IDLE_NAMES),
+    }
+    variables = {"lead": (-1.0, 1.0), **dict.fromkeys(IDLE_NAMES, (0.0, 1.0))}
+
+    result = optimize(assemble(models), "cost", variables, start=dict.fromkeys(IDLE_NAMES, 0.0))
+
+    assert result.converged
+    assert_allclose(result.values["lead"], 0.25, rtol=1e-6)
+
+
+def test_more_weakly_held_limits_than_can_be_verified() -> None:
+    # The sum of -x y over six pairs, each with x between 0 and 1 and y between -1 and
+    # 0, from the corner where all twelve are zero. As for one pair, that corner is a
+    # minimum. But twelve limits hold there with no multiplier, more than the ten
+    # whose combinations are all tried, and releasing all of them leaves directions of
+    # negative curvature: the result says that it could not be verified.
+    pairs = assemble({"cost": negated_products(IDLE_NAMES)})
+    variables = {
+        name: (0.0, 1.0) if index % 2 == 0 else (-1.0, 0.0) for index, name in enumerate(IDLE_NAMES)
+    }
+
+    result = optimize(pairs, "cost", variables, start=dict.fromkeys(IDLE_NAMES, 0.0))
+
+    assert not result.converged
+    assert "too many" in result.message
+
+
+def test_a_constraint_out_of_reach_of_the_limits_is_reported() -> None:
+    # x**2 with x between 0 and 1 cannot satisfy x >= 5: the closest point is the
+    # upper limit, which no step improves on.
+    parabola = assemble({"cost": lambda position: position**2, "copy": lambda position: position})
+
+    result = optimize(
+        parabola, "cost", {"position": (0.0, 1.0)}, constraints=[at_least("copy", 5.0)]
+    )
+
+    assert not result.converged
+    assert_allclose(result.values["position"], 1.0, rtol=1e-9)
+    assert "cannot all be met" in result.message
+    assert result.multipliers == (0.0,)
+
+
+@pytest.mark.parametrize("iteration_limit", [1, 2, 3, 5, 50])
+def test_the_iteration_limit_covers_the_optimizer_and_the_refinement(iteration_limit: int) -> None:
+    # The closest point to the origin on x + y >= 1, from an infeasible start: however
+    # the iterations are shared between the optimizer and the refinement, their total
+    # stays within the limit, and the result is converged only at the optimum (1/2, 1/2).
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0)],
+        start={"first": 3.0, "second": -4.0},
+        iteration_limit=iteration_limit,
+    )
+
+    assert result.iteration_count <= iteration_limit
+    is_at_the_optimum = (
+        abs(float(result.values["first"]) - 0.5) < 1e-6
+        and abs(float(result.values["second"]) - 0.5) < 1e-6
+    )
+    assert result.converged == is_at_the_optimum or not result.converged
+    assert result.converged or "iteration limit" in result.message
+
+
+def test_the_message_says_why_the_optimization_stopped() -> None:
+    converged = optimize(
+        PLANE, "squared_distance", PLANE_VARIABLES, constraints=[at_least("total", 1.0)]
+    )
+    not_started = optimize(PLANE, "squared_distance", PLANE_VARIABLES, iteration_limit=0)
+    undefined = optimize(
+        assemble({"cost": lambda position: jnp.log(position)}), "cost", {"position": (-1.0, 1.0)}
+    )
+
+    assert "second-order conditions" in converged.message
+    assert "no iteration" in not_started.message
+    assert "not finite" in undefined.message
+
+
 @pytest.mark.parametrize(
     ("variables", "start"),
     [
@@ -810,3 +1311,53 @@ def test_a_quantity_that_is_not_finite_does_not_converge_and_does_not_raise(
 def test_limits_and_starts_that_are_not_numbers_are_refused(variables: Any, start: Any) -> None:
     with pytest.raises(ValueError, match="first"):
         optimize(PLANE, "squared_distance", variables, start=start)
+
+
+def test_the_same_equality_given_twice() -> None:
+    # Minimize (x - 0.3)**2 + (y - 0.9)**2 subject to x + y = b, given twice, with
+    # b = 1. The optimum is the foot of the perpendicular from (0.3, 0.9) to the line:
+    # x = 0.3 + (b - 1.2) / 2 = 0.2 and y = 0.8, where the cost is (b - 1.2)**2 / 2. Its
+    # derivative when both bounds move together is b - 1.2 = -0.2, which the two
+    # multipliers share.
+    assembly = assemble(
+        {"cost": lambda first, second: (first - 0.3) ** 2 + (second - 0.9) ** 2, "total": total}
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (-2.0, 2.0), "second": (-2.0, 2.0)},
+        constraints=[equal_to("total", 1.0), equal_to("total", 1.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.2, rtol=1e-6)
+    assert_allclose(result.values["second"], 0.8, rtol=1e-6)
+    assert_allclose(sum(result.multipliers), -0.2, rtol=1e-6)
+
+
+def test_a_model_whose_derivative_contradicts_its_values_does_not_converge() -> None:
+    # The cost is -x, but its derivative is hidden from JAX except for a term that
+    # makes it +1. The slope then points to the lower limit, where the cost is higher:
+    # no step that way lowers it, and the start is not a minimum.
+    misleading = assemble(
+        {"cost": lambda position: position + jax.lax.stop_gradient(-2.0 * position)}
+    )
+
+    result = optimize(misleading, "cost", {"position": (0.0, 1.0)})
+
+    assert not result.converged
+    assert "no step" in result.message
+
+
+def test_contradictory_constraints_are_reported_as_such() -> None:
+    # x + y >= 1 and x + y <= 0 cannot both hold.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_most("total", 0.0)],
+    )
+
+    assert not result.converged
+    assert "cannot all be met" in result.message
