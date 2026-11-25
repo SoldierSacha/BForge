@@ -6,6 +6,7 @@ problem whose optimum a brute-force scan finds independently, and on the conditi
 that any constrained optimum must satisfy.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 import jax
@@ -768,3 +769,28 @@ def test_a_weak_direction_is_optimized_beside_a_limit_without_constraints(steepn
     assert result.converged
     assert_allclose(result.values["first"], 2.0, rtol=1e-9)
     assert_allclose(result.values["second"], 1.0, rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("cost", "limits", "start_position"),
+    [
+        (lambda position: jnp.sqrt(position - 0.5), (0.0, 1.0), 0.2),
+        (lambda position: jnp.log(position), (-1.0, 1.0), 0.0),
+        (
+            lambda position: jnp.where(position > 0.9, jnp.nan, (position - 0.3) ** 2),
+            (0.0, 1.0),
+            0.95,
+        ),
+    ],
+)
+def test_a_quantity_that_is_not_finite_does_not_converge_and_does_not_raise(
+    cost: Callable[[jax.Array], jax.Array], limits: tuple[float, float], start_position: float
+) -> None:
+    # The square root of a negative number, the logarithm of zero and an explicit nan:
+    # where the optimizer stops, the minimized quantity or its derivatives are not
+    # numbers, so there is nothing to check an optimum against.
+    undefined = assemble({"cost": cost})
+
+    result = optimize(undefined, "cost", {"position": limits}, start={"position": start_position})
+
+    assert not result.converged
