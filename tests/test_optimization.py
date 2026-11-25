@@ -514,6 +514,7 @@ def test_sensitivities_of_the_smallest_plasma_match_their_closed_forms() -> None
         constraints=PLASMA_CONSTRAINTS,
     )
 
+    assert result.converged
     volume = float(result.values["plasma_volume"])
     assert float(result.values["density_fraction"]) < 0.99
     assert_allclose(result.multipliers[0], volume / 2.7e9, rtol=1e-5)
@@ -568,3 +569,202 @@ def test_a_quantity_that_is_not_a_scalar_cannot_be_minimized_or_constrained() ->
         optimize(pair, "both", PLANE_VARIABLES)
     with pytest.raises(ValueError, match="both"):
         optimize(pair, "squared_distance", PLANE_VARIABLES, constraints=[at_least("both", 0.0)])
+
+
+@pytest.mark.parametrize("steepness", [1.0e4, 1.0e5, 1.0e6, 3.0e6, 1.0e7, 1.0e10])
+def test_a_weak_direction_is_optimized_beside_a_variable_held_at_its_limit(
+    steepness: float,
+) -> None:
+    # Minimize A (z - 3)**2 + (x + 0.5)**2 + (y + 0.8)**2 with every variable between -2
+    # and 2, subject to x + y >= 1. The steep term holds z at its upper limit 2. For
+    # the other two, stationarity along the constraint gives x = -0.5 + m / 2 and
+    # y = -0.8 + m / 2 with x + y = 1, so m = 2.3, x = 0.65 and y = 0.35, and the
+    # derivative of the optimum with respect to the bound is m = 2.3, whatever A is.
+    assembly = assemble(
+        {
+            "cost": lambda first, second, third: (
+                steepness * (third - 3.0) ** 2 + (first + 0.5) ** 2 + (second + 0.8) ** 2
+            ),
+            "total": total,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (-2.0, 2.0), "second": (-2.0, 2.0), "third": (-2.0, 2.0)},
+        constraints=[at_least("total", 1.0)],
+        start={"first": 1.5, "second": 1.0, "third": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.65, rtol=1e-5)
+    assert_allclose(result.values["second"], 0.35, rtol=1e-5)
+    assert_allclose(result.values["third"], 2.0, rtol=1e-9)
+    assert_allclose(result.multipliers, [2.3], rtol=1e-5)
+
+
+@pytest.mark.parametrize("steepness", [1.0e3, 1.0e7, 1.0e11, 1.0e13])
+def test_a_valley_much_steeper_in_one_direction_than_the_other(steepness: float) -> None:
+    # A (x - 2)**2 + (y - 1)**2 has its minimum at (2, 1) for every A.
+    valley = assemble(
+        {"cost": lambda first, second: steepness * (first - 2.0) ** 2 + (second - 1.0) ** 2}
+    )
+
+    result = optimize(
+        valley,
+        "cost",
+        {"first": (-10.0, 10.0), "second": (-10.0, 10.0)},
+        start={"first": 9.0, "second": -7.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 2.0, rtol=1e-6)
+    assert_allclose(result.values["second"], 1.0, rtol=1e-6)
+
+
+@pytest.mark.parametrize("steepness", [1.0e6, 1.0e10])
+def test_a_flat_direction_beside_a_steep_linear_term(steepness: float) -> None:
+    # A x + y is smallest at the lower limit of both variables.
+    slope = assemble({"cost": lambda first, second: steepness * first + second})
+
+    result = optimize(
+        slope,
+        "cost",
+        {"first": (-2.0, 2.0), "second": (-2.0, 2.0)},
+        start={"first": 0.0, "second": -1.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], -2.0, rtol=1e-9)
+    assert_allclose(result.values["second"], -2.0, rtol=1e-9)
+
+
+def test_a_start_on_a_maximum_is_left_for_a_minimum() -> None:
+    # The default start is the middle of the limits. For (x**2 - 1)**2 on (-3, 3) that
+    # is x = 0, a local maximum where the gradient vanishes; the minima are at +1 and -1.
+    double_well = assemble({"cost": lambda position: (position**2 - 1.0) ** 2})
+
+    result = optimize(double_well, "cost", {"position": (-3.0, 3.0)})
+
+    assert result.converged
+    assert_allclose(abs(float(result.values["position"])), 1.0, rtol=1e-5)
+    assert_allclose(result.values["cost"], 0.0, atol=1e-9)
+
+
+@pytest.mark.parametrize(("peak", "expected"), [(1.0, -3.0), (-1.0, 3.0)])
+def test_a_slope_with_negative_curvature_is_followed_downhill(peak: float, expected: float) -> None:
+    # -(x - p)**2 on (-3, 3) curves downwards everywhere, so its minima are on the two
+    # limits. From the middle the slope leads away from the peak at p, to the limit on
+    # the other side.
+    hill = assemble({"cost": lambda position: -((position - peak) ** 2)})
+
+    result = optimize(hill, "cost", {"position": (-3.0, 3.0)})
+
+    assert result.converged
+    assert_allclose(result.values["position"], expected, rtol=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("limits", "expected"), [((0.0, 3.0), 3.0), ((-3.0, 0.0), -3.0), ((-3.0, 3.0), 3.0)]
+)
+def test_a_start_on_a_maximum_at_a_limit_is_left(
+    limits: tuple[float, float], expected: float
+) -> None:
+    # -x**2 has its maximum at x = 0, where the slope vanishes. Starting there, on a
+    # limit or between the limits, the minimum is on a limit away from it.
+    hill = assemble({"cost": lambda position: -(position**2)})
+
+    result = optimize(hill, "cost", {"position": limits}, start={"position": 0.0})
+
+    assert result.converged
+    assert_allclose(abs(float(result.values["position"])), abs(expected), rtol=1e-9)
+    assert_allclose(result.values["cost"], -9.0, rtol=1e-9)
+
+
+def test_contradictory_constraints_stop_between_them_without_converging() -> None:
+    # x + y >= 1 and x + y <= -1 cannot both hold. From the origin both are violated
+    # equally and no step improves on that.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_most("total", -1.0)],
+    )
+
+    assert not result.converged
+
+
+def test_a_constraint_that_holds_the_point_back_is_released() -> None:
+    # Minimize (x - 1)**2 subject to x <= 3, starting on the constraint at x = 3. The
+    # constraint is not what limits the optimum: the minimum is at x = 1 with the
+    # constraint slack and a zero multiplier.
+    parabola = assemble(
+        {"cost": lambda position: (position - 1.0) ** 2, "copy": lambda position: position}
+    )
+
+    result = optimize(
+        parabola,
+        "cost",
+        {"position": (-5.0, 5.0)},
+        constraints=[at_most("copy", 3.0)],
+        start={"position": 3.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["position"], 1.0, rtol=1e-6)
+    assert_allclose(result.multipliers, [0.0], atol=1e-9)
+
+
+def test_a_start_on_a_saddle_is_left_for_a_minimum() -> None:
+    # x**2 - y**2 has a saddle at the origin. Its minimum on the square is at x = 0 with
+    # y on either limit, where the cost is -9.
+    saddle = assemble({"cost": lambda first, second: first**2 - second**2})
+
+    result = optimize(
+        saddle,
+        "cost",
+        {"first": (-3.0, 3.0), "second": (-3.0, 3.0)},
+        start={"first": 1.0, "second": 0.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.0, atol=1e-6)
+    assert_allclose(abs(float(result.values["second"])), 3.0, rtol=1e-9)
+    assert_allclose(result.values["cost"], -9.0, rtol=1e-9)
+
+
+@pytest.mark.parametrize("bound", [np.int64(1), np.float32(1.0), jnp.asarray(1.0)])
+def test_a_bound_may_be_a_numpy_or_jax_scalar(bound: Any) -> None:
+    result = optimize(
+        PLANE, "squared_distance", PLANE_VARIABLES, constraints=[at_least("total", bound)]
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.5, rtol=1e-6)
+
+
+@pytest.mark.parametrize("bound", [np.nan, np.inf])
+def test_a_bound_that_is_not_finite_is_refused(bound: float) -> None:
+    with pytest.raises(ValueError, match="total"):
+        optimize(PLANE, "squared_distance", PLANE_VARIABLES, constraints=[at_least("total", bound)])
+
+
+@pytest.mark.parametrize("steepness", [1.0e3, 3.0e6, 1.0e9])
+def test_a_weak_direction_is_optimized_beside_a_limit_without_constraints(steepness: float) -> None:
+    # A (x - 3)**2 + (y - 1)**2 with both variables between -2 and 2: the steep term
+    # holds x at its upper limit 2, and y has its minimum at 1, whatever A is.
+    assembly = assemble(
+        {"cost": lambda first, second: steepness * (first - 3.0) ** 2 + (second - 1.0) ** 2}
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (-2.0, 2.0), "second": (-2.0, 2.0)},
+        start={"first": 0.0, "second": -1.0},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 2.0, rtol=1e-9)
+    assert_allclose(result.values["second"], 1.0, rtol=1e-6)
