@@ -1,10 +1,10 @@
 # BForge
 
 Python platform for designing and optimizing fusion reactors, built on JAX and
-starting with stellarators. The first releases are magnetic field calculations. This
+starting with stellarators. The first release is magnetic field calculations. This
 (will be) a public repository: every commit must be clean, documented, tested, and
 consistent. The long-term vision is in `docs/proposal.md`; the chosen direction,
-roadmap and open decisions are in `docs/investigation.md`.
+the roadmap and the decisions taken are in `docs/investigation.md`.
 
 # Commands
 
