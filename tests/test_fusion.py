@@ -6,6 +6,8 @@ taken by conservation of energy and momentum in the reaction, and by the scaling
 the fusion power with density and volume.
 """
 
+from collections.abc import Callable
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -134,6 +136,43 @@ def test_gradient_of_the_reactivity_matches_finite_differences_and_is_finite_at_
 
     assert_allclose(gradient(jnp.asarray(temperature)), finite_difference, rtol=1e-8)
     assert float(gradient(jnp.asarray(0.0))) == 0.0
+
+
+@pytest.mark.parametrize("differentiate", [jax.grad, jax.jacfwd])
+@pytest.mark.parametrize("temperature_in_kev", [1.0e-250, 1.0e-200, 1.0e-100, 1.0e-10])
+def test_gradient_of_the_reactivity_of_an_extremely_cold_plasma_is_zero(
+    differentiate: Callable[[Callable[[jax.Array], jax.Array]], Callable[[jax.Array], jax.Array]],
+    temperature_in_kev: float,
+) -> None:
+    # The reactivity is zero to any precision here, and so is its slope. The derivative
+    # of the fit contains inverse powers of the temperature that overflow on their own,
+    # in forward and in reverse mode.
+    gradient = differentiate(deuterium_tritium_reactivity)(jnp.asarray(temperature_in_kev * KEV))
+
+    assert float(gradient) == 0.0
+
+
+@pytest.mark.parametrize("differentiate", [jax.grad, jax.jacfwd])
+@pytest.mark.parametrize("temperature_peaking", [7.0, 20.0, 50.0])
+def test_gradient_of_the_fusion_power_of_a_steep_profile_matches_finite_differences(
+    differentiate: Callable[[Callable[[jax.Array], jax.Array]], Callable[[jax.Array], jax.Array]],
+    temperature_peaking: float,
+) -> None:
+    arguments = jnp.asarray([1.0, 1.0e20, 1.0e20, 15.0 * KEV, 0.35, temperature_peaking])
+
+    def power(packed: jax.Array) -> jax.Array:
+        return fusion_power(*packed)
+
+    gradient = np.asarray(differentiate(power)(arguments))
+
+    for index in (3, 4, 5):
+        step = 1.0e-6 * float(arguments[index])
+        offset = jnp.zeros_like(arguments).at[index].set(step)
+        finite_difference = (
+            float(power(arguments + offset)) - float(power(arguments - offset))
+        ) / (2.0 * step)
+        assert_allclose(gradient[index], finite_difference, rtol=1e-6)
+    assert np.all(np.isfinite(np.asarray(jax.hessian(power)(arguments))))
 
 
 def test_reaction_energy_is_the_mass_defect() -> None:

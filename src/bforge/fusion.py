@@ -22,6 +22,11 @@ _FIT_COEFFICIENTS = (
 )
 _CUBIC_CENTIMETRE = 1.0e-6
 
+# Below this temperature, in keV, the fit is under 1e-800, far below the smallest
+# float64, and is returned as exactly zero without being evaluated. Evaluated there,
+# the inverse powers of the temperature in the fit and in its derivatives overflow.
+_UNDERFLOW_TEMPERATURE = 1.0e-6
+
 # Gauss-Legendre points for the volume integral in `fusion_power`.
 _QUADRATURE_ORDER = 64
 _QUADRATURE_NODES, _QUADRATURE_WEIGHTS = np.polynomial.legendre.leggauss(_QUADRATURE_ORDER)
@@ -37,9 +42,10 @@ def deuterium_tritium_reactivity(ion_temperature: ArrayLike) -> Array:
     Parameters
     ----------
     ion_temperature : ArrayLike
-        Ion temperature as the energy :math:`k_B T`, in J. Zero gives zero and a
-        negative value gives ``nan``. The fit is valid from 0.2 keV to 100 keV and is
-        extrapolated outside that range.
+        Ion temperature as the energy :math:`k_B T`, in J. A negative value gives
+        ``nan``. The fit is valid from 0.2 keV to 100 keV and is extrapolated outside
+        that range, except below 1e-6 keV, where it is far smaller than any float64
+        and zero is returned.
 
     Returns
     -------
@@ -79,10 +85,10 @@ def deuterium_tritium_reactivity(ion_temperature: ArrayLike) -> Array:
     1.1362e-22
     """
     temperature = jnp.asarray(ion_temperature, dtype=jnp.float64) / KEV
-    # A cold or unphysical plasma is given a harmless stand-in for the divisions below,
-    # so that the gradient at zero temperature is finite.
-    is_positive = temperature > 0.0
-    safe_temperature = jnp.where(is_positive, temperature, 1.0)
+    # A plasma too cold to react, or an unphysical one, is given a harmless stand-in for
+    # the fit, so that neither the value nor any derivative overflows.
+    is_reacting = temperature > _UNDERFLOW_TEMPERATURE
+    safe_temperature = jnp.where(is_reacting, temperature, 1.0)
     first, second, third, fourth, fifth, sixth, seventh = _FIT_COEFFICIENTS
     correction = (
         safe_temperature
@@ -94,17 +100,15 @@ def deuterium_tritium_reactivity(ion_temperature: ArrayLike) -> Array:
     )
     theta = safe_temperature / (1.0 - correction)
     xi = (_GAMOW_CONSTANT**2 / (4.0 * theta)) ** (1.0 / 3.0)
-    # The factor T**-1.5 is taken into the exponent. On its own it overflows for an
-    # extremely cold plasma, where the exponential makes the product zero.
     reactivity = (
         _CUBIC_CENTIMETRE
         * first
         * theta
-        * jnp.sqrt(xi / _REDUCED_MASS_ENERGY)
-        * jnp.exp(-3.0 * xi - 1.5 * jnp.log(safe_temperature))
+        * jnp.sqrt(xi / (_REDUCED_MASS_ENERGY * safe_temperature**3))
+        * jnp.exp(-3.0 * xi)
     )
-    cold_or_unphysical_reactivity = jnp.where(temperature == 0.0, 0.0, jnp.nan)
-    return jnp.where(is_positive, reactivity, cold_or_unphysical_reactivity)
+    cold_or_unphysical_reactivity = jnp.where(temperature >= 0.0, 0.0, jnp.nan)
+    return jnp.where(is_reacting, reactivity, cold_or_unphysical_reactivity)
 
 
 def fusion_power(
