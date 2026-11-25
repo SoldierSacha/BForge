@@ -1083,9 +1083,10 @@ def _working_set(expansion: _Expansion) -> _WorkingSet:
         reach to second order (see `_is_out_of_reach`). With them, the members that
         may be released: the limits and the inequalities, not violated, whose
         multipliers are not clearly positive. Where the multipliers of the whole set
-        are no guide, because the set is not stationary, has a wrong sign, or is
-        balanced by other multipliers that give another curvature, every limit and
-        every such inequality may be released.
+        are no guide, because the set is not stationary, has a wrong sign, is
+        balanced by other multipliers that give another curvature, or does not hold
+        within `POINT_TOLERANCE` of the point (see `_closing_step`), every limit
+        and every such inequality may be released.
     """
     point = expansion.point
     is_free = (point > 0.0) & (point < 1.0)
@@ -1098,6 +1099,7 @@ def _working_set(expansion: _Expansion) -> _WorkingSet:
     is_guide = (
         base.is_stationary
         and not base.is_ambiguous
+        and _length(_closing_step(expansion, base, is_free, is_active)) <= POINT_TOLERANCE
         and _has_valid_signs(expansion, limit_sign, base, ~is_free)
     )
     weak_limits, weak_constraints = _is_weakly_held(expansion, limit_sign, base)

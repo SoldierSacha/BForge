@@ -1049,6 +1049,69 @@ def test_steps_that_change_nothing_between_a_limit_and_just_off_it_come_to_an_en
     assert_allclose(result.point, [1.0, 1.0, 0.0, 0.0], rtol=0.0, atol=POINT_TOLERANCE)
 
 
+def test_a_constraint_met_beyond_the_tolerance_does_not_make_the_others_a_guide() -> None:
+    # Minimize u H u / 2 + g u with the H and g below, subject to three margins
+    # that are at least zero: 2 u0 - u1 + 1, 2 u0 + u1 + 2 u2 - 1.9999997 and
+    # -u0 + 2 u1 + 2 u2 - 3.5 + u0**2 - u0 u1 + u0 u2 + u1 u2. At (0, 1, 1/2) the
+    # first and the third vanish and the second is 3e-7, three times the tolerance
+    # on a step. The gradient of the cost there is (3.5, -3, 3), and those of the
+    # first and third margins are (2, -1, 0) and (-1.5, 2.5, 3): with the
+    # multipliers 2.5 and 1 they leave (0, -3, 0), which holds u1 on its upper
+    # limit. Two constraints and a limit with clear multipliers hold three
+    # variables: a minimum, with no multiplier for the second constraint, which
+    # does not hold the point although a step within tolerance reaches it to
+    # first order.
+    curvature = jnp.array([[4.0, 3.0, -1.0], [3.0, -4.0, 4.0], [-1.0, 4.0, 0.0]])
+    slope = jnp.array([1.0, -1.0, -1.0])
+    bend = jnp.array([[2.0, -1.0, 1.0], [-1.0, 0.0, 1.0], [1.0, 1.0, 0.0]])
+    problem = scaled_problem(
+        3,
+        lambda point: 0.5 * point @ curvature @ point + slope @ point,
+        [
+            lambda point: 2.0 * point[0] - point[1] + 1.0,
+            lambda point: 2.0 * point[0] + point[1] + 2.0 * point[2] - 1.9999997,
+            lambda point: (
+                -point[0] + 2.0 * point[1] + 2.0 * point[2] - 3.5 + 0.5 * point @ bend @ point
+            ),
+        ],
+        [False, False, False],
+    )
+
+    for start in ([0.0, 1.0, 0.5], [5.0e-8, 1.0 - 9.0e-8, 0.5]):
+        result = refine(problem, np.array(start), 1.0, 50)
+
+        assert result.converged
+        assert_allclose(result.point, [0.0, 1.0, 0.5], rtol=0.0, atol=1e-9)
+        assert_allclose(result.multipliers, [2.5, 0.0, 1.0], rtol=1e-6, atol=1e-9)
+
+
+@pytest.mark.parametrize("gap", [1.0e-8, 5.0e-8])
+def test_a_way_that_takes_a_released_constraint_beyond_its_bound_is_no_way_down(
+    gap: float,
+) -> None:
+    # Minimize -2 u0**2 + u0 u1 - u0 - 2 u1 subject to gap - 2 u0 >= 0. At (0, 1)
+    # the gradient, (-4 u0 + u1 - 1, u0 - 2), is (0, -1): it holds u1 on its upper
+    # limit and leaves u0 with no slope, on its lower limit and within tolerance of
+    # the constraint, which allows it no more than gap / 2. Along u0 the curvature
+    # is -4, so the model falls as u0 rises once its limit and the constraint are
+    # released, but that way takes the constraint beyond its bound: it is no way
+    # down, and the point, within tolerance of the true minimum at u0 = gap / 2, is
+    # a minimum. Neither the limit nor the constraint pulls: both multipliers are 0.
+    problem = scaled_problem(
+        2,
+        lambda point: -2.0 * point[0] ** 2 + point[0] * point[1] - point[0] - 2.0 * point[1],
+        [lambda point: gap - 2.0 * point[0]],
+        [False],
+    )
+
+    result = refine(problem, np.array([0.0, 1.0]), 1.0, 50)
+
+    assert gap < POINT_TOLERANCE
+    assert result.converged
+    assert result.step_count == 0
+    assert_allclose(result.multipliers, [0.0], rtol=0.0, atol=1e-12)
+
+
 def test_a_fall_too_small_to_be_seen_is_taken_on_trust_only_beyond_the_tolerance() -> None:
     # The cost u1 does not depend on u0: along u0 the model predicts no change, and
     # there is none. Such a move is taken on trust if it gets somewhere, 2e-7 away,
