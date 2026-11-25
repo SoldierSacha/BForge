@@ -466,6 +466,48 @@ def test_a_saddle_beside_a_limit_that_a_variable_has_all_but_reached() -> None:
     assert_allclose(result.multipliers, [0.0], atol=1e-9)
 
 
+def test_a_saddle_on_a_curved_constraint_beside_a_limit_all_but_reached() -> None:
+    # Minimize u H u / 2 + g u subject to two curved inequalities, with the matrices
+    # below. At s = (0, 1/2, 3/4) the first holds with equality and the gradient
+    # (-3/4, 13/4, 9/4), and the gradient of the cost, (-3/2, 13/2, 9/2), is twice
+    # that: the point is stationary with the multipliers (2, 0). The direction
+    # d = (0, 9/13, -1) keeps u0 on its limit and the first constraint to first
+    # order, and takes the second inside, at the rate 43/26. Along it the Lagrangian
+    # has the curvature d H d - 2 d C d = -10/13 - 2 (4/13)**2 = -162/169: a saddle.
+    # The start is within 1e-8 of it with u0 off its limit by 3e-9, where the only
+    # direction of negative curvature that keeps the first constraint lowers u0.
+    #
+    # The way out leads to (0, 1, z), on the limits of u0 and u1, where the first
+    # constraint is z**2 / 2 + 2 z - 1/32 = 0, so that z = sqrt(65) / 4 - 2. The cost
+    # there is z**2 + 4 z + 5 = 81/16. For u2 the gradient of the cost, 4 + 2 z, is
+    # twice that of the constraint, 2 + z: the multiplier is 2 again. What is left of
+    # the gradient is 2 - 4 z for u0 and -1 for u1, which hold them on their limits,
+    # and the second constraint, 11/8 - 2 z there, is not met with equality.
+    curvature = jnp.array([[2.0, 0.0, -2.0], [0.0, 0.0, 2.0], [-2.0, 2.0, 2.0]])
+    slope = jnp.array([0.0, 5.0, 2.0])
+    first_bend = jnp.array([[0.0, 1.0, 1.0], [1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
+    second_bend = jnp.array([[-1.0, -1.0, 1.0], [-1.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
+
+    def cost(point: jax.Array) -> jax.Array:
+        return 0.5 * point @ curvature @ point + slope @ point
+
+    def first(point: jax.Array) -> jax.Array:
+        return jnp.array([-2.0, 2.0, 1.0]) @ point + 0.5 * point @ first_bend @ point - 2.53125
+
+    def second(point: jax.Array) -> jax.Array:
+        return jnp.array([0.0, -1.0, -2.0]) @ point + 0.5 * point @ second_bend @ point + 1.875
+
+    problem = scaled_problem(3, cost, [first, second], [False, False])
+
+    result = refine(problem, np.array([3.0e-9, 0.5 + 1.0e-8, 0.75]), 1.0, 50)
+
+    depth = np.sqrt(65.0) / 4.0 - 2.0
+    assert result.converged
+    assert_allclose(result.point, [0.0, 1.0, depth], atol=1e-9)
+    assert_allclose(float(cost(jnp.asarray(result.point))), 81.0 / 16.0, rtol=1e-12)
+    assert_allclose(result.multipliers, [2.0, 0.0], atol=1e-9)
+
+
 @pytest.mark.parametrize("offset", [-1.0e-8, -1.0e-10, 1.0e-10])
 def test_a_valley_floor_along_a_curved_constraint_is_a_minimum(offset: float) -> None:
     # Minimize (a - c - 1/4)**2 / 2 on the surface b = 1/4 + (a + 2 c - 1)**2 / 2. The
