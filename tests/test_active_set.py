@@ -212,7 +212,7 @@ def test_a_variable_within_tolerance_of_a_limit_that_stops_the_way_down_is_put_o
 
     assert POINT_TOLERANCE > 5.0e-8
     assert result.converged
-    assert_allclose(result.point, [0.0, 1.0], atol=1e-12)
+    assert_allclose(result.point, [0.0, 1.0], rtol=0.0, atol=1e-12)
 
 
 def test_a_saddle_on_a_limit_is_left_from_within_tolerance_of_it() -> None:
@@ -230,7 +230,7 @@ def test_a_saddle_on_a_limit_is_left_from_within_tolerance_of_it() -> None:
         result = refine(problem, np.array(start), 1.0, 20)
 
         assert result.converged
-        assert_allclose(result.point, [1.0, 1.0], atol=1e-12)
+        assert_allclose(result.point, [1.0, 1.0], rtol=0.0, atol=1e-12)
 
 
 def test_a_saddle_on_a_limit_with_curvature_everywhere_is_left() -> None:
@@ -332,8 +332,8 @@ def test_an_inequality_that_an_equality_only_lets_touch_does_not_hold_the_point(
     result = refine(problem, start, 1.0, 50)
 
     assert result.converged
-    assert_allclose(result.point, [0.0, 1.0], atol=1e-9)
-    assert_allclose(result.multipliers, [0.0, 0.0], atol=1e-9)
+    assert_allclose(result.point, [0.0, 1.0], rtol=0.0, atol=1e-9)
+    assert_allclose(result.multipliers, [0.0, 0.0], rtol=0.0, atol=1e-9)
 
 
 @pytest.mark.parametrize("offset", [0.9e-7, 1.125e-7, 2.0e-7, -1.5e-7])
@@ -346,7 +346,7 @@ def test_a_start_just_beyond_the_step_tolerance_of_a_minimum_converges(offset: f
     result = refine(problem, np.array([0.3 + offset]), 1.0, 50)
 
     assert result.converged
-    assert_allclose(result.point, [0.3], atol=POINT_TOLERANCE)
+    assert_allclose(result.point, [0.3], rtol=0.0, atol=POINT_TOLERANCE)
 
 
 @pytest.mark.parametrize("distance", [0.0, 1.0e-6, 1.0e-5, 1.0e-4, 3.0e-4, -1.0e-5])
@@ -373,8 +373,8 @@ def test_two_inequalities_that_only_touch_do_not_hold_the_point(distance: float)
     result = refine(problem, start, 1.0, 100)
 
     assert result.converged
-    assert_allclose(result.point, [0.0, 2.0 / 3.0], atol=1e-9)
-    assert_allclose(result.multipliers, [1.0, 0.0], atol=1e-9)
+    assert_allclose(result.point, [0.0, 2.0 / 3.0], rtol=0.0, atol=1e-9)
+    assert_allclose(result.multipliers, [1.0, 0.0], rtol=0.0, atol=1e-9)
 
 
 @pytest.mark.parametrize("distance", [1.0e-6, 1.0e-5, 1.0e-3, 1.0e-2])
@@ -396,8 +396,8 @@ def test_an_equality_that_only_touches_a_limit_does_not_hold_the_point(distance:
     result = refine(problem, start, 1.0, 100)
 
     assert result.converged
-    assert_allclose(result.point, [0.0, 0.5], atol=1e-9)
-    assert_allclose(result.multipliers, [0.0], atol=1e-9)
+    assert_allclose(result.point, [0.0, 0.5], rtol=0.0, atol=1e-9)
+    assert_allclose(result.multipliers, [0.0], rtol=0.0, atol=1e-9)
 
 
 def test_an_equality_met_within_tolerance_beside_an_inequality_it_touches() -> None:
@@ -421,8 +421,8 @@ def test_an_equality_met_within_tolerance_beside_an_inequality_it_touches() -> N
     result = refine(problem, start, 1.0, 100)
 
     assert result.converged
-    assert_allclose(result.point, [0.5, 1.0 / 6.0], atol=1e-9)
-    assert_allclose(result.multipliers, [-0.5, 0.0], atol=1e-9)
+    assert_allclose(result.point, [0.5, 1.0 / 6.0], rtol=0.0, atol=1e-9)
+    assert_allclose(result.multipliers, [-0.5, 0.0], rtol=0.0, atol=1e-9)
 
 
 def test_a_saddle_beside_a_limit_that_a_variable_has_all_but_reached() -> None:
@@ -461,9 +461,9 @@ def test_a_saddle_beside_a_limit_that_a_variable_has_all_but_reached() -> None:
     result = refine(problem, np.array([1.0 - 4.0e-9, 0.25, 0.25 - 1.0e-8, 2.0e-8]), 1.0, 50)
 
     assert result.converged
-    assert_allclose(result.point, [0.5, 0.0, 1.0, 0.0], atol=1e-7)
+    assert_allclose(result.point, [0.5, 0.0, 1.0, 0.0], rtol=0.0, atol=1e-7)
     assert_allclose(float(cost(jnp.asarray(result.point))), -0.5, rtol=1e-12)
-    assert_allclose(result.multipliers, [0.0], atol=1e-9)
+    assert_allclose(result.multipliers, [0.0], rtol=0.0, atol=1e-9)
 
 
 def test_a_saddle_on_a_curved_constraint_beside_a_limit_all_but_reached() -> None:
@@ -503,9 +503,9 @@ def test_a_saddle_on_a_curved_constraint_beside_a_limit_all_but_reached() -> Non
 
     depth = np.sqrt(65.0) / 4.0 - 2.0
     assert result.converged
-    assert_allclose(result.point, [0.0, 1.0, depth], atol=1e-9)
+    assert_allclose(result.point, [0.0, 1.0, depth], rtol=0.0, atol=1e-9)
     assert_allclose(float(cost(jnp.asarray(result.point))), 81.0 / 16.0, rtol=1e-12)
-    assert_allclose(result.multipliers, [2.0, 0.0], atol=1e-9)
+    assert_allclose(result.multipliers, [2.0, 0.0], rtol=0.0, atol=1e-9)
 
 
 @pytest.mark.parametrize("offset", [-1.0e-8, -1.0e-10, 1.0e-10])
@@ -533,9 +533,9 @@ def test_a_valley_floor_along_a_curved_constraint_is_a_minimum(offset: float) ->
     result = refine(problem, start, 1.0, 50)
 
     assert result.converged
-    assert_allclose(result.point, start, atol=POINT_TOLERANCE)
-    assert_allclose(float(cost(jnp.asarray(result.point))), 0.0, atol=1e-15)
-    assert_allclose(result.multipliers, [0.0], atol=1e-8)
+    assert_allclose(result.point, start, rtol=0.0, atol=POINT_TOLERANCE)
+    assert_allclose(float(cost(jnp.asarray(result.point))), 0.0, rtol=0.0, atol=1e-15)
+    assert_allclose(result.multipliers, [0.0], rtol=0.0, atol=1e-8)
 
 
 def test_an_equality_that_a_limit_keeps_from_being_met_exactly() -> None:
@@ -553,7 +553,7 @@ def test_an_equality_that_a_limit_keeps_from_being_met_exactly() -> None:
     assert FEASIBILITY_TOLERANCE > 2.0e-8
     assert result.converged
     assert_allclose(result.point, [1.0], rtol=1e-15)
-    assert_allclose(result.multipliers, [0.0], atol=1e-12)
+    assert_allclose(result.multipliers, [0.0], rtol=0.0, atol=1e-12)
 
 
 def test_equalities_that_touch_at_the_only_point_that_meets_both_are_not_left() -> None:
@@ -580,5 +580,7 @@ def test_equalities_that_touch_at_the_only_point_that_meets_both_are_not_left() 
 
     assert not result.converged
     assert result.message == MESSAGE_NO_DECREASE
-    assert_allclose(result.point, [0.5, 0.5], atol=1e-4)
-    assert_allclose(np.asarray(problem.margins(jnp.asarray(result.point))), [0.0, 0.0], atol=1e-12)
+    assert_allclose(result.point, [0.5, 0.5], rtol=0.0, atol=1e-4)
+    assert_allclose(
+        np.asarray(problem.margins(jnp.asarray(result.point))), [0.0, 0.0], rtol=0.0, atol=1e-12
+    )
