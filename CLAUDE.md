@@ -67,7 +67,8 @@ opens or updates the PR with its report as the description.
 - Library code computes with `jax.numpy`, so that every public function can be
   differentiated, vectorized and compiled by JAX. Public functions accept NumPy or
   JAX arrays and return JAX arrays.
-- Use these names in every file. Add a row when introducing a new quantity.
+- Use these names in every file. Add a row when introducing a new quantity. A model's
+  parameter names are these names: `assemble` connects models through them.
 
 | Quantity              | Name in code       | Units |
 |-----------------------|--------------------|-------|

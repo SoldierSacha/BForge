@@ -1,0 +1,353 @@
+"""Tests of the constrained optimization of an assembly.
+
+The optimizer is not a physics function, so the field invariants CLAUDE.md lists do
+not apply. It is tested on problems whose optimum is known in closed form, on a plasma
+problem whose optimum a brute-force scan finds independently, and on the conditions
+that any constrained optimum must satisfy.
+"""
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+
+from bforge import (
+    DT_FUSION_ENERGY,
+    KEV,
+    MU_0,
+    Assembly,
+    Constraint,
+    assemble,
+    at_least,
+    at_most,
+    deuterium_tritium_reactivity,
+    equal_to,
+    fusion_power,
+    iss04_loss_power,
+    line_averaged_density,
+    optimize,
+    plasma_beta,
+    sudo_density_limit,
+    thermal_energy,
+    torus_volume,
+)
+
+
+def squared_distance(first: jax.Array, second: jax.Array) -> jax.Array:
+    return first**2 + second**2
+
+
+def total(first: jax.Array, second: jax.Array) -> jax.Array:
+    return first + second
+
+
+PLANE = assemble({"squared_distance": squared_distance, "total": total})
+PLANE_VARIABLES = {"first": (-5.0, 5.0), "second": (-5.0, 5.0)}
+
+
+def test_closest_point_to_the_origin_on_a_half_plane() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1. By symmetry the optimum is on the line
+    # x + y = 1 at x = y = 1/2, where the squared distance is 1/2.
+    result = optimize(
+        PLANE, "squared_distance", PLANE_VARIABLES, constraints=[at_least("total", 1.0)]
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.5, rtol=1e-6)
+    assert_allclose(result.values["second"], 0.5, rtol=1e-6)
+    assert_allclose(result.values["squared_distance"], 0.5, rtol=1e-6)
+
+
+def test_equality_and_upper_bound_constraints() -> None:
+    # Minimize x**2 + y**2 subject to x + y = 3 and x <= 1. Without the bound the optimum
+    # is x = y = 3/2; the bound holds x at 1, so y = 2 and the squared distance is 5.
+    plane = assemble(
+        {"squared_distance": squared_distance, "total": total, "first_copy": lambda first: first}
+    )
+
+    result = optimize(
+        plane,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[equal_to("total", 3.0), at_most("first_copy", 1.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 1.0, rtol=1e-6)
+    assert_allclose(result.values["second"], 2.0, rtol=1e-6)
+    assert_allclose(result.values["squared_distance"], 5.0, rtol=1e-6)
+
+
+def test_unconstrained_minimum_inside_the_bounds_and_on_a_bound() -> None:
+    # (x - 2)**2 has its minimum at x = 2. With x limited to [3, 6] the minimum is at 3.
+    parabola = assemble({"cost": lambda position, offset: (position - offset) ** 2})
+
+    inside = optimize(parabola, "cost", {"position": (-10.0, 10.0)}, fixed={"offset": 2.0})
+    on_bound = optimize(parabola, "cost", {"position": (3.0, 6.0)}, fixed={"offset": 2.0})
+
+    assert inside.converged
+    assert on_bound.converged
+    assert_allclose(inside.values["position"], 2.0, rtol=1e-6)
+    assert_allclose(on_bound.values["position"], 3.0, rtol=1e-9)
+    assert_allclose(on_bound.values["cost"], 1.0, rtol=1e-9)
+
+
+def test_one_quantity_can_bound_another() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= x**2 + y**2 + 3/8. On the diagonal x = y
+    # this reads 2 x >= 2 x**2 + 3/8, which holds for 1/4 <= x <= 3/4, so the closest
+    # feasible point to the origin is x = y = 1/4.
+    plane = assemble(
+        {
+            "squared_distance": squared_distance,
+            "total": total,
+            "shifted_distance": lambda squared_distance: squared_distance + 0.375,
+        }
+    )
+
+    result = optimize(
+        plane,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", "shifted_distance")],
+        start={"first": 0.5, "second": 0.5},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.25, rtol=1e-5)
+    assert_allclose(result.values["second"], 0.25, rtol=1e-5)
+
+
+@pytest.mark.parametrize("bound", [1.0, 2.5])
+def test_multiplier_is_the_sensitivity_of_the_optimum_to_the_bound(bound: float) -> None:
+    # With x + y >= b the optimum is x = y = b / 2 and the minimized quantity is
+    # b**2 / 2, whose derivative with respect to the bound is b.
+    result = optimize(
+        PLANE, "squared_distance", PLANE_VARIABLES, constraints=[at_least("total", bound)]
+    )
+
+    assert_allclose(result.multipliers, [bound], rtol=1e-5)
+
+
+def test_multipliers_of_upper_bounds_equalities_and_inactive_constraints() -> None:
+    # Minimize (x - 4)**2 + y**2 subject to x <= 1 (active), y = 2 (equality) and
+    # x + y >= -50 (inactive). The optimum is (1, 2) with value 9 + 4 = 13.
+    # Raising the bound on x to 1 + e gives (3 - e)**2 + 4: a derivative of -6.
+    # Raising the equality to 2 + e gives 9 + (2 + e)**2: a derivative of +4.
+    # The inactive constraint does not affect the optimum: a derivative of 0.
+    assembly = assemble(
+        {
+            "cost": lambda first, second: (first - 4.0) ** 2 + second**2,
+            "first_copy": lambda first: first,
+            "second_copy": lambda second: second,
+            "total": total,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        PLANE_VARIABLES,
+        constraints=[
+            at_most("first_copy", 1.0),
+            equal_to("second_copy", 2.0),
+            at_least("total", -50.0),
+        ],
+    )
+
+    assert result.converged
+    assert_allclose(result.values["cost"], 13.0, rtol=1e-6)
+    assert_allclose(result.multipliers, [-6.0, 4.0, 0.0], rtol=1e-4, atol=1e-6)
+
+
+def test_fusion_power_at_fixed_pressure_peaks_where_reactivity_over_temperature_squared_does() -> (
+    None
+):
+    # At a fixed plasma pressure p = 2 n T, the density is n = p / (2 T) and the fusion
+    # power density of a 50-50 mix is (n / 2)**2 <sigma v> E, proportional to
+    # <sigma v> / T**2. The optimizer must find the temperature that a brute-force scan
+    # of that ratio finds, near 13.5 keV.
+    scan = np.linspace(5.0, 30.0, 250001)
+    expected_temperature = scan[
+        int(np.argmax(np.asarray(deuterium_tritium_reactivity(scan * KEV)) / scan**2))
+    ]
+    pressure = 1.0e6
+
+    def power_density(ion_temperature: jax.Array) -> jax.Array:
+        fuel_density = pressure / (2.0 * ion_temperature) / 2.0
+        return DT_FUSION_ENERGY * fuel_density**2 * deuterium_tritium_reactivity(ion_temperature)
+
+    plasma = assemble(
+        {"negative_power_density": lambda ion_temperature: -power_density(ion_temperature)}
+    )
+
+    result = optimize(
+        plasma, "negative_power_density", {"ion_temperature": (5.0 * KEV, 30.0 * KEV)}
+    )
+
+    assert result.converged
+    assert 13.0 < expected_temperature < 14.0
+    assert_allclose(result.values["ion_temperature"] / KEV, expected_temperature, rtol=1e-4)
+
+
+def stellarator_plasma() -> Assembly:
+    """A deuterium-tritium stellarator plasma, from its size and core values to its limits."""
+
+    def fuel_density(core_electron_density: jax.Array) -> jax.Array:
+        return 0.45 * core_electron_density
+
+    def ion_density(core_electron_density: jax.Array) -> jax.Array:
+        return 0.95 * core_electron_density
+
+    def minor_radius(major_radius: jax.Array, aspect_ratio: jax.Array) -> jax.Array:
+        return major_radius / aspect_ratio
+
+    def density_fraction(line_averaged_density: jax.Array, density_limit: jax.Array) -> jax.Array:
+        return line_averaged_density / density_limit
+
+    return assemble(
+        {
+            "minor_radius": minor_radius,
+            "plasma_volume": torus_volume,
+            "core_deuterium_density": fuel_density,
+            "core_tritium_density": fuel_density,
+            "core_ion_density": ion_density,
+            "core_electron_temperature": lambda core_ion_temperature: core_ion_temperature,
+            "fusion_power": fusion_power,
+            "thermal_energy": thermal_energy,
+            "beta": plasma_beta,
+            "line_averaged_density": lambda core_electron_density, density_peaking: (
+                line_averaged_density(core_electron_density, density_peaking)
+            ),
+            "heating_power": iss04_loss_power,
+            "density_limit": sudo_density_limit,
+            "density_fraction": density_fraction,
+        }
+    )
+
+
+PLASMA_FIXED = {
+    "aspect_ratio": 9.8,
+    "magnetic_field_strength": 9.0,
+    "rotational_transform": 0.9,
+    "confinement_enhancement": 1.0,
+    "density_peaking": 0.35,
+    "temperature_peaking": 1.2,
+}
+PLASMA_VARIABLES = {
+    "major_radius": (5.0, 30.0),
+    "core_electron_density": (5.0e19, 1.0e21),
+    "core_ion_temperature": (5.0 * KEV, 40.0 * KEV),
+}
+PLASMA_CONSTRAINTS = [
+    at_least("fusion_power", 2.7e9),
+    at_most("density_fraction", 1.0),
+    at_most("beta", 0.03),
+]
+
+
+def test_smallest_plasma_for_a_fusion_power_satisfies_every_constraint() -> None:
+    # The smallest plasma that makes 2.7 GW within the Sudo density limit and a beta of
+    # 3%. More fusion power needs more volume, density or temperature, so the power
+    # constraint is active. With no cost on pressure the plasma uses all the beta it is
+    # allowed, so that constraint is active too.
+    result = optimize(
+        stellarator_plasma(),
+        "plasma_volume",
+        PLASMA_VARIABLES,
+        fixed=PLASMA_FIXED,
+        constraints=PLASMA_CONSTRAINTS,
+    )
+
+    assert result.converged
+    values = {name: float(value) for name, value in result.values.items()}
+    assert_allclose(values["fusion_power"], 2.7e9, rtol=1e-6)
+    assert_allclose(values["beta"], 0.03, rtol=1e-6)
+    assert values["density_fraction"] <= 1.0 + 1e-6
+    assert 5.0 < values["major_radius"] < 30.0
+    # The quantities are consistent with one another at the optimum.
+    assert_allclose(
+        values["beta"],
+        4.0 * MU_0 * values["thermal_energy"] / (3.0 * values["plasma_volume"] * 81.0),
+        rtol=1e-12,
+    )
+    # A larger required power needs a larger plasma: the multiplier is positive.
+    assert result.multipliers[0] > 0.0
+    # More allowed beta permits a smaller plasma: the multiplier is negative.
+    assert result.multipliers[2] < 0.0
+
+
+def test_multiplier_of_the_plasma_problem_matches_a_finite_difference_of_the_optimum() -> None:
+    def smallest_volume(required_power: float) -> float:
+        result = optimize(
+            stellarator_plasma(),
+            "plasma_volume",
+            PLASMA_VARIABLES,
+            fixed=PLASMA_FIXED,
+            constraints=[at_least("fusion_power", required_power), *PLASMA_CONSTRAINTS[1:]],
+        )
+        assert result.converged
+        return float(result.values["plasma_volume"])
+
+    reference = optimize(
+        stellarator_plasma(),
+        "plasma_volume",
+        PLASMA_VARIABLES,
+        fixed=PLASMA_FIXED,
+        constraints=PLASMA_CONSTRAINTS,
+    )
+    finite_difference = (smallest_volume(2.727e9) - smallest_volume(2.673e9)) / 0.054e9
+
+    assert_allclose(reference.multipliers[0], finite_difference, rtol=1e-3)
+
+
+def test_an_infeasible_problem_does_not_converge_and_does_not_raise() -> None:
+    # x + y >= 1 and x + y <= 0 cannot both hold.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_most("total", 0.0)],
+    )
+
+    assert not result.converged
+    assert set(result.values) == {"first", "second", "squared_distance", "total"}
+
+
+def test_the_result_reports_iterations_and_a_message() -> None:
+    result = optimize(
+        PLANE, "squared_distance", PLANE_VARIABLES, constraints=[at_least("total", 1.0)]
+    )
+
+    assert result.iteration_count > 0
+    assert isinstance(result.message, str)
+    assert all(isinstance(value, jax.Array) for value in result.values.values())
+    assert all(value.dtype == jnp.float64 for value in result.values.values())
+
+
+@pytest.mark.parametrize(
+    ("minimize", "variables", "fixed", "constraints", "message"),
+    [
+        ("colour", PLANE_VARIABLES, {}, [], "colour"),
+        ("squared_distance", {"first": (-5.0, 5.0)}, {}, [], "second"),
+        ("squared_distance", PLANE_VARIABLES, {"first": 1.0}, [], "first"),
+        ("squared_distance", {**PLANE_VARIABLES, "third": (0.0, 1.0)}, {}, [], "third"),
+        ("squared_distance", PLANE_VARIABLES, {}, [at_least("colour", 1.0)], "colour"),
+        ("squared_distance", PLANE_VARIABLES, {}, [at_most("total", "colour")], "colour"),
+        ("squared_distance", {"first": (5.0, -5.0), "second": (-5.0, 5.0)}, {}, [], "first"),
+    ],
+)
+def test_a_problem_that_names_unknown_quantities_is_refused(
+    minimize: str,
+    variables: dict[str, tuple[float, float]],
+    fixed: dict[str, float],
+    constraints: list[Constraint],
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        optimize(PLANE, minimize, variables, fixed=fixed, constraints=constraints)
+
+
+def test_a_start_outside_the_bounds_is_refused() -> None:
+    with pytest.raises(ValueError, match="first"):
+        optimize(PLANE, "squared_distance", PLANE_VARIABLES, start={"first": 9.0, "second": 0.0})
