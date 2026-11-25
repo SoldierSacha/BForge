@@ -339,9 +339,10 @@ def test_point_on_the_conductor_is_nan_for_that_point_only() -> None:
 @pytest.mark.parametrize("shift", [0.0, 1024.0, -1048576.0])
 @pytest.mark.parametrize("fraction", [0.125, 0.25, 0.5, 0.875])
 def test_point_exactly_on_a_slanted_segment_is_nan(shift: float, fraction: float) -> None:
-    # The shifts are powers of two, so the shifted coordinates stay exact. The cross
-    # product of the two directions is not exactly zero here because of rounding, so
-    # the result is nan only if that rounding is allowed for.
+    # The shifts are powers of two, so the shifted coordinates stay exact. For some of
+    # these points the two unit vectors from the ends of the segment do not sum to
+    # exactly zero because of rounding, so the result is nan only if that rounding is
+    # allowed for.
     coil = DYADIC_POLYLINE + shift
     on_a_segment = coil[1] + fraction * (coil[2] - coil[1])
 
