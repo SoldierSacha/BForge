@@ -460,3 +460,22 @@ them is users of releases 1 to 3.
 3. **Licence.** Decided 2026-11-24: the core is Apache-2.0.
 4. **Project description.** Done 2026-11-24: `README.md`, `CLAUDE.md`,
    `pyproject.toml` and `CITATION.cff` describe the platform scope.
+5. **Units of plasma quantities.** Decided 2026-11-25: SI with no exception. Powers
+   are in W, densities in m^-3, and a temperature is the energy k_B T in J, with an
+   exported constant `KEV` so that `15 * KEV` reads naturally.
+6. **How models are connected.** Decided 2026-11-25: a small assembler of our own, in
+   which each model declares its inputs and outputs by name and the assembler works
+   out the order. cottax does this well but was five weeks old with a changing
+   interface, so its design is followed and it is not a dependency.
+7. **Optimizer.** Decided 2026-11-25: SciPy's SLSQP driven by JAX gradients. SciPy
+   becomes a declared dependency when the optimizer is added.
+8. **Scope of release 1.** Decided 2026-11-25:
+   - The stellarator configuration is an input, as in PROCESS: a few numbers from a
+     published configuration, around which the plant is sized.
+   - Impurity line radiation is left out, because it needs atomic data tables, so
+     radiation is underestimated.
+   - Tritium breeding is assumed, not computed.
+   - The confinement enhancement factor is an input.
+   - Release 1 is five pull requests: fusion power; confinement, limits and plasma
+     power balance; model assembly and optimizer; radial build, magnets and shielding;
+     plant power balance and cost.
