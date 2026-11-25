@@ -10,6 +10,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 dependencies = [
+    "jax>=0.12.1",
     "numpy>=2.2",
 ]
 keywords = ["fusion", "plasma physics", "magnetic fields", "stellarator", "tokamak"]

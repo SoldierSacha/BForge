@@ -1,0 +1,17 @@
+import numpy as np
+from numpy.testing import assert_allclose
+
+from bforge import MU_0
+
+
+def test_mu_0_is_the_codata_2022_value() -> None:
+    # CODATA 2022 recommended value, 1.256 637 061 27(20)e-6 N A^-2
+    # (Mohr et al., Rev. Mod. Phys. 97, 025002 (2025), DOI 10.1103/RevModPhys.97.025002).
+    assert MU_0 == 1.25663706127e-6
+
+
+def test_mu_0_is_close_to_but_not_the_pre_2019_defined_value() -> None:
+    # Before the 2019 SI redefinition MU_0 was exactly 4 pi * 1e-7 H/m. The measured
+    # value now differs from it by a few parts in 1e10.
+    assert 4e-7 * np.pi != MU_0
+    assert_allclose(MU_0, 4e-7 * np.pi, rtol=1e-9)
