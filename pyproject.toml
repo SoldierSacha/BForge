@@ -1,7 +1,7 @@
 [project]
 name = "bforge"
 version = "0.1.0"
-description = "Magnetic field tools for fusion devices"
+description = "Fusion reactor design and optimization, starting with stellarators"
 readme = "README.md"
 authors = [
     { name = "Sacha Baniassad", email = "55644767+SoldierSacha@users.noreply.github.com" }

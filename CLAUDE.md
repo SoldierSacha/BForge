@@ -1,8 +1,10 @@
 # BForge
 
-Python library for magnetic field calculations in fusion devices. This (will be) a
-public repository: every commit must be clean, documented, tested, and consistent.
-The long-term vision and open research questions are in `docs/proposal.md`.
+Python platform for designing and optimizing fusion reactors, built on JAX and
+starting with stellarators. The first releases are magnetic field calculations. This
+(will be) a public repository: every commit must be clean, documented, tested, and
+consistent. The long-term vision is in `docs/proposal.md`; the chosen direction,
+roadmap and open decisions are in `docs/investigation.md`.
 
 # Commands
 
@@ -42,7 +44,7 @@ opens or updates the PR with its report as the description.
   process skill overlaps with them (brainstorming, TDD, code review, finishing a
   branch), follow these and do not also run that skill.
 - Before writing a helper, search src/ for an existing one and reuse it.
-- Ask before adding any dependency. NumPy is already approved.
+- Ask before adding any dependency. NumPy and JAX are already approved.
 
 # Code style
 
@@ -52,14 +54,18 @@ opens or updates the PR with its report as the description.
 - Descriptive names only: no `data`, `tmp`, `val`, `res`, `arr`, `x2`.
   Loop indices `i, j, k` are fine.
 - Constants are UPPER_SNAKE_CASE.
-- Small, single-purpose functions. Prefer vectorized NumPy over Python loops.
+- Small, single-purpose functions. Prefer vectorized array operations over Python
+  loops.
 - No dead code, commented-out code, debug prints, or TODOs in commits.
 
 # Physics conventions
 
 - SI units everywhere, inside and outside the library.
-- Points and vectors are NumPy arrays of shape `(N, 3)` in Cartesian `(x, y, z)`.
+- Points and vectors are arrays of shape `(N, 3)` in Cartesian `(x, y, z)`.
   A single point is `(1, 3)`, not `(3,)`.
+- Library code computes with `jax.numpy`, so that every public function can be
+  differentiated, vectorized and compiled by JAX. Public functions accept NumPy or
+  JAX arrays and return JAX arrays.
 - Use these names in every file. Add a row when introducing a new quantity.
 
 | Quantity              | Name in code       | Units |
@@ -76,6 +82,7 @@ opens or updates the PR with its report as the description.
 - Every physics function's docstring cites its equation and source (textbook with
   equation number, or DOI) in a `References` section.
 - Array inputs are converted to `float64` and results are returned as `float64`.
+  JAX computes in 32-bit unless 64-bit mode is on, so `bforge` enables it on import.
 - Every public function validates its array arguments through the one shared
   validation helper in `src/bforge`, which raises `ValueError` on a wrong shape.
   Never validate inline.
