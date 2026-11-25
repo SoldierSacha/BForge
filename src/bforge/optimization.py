@@ -113,12 +113,11 @@ class OptimizationResult:
         of its model.
     converged : bool
         Whether the final point was verified as a constrained local minimum: every
-        constraint holds to 1e-7 of its scale, and the exact second derivatives show
-        no way to lower the minimized quantity by moving a variable more than 1e-7 of
-        the distance between its limits, either along the limits and constraints that
-        hold with equality there or off them into the feasible side. The notes of
-        `optimize` say what this test cannot tell. If false, ``values`` is the last
-        point tried and has not been verified.
+        constraint holds to 1e-7 of its scale, and the first- and second-order
+        conditions that a minimum must satisfy hold to within a move of 1e-7 of the
+        distance between the limits of a variable. The notes of `optimize` say how
+        they are tested and what the test cannot tell. If false, ``values`` is the
+        last point tried and has not been verified.
     multipliers : tuple of float
         For each constraint, in the order given, the derivative of the minimized
         quantity at the optimum with respect to that constraint's bound, in the units
@@ -129,8 +128,10 @@ class OptimizationResult:
         independent, as when a constraint coincides with a limit of a variable or
         with another constraint, the derivative differs on the two sides of the bound
         and the value given is from one of the sets of multipliers that balance the
-        gradient: it need not be either of the two. All are zero unless ``converged``
-        is true.
+        gradient: it need not be either of the two. Where the gradient of such a
+        constraint vanishes at the optimum, as for a constraint that a single point
+        satisfies, the derivative does not exist and the value given means nothing.
+        All are zero unless ``converged`` is true.
     iteration_count : int
         Number of iterations of the optimizer plus the number of steps of the
         refinement that follows it.
@@ -203,10 +204,12 @@ def optimize(
     -----
     Each variable is scaled to run from 0 to 1 between its limits, the minimized
     quantity by the size of its gradient in those variables, and each constraint by
-    its bound, so that quantities of very different sizes can be optimized together.
-    The scaled problem is first solved by sequential least-squares quadratic
-    programming, SLSQP [1]_, as implemented in SciPy, with the gradients of the
-    minimized quantity and of the constraints computed exactly by JAX.
+    the size of its bound at the start, or of the constrained quantity at the start
+    where that bound is zero, or by 1 where both are, so that quantities of very
+    different sizes can be optimized together. The scaled problem is first solved by
+    sequential least-squares quadratic programming, SLSQP [1]_, as implemented in
+    SciPy, with the gradients of the minimized quantity and of the constraints
+    computed exactly by JAX.
 
     That method can stop early, at a point that is not an optimum, when the minimized
     quantity varies much more steeply in some directions than in others. Its result
@@ -215,37 +218,48 @@ def optimize(
     an active-set Newton method [3]_ until it passes. At each point the limits the
     variables are on and the constraints that hold with equality form the working
     set, and the quadratic model of the Lagrangian is minimized on it: a Newton step
-    along the directions of positive curvature, and a move to the edge of the
-    feasible set along a direction of negative curvature, which leaves a maximum or a
-    saddle, or along one of no curvature and a slope. Where no such move is longer
-    than 1e-7 of the distance between a variable's limits, the limits and
-    inequalities whose multipliers are not clearly positive are released, in every
-    combination, to see whether the model then falls on their feasible side. A move
-    is cut where it meets a limit or a constraint, and is taken only as far as it
-    lowers the minimized quantity plus a penalty on the constraint violations [3]_.
-    The result is ``converged`` only if no move is left and every constraint holds,
+    along the directions of positive curvature, and a move to the limits along a
+    direction of negative curvature, which leaves a maximum or a saddle, or along
+    one of no curvature and a slope. The limits and inequalities whose multipliers
+    are not clearly positive are then released, in every combination, to see whether
+    the model falls on their feasible side. A move is taken only as far as the
+    minimized quantity itself is lower once the constraints are restored, so that
+    the point stays feasible and the quantity does not rise. A point that violates a
+    constraint is first brought back to the constraints, by the trust-region
+    reflective method for bounded least squares [4]_ and then by Newton steps. The
+    result is ``converged`` only if no move is left and every constraint holds,
     whatever SLSQP itself reports.
 
-    The test relies on second derivatives and on double precision, so that:
+    The test relies on second derivatives, on tolerances and on double precision, so
+    that:
 
-    - a point where the slope and the curvature both vanish along some direction,
-      such as the origin for ``x**3``, passes without being a minimum;
+    - along a direction with neither slope nor curvature the minimized quantity is
+      level to second order, and the point passes although it may be a point of
+      inflection, such as the origin for ``x**3``. A level stretch is followed only to
+      the nearest point where a limit or an inequality stops holding the point;
+    - a minimum is kept however small the region around it in which nothing is
+      lower, down to 1e-7 of the distance between the limits of a variable;
+    - a point may violate a constraint by up to 1e-7 of its scale, but no move adds
+      to a violation: that tolerance is not spent to lower the minimized quantity;
     - a slope or a curvature smaller than the rounding error of the terms it is
       computed from counts as zero. Where a direction is coupled, through a cross
       derivative or a constraint, to one that is much steeper, the position along it
       is known only to about 1e-15 times the ratio of the two curvatures, as a
       fraction of the distance between the limits, and beyond a ratio of about 1e14
       only its slope is tested;
-    - with more than ten limits and inequalities that hold with equality without a
-      clearly positive multiplier, only each of them alone and all of them together
-      are released, and the result is not converged unless that is conclusive;
+    - a change of the minimized quantity smaller than its rounding error cannot be
+      seen, and a step that is predicted to lower it by less is taken on trust if the
+      quantity does not rise. Where the quantity is a small variation on top of a
+      constant many orders of magnitude larger, most steps are of that kind:
+      subtract the constant in a model;
+    - with more than ten limits and inequalities that may be released, only each of
+      them alone and all of them together are released, and the result is not
+      converged unless that is conclusive;
+    - where curved constraints that hold with equality have gradients that depend
+      on one another or on the limits, the test may be inconclusive, and the result
+      is then not converged;
     - a point where a quantity or one of its derivatives is not finite is never
       converged.
-
-    The steps are judged by the value of the minimized quantity. Where that is a
-    small variation on top of a constant many orders of magnitude larger, the
-    variation is lost in the rounding error of the constant and the steps are taken
-    unchecked. Subtract the constant in a model.
 
     The models run under JAX, but the optimizer does not: this function cannot itself
     be differentiated or compiled.
@@ -257,8 +271,11 @@ def optimize(
        Cologne (1988).
     .. [2] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
        (2006), Theorems 12.5 and 12.6. DOI 10.1007/978-0-387-40065-5
-    .. [3] Ibid., Section 16.2 (null-space method), Algorithm 16.3 (active-set method)
-       and Algorithm 18.3 with equation 18.36 (line search on the l1 merit function).
+    .. [3] Ibid., Section 16.2 (null-space method) and Algorithm 16.3 (active-set
+       method).
+    .. [4] M. A. Branch, T. F. Coleman and Y. Li, "A subspace, interior, and conjugate
+       gradient method for large-scale bound-constrained minimization problems",
+       SIAM Journal on Scientific Computing 21, 1 (1999). DOI 10.1137/S1064827595289108
 
     Examples
     --------

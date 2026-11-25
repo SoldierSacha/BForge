@@ -1,23 +1,25 @@
 """Verification and refinement of a constrained optimum with exact second derivatives.
 
-A point is tested against the second-order conditions for a constrained local minimum
-[1]_ and, where they fail, moved by an active-set Newton method [2]_: the limits and
-constraints that hold with equality at the point form a working set, the quadratic
-model of the Lagrangian is minimized on that set by the null-space method [3]_, and
-members of the set are released where that lets the model fall.
+A feasible point is tested against the second-order conditions for a constrained local
+minimum [1]_ and, where they fail, moved by an active-set Newton method [2]_: the
+limits and constraints that hold with equality at the point form a working set, the
+quadratic model of the Lagrangian is minimized on that set by the null-space method
+[3]_, and members of the set are released where that lets the model fall. A move is
+taken only if, after the constraints are restored, the minimized quantity itself is
+lower, so that the point stays feasible and the quantity never rises.
 
 References
 ----------
 .. [1] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
    (2006), Theorems 12.5 and 12.6. DOI 10.1007/978-0-387-40065-5
-.. [2] Ibid., Algorithm 16.3 (active-set method) and Algorithm 18.3 (line search with
-   the l1 merit function, penalty from equation 18.36).
+.. [2] Ibid., Algorithm 16.3 (active-set method).
 .. [3] Ibid., Section 16.2 (null-space method for an equality-constrained quadratic
    model).
 """
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from itertools import combinations
 
 import jax.numpy as jnp
@@ -25,30 +27,51 @@ import numpy as np
 from jax import Array
 from numpy.typing import NDArray
 from scipy.linalg import qr, solve_triangular
+from scipy.optimize import least_squares, nnls
 
 _EPSILON = float(np.finfo(np.float64).eps)
 # A point counts as feasible if no scaled constraint is violated by more than this.
 FEASIBILITY_TOLERANCE = 1.0e-7
-# A move counts only if it changes a scaled variable by more than this. A constraint
-# that such a move reaches counts as holding with equality.
+# A move counts only if it changes a scaled variable by more than this, and an
+# inequality that a move this long would reach counts as holding with equality.
 POINT_TOLERANCE = 1.0e-7
-# A scaled variable this close to a limit is put on it, and an inequality that a move
-# this long would reach counts as holding with equality.
+# A scaled variable this close to a limit is put on it.
 ACTIVE_TOLERANCE = 1.0e-9
+# A point that violates the constraints is brought back to within this of them.
+_RESTORED_TOLERANCE = 0.5 * FEASIBILITY_TOLERANCE
 # Constraints whose gradients agree to this relative accuracy count as dependent.
 _RANK_TOLERANCE = 1.0e-10
-# A curvature or a slope counts as zero below these multiples of the sum of the
-# magnitudes of the terms it is computed from, which is a few rounding errors.
+# A curvature, a slope, a change of the model or a change of value counts as zero
+# below these multiples of the sum of the magnitudes of the terms it is computed
+# from, which is a few rounding errors.
 _CURVATURE_NOISE = 64.0 * _EPSILON
 _SLOPE_NOISE = 16.0 * _EPSILON
-_VALUE_NOISE = 16.0 * _EPSILON
-# A curvature below this fraction of the largest does not set the scale of a direction.
-_SCALE_FLOOR = 1.0e-30
-# A step is accepted if it lowers the merit function by this fraction of the linear
-# prediction, and is halved at most this many times otherwise.
-_DECREASE_FRACTION = 1.0e-4
+_MODEL_NOISE = 16.0 * _EPSILON
+_VALUE_NOISE = 8.0 * _EPSILON
+_MARGIN_NOISE = 64.0 * _EPSILON
+# The scales of a matrix are found in this many sweeps.
+_SCALING_SWEEPS = 20
+# A trial step is taken if the minimized quantity falls by this fraction of what the
+# model predicts.
+_DECREASE_FRACTION = 0.1
+# A trial step is halved at most this many times. The constraints are restored in at
+# most the second number of Newton steps after a trial step, and in at most the third
+# from a point that violates them.
 _HALVING_LIMIT = 40
-# Every combination of weakly active limits and constraints is tried up to this many.
+_CORRECTION_LIMIT = 8
+_RESTORATION_LIMIT = 60
+# The shortest step to a set of linear conditions is sought in at most this many
+# iterations for each condition.
+_CONDITION_SWEEPS = 10
+# Linear conditions count as contradictory if the search leaves less than this.
+_COMPATIBILITY_TOLERANCE = 1.0e-8
+# The search for the point of least violation stops when a step, the violation or its
+# gradient changes by less than this fraction.
+_SEARCH_TOLERANCE = 8.0 * _EPSILON
+# A margin that is not a number counts as a violation of this size while the
+# constraints are being restored, which keeps the search away from where it is.
+_UNDEFINED_MARGIN = 1.0e100
+# Every combination of weakly held limits and constraints is tried up to this many.
 _RELEASE_LIMIT = 10
 
 MESSAGE_VERIFIED = "the second-order conditions for a local minimum hold"
@@ -57,7 +80,7 @@ MESSAGE_INFEASIBLE = "the constraints cannot all be met near the final point"
 MESSAGE_UNVERIFIED = (
     "the limits and constraints at the final point are too many or too dependent to verify it"
 )
-MESSAGE_NO_DECREASE = "no step along the slope lowers the minimized quantity"
+MESSAGE_NO_DECREASE = "no step that the derivatives point to lowers the minimized quantity"
 MESSAGE_LIMIT = "the iteration limit was reached"
 
 
@@ -97,6 +120,11 @@ class Refinement:
     """Why the refinement stopped."""
 
 
+# A move in scaled variables, with the fraction of it at which a constraint outside the
+# working set stops it to first order.
+_Way = tuple[NDArray[np.float64], float]
+
+
 @dataclass(frozen=True)
 class _Expansion:
     """The scaled problem and its first and second derivatives at one point."""
@@ -107,6 +135,8 @@ class _Expansion:
     """The size of each variable in units of the distance between its limits."""
     value: float
     """The minimized quantity over its scale."""
+    value_terms: float
+    """The sum of the magnitudes of the terms of that value, which sets its rounding error."""
     gradient: NDArray[np.float64]
     """The gradient of the scaled minimized quantity."""
     hessian: NDArray[np.float64]
@@ -117,6 +147,10 @@ class _Expansion:
     """The derivatives of the margins, one row per constraint."""
     margins_hessian: NDArray[np.float64]
     """The second derivatives of the margins, one matrix per constraint."""
+    margin_terms: NDArray[np.float64]
+    """The sum of the magnitudes of the terms of each margin, which sets its rounding error."""
+    bend: NDArray[np.float64]
+    """For each constraint, the sum of the magnitudes of its second derivatives."""
     is_equality: NDArray[np.bool_]
     """Which constraints are equalities."""
     is_finite: bool
@@ -128,13 +162,23 @@ class _Solution:
     """The quadratic model of the Lagrangian, minimized on one working set."""
 
     moves: list[NDArray[np.float64]]
-    """Moves that lower the model, in scaled variables, the most reliable first."""
+    """Moves that lower the model, in scaled variables, those without bound first."""
+    level_directions: list[NDArray[np.float64]]
+    """Directions of unit largest component along which the model does not change."""
     step: NDArray[np.float64]
     """The step to the stationary point of the model, however short."""
+    is_stationary: bool
+    """Whether that step is negligible and no direction has a slope without curvature."""
+    is_ambiguous: bool
+    """Whether other multipliers balance the gradient and give another curvature."""
+    is_followed: NDArray[np.bool_]
+    """Which constraints of the working set have independent gradients, which the moves keep to."""
     multipliers: NDArray[np.float64]
-    """The multiplier of each constraint at that stationary point: zero outside the set."""
+    """The multiplier of each constraint at the stationary point: zero outside the set."""
     pull: NDArray[np.float64]
     """The gradient of the Lagrangian there, which the limits of the fixed variables balance."""
+    slope: NDArray[np.float64]
+    """The gradient of the Lagrangian at the point itself."""
     hessian: NDArray[np.float64]
     """The second derivatives of the Lagrangian."""
     multiplier_map: NDArray[np.float64]
@@ -142,17 +186,89 @@ class _Solution:
 
 
 @dataclass(frozen=True)
+class _Record:
+    """What releasing one group of members of the working set showed."""
+
+    has_way_down: bool
+    """Whether the model then falls along a move that keeps the released members feasible."""
+    has_move: bool
+    """Whether the model then has any move at all."""
+    is_ambiguous: bool
+    """Whether the multipliers of the remaining members are one choice among several."""
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    """A working set that is stationary with no wrong sign."""
+
+    released: int
+    """The group of members released to reach it."""
+    weakly_held: int
+    """The group of its members whose multipliers are not clearly positive."""
+    multipliers: NDArray[np.float64]
+    """The multiplier of each constraint."""
+
+
+@dataclass(frozen=True)
+class _WorkingSet:
+    """The limits and constraints that hold with equality at a point."""
+
+    is_free: NDArray[np.bool_]
+    """Which variables are not on a limit."""
+    is_active: NDArray[np.bool_]
+    """Which constraints are in the set."""
+    limit_sign: NDArray[np.float64]
+    """For each variable, +1 if it is on its lower limit and -1 otherwise."""
+    base: _Solution
+    """The model minimized on the whole set."""
+    is_guide: bool
+    """Whether the multipliers of the whole set tell which members hold the point."""
+    member_limits: NDArray[np.intp]
+    """The variables whose limits may be released."""
+    member_constraints: NDArray[np.intp]
+    """The inequalities that may be released."""
+
+
+@dataclass(frozen=True)
+class _Release:
+    """What the model shows once a group of members of the working set is released."""
+
+    solution: _Solution
+    """The model minimized on the remaining members."""
+    is_free: NDArray[np.bool_]
+    """Which variables may then move."""
+    is_active: NDArray[np.bool_]
+    """Which constraints are still in the set."""
+    ways: list[_Way]
+    """The moves along which the model falls without leaving the feasible set."""
+    landings: list[_Way]
+    """The short steps that put the point on a limit or on a constraint that holds it."""
+    settlings: list[_Way]
+    """The steps that put on its limit a variable that stops a way down at once."""
+    candidates: list[_Candidate]
+    """The remaining members, if they balance the gradient with no wrong sign."""
+    record: _Record
+    """What the release showed."""
+
+
+@dataclass(frozen=True)
 class _Assessment:
     """What the second-order test says about a point."""
 
-    move: NDArray[np.float64] | None
-    """A move that lowers the model without leaving the feasible set, or None."""
-    is_blocking: NDArray[np.bool_]
-    """Which constraints the move may run into."""
+    moved_to: NDArray[np.float64] | None
+    """A feasible point where the minimized quantity is lower, or None."""
     multipliers: NDArray[np.float64]
-    """The multiplier of each constraint for the scaled problem."""
-    is_verified: bool
-    """Whether every way of leaving the point was examined."""
+    """The multiplier of each constraint for the scaled problem, if the point is verified."""
+    message: str
+    """Why the point is not left: `MESSAGE_VERIFIED` if it was shown to be a minimum."""
+    is_level: bool = False
+    """Whether the move leaves the model unchanged."""
+
+
+_MoveTrial = Callable[
+    [NDArray[np.float64], float, _Solution, NDArray[np.bool_], NDArray[np.bool_]],
+    NDArray[np.float64] | None,
+]
 
 
 def refine(
@@ -182,62 +298,76 @@ def refine(
 
     Notes
     -----
-    At each point the limits the variables are on, the equalities, and the
-    inequalities that are violated or within `ACTIVE_TOLERANCE` of holding with
-    equality form the working set. The quadratic model of the Lagrangian is minimized
-    on that set by the null-space method [3]_: a step that brings the equalities and
-    the violated inequalities back to zero in their linearization, a Newton step along
-    the directions of positive curvature that leave the set unchanged, and a move to
-    the edge of the feasible set along such a direction of negative curvature, or of
-    no curvature and a slope. Where none of these changes a variable by more than
-    `POINT_TOLERANCE`, the limits and inequalities of the set whose multipliers are
-    not clearly positive are released, in every combination, and the model is
-    minimized again: a move that takes each released member into its feasible side
-    shows that the point is not a minimum [2]_. A point with no move left satisfies
-    the second-order conditions [1]_ to within `POINT_TOLERANCE`, and is converged if
-    it is also feasible. Its multipliers are those of the stationary point of the
+    A point that violates a constraint by more than `FEASIBILITY_TOLERANCE` is first
+    brought back to the constraints (see `_restoration`).
+
+    At a feasible point the limits the variables are on, the equalities and the
+    inequalities that a move of `POINT_TOLERANCE` would reach form the working set.
+    The quadratic model of the Lagrangian is minimized on that set by the null-space
+    method [3]_: a Newton step along the directions of positive curvature that leave
+    the set unchanged, and a move to the limits along such a direction of negative
+    curvature, or of no curvature and a slope. The limits and inequalities of the
+    set whose multipliers are not clearly positive are then released, in every
+    combination, and the model is minimized again: only a move that takes each
+    released member into its feasible side counts [2]_.
+
+    A move is taken only if the minimized quantity itself is lower at its end, once
+    the constraints are restored there by Newton steps, and no constraint is violated
+    by more than at the start (see `_try_move`). The point therefore stays feasible
+    and the minimized quantity does not rise.
+
+    If none of those moves is taken, two kinds of step that leave the minimized
+    quantity where it is are tried: one that puts on its limit a variable that is
+    within `POINT_TOLERANCE` of it and stops a way down, and one along a direction of
+    neither slope nor curvature, to where a limit or an inequality stops holding the
+    point (see `_level_moves`).
+
+    If no step is taken at all, the point is converged if some group of its limits
+    and constraints balances the gradient with no wrong sign, and the model has no
+    way down on that group, nor with its weakly held members released (see
+    `_verified_multipliers`): the second-order conditions [1]_ then hold to within
+    `POINT_TOLERANCE`. Its multipliers are those of the stationary point of the
     model, which is closer than that tolerance.
 
-    A move is cut where it meets a limit or the linearization of a constraint outside
-    the working set, and is taken only as far as it lowers the l1 merit function [2]_.
-    A step to the stationary point that is cut, or that restores a violated
-    constraint, is taken however short it is.
-
-    A curvature or a slope is taken as zero when it is smaller than the rounding
-    error of the terms it is computed from. Along a direction whose curvature is lost
-    in this way, about 1e-14 of a larger curvature coupled to it, only the slope is
-    tested.
+    A curvature, a slope or a change of value is taken as zero when it is smaller
+    than the rounding error of the terms it is computed from.
 
     References
     ----------
     .. [1] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
        (2006), Theorems 12.5 and 12.6. DOI 10.1007/978-0-387-40065-5
-    .. [2] Ibid., Algorithms 16.3 and 18.3, and equation 18.36.
+    .. [2] Ibid., Algorithm 16.3.
     .. [3] Ibid., Section 16.2.
     """
     point = _on_limits(point)
-    penalty = 0.0
     step_count = 0
+    level_count = 0
     while True:
         expansion = _expand(problem, point, objective_scale)
         if not expansion.is_finite:
             return _unconverged(expansion, step_count, MESSAGE_NOT_FINITE)
-        assessment = _assess(expansion)
-        if assessment.move is None:
-            return _settle(expansion, assessment, step_count)
+        if _largest_violation(expansion) > FEASIBILITY_TOLERANCE:
+            assessment = _restoration(problem, expansion)
+        else:
+            # A move along which nothing changes is only worth a few tries in a row,
+            # and none if no step is left to follow it with.
+            is_exploring = step_count < step_limit and level_count < point.size
+            assessment = _assess(
+                expansion, partial(_try_move, problem, expansion, objective_scale), is_exploring
+            )
+        if assessment.moved_to is None:
+            return Refinement(
+                point=point,
+                multipliers=assessment.multipliers,
+                converged=assessment.message == MESSAGE_VERIFIED,
+                step_count=step_count,
+                message=assessment.message,
+            )
         if step_count >= step_limit:
             return _unconverged(expansion, step_count, MESSAGE_LIMIT)
-        step = assessment.move * _feasible_fraction(
-            expansion, assessment.move, assessment.is_blocking
-        )
-        penalty = _penalty(expansion, assessment.multipliers, step, penalty)
-        accepted = _descend(problem, expansion, step, penalty, objective_scale)
-        if accepted is None:
-            is_infeasible = _largest_violation(expansion) > FEASIBILITY_TOLERANCE
-            message = MESSAGE_INFEASIBLE if is_infeasible else MESSAGE_NO_DECREASE
-            return _unconverged(expansion, step_count, message)
-        point = _on_limits(accepted)
+        point = assessment.moved_to
         step_count += 1
+        level_count = level_count + 1 if assessment.is_level else 0
 
 
 def _unconverged(expansion: _Expansion, step_count: int, message: str) -> Refinement:
@@ -263,37 +393,6 @@ def _unconverged(expansion: _Expansion, step_count: int, message: str) -> Refine
         converged=False,
         step_count=step_count,
         message=message,
-    )
-
-
-def _settle(expansion: _Expansion, assessment: _Assessment, step_count: int) -> Refinement:
-    """Report a point that no move improves.
-
-    Parameters
-    ----------
-    expansion : _Expansion
-        The problem at the point.
-    assessment : _Assessment
-        The outcome of the second-order test there, with no move.
-    step_count : int
-        Number of steps taken.
-
-    Returns
-    -------
-    Refinement
-        The point as converged if it is feasible and every way of leaving it was
-        examined, and as not converged otherwise.
-    """
-    if not assessment.is_verified:
-        return _unconverged(expansion, step_count, MESSAGE_UNVERIFIED)
-    if _largest_violation(expansion) > FEASIBILITY_TOLERANCE:
-        return _unconverged(expansion, step_count, MESSAGE_INFEASIBLE)
-    return Refinement(
-        point=expansion.point,
-        multipliers=assessment.multipliers,
-        converged=True,
-        step_count=step_count,
-        message=MESSAGE_VERIFIED,
     )
 
 
@@ -351,40 +450,27 @@ def _expand(
         bool(np.all(np.isfinite(values)))
         for values in (gradient, hessian, margins, jacobian, margins_hessian)
     )
+    magnitude = np.abs(problem.offsets + point)
     return _Expansion(
         point=point,
-        magnitude=np.abs(problem.offsets + point),
+        magnitude=magnitude,
         value=value,
+        value_terms=float(
+            np.abs(gradient) @ magnitude + 0.5 * magnitude @ np.abs(hessian) @ magnitude
+        ),
         gradient=gradient,
         hessian=hessian,
         margins=margins,
         jacobian=jacobian,
         margins_hessian=margins_hessian,
+        margin_terms=(
+            np.abs(margins)
+            + np.abs(jacobian) @ magnitude
+            + 0.5 * np.einsum("j,ijk,k->i", magnitude, np.abs(margins_hessian), magnitude)
+        ),
+        bend=np.sum(np.abs(margins_hessian), axis=(1, 2)),
         is_equality=problem.is_equality,
         is_finite=is_finite,
-    )
-
-
-def _violations(
-    margins: NDArray[np.float64], is_equality: NDArray[np.bool_]
-) -> NDArray[np.float64]:
-    """Compute by how much each constraint is violated.
-
-    Parameters
-    ----------
-    margins : NDArray[np.float64]
-        The scaled margin of every constraint, dimensionless.
-    is_equality : NDArray[np.bool_]
-        Which constraints are equalities.
-
-    Returns
-    -------
-    NDArray[np.float64]
-        The size of the margin of each equality and of each negative margin of an
-        inequality, dimensionless, and zero for an inequality that holds.
-    """
-    return np.asarray(
-        np.where(is_equality, np.abs(margins), np.maximum(-margins, 0.0)), dtype=np.float64
     )
 
 
@@ -399,14 +485,439 @@ def _largest_violation(expansion: _Expansion) -> float:
     Returns
     -------
     float
-        The largest scaled violation, dimensionless, or zero if there is no constraint.
+        The size of the largest margin of an equality or negative margin of an
+        inequality, dimensionless, or zero if there is no constraint.
     """
-    violations = _violations(expansion.margins, expansion.is_equality)
+    violations = np.where(
+        expansion.is_equality, np.abs(expansion.margins), np.maximum(-expansion.margins, 0.0)
+    )
     return float(np.max(violations, initial=0.0))
 
 
-def _assess(expansion: _Expansion) -> _Assessment:
-    """Test the second-order conditions for a local minimum at a point.
+def _restoration(problem: ScaledProblem, expansion: _Expansion) -> _Assessment:
+    """Bring a point that violates the constraints back to them.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    expansion : _Expansion
+        The problem at the point.
+
+    Returns
+    -------
+    _Assessment
+        A point where every equality holds and no inequality is violated, reached by
+        moving any variable within its limits. If none is found, no point and
+        `MESSAGE_INFEASIBLE`.
+
+    Notes
+    -----
+    The sum of the squared violations is first minimized within the limits by the
+    trust-region reflective method for bounded least squares [1]_, as implemented in
+    SciPy, which does not need the constraints to be nearly linear. The point it
+    finds is then brought onto the constraints by Newton steps.
+
+    References
+    ----------
+    .. [1] M. A. Branch, T. F. Coleman and Y. Li, "A subspace, interior, and conjugate
+       gradient method for large-scale bound-constrained minimization problems",
+       SIAM Journal on Scientific Computing 21, 1 (1999). DOI 10.1137/S1064827595289108
+    """
+    count = expansion.margins.size
+    lowest = np.zeros(count)
+    highest = np.where(expansion.is_equality, 0.0, np.inf)
+
+    def _violations(point: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return how far the margin of each constraint is outside its range."""
+        margins = np.asarray(problem.margins(jnp.asarray(point)), dtype=np.float64)
+        violations = margins - np.clip(margins, lowest, highest)
+        return np.asarray(
+            np.nan_to_num(
+                violations,
+                nan=_UNDEFINED_MARGIN,
+                posinf=_UNDEFINED_MARGIN,
+                neginf=-_UNDEFINED_MARGIN,
+            ),
+            dtype=np.float64,
+        )
+
+    def _violation_rates(point: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the derivatives of those violations, one row per constraint."""
+        jax_point = jnp.asarray(point)
+        margins = np.asarray(problem.margins(jax_point), dtype=np.float64)
+        jacobian = np.asarray(problem.margins_jacobian(jax_point), dtype=np.float64).reshape(
+            count, point.size
+        )
+        is_violated = (margins < lowest) | (margins > highest)
+        return np.asarray(
+            np.nan_to_num(
+                np.where(is_violated[:, None], jacobian, 0.0), nan=0.0, posinf=0.0, neginf=0.0
+            ),
+            dtype=np.float64,
+        )
+
+    nearest = least_squares(
+        _violations,
+        expansion.point,
+        jac=_violation_rates,
+        bounds=(0.0, 1.0),
+        xtol=_SEARCH_TOLERANCE,
+        ftol=_SEARCH_TOLERANCE,
+        gtol=_SEARCH_TOLERANCE,
+    )
+    restored = _restore(
+        problem,
+        np.asarray(nearest.x, dtype=np.float64),
+        np.ones(expansion.point.size, dtype=bool),
+        lowest,
+        highest,
+        np.full(count, _RESTORED_TOLERANCE),
+        _RESTORATION_LIMIT,
+    )
+    return _Assessment(restored, np.zeros(count), MESSAGE_INFEASIBLE)
+
+
+def _restore(
+    problem: ScaledProblem,
+    point: NDArray[np.float64],
+    is_movable: NDArray[np.bool_],
+    lowest: NDArray[np.float64],
+    highest: NDArray[np.float64],
+    allowances: NDArray[np.float64],
+    iteration_limit: int,
+) -> NDArray[np.float64] | None:
+    """Move a point by the shortest Newton steps to where the margins are in given ranges.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    point : NDArray[np.float64]
+        The scaled variables to start from, dimensionless.
+    is_movable : NDArray[np.bool_]
+        Which variables may move.
+    lowest : NDArray[np.float64]
+        The lowest scaled margin each constraint may end with, dimensionless.
+    highest : NDArray[np.float64]
+        The highest scaled margin each constraint may end with, dimensionless, or
+        infinity.
+    allowances : NDArray[np.float64]
+        How far outside that range the margin of each constraint may end.
+
+    iteration_limit : int
+        Largest number of Newton steps.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        A point within the limits where the margin of every constraint is in its
+        range, to within its allowance, with the variables near a limit put on it.
+        Each Newton step is the shortest that puts every linearized margin in its
+        range, or failing that every one that is outside it. None if such steps do
+        not reach such a point, or meet a margin or a derivative that is not finite.
+    """
+    current = _on_limits(point)
+    movable = np.flatnonzero(is_movable)
+    for _ in range(iteration_limit):
+        jax_point = jnp.asarray(current)
+        margins = np.asarray(problem.margins(jax_point), dtype=np.float64)
+        excesses = margins - np.clip(margins, lowest, highest)
+        if bool(np.all(np.abs(excesses) <= allowances)):
+            return current
+        jacobian = np.asarray(problem.margins_jacobian(jax_point), dtype=np.float64).reshape(
+            margins.size, current.size
+        )
+        if not bool(np.all(np.isfinite(excesses)) and np.all(np.isfinite(jacobian))):
+            return None
+        step = None
+        for is_considered in (np.ones(margins.size, dtype=bool), excesses != 0.0):
+            if step is None:
+                rows, least = _range_conditions(
+                    jacobian[:, movable],
+                    lowest - margins,
+                    highest - margins,
+                    current[movable],
+                    is_considered,
+                )
+                step = _closest_step(rows, least, _CONDITION_SWEEPS * least.size)
+        if step is None:
+            return None
+        moved = current.copy()
+        moved[movable] += step
+        current = _on_limits(np.clip(moved, 0.0, 1.0))
+    return None
+
+
+def _range_conditions(
+    jacobian: NDArray[np.float64],
+    least_rise: NDArray[np.float64],
+    most_rise: NDArray[np.float64],
+    point: NDArray[np.float64],
+    is_considered: NDArray[np.bool_],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Write the ranges of linearized margins and the limits as conditions on a step.
+
+    Parameters
+    ----------
+    jacobian : NDArray[np.float64]
+        The derivatives of the margins with respect to the variables that may move,
+        one row per constraint.
+    least_rise : NDArray[np.float64]
+        The least amount by which each margin is to rise, dimensionless.
+    most_rise : NDArray[np.float64]
+        The most by which each margin may rise, dimensionless, or infinity.
+    point : NDArray[np.float64]
+        The scaled variables that may move, dimensionless.
+    is_considered : NDArray[np.bool_]
+        Which constraints to write conditions for.
+
+    Returns
+    -------
+    rows : NDArray[np.float64]
+        One row per condition: the rate at which each variable changes a quantity.
+    least : NDArray[np.float64]
+        The least change wanted of each of those quantities: for each constraint
+        considered its least rise, for each of them whose rise is bounded the
+        negative of its most rise, and for each variable the distances to its two
+        limits.
+    """
+    has_floor = np.flatnonzero(is_considered)
+    has_ceiling = np.flatnonzero(is_considered & np.isfinite(most_rise))
+    identity = np.eye(point.size)
+    rows = np.vstack([jacobian[has_floor], -jacobian[has_ceiling], identity, -identity])
+    least = np.concatenate([least_rise[has_floor], -most_rise[has_ceiling], -point, point - 1.0])
+    return rows, least
+
+
+def _closest_step(
+    rows: NDArray[np.float64], least: NDArray[np.float64], iteration_limit: int
+) -> NDArray[np.float64] | None:
+    """Find the shortest step that meets a set of linear conditions.
+
+    Parameters
+    ----------
+    rows : NDArray[np.float64]
+        One row per condition: the rate at which each variable changes a quantity.
+    least : NDArray[np.float64]
+        The least change wanted of each of those quantities.
+    iteration_limit : int
+        Largest number of iterations of the search.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        The step of least length for which every quantity changes by at least the
+        amount wanted. None if the conditions contradict one another, or if the
+        search does not end within the limit.
+
+    Notes
+    -----
+    This is least distance programming, solved as a non-negative least-squares
+    problem [1]_: with the weights ``w >= 0`` that bring ``rows.T @ w`` closest to
+    zero and ``least @ w`` closest to one, and the residual ``r`` of those two
+    conditions, the step is ``-r[:-1] / r[-1]``. A vanishing residual means that the
+    conditions contradict one another.
+
+    References
+    ----------
+    .. [1] C. L. Lawson and R. J. Hanson, "Solving Least Squares Problems", SIAM
+       (1995), chapter 23, section 3. DOI 10.1137/1.9781611971217
+    """
+    system = np.vstack([rows.T, least[None, :]])
+    wanted = np.zeros(system.shape[0])
+    wanted[-1] = 1.0
+    try:
+        weights, distance = nnls(system, wanted, maxiter=iteration_limit)
+    except RuntimeError:
+        return None
+    if distance <= _COMPATIBILITY_TOLERANCE:
+        return None
+    residual = system @ weights - wanted
+    return np.asarray(-residual[:-1] / residual[-1], dtype=np.float64)
+
+
+def _try_move(
+    problem: ScaledProblem,
+    expansion: _Expansion,
+    objective_scale: float,
+    move: NDArray[np.float64],
+    reach: float,
+    solution: _Solution,
+    is_free: NDArray[np.bool_],
+    is_held: NDArray[np.bool_],
+) -> NDArray[np.float64] | None:
+    """Take as much of a move as lowers the minimized quantity with the constraints kept.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    expansion : _Expansion
+        The problem at the point the move starts from.
+    objective_scale : float
+        The scale of the minimized quantity, in its units.
+    move : NDArray[np.float64]
+        The move, in scaled variables, which stays within the limits.
+    reach : float
+        The fraction of the move at which a constraint outside the working set stops
+        it to first order, or 1.
+    solution : _Solution
+        The model the move comes from.
+    is_free : NDArray[np.bool_]
+        Which variables the working set of that model lets move.
+    is_held : NDArray[np.bool_]
+        Which constraints are in that working set.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        The point reached by the whole move, or by the part of it that the
+        linearized constraints allow, half of that, a quarter of it and so on, once
+        the constraints are restored, if the minimized quantity is lower there by
+        more than its rounding error and by at least `_DECREASE_FRACTION` of what the
+        model predicts. A fall that the model predicts to be smaller than that
+        rounding error cannot be seen: that part of the move is then taken if it
+        moves a variable by more than `POINT_TOLERANCE` or onto a limit, the
+        quantity does not rise there, and it did not rise for a longer part that
+        kept to the move. No part of the move is taken otherwise. None if no part of
+        the move is taken.
+
+    Notes
+    -----
+    The constraints are restored by moving the variables the working set lets move.
+    An equality, and an inequality of the working set whose gradient is independent
+    of the others, is brought to where its linearization puts it at the end of the
+    move, or closer to zero: this follows a curved constraint that the move, which
+    is straight, leaves at second order. Any other constraint is only kept from
+    being violated by more than it is at the start. Both are met to within the
+    rounding error of the margin, so that a fall bought by a violation does not
+    count.
+    """
+    linear = float(solution.slope @ move)
+    quadratic = float(move @ solution.hessian @ move)
+    is_bound = expansion.is_equality | (is_held & solution.is_followed)
+    rates = expansion.jacobian @ move
+    floors = np.minimum(expansion.margins, 0.0)
+    fractions = dict.fromkeys([1.0] + [reach * 0.5**halving for halving in range(_HALVING_LIMIT)])
+    is_contradicted = False
+    for fraction in fractions:
+        # The rounding errors of the margins and of the value are those of their terms
+        # at the point and along the part of the move that is tried.
+        size = fraction * np.abs(move)
+        allowances = _MARGIN_NOISE * (
+            expansion.margin_terms
+            + np.abs(expansion.jacobian) @ size
+            + 0.5 * np.einsum("j,ijk,k->i", size, np.abs(expansion.margins_hessian), size)
+        )
+        value_terms = expansion.value_terms + float(
+            np.abs(expansion.gradient) @ size + 0.5 * size @ np.abs(expansion.hessian) @ size
+        )
+        levels = expansion.margins + fraction * rates
+        # A variable that the move puts on a limit stays there while the constraints
+        # are restored: the others make up for it, or the move is too long.
+        reached = _on_limits(expansion.point + fraction * move)
+        is_put_on_limit = (move != 0.0) & ((reached <= 0.0) | (reached >= 1.0))
+        trial = _restore(
+            problem,
+            reached,
+            is_free & ~is_put_on_limit,
+            np.where(is_bound, np.minimum(levels, 0.0), floors),
+            np.where(is_bound, np.maximum(levels, 0.0), np.inf),
+            allowances,
+            _CORRECTION_LIMIT,
+        )
+        if trial is None:
+            continue
+        value = float(problem.objective_and_gradient(jnp.asarray(trial))[0]) / objective_scale
+        noise = _VALUE_NOISE * (abs(value) + abs(expansion.value) + value_terms)
+        change = value - expansion.value
+        predicted = fraction * linear + 0.5 * fraction**2 * quadratic
+        is_unseen = abs(predicted) <= noise
+        # A fall too small to be seen is taken on trust only if it gets somewhere.
+        is_progress = bool(
+            np.max(np.abs(trial - expansion.point)) > POINT_TOLERANCE or np.any(is_put_on_limit)
+        )
+        if change < min(-noise, _DECREASE_FRACTION * predicted) or (
+            is_unseen and is_progress and not is_contradicted and change <= noise
+        ):
+            return trial
+        if is_unseen:
+            return None
+        # A rise where the model predicts a fall contradicts the model, unless
+        # restoring the constraints took the trial far from where the move led.
+        is_faithful = bool(np.max(np.abs(trial - reached)) <= 0.5 * fraction * np.max(np.abs(move)))
+        is_contradicted = is_contradicted or (is_faithful and change > noise)
+    return None
+
+
+def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> _Assessment:
+    """Test the second-order conditions for a local minimum at a feasible point.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    try_move : Callable
+        Takes a move, the fraction of it that the linearized constraints allow, the
+        model it comes from, the variables that model lets move and the constraints
+        it holds, and returns the point the move leads to if the minimized quantity
+        is lower there, or None.
+    is_exploring : bool
+        Whether to move along a direction in which the model does not change, to
+        where a limit or an inequality that holds the point stops doing so.
+
+    Returns
+    -------
+    _Assessment
+        The point a move led to. If no move was taken, the multipliers of the
+        constraints and `MESSAGE_VERIFIED` where the point is shown to be a minimum,
+        `MESSAGE_NO_DECREASE` where the model has a way down that the minimized
+        quantity does not confirm, and `MESSAGE_UNVERIFIED` otherwise.
+
+    Notes
+    -----
+    The members of the working set are released in groups, as `_working_set` and
+    `_release_groups` say, and every way down that the model then has is tried. If
+    none is taken, the steps that only put the point on a limit are tried, then the
+    moves along which the model does not change. If none of those is taken either,
+    `_verified_multipliers` says whether the second-order conditions hold.
+    """
+    working = _working_set(expansion)
+    nothing = np.zeros(expansion.margins.size)
+    member_count = working.member_limits.size + working.member_constraints.size
+    is_exhaustive = member_count <= _RELEASE_LIMIT
+
+    records: dict[int, _Record] = {}
+    candidates: list[_Candidate] = []
+    settlings: list[_Way] = []
+    for group in _release_groups(member_count, is_exhaustive):
+        release = _release(expansion, working, group)
+        for move, allowed in release.ways + release.landings:
+            moved_to = try_move(move, allowed, release.solution, release.is_free, release.is_active)
+            if moved_to is not None:
+                return _Assessment(moved_to, nothing, MESSAGE_LIMIT)
+        settlings += release.settlings
+        candidates += release.candidates
+        records[group] = release.record
+
+    for move, allowed in settlings + (_level_moves(expansion, working) if is_exploring else []):
+        moved_to = try_move(move, allowed, working.base, working.is_free, working.is_active)
+        if moved_to is not None:
+            return _Assessment(moved_to, nothing, MESSAGE_LIMIT, True)
+
+    multipliers = _verified_multipliers(candidates, records, is_exhaustive)
+    if multipliers is None:
+        was_refused = any(record.has_way_down for record in records.values())
+        return _Assessment(
+            None, nothing, MESSAGE_NO_DECREASE if was_refused else MESSAGE_UNVERIFIED
+        )
+    multipliers = np.where(expansion.is_equality, multipliers, np.maximum(multipliers, 0.0))
+    return _Assessment(None, multipliers, MESSAGE_VERIFIED)
+
+
+def _working_set(expansion: _Expansion) -> _WorkingSet:
+    """Find the limits and constraints that hold with equality at a point.
 
     Parameters
     ----------
@@ -415,142 +926,480 @@ def _assess(expansion: _Expansion) -> _Assessment:
 
     Returns
     -------
-    _Assessment
-        A move that lowers the quadratic model of the Lagrangian, on the working set
-        of the point or after releasing some of its members into the feasible side.
-        If there is none, the multipliers of the constraints.
+    _WorkingSet
+        The variables on a limit, the equalities, and the inequalities that a move
+        within `POINT_TOLERANCE` would reach to first order, unless they are out of
+        reach to second order (see `_is_out_of_reach`). With them, the members that
+        may be released: the limits and the inequalities, not violated, whose
+        multipliers are not clearly positive. Where the multipliers of the whole set
+        are no guide, because the set is not stationary, has a wrong sign, or is
+        balanced by other multipliers that give another curvature, every limit and
+        every such inequality may be released.
     """
     point = expansion.point
     is_free = (point > 0.0) & (point < 1.0)
     reach = np.sum(np.abs(expansion.jacobian), axis=1)
-    is_active = expansion.is_equality | (expansion.margins <= ACTIVE_TOLERANCE * reach)
-    is_blocking = ~expansion.is_equality & ~is_active
-
+    is_active = expansion.is_equality | (
+        (expansion.margins <= POINT_TOLERANCE * reach) & ~_is_out_of_reach(expansion, is_free)
+    )
+    limit_sign = np.where(point <= 0.0, 1.0, -1.0)
     base = _solve(expansion, is_free, is_active)
-    if base.moves:
-        return _Assessment(base.moves[0], is_blocking, base.multipliers, True)
-    # A step to the stationary point that is too short to count is still taken where a
-    # limit or a constraint outside the working set stops it, since that one belongs
-    # to the set, and where the point is not feasible and the step makes it more so.
-    is_stopped = _feasible_fraction(expansion, base.step, is_blocking) < 1.0
-    is_infeasible = _largest_violation(expansion) > FEASIBILITY_TOLERANCE
-    if is_stopped or (is_infeasible and _removed_violation(expansion, base.step) > 0.0):
-        return _Assessment(base.step, is_blocking, base.multipliers, True)
-    return _release(expansion, base, is_free, is_active)
+    is_guide = (
+        base.is_stationary
+        and not base.is_ambiguous
+        and _has_valid_signs(expansion, limit_sign, base, ~is_free)
+    )
+    weak_limits, weak_constraints = _is_weakly_held(expansion, limit_sign, base)
+    is_releasable = (
+        is_active & ~expansion.is_equality & (expansion.margins >= -FEASIBILITY_TOLERANCE)
+    )
+    return _WorkingSet(
+        is_free=is_free,
+        is_active=is_active,
+        limit_sign=limit_sign,
+        base=base,
+        is_guide=is_guide,
+        member_limits=np.flatnonzero(~is_free & (weak_limits | (not is_guide))),
+        member_constraints=np.flatnonzero(is_releasable & (weak_constraints | (not is_guide))),
+    )
 
 
-def _release(
-    expansion: _Expansion,
-    base: _Solution,
-    is_free: NDArray[np.bool_],
-    is_active: NDArray[np.bool_],
-) -> _Assessment:
-    """Look for a way down from a point that is stationary on its working set.
+def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Release:
+    """Minimize the model with a group of members of the working set released.
 
     Parameters
     ----------
     expansion : _Expansion
         The problem at the point.
-    base : _Solution
-        The model minimized on the working set of the point, with no move.
-    is_free : NDArray[np.bool_]
-        Which variables are not on a limit.
-    is_active : NDArray[np.bool_]
-        Which constraints are in the working set.
+    working : _WorkingSet
+        The working set of the point.
+    group : int
+        The members to release, as a number whose binary digits say which they are:
+        first the limits that may be released, then the inequalities.
 
     Returns
     -------
-    _Assessment
-        A move that lowers the model after some limits and inequalities are released,
-        and that takes each of those into its feasible side. If there is none, the
-        multipliers of a working set in which no limit or inequality pulls the wrong
-        way, or failing that those of the whole set with the wrong ones set to zero.
+    _Release
+        The model minimized on the remaining members, the moves it has, and those
+        members as a candidate for verifying the point if they are stationary, are
+        not balanced by other multipliers that give another curvature, and have no
+        wrong sign.
 
     Notes
     -----
-    The members released are those whose multiplier is not clearly positive, or every
-    limit and inequality of the set if one of them pulls the wrong way, since the
-    multipliers then do not tell which members hold the point. Up to `_RELEASE_LIMIT`
-    members are released in every combination. Beyond that only each one alone and
-    all of them together are released, and the point counts as examined only if
-    releasing all of them leaves the model with no move at all and a set of
-    multipliers without a wrong sign was found.
+    The members released because their multipliers are weak give the model a slope
+    that is within tolerance of zero, which says nothing of which way along a
+    direction is down: the moves of the model are then considered both ways.
     """
-    is_inequality = ~expansion.is_equality
-    limit_sign = np.where(expansion.point <= 0.0, 1.0, -1.0)
-    limit_tolerance, constraint_tolerance = _multiplier_tolerances(expansion, base)
-
-    def _has_valid_signs(solution: _Solution, fixed: NDArray[np.bool_]) -> bool:
-        """Tell whether no limit or inequality of a working set pulls the wrong way."""
-        limits_hold = bool(np.all((limit_sign * solution.pull)[fixed] >= -limit_tolerance[fixed]))
-        return limits_hold and bool(
-            np.all(solution.multipliers[is_inequality] >= -constraint_tolerance[is_inequality])
-        )
-
-    # Where the whole set has a wrong sign its multipliers do not tell which members
-    # hold the point, so that every one of them may be released.
-    is_base_valid = _has_valid_signs(base, ~is_free)
-    limit_pull = limit_sign * base.pull
-    weak_limits = np.flatnonzero(~is_free & ((limit_pull <= limit_tolerance) | (not is_base_valid)))
-    weak_constraints = np.flatnonzero(
-        is_active
-        & is_inequality
-        & (expansion.margins >= -FEASIBILITY_TOLERANCE)
-        & ((base.multipliers <= constraint_tolerance) | (not is_base_valid))
+    limit_count = working.member_limits.size
+    member_count = limit_count + working.member_constraints.size
+    is_released = np.array(
+        [(group >> member) & 1 == 1 for member in range(member_count)], dtype=bool
     )
-    pulls = np.concatenate([limit_pull[weak_limits], base.multipliers[weak_constraints]])
-    members = [(True, int(index)) for index in weak_limits]
-    members += [(False, int(index)) for index in weak_constraints]
-    ordered = [members[position] for position in np.argsort(pulls, kind="stable")]
+    released_limits = np.zeros(working.is_free.size, dtype=bool)
+    released_limits[working.member_limits[is_released[:limit_count]]] = True
+    released_constraints = np.zeros(working.is_active.size, dtype=bool)
+    released_constraints[working.member_constraints[is_released[limit_count:]]] = True
+    is_free = working.is_free | released_limits
+    is_active = working.is_active & ~released_constraints
+    solution = working.base if group == 0 else _solve(expansion, is_free, is_active)
 
-    reported = base.multipliers if is_base_valid else None
-    is_exhaustive = len(ordered) <= _RELEASE_LIMIT
-    has_unexamined_move = False
-    for released in _combinations(ordered, is_exhaustive):
-        released_limits = np.zeros(is_free.size, dtype=bool)
-        released_limits[[index for is_limit, index in released if is_limit]] = True
-        released_constraints = np.zeros(is_active.size, dtype=bool)
-        released_constraints[[index for is_limit, index in released if not is_limit]] = True
-        still_active = is_active & ~released_constraints
-        solution = _solve(expansion, is_free | released_limits, still_active)
-        for move in solution.moves:
-            stays_within_limits = bool(np.all((limit_sign * move)[released_limits] >= 0.0))
-            margin_rates = (expansion.jacobian @ move)[released_constraints]
-            if stays_within_limits and bool(np.all(margin_rates >= 0.0)):
-                return _Assessment(move, is_inequality & ~still_active, base.multipliers, True)
-        has_unexamined_move = bool(solution.moves)
-        is_explained = not solution.moves and _has_valid_signs(
-            solution, ~(is_free | released_limits)
+    ways, landings, settlings = _ways_down(
+        expansion,
+        solution,
+        is_free,
+        is_active,
+        working.limit_sign * released_limits,
+        released_constraints,
+        working.is_guide and group != 0,
+    )
+    if group == 0:
+        landings = landings + _closing_steps(expansion, working)
+    candidates = []
+    if (
+        solution.is_stationary
+        and not solution.is_ambiguous
+        and _has_valid_signs(expansion, working.limit_sign, solution, ~is_free)
+    ):
+        limits, constraints = _is_weakly_held(expansion, working.limit_sign, solution)
+        is_weak = np.concatenate(
+            [
+                (limits & ~is_free)[working.member_limits],
+                (constraints & is_active)[working.member_constraints],
+            ]
         )
-        if reported is None and is_explained:
-            reported = solution.multipliers
-
-    is_verified = is_exhaustive or (not has_unexamined_move and reported is not None)
-    multipliers = base.multipliers if reported is None else reported
-    multipliers = np.where(is_inequality, np.maximum(multipliers, 0.0), multipliers)
-    return _Assessment(None, is_inequality & ~is_active, multipliers, is_verified)
+        weakly_held = sum(1 << int(member) for member in np.flatnonzero(is_weak))
+        candidates.append(_Candidate(group, weakly_held, solution.multipliers))
+    record = _Record(bool(ways), bool(solution.moves), solution.is_ambiguous)
+    return _Release(solution, is_free, is_active, ways, landings, settlings, candidates, record)
 
 
-def _combinations(
-    members: list[tuple[bool, int]], is_exhaustive: bool
-) -> Iterator[tuple[tuple[bool, int], ...]]:
+def _level_moves(expansion: _Expansion, working: _WorkingSet) -> list[_Way]:
+    """Find the moves that change nothing but bring a member of the working set to let go.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    working : _WorkingSet
+        The working set of the point.
+
+    Returns
+    -------
+    list of tuple[NDArray[np.float64], float]
+        For each direction along which the model has neither slope nor curvature,
+        taken both ways, the move to the nearest point where the multiplier of a
+        limit or an inequality that clearly holds the point falls to zero, if that
+        point comes before a limit or the linearization of a constraint outside the
+        working set, or within `POINT_TOLERANCE` after it. The minimized quantity is
+        the same there to second order, but that member no longer holds the point,
+        which may then have a way down.
+    """
+    base = working.base
+    weak_limits, weak_constraints = _is_weakly_held(expansion, working.limit_sign, base)
+    is_holding = np.concatenate(
+        [
+            ~working.is_free & ~weak_limits,
+            working.is_active & ~expansion.is_equality & ~weak_constraints,
+        ]
+    )
+    holds = np.concatenate([working.limit_sign * base.pull, base.multipliers])
+    moves = []
+    for direction in [way * level for level in base.level_directions for way in (1.0, -1.0)]:
+        turned = base.hessian @ direction
+        rates = np.concatenate([working.limit_sign * turned, base.multiplier_map @ turned])
+        is_letting_go = is_holding & (rates < 0.0)
+        distance = float(np.min(holds[is_letting_go] / -rates[is_letting_go], initial=np.inf))
+        room = min(
+            _limit_fraction(expansion.point, direction),
+            _constraint_fraction(expansion, direction, ~working.is_active),
+        )
+        if distance <= room + POINT_TOLERANCE:
+            moves.append((min(distance, room) * direction, 1.0))
+    return moves
+
+
+def _is_out_of_reach(expansion: _Expansion, is_free: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """Find the inequalities that no move of the free variables can violate.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    is_free : NDArray[np.bool_]
+        Which variables are not on a limit.
+
+    Returns
+    -------
+    NDArray[np.bool_]
+        For each constraint, whether its margin is positive and, taken to second
+        order in the free variables, stays positive or zero wherever they move. With
+        a margin ``m``, a gradient ``a`` and second derivatives whose smallest
+        eigenvalue ``c`` is positive, the margin is at least
+        ``m - |a| t + c t**2 / 2`` at a distance ``t``, which never falls below zero
+        if ``|a|**2 <= 2 m c``, with the margin taken at the top of its rounding
+        error. Such a constraint is close to holding with equality without
+        restricting the point, as ``(x - 1)**2 >= 0`` is near ``x = 1``.
+    """
+    free = np.flatnonzero(is_free)
+    if free.size == 0:
+        return np.zeros(expansion.margins.size, dtype=bool)
+    curvatures = np.linalg.eigvalsh(expansion.margins_hessian[:, free][:, :, free])[:, 0]
+    squared_slopes = np.sum(expansion.jacobian[:, free] ** 2, axis=1)
+    # The margin is known to its rounding error, which is allowed for.
+    margins = expansion.margins + _MARGIN_NOISE * expansion.margin_terms
+    is_curved_away = (expansion.margins > 0.0) & (curvatures > 0.0)
+    return np.asarray(
+        is_curved_away & (squared_slopes <= 2.0 * margins * curvatures), dtype=np.bool_
+    )
+
+
+def _is_weakly_held(
+    expansion: _Expansion, limit_sign: NDArray[np.float64], solution: _Solution
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    """Find the limits and inequalities whose multipliers are not clearly positive.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    limit_sign : NDArray[np.float64]
+        For each variable, +1 if it is on its lower limit and -1 otherwise.
+    solution : _Solution
+        The model minimized on a working set.
+
+    Returns
+    -------
+    limits : NDArray[np.bool_]
+        For each variable, whether the pull of the Lagrangian on its limit is within
+        its tolerance of zero, or negative.
+    constraints : NDArray[np.bool_]
+        For each constraint, whether it is an inequality whose multiplier is within
+        its tolerance of zero, or negative.
+    """
+    limit_tolerance, constraint_tolerance = _multiplier_tolerances(expansion, solution)
+    return (
+        limit_sign * solution.pull <= limit_tolerance,
+        ~expansion.is_equality & (solution.multipliers <= constraint_tolerance),
+    )
+
+
+def _has_valid_signs(
+    expansion: _Expansion,
+    limit_sign: NDArray[np.float64],
+    solution: _Solution,
+    is_fixed: NDArray[np.bool_],
+) -> bool:
+    """Tell whether no limit or inequality of a working set pulls the wrong way.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    limit_sign : NDArray[np.float64]
+        For each variable, +1 if it is on its lower limit and -1 otherwise.
+    solution : _Solution
+        The model minimized on a working set.
+    is_fixed : NDArray[np.bool_]
+        Which variables that working set keeps on their limits.
+
+    Returns
+    -------
+    bool
+        Whether the pull on the limit of every fixed variable, and the multiplier of
+        every inequality, is positive or within its tolerance of zero.
+    """
+    limit_tolerance, constraint_tolerance = _multiplier_tolerances(expansion, solution)
+    limit_pulls = (limit_sign * solution.pull + limit_tolerance)[is_fixed]
+    constraint_pulls = (solution.multipliers + constraint_tolerance)[~expansion.is_equality]
+    return bool(np.all(limit_pulls >= 0.0)) and bool(np.all(constraint_pulls >= 0.0))
+
+
+def _ways_down(
+    expansion: _Expansion,
+    solution: _Solution,
+    is_free: NDArray[np.bool_],
+    is_active: NDArray[np.bool_],
+    released_limits: NDArray[np.float64],
+    released_constraints: NDArray[np.bool_],
+    is_either_way: bool,
+) -> tuple[list[_Way], list[_Way], list[_Way]]:
+    """Find the moves of a model that lower it without leaving the feasible set.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    solution : _Solution
+        The model minimized on a working set.
+    is_free : NDArray[np.bool_]
+        Which variables that working set lets move.
+    is_active : NDArray[np.bool_]
+        Which constraints are in that working set.
+    released_limits : NDArray[np.float64]
+        For each variable, the direction it may move in if its limit was released to
+        reach that working set, +1 or -1, and zero otherwise.
+    released_constraints : NDArray[np.bool_]
+        Which constraints were released to reach that working set.
+    is_either_way : bool
+        Whether to consider each move of the model in both directions.
+
+    Returns
+    -------
+    ways : list of tuple[NDArray[np.float64], float]
+        The moves, each cut where it meets a limit, that take every released member
+        into its feasible side and along which the model falls by more than its
+        rounding error before a constraint outside the working set stops them to
+        first order. Each is given at its length within the limits, since a curved
+        constraint may be further than its linearization says, with the fraction of
+        it at which such a constraint stops it.
+    landings : list of tuple[NDArray[np.float64], float]
+        The step to the stationary point of the model, cut where it meets a limit, if
+        it is too short to be a move but a limit stops it. It lowers nothing to speak
+        of, but puts the variable on that limit, which then belongs to the working
+        set. It is only given for the whole working set, with no member released.
+    settlings : list of tuple[NDArray[np.float64], float]
+        For each move along which the model would fall but that a limit stops within
+        `POINT_TOLERANCE`, the step that puts on their limits the variables that
+        stop it, and moves no other.
+    """
+    ways, settlings = [], []
+    reversed_moves = [-move for move in solution.moves] if is_either_way else []
+    for move in solution.moves + reversed_moves:
+        within = move * _limit_fraction(expansion.point, move)
+        keeps_limits = bool(np.all(released_limits * within >= 0.0))
+        keeps_constraints = bool(np.all((expansion.jacobian @ within)[released_constraints] >= 0.0))
+        allowed = _constraint_fraction(expansion, within, ~is_active)
+        if not (keeps_limits and keeps_constraints):
+            continue
+        if _lowers_model(solution, within * allowed, is_free):
+            ways.append((within, allowed))
+        elif np.max(np.abs(within)) <= POINT_TOLERANCE and _lowers_model(solution, move, is_free):
+            room = np.where(move > 0.0, 1.0 - expansion.point, expansion.point)
+            is_stopping = (np.abs(move) > room) & (room <= POINT_TOLERANCE)
+            settlings.append((np.where(is_stopping, np.sign(move) * room, 0.0), 1.0))
+    landing_fraction = _limit_fraction(expansion.point, solution.step)
+    is_whole_set = not (np.any(released_limits) or np.any(released_constraints))
+    is_landing = is_whole_set and not solution.moves and landing_fraction < 1.0
+    return ways, [(solution.step * landing_fraction, 1.0)] if is_landing else [], settlings
+
+
+def _closing_steps(expansion: _Expansion, working: _WorkingSet) -> list[_Way]:
+    """Find the step that puts a point on the inequalities that clearly hold it.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    working : _WorkingSet
+        The working set of the point.
+
+    Returns
+    -------
+    list of tuple[NDArray[np.float64], float]
+        The shortest step, in scaled variables, that brings to zero the linearized
+        margins of the inequalities of the working set that have a clearly positive
+        multiplier and a margin that is not yet zero, keeps the other members where
+        they are and stays within the limits, if there is one. An inequality counts
+        as holding with equality from within `POINT_TOLERANCE`, and one with a
+        positive multiplier lowers the minimized quantity as its margin closes.
+    """
+    _, is_weak = _is_weakly_held(expansion, working.limit_sign, working.base)
+    reach = np.sum(np.abs(expansion.jacobian), axis=1)
+    is_apart = expansion.margins > ACTIVE_TOLERANCE * reach
+    is_closing = working.is_active & ~expansion.is_equality & is_apart & ~is_weak
+    free = np.flatnonzero(working.is_free)
+    rise = np.where(is_closing, -expansion.margins, 0.0)
+    rows, least = _range_conditions(
+        expansion.jacobian[:, free], rise, rise, expansion.point[free], working.is_active
+    )
+    closing = (
+        _closest_step(rows, least, _CONDITION_SWEEPS * least.size) if is_closing.any() else None
+    )
+    if closing is None:
+        return []
+    step = np.zeros(working.is_free.size)
+    step[free] = closing
+    return [(step, 1.0)]
+
+
+def _release_groups(member_count: int, is_exhaustive: bool) -> Iterator[int]:
     """List the groups of working-set members to release together.
 
     Parameters
     ----------
-    members : list of tuple[bool, int]
-        The members that may be released: whether each is a limit, and its index.
+    member_count : int
+        Number of members that may be released.
     is_exhaustive : bool
-        Whether to list every group, or only the single members and then all of them.
+        Whether to list every group, or only none, each member alone, and all.
 
     Yields
     ------
-    tuple of tuple[bool, int]
-        One group, the smallest groups first.
+    int
+        One group, as a number whose binary digits say which members it has: first
+        the empty group, then the smallest groups first.
     """
-    sizes = range(1, len(members) + 1) if is_exhaustive else (1, len(members))
+    sizes = range(member_count + 1) if is_exhaustive else (0, 1, member_count)
     for size in sizes:
-        yield from combinations(members, size)
+        for members in combinations(range(member_count), size):
+            yield sum(1 << member for member in members)
+
+
+def _subgroups(group: int) -> Iterator[int]:
+    """List every group contained in a group of working-set members.
+
+    Parameters
+    ----------
+    group : int
+        A group, as a number whose binary digits say which members it has.
+
+    Yields
+    ------
+    int
+        Each group made of some of those members, from all of them down to none.
+    """
+    subgroup = group
+    while subgroup > 0:
+        yield subgroup
+        subgroup = (subgroup - 1) & group
+    yield 0
+
+
+def _verified_multipliers(
+    candidates: list[_Candidate], records: dict[int, _Record], is_exhaustive: bool
+) -> NDArray[np.float64] | None:
+    """Find multipliers for which the second-order conditions were examined and hold.
+
+    Parameters
+    ----------
+    candidates : list of _Candidate
+        The working sets that are stationary with no wrong sign.
+    records : dict[int, _Record]
+        What releasing each group showed.
+    is_exhaustive : bool
+        Whether every group was released, or only none, each member alone, and all.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        The multipliers of the first candidate around which the model has no way
+        down: neither with some of its released members held again, nor with some of
+        its weakly held members released. Working sets whose multipliers are one
+        choice among several are passed over, since each of them shares its
+        directions with a smaller set. Where not every group was released, only the
+        whole working set can qualify, and only if releasing every member leaves the
+        model with no move at all. None if no candidate qualifies.
+    """
+    everything = max(records)
+    for candidate in candidates:
+        if is_exhaustive:
+            around = (
+                (candidate.released & ~held_again) | released_more
+                for held_again in _subgroups(candidate.released)
+                for released_more in _subgroups(candidate.weakly_held)
+            )
+            has_way_down = any(
+                records[group].has_way_down and not records[group].is_ambiguous for group in around
+            )
+        else:
+            has_way_down = (
+                candidate.released != 0
+                or records[everything].has_move
+                or any(record.has_way_down for record in records.values())
+            )
+        if not has_way_down:
+            return candidate.multipliers
+    return None
+
+
+def _lowers_model(
+    solution: _Solution, move: NDArray[np.float64], is_free: NDArray[np.bool_]
+) -> bool:
+    """Tell whether a quadratic model falls along a move by more than its rounding error.
+
+    Parameters
+    ----------
+    solution : _Solution
+        The model.
+    move : NDArray[np.float64]
+        The move, in scaled variables.
+    is_free : NDArray[np.bool_]
+        Which variables the working set of the model lets move.
+
+    Returns
+    -------
+    bool
+        Whether the change of the model at the end of the move is negative and larger
+        than the rounding error of its terms and of the direction of the move.
+    """
+    curved = solution.hessian @ move
+    change = float(solution.slope @ move + 0.5 * move @ curved)
+    size = np.abs(move)
+    terms = float(np.abs(solution.slope) @ size + 0.5 * size @ np.abs(solution.hessian) @ size)
+    direction_terms = float(np.max(size, initial=0.0)) * float(
+        np.sum(np.abs(solution.slope[is_free])) + np.sum(np.abs(curved[is_free]))
+    )
+    return change < -_MODEL_NOISE * (terms + direction_terms)
 
 
 def _multiplier_tolerances(
@@ -608,29 +1457,38 @@ def _solve(
         The step to the stationary point of the model, and the multipliers there:
         those that best balance the gradient over the working set, with zeros for
         constraints whose gradients depend on those of others. Also the moves that
-        lower the model: that step if it is longer than `POINT_TOLERANCE`, then the
-        moves of unit largest component along directions of negative curvature, or of
-        no curvature and a slope.
+        lower the model: the moves of unit largest component along directions of
+        negative curvature, or of no curvature and a slope, then that step if it is
+        longer than `POINT_TOLERANCE`.
 
     Notes
     -----
-    The step brings each equality of the working set back to zero in its
-    linearization. An inequality of the set is brought back only if it is violated:
-    otherwise the step keeps it where it is, and does not move the point onto it.
+    The step keeps every member of the working set where it is, to first order: the
+    point is feasible to within `FEASIBILITY_TOLERANCE`, and is not moved onto a
+    constraint that it is within that tolerance of.
+
+    The gradient of a constraint counts as zero where its own second derivatives
+    change it entirely within `POINT_TOLERANCE`: the constraint is then no guide to
+    first order, and has no multiplier.
     """
     free = np.flatnonzero(is_free)
     active = np.flatnonzero(is_active)
     gradient = expansion.gradient[free]
     jacobian = expansion.jacobian[np.ix_(active, free)]
     row_sizes = np.linalg.norm(jacobian, axis=1)
-    row_scales = np.where(row_sizes > 0.0, row_sizes, 1.0)
+    is_resolved = row_sizes > POINT_TOLERANCE * expansion.bend[active]
+    jacobian = np.where(is_resolved[:, None], jacobian, 0.0)
+    row_scales = np.where(is_resolved, row_sizes, 1.0)
 
     # Null-space method: the gradients of the independent active constraints span the
     # range directions, and the tangent directions leave those constraints unchanged.
     orthogonal, triangle, order = qr((jacobian / row_scales[:, None]).T, pivoting=True)
     pivots = np.abs(np.diag(triangle))
     rank = int(np.sum(pivots > _RANK_TOLERANCE * np.max(pivots, initial=0.0)))
-    range_directions, tangent = orthogonal[:, :rank], orthogonal[:, rank:]
+    range_directions = orthogonal[:, :rank]
+    # A component of a tangent direction below the rounding error of the others is a
+    # zero that the factorization did not keep.
+    tangent = np.where(np.abs(orthogonal[:, rank:]) > _CURVATURE_NOISE, orthogonal[:, rank:], 0.0)
     independent = order[:rank]
     corner = triangle[:rank, :rank]
 
@@ -640,36 +1498,53 @@ def _solve(
     multipliers = multiplier_map @ expansion.gradient
     hessian = expansion.hessian - np.einsum("i,ijk->jk", multipliers, expansion.margins_hessian)
 
-    # An equality is brought back to zero. An inequality of the working set is kept
-    # where it is, unless it is violated: the point is not moved onto it.
-    targets = np.where(expansion.is_equality, expansion.margins, np.minimum(expansion.margins, 0.0))
     free_hessian = hessian[np.ix_(free, free)]
-    scaled_margins = (targets[active] / row_scales)[independent]
-    to_constraints = -range_directions @ solve_triangular(corner, scaled_margins, trans="T")
     slope_terms = (
-        np.abs(free_hessian) @ (expansion.magnitude[free] + np.abs(to_constraints))
+        np.abs(free_hessian) @ expansion.magnitude[free]
         + np.abs(gradient)
         + np.abs(multipliers[active]) @ np.abs(jacobian)
     )
-    newton, escapes = _tangent_moves(
-        free_hessian, tangent, gradient + free_hessian @ to_constraints, slope_terms
+    newton, escapes, levels, is_stationary = _tangent_moves(
+        free_hessian, tangent, gradient, slope_terms
     )
 
-    moves = []
+    # The moves along which the model falls without bound come first: the Newton step
+    # alone, which leaves them out, would be repeated without getting anywhere.
+    moves: list[NDArray[np.float64]] = []
+    level_directions: list[NDArray[np.float64]] = []
+    for directions, found in ((moves, escapes), (level_directions, levels)):
+        for direction in found:
+            move = np.zeros(is_free.size)
+            move[free] = direction
+            directions.append(move)
     step = np.zeros(is_free.size)
-    step[free] = to_constraints + newton
+    step[free] = newton
     if np.max(np.abs(step), initial=0.0) > POINT_TOLERANCE:
         moves.append(step)
-    for escape in escapes:
-        move = np.zeros(is_free.size)
-        move[free] = escape
-        moves.append(move)
     # At the stationary point of the model the gradient has changed by the curvature
     # along the step, and the multipliers with it.
     settled_gradient = expansion.gradient + hessian @ step
     settled_multipliers = multiplier_map @ settled_gradient
-    pull = settled_gradient - settled_multipliers @ expansion.jacobian
-    return _Solution(moves, step, settled_multipliers, pull, hessian, multiplier_map)
+    return _Solution(
+        moves=moves,
+        level_directions=level_directions,
+        step=step,
+        is_stationary=is_stationary,
+        is_followed=np.isin(np.arange(is_active.size), active[independent]),
+        # Other multipliers balance the gradient where the members depend on one
+        # another. They give another curvature where a constraint is curved, which
+        # matters where there is a direction to measure it along.
+        is_ambiguous=(
+            rank < active.size
+            and tangent.shape[1] > 0
+            and bool(np.any(expansion.bend[active] > 0.0))
+        ),
+        multipliers=settled_multipliers,
+        pull=settled_gradient - settled_multipliers @ expansion.jacobian,
+        slope=expansion.gradient - multipliers @ expansion.jacobian,
+        hessian=hessian,
+        multiplier_map=multiplier_map,
+    )
 
 
 def _tangent_moves(
@@ -677,7 +1552,7 @@ def _tangent_moves(
     tangent: NDArray[np.float64],
     slope: NDArray[np.float64],
     slope_terms: NDArray[np.float64],
-) -> tuple[NDArray[np.float64], list[NDArray[np.float64]]]:
+) -> tuple[NDArray[np.float64], list[NDArray[np.float64]], list[NDArray[np.float64]], bool]:
     """Minimize a quadratic along the directions that keep the active constraints.
 
     Parameters
@@ -703,48 +1578,104 @@ def _tangent_moves(
         Moves of unit largest component along which the quadratic falls without
         bound: first the directions of negative curvature, the most negative first,
         then those of no curvature and a slope. Each points downhill. A direction of
-        negative curvature is given both ways if its stationary point is within
-        `POINT_TOLERANCE`, where the slope does not tell them apart.
+        negative curvature is given both ways if it has no slope, or if the stationary
+        point of the whole quadratic is within `POINT_TOLERANCE`, where the slope
+        does not tell them apart.
+    levels : list of NDArray[np.float64]
+        The directions of unit largest component that have neither curvature nor
+        slope, along which the quadratic does not change.
+    is_stationary : bool
+        Whether that stationary point is within `POINT_TOLERANCE` and no direction
+        has a slope without curvature.
     """
     if tangent.shape[1] == 0:
-        return np.zeros(tangent.shape[0]), []
+        return np.zeros(tangent.shape[0]), [], [], True
+    # A second derivative along the tangent directions that is smaller than the
+    # rounding error of its terms is zero.
+    reduced_terms = np.abs(tangent).T @ np.abs(hessian) @ np.abs(tangent)
     reduced = tangent.T @ hessian @ tangent
-    reduced_size = np.abs(tangent).T @ np.abs(hessian) @ np.abs(tangent)
-    # Each tangent direction is scaled by its own curvature before the curvatures are
-    # found, so that a steep direction does not hide a weak one it is not coupled to.
-    diagonal = np.abs(np.diag(reduced))
-    floor = _SCALE_FLOOR * np.max(diagonal)
-    scales = np.sqrt(np.where(diagonal > floor, diagonal, np.where(floor > 0.0, floor, 1.0)))
+    reduced = np.where(np.abs(reduced) > _CURVATURE_NOISE * reduced_terms, reduced, 0.0)
+    scales = _row_scales(reduced)
     curvatures, vectors = np.linalg.eigh(reduced / np.outer(scales, scales))
     directions = tangent @ (vectors / scales[:, None])
-    curvature_noise = _CURVATURE_NOISE * np.einsum(
-        "ji,jk,ki->i", np.abs(vectors), reduced_size / np.outer(scales, scales), np.abs(vectors)
+    lengths = np.max(np.abs(directions), axis=0)
+
+    # The rounding error of a curvature and of a slope comes from that of their terms
+    # and from that of the direction, whose components are known to one rounding
+    # error of the largest.
+    curvature_noise = _CURVATURE_NOISE * (
+        np.einsum(
+            "ji,jk,ki->i",
+            np.abs(vectors),
+            reduced_terms / np.outer(scales, scales),
+            np.abs(vectors),
+        )
+        + lengths * np.sum(np.abs(hessian) @ np.abs(directions), axis=0)
     )
     slopes = directions.T @ slope
-    has_slope = np.abs(slopes) > _SLOPE_NOISE * (np.abs(directions).T @ slope_terms)
+    slope_noise = _SLOPE_NOISE * (
+        np.abs(directions).T @ slope_terms + lengths * np.sum(np.abs(slope))
+    )
+    has_slope = np.abs(slopes) > slope_noise
     is_positive = curvatures > curvature_noise
     is_negative = curvatures < -curvature_noise
+    is_curved = is_positive | is_negative
+    # Along a direction without curvature, a slope that a move of the point within
+    # tolerance would cancel, through the coupling to the other directions, is none.
+    turning = lengths * np.sum(np.abs(hessian @ directions), axis=0)
+    is_sloping = ~is_curved & (np.abs(slopes) > slope_noise + POINT_TOLERANCE * turning)
 
-    safe_curvatures = np.where(is_positive | is_negative, curvatures, 1.0)
-    to_stationary = -slopes / safe_curvatures
-    newton = directions @ np.where(is_positive & has_slope, to_stationary, 0.0)
-
-    lengths = np.max(np.abs(directions), axis=0)
-    is_at_stationary = np.abs(to_stationary) * lengths <= POINT_TOLERANCE
+    to_stationary = np.where(
+        is_curved & has_slope, -slopes / np.where(is_curved, curvatures, 1.0), 0.0
+    )
+    newton = directions @ np.where(is_positive, to_stationary, 0.0)
+    is_reached = bool(np.max(np.abs(directions @ to_stationary)) <= POINT_TOLERANCE)
     escapes = []
     for index in np.flatnonzero(is_negative):
         unit = directions[:, index] / lengths[index]
         downhill = -np.sign(slopes[index]) * unit
-        escapes += [unit, -unit] if is_at_stationary[index] or not has_slope[index] else [downhill]
-    for index in np.flatnonzero(~is_positive & ~is_negative & has_slope):
+        escapes += [unit, -unit] if is_reached or not has_slope[index] else [downhill]
+    for index in np.flatnonzero(is_sloping):
         escapes.append(-np.sign(slopes[index]) * directions[:, index] / lengths[index])
-    return newton, escapes
+    levels = [
+        directions[:, index] / lengths[index] for index in np.flatnonzero(~is_curved & ~is_sloping)
+    ]
+    return newton, escapes, levels, is_reached and not bool(np.any(is_sloping))
 
 
-def _feasible_fraction(
-    expansion: _Expansion, move: NDArray[np.float64], is_blocking: NDArray[np.bool_]
+def _row_scales(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Find the scales that give every row of a symmetric matrix a unit largest entry.
+
+    Parameters
+    ----------
+    matrix : NDArray[np.float64]
+        A symmetric matrix, in any units.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        One positive scale per row, such that the matrix, with each entry divided by
+        the scales of its row and of its column, has a largest magnitude of 1 in
+        every row that is not zero. A direction then stands on the same footing
+        whether its own curvature or its coupling to another is large, small or zero.
+
+    References
+    ----------
+    .. [1] D. Ruiz, "A scaling algorithm to equilibrate both rows and columns norms in
+       matrices", Rutherford Appleton Laboratory, RAL-TR-2001-034 (2001).
+    """
+    size = np.abs(matrix)
+    scales = np.ones(matrix.shape[0])
+    for _ in range(_SCALING_SWEEPS):
+        largest = np.max(size / np.outer(scales, scales), axis=1)
+        scales = scales * np.sqrt(np.where(largest > 0.0, largest, 1.0))
+    return scales
+
+
+def _constraint_fraction(
+    expansion: _Expansion, move: NDArray[np.float64], is_outside: NDArray[np.bool_]
 ) -> float:
-    """Find how much of a move can be taken before a limit or a constraint stops it.
+    """Find how much of a move can be taken before a constraint stops it to first order.
 
     Parameters
     ----------
@@ -752,126 +1683,39 @@ def _feasible_fraction(
         The problem at the point.
     move : NDArray[np.float64]
         The move, in scaled variables.
-    is_blocking : NDArray[np.bool_]
-        Which constraints may stop it.
+    is_outside : NDArray[np.bool_]
+        Which constraints are outside the working set.
+
+    Returns
+    -------
+    float
+        The largest fraction of the move, between 0 and 1, that keeps the margin of
+        every constraint outside the working set from falling below zero, with the
+        margins taken as linear in the move.
+    """
+    fall = -(expansion.jacobian @ move)
+    room = np.maximum(expansion.margins, 0.0)
+    is_limiting = is_outside & (fall > room)
+    return float(np.min(room[is_limiting] / fall[is_limiting], initial=1.0))
+
+
+def _limit_fraction(point: NDArray[np.float64], move: NDArray[np.float64]) -> float:
+    """Find how much of a move can be taken before a limit stops it.
+
+    Parameters
+    ----------
+    point : NDArray[np.float64]
+        The scaled variables, dimensionless.
+    move : NDArray[np.float64]
+        The move, in scaled variables.
 
     Returns
     -------
     float
         The largest fraction of the move, between 0 and 1, that keeps every variable
-        within its limits and, to first order, every blocking constraint satisfied.
+        within its limits.
     """
-    room = np.where(move > 0.0, 1.0 - expansion.point, expansion.point)
-    margin_change = expansion.jacobian @ move
-    is_approached = is_blocking & (margin_change < 0.0)
-    needed = np.concatenate([np.abs(move), -margin_change[is_approached]])
-    available = np.concatenate([room, np.maximum(expansion.margins[is_approached], 0.0)])
-    is_limiting = needed > available
-    return float(np.min(available[is_limiting] / needed[is_limiting], initial=1.0))
-
-
-def _penalty(
-    expansion: _Expansion,
-    multipliers: NDArray[np.float64],
-    step: NDArray[np.float64],
-    previous: float,
-) -> float:
-    """Choose the weight of the constraint violations in the merit function.
-
-    Parameters
-    ----------
-    expansion : _Expansion
-        The problem at the point.
-    multipliers : NDArray[np.float64]
-        The multiplier of each constraint for the scaled problem.
-    step : NDArray[np.float64]
-        The step to be judged, in scaled variables.
-    previous : float
-        The weight used for the previous step.
-
-    Returns
-    -------
-    float
-        The largest of the previous weight, twice the largest multiplier, and the
-        weight for which the step lowers the linearized merit function by half the
-        violation it removes (Nocedal and Wright, equation 18.36).
-    """
-    weight = max(previous, 2.0 * float(np.max(np.abs(multipliers), initial=0.0)))
-    removed = _removed_violation(expansion, step)
-    rise = float(expansion.gradient @ step)
-    if removed > 0.0 and rise > 0.0:
-        weight = max(weight, 2.0 * rise / removed)
-    return weight
-
-
-def _removed_violation(expansion: _Expansion, step: NDArray[np.float64]) -> float:
-    """Compute how much constraint violation a step removes to first order.
-
-    Parameters
-    ----------
-    expansion : _Expansion
-        The problem at the point.
-    step : NDArray[np.float64]
-        The step, in scaled variables.
-
-    Returns
-    -------
-    float
-        The sum of the violations at the point minus the sum after the step, with the
-        margins taken as linear in the step. Dimensionless.
-    """
-    before = _violations(expansion.margins, expansion.is_equality)
-    after = _violations(expansion.margins + expansion.jacobian @ step, expansion.is_equality)
-    return float(np.sum(before) - np.sum(after))
-
-
-def _descend(
-    problem: ScaledProblem,
-    expansion: _Expansion,
-    step: NDArray[np.float64],
-    penalty: float,
-    objective_scale: float,
-) -> NDArray[np.float64] | None:
-    """Take as much of a step as lowers the l1 merit function.
-
-    Parameters
-    ----------
-    problem : ScaledProblem
-        The problem.
-    expansion : _Expansion
-        The problem at the point the step starts from.
-    step : NDArray[np.float64]
-        The step, in scaled variables.
-    penalty : float
-        The weight of the constraint violations in the merit function.
-    objective_scale : float
-        The scale of the minimized quantity, in its units.
-
-    Returns
-    -------
-    NDArray[np.float64] or None
-        The point after the largest of the step, half of it, a quarter of it and so
-        on for which the merit function, the scaled minimized quantity plus the
-        weighted sum of the violations, falls by `_DECREASE_FRACTION` of its linear
-        prediction, to within the rounding error of the quantity. None if no such
-        fraction is found.
-    """
-    violation = float(np.sum(_violations(expansion.margins, expansion.is_equality)))
-    predicted = min(
-        float(expansion.gradient @ step) - penalty * _removed_violation(expansion, step), 0.0
-    )
-    for halving in range(_HALVING_LIMIT):
-        fraction = 0.5**halving
-        trial = expansion.point + fraction * step
-        jax_trial = jnp.asarray(trial)
-        value = float(problem.objective_and_gradient(jax_trial)[0]) / objective_scale
-        margins = np.asarray(problem.margins(jax_trial), dtype=np.float64)
-        change = (
-            value
-            - expansion.value
-            + penalty * (float(np.sum(_violations(margins, expansion.is_equality))) - violation)
-        )
-        noise = _VALUE_NOISE * (abs(value) + abs(expansion.value))
-        if change <= _DECREASE_FRACTION * fraction * predicted + noise:
-            return trial
-    return None
+    room = np.where(move > 0.0, 1.0 - point, point)
+    needed = np.abs(move)
+    is_limiting = needed > room
+    return float(np.min(room[is_limiting] / needed[is_limiting], initial=1.0))
