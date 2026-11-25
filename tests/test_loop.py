@@ -9,6 +9,7 @@ invariant CLAUDE.md lists applies and is tested: zero divergence, linearity in
 """
 
 from collections.abc import Callable
+from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -29,7 +30,15 @@ FloatArray = NDArray[np.float64]
 LoopFunction = Callable[[ArrayLike, ArrayLike, ArrayLike], jax.Array]
 
 OFF_CONDUCTOR_POINTS: FloatArray = np.array(
-    [[0.3, 0.9, 0.2], [2.0, -1.0, 0.5], [-0.1, 0.05, -0.8], [0.7, 0.2, 0.01], [0.0, 0.0, 0.4]]
+    [
+        [0.3, 0.9, 0.2],
+        [2.0, -1.0, 0.5],
+        [-0.1, 0.05, -0.8],
+        [0.7, 0.2, 0.01],
+        [0.0, 0.0, 0.4],
+        [0.39, 0.0, 0.1],
+        [0.0, 0.41, 0.1],
+    ]
 )
 
 # (rho, z, B_rho, B_z, A_phi) for a loop of radius 0.8 m carrying 100 A, in SI units.
@@ -216,6 +225,62 @@ def test_curl_of_the_potential_is_the_field_and_its_divergence_is_zero(point: Fl
 
     assert_allclose(curl, magnetic_field, rtol=1e-11, atol=1e-11 * np.linalg.norm(magnetic_field))
     assert abs(np.trace(jacobian)) < 1e-12 * np.linalg.norm(jacobian)
+
+
+@pytest.mark.parametrize("height", [0.0, 0.3, -1.2])
+def test_second_derivatives_of_the_field_on_the_axis(height: float) -> None:
+    # Off the conductor B_z is harmonic, and by symmetry its two transverse second
+    # derivatives are equal on the axis, so each is minus half the axial one. With the
+    # on-axis field B_0(z) = c (R**2 + z**2)**-1.5, c = MU_0 I R**2 / 2 (Griffiths
+    # Eq. 5.41), the axial one is
+    # B_0''(z) = c (15 z**2 (R**2 + z**2)**-3.5 - 3 (R**2 + z**2)**-2.5).
+    # At the centre of a loop of unit radius and current the transverse ones are
+    # 3 MU_0 / 4.
+    coil_radius, coil_current = 0.8, 40.0
+    distance_squared = coil_radius**2 + height**2
+    axial_second_derivative = (
+        0.5
+        * MU_0
+        * coil_current
+        * coil_radius**2
+        * (15.0 * height**2 * distance_squared**-3.5 - 3.0 * distance_squared**-2.5)
+    )
+
+    def axial_field(point: jax.Array) -> jax.Array:
+        return loop_magnetic_field(point[None, :], coil_radius, coil_current)[0, 2]
+
+    hessian = jax.hessian(axial_field)(jnp.asarray([0.0, 0.0, height]))
+
+    expected = np.diag(
+        [-0.5 * axial_second_derivative, -0.5 * axial_second_derivative, axial_second_derivative]
+    )
+    assert_allclose(hessian, expected, rtol=1e-11, atol=1e-11 * abs(axial_second_derivative))
+
+
+@pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])
+@pytest.mark.parametrize("point", OFF_CONDUCTOR_POINTS)
+def test_every_component_is_harmonic_off_the_conductor(
+    loop_function: LoopFunction, point: FloatArray
+) -> None:
+    # curl B = 0 and div B = 0 give laplacian(B) = 0, and in the Coulomb gauge
+    # laplacian(A) = -MU_0 J = 0, for each Cartesian component. This checks second
+    # derivatives at points on and off the axis, including across radial distance 0.5,
+    # where the implementation changes between two forms of the same expression.
+    def component(single_point: jax.Array, index: int) -> jax.Array:
+        return loop_function(single_point[None, :], 0.8, 1.0e3)[0, index]
+
+    # The scale of a second derivative is the size of the quantity over the radius
+    # squared. It is used as a floor because some second derivatives vanish: those of a
+    # component that is zero by symmetry, and all of them on the axis at half a radius
+    # from the plane of the loop, where the on-axis field has its inflection.
+    second_derivative_scale = (
+        float(np.linalg.norm(loop_function(point[None, :], 0.8, 1.0e3))) / 0.8**2
+    )
+    for index in range(3):
+        hessian = np.asarray(jax.hessian(partial(component, index=index))(jnp.asarray(point)))
+        assert abs(np.trace(hessian)) <= 1e-10 * max(
+            float(np.linalg.norm(hessian)), second_derivative_scale
+        )
 
 
 @pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])

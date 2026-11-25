@@ -16,6 +16,10 @@ from bforge.constants import MU_0
 # module makes in that distance.
 _ON_CONDUCTOR_TOLERANCE = 4.0 * float(np.finfo(np.float64).eps)
 
+# Within half a radius of the axis, the geometry is computed from the squared radial
+# distance alone. See `_loop_geometry`.
+_NEAR_AXIS_RADIAL_DISTANCE_SQUARED = 0.25
+
 
 def loop_magnetic_field(
     position: ArrayLike, coil_radius: ArrayLike, coil_current: ArrayLike
@@ -72,9 +76,13 @@ def loop_magnetic_field(
     :math:`E`, rearranged so that they keep full precision on the axis and far from
     the loop, where the usual form subtracts nearly equal numbers. Close to the
     conductor, at a distance :math:`d` from it, the relative error grows as
-    :math:`\epsilon a / d`, with :math:`\epsilon` the machine epsilon. The factors of
-    :math:`\bar\rho` that vanish on the axis are cancelled analytically here, so the
-    axis needs no special case.
+    :math:`\epsilon a / d`, with :math:`\epsilon` the machine epsilon.
+
+    The expressions are evaluated in the distances :math:`d_1` and :math:`d_2` from
+    the field point to the nearest and the farthest point of the loop, for which
+    :math:`q = d_1 / d_2`. Only their product and their sum enter, and both are
+    smooth functions of :math:`\rho^2`, so the result has correct derivatives of
+    every order on the axis, where :math:`\rho` itself has none.
 
     The minus sign of :math:`B_z` is absent from Eq. (17b) of [1]_ as printed. It
     follows from Eqs. (5b) and (14) of the same paper, and it is the sign that gives
@@ -99,36 +107,26 @@ def loop_magnetic_field(
     """
     geometry = _loop_geometry(position, coil_radius)
     field_scale = MU_0 * jnp.asarray(coil_current) / (8.0 * jnp.pi * geometry.radius)
-    root_modulus_ratio = jnp.sqrt(geometry.modulus_ratio)
 
     radial_integral = bulirsch_cel_tail(
-        geometry.complementary_modulus,
+        geometry.distance_sum,
+        geometry.distance_product,
         1.0,
-        2.0 * geometry.complementary_modulus / (1.0 + geometry.complementary_modulus),
+        2.0 * geometry.distance_product / geometry.distance_sum,
     )
     radial_field_over_radial_distance = (
-        field_scale
-        * geometry.height
-        * root_modulus_ratio
-        * geometry.modulus_ratio**2
-        / geometry.complementary_modulus_squared
-        * radial_integral
+        field_scale * geometry.height * 32.0 / geometry.distance_product**2 * radial_integral
     )
 
     axial_integral = bulirsch_cel_tail(
-        geometry.complementary_modulus,
-        geometry.modulus_squared**2
-        - geometry.modulus_ratio * (geometry.complementary_modulus_squared + 1.0),
-        2.0
-        * geometry.complementary_modulus
-        * (
-            geometry.modulus_squared**2 / (1.0 + geometry.complementary_modulus)
-            - geometry.modulus_ratio * (geometry.complementary_modulus + 1.0)
-        ),
+        geometry.distance_sum,
+        geometry.distance_product,
+        16.0 * geometry.radial_distance_squared - 8.0 * geometry.half_squared_distance_sum,
+        8.0
+        * geometry.distance_product
+        * (4.0 * geometry.radial_distance_squared / geometry.distance_sum - geometry.distance_sum),
     )
-    axial_field = (
-        -field_scale * root_modulus_ratio / geometry.complementary_modulus_squared * axial_integral
-    )
+    axial_field = -field_scale * 2.0 / geometry.distance_product**2 * axial_integral
 
     magnetic_field = jnp.stack(
         [
@@ -209,15 +207,10 @@ def loop_vector_potential(
     """
     geometry = _loop_geometry(position, coil_radius)
     azimuthal_integral = bulirsch_cel_tail(
-        geometry.complementary_modulus, 0.0, 2.0 / (1.0 + geometry.complementary_modulus)
+        geometry.distance_sum, geometry.distance_product, 0.0, 2.0 / geometry.distance_sum
     )
     azimuthal_potential_over_radial_distance = (
-        MU_0
-        * jnp.asarray(coil_current)
-        / (2.0 * jnp.pi)
-        * jnp.sqrt(geometry.modulus_ratio)
-        * geometry.modulus_ratio
-        * azimuthal_integral
+        MU_0 * jnp.asarray(coil_current) / (2.0 * jnp.pi) * 8.0 * azimuthal_integral
     )
     vector_potential = jnp.stack(
         [
@@ -231,7 +224,12 @@ def loop_vector_potential(
 
 
 class _LoopGeometry(NamedTuple):
-    """Dimensionless geometry of ``N`` field points relative to a loop."""
+    """Geometry of ``N`` field points relative to a loop, in units of its radius.
+
+    Each point has a nearest and a farthest point on the loop, at the distances
+    ``d_1`` and ``d_2``. Every quantity here is unchanged when the two are exchanged,
+    which makes it a smooth function of the Cartesian coordinates on the axis too.
+    """
 
     radius: Array
     """Radius of the loop, in m, a scalar."""
@@ -239,14 +237,14 @@ class _LoopGeometry(NamedTuple):
     """Field points in units of the loop radius, of shape ``(N, 3)``."""
     height: Array
     """Height above the plane of the loop, in units of its radius, of shape ``(N,)``."""
-    modulus_squared: Array
-    """The squared modulus ``k**2``, of shape ``(N,)``."""
-    modulus_ratio: Array
-    """``k**2`` divided by the radial distance in units of the radius, of shape ``(N,)``."""
-    complementary_modulus_squared: Array
-    """The squared complementary modulus ``q**2 = 1 - k**2``, of shape ``(N,)``."""
-    complementary_modulus: Array
-    """The complementary modulus ``q``, of shape ``(N,)``."""
+    radial_distance_squared: Array
+    """Squared distance from the axis, in units of the radius squared, of shape ``(N,)``."""
+    half_squared_distance_sum: Array
+    """``(d_1**2 + d_2**2) / 2``, in units of the radius squared, of shape ``(N,)``."""
+    distance_product: Array
+    """``d_1 * d_2``, in units of the radius squared, of shape ``(N,)``."""
+    distance_sum: Array
+    """``d_1 + d_2``, in units of the radius, of shape ``(N,)``."""
     on_conductor: Array
     """Whether each field point lies on the loop, to rounding, of shape ``(N,)``.
 
@@ -268,7 +266,7 @@ def _loop_geometry(position: ArrayLike, coil_radius: ArrayLike) -> _LoopGeometry
     Returns
     -------
     _LoopGeometry
-        The dimensionless geometry of each field point relative to the loop.
+        The geometry of each field point relative to the loop.
 
     Raises
     ------
@@ -278,30 +276,33 @@ def _loop_geometry(position: ArrayLike, coil_radius: ArrayLike) -> _LoopGeometry
     radius = jnp.abs(jnp.asarray(coil_radius, dtype=jnp.float64))
     scaled_position = as_vectors(position, "position") / radius
     height = scaled_position[:, 2]
-
-    # On the axis the square root has no derivative. The field is smooth there, and
-    # every use of the radial distance below is even in it or multiplied by it, so the
-    # stand-in gives the correct value and a zero, correct, first derivative.
     radial_distance_squared = scaled_position[:, 0] ** 2 + scaled_position[:, 1] ** 2
-    on_axis = radial_distance_squared == 0.0
-    radial_distance = jnp.where(
-        on_axis, 0.0, jnp.sqrt(jnp.where(on_axis, 1.0, radial_distance_squared))
-    )
+    half_squared_distance_sum = height**2 + 1.0 + radial_distance_squared
 
-    far_distance_squared = height**2 + (1.0 + radial_distance) ** 2
+    # The product d_1 d_2 has two forms. The first uses the radial distance itself and
+    # stays accurate close to the conductor, but the square root has no derivative on
+    # the axis. The second uses only the squared radial distance, so it is smooth on
+    # the axis, but subtracts nearly equal numbers close to the conductor. Each is used
+    # where it is good; the stand-in keeps the unused square root away from zero.
+    near_axis = radial_distance_squared < _NEAR_AXIS_RADIAL_DISTANCE_SQUARED
+    radial_distance = jnp.sqrt(jnp.where(near_axis, 1.0, radial_distance_squared))
     near_distance_squared = height**2 + (1.0 - radial_distance) ** 2
-    modulus_ratio = 4.0 / far_distance_squared
-    complementary_modulus_squared = near_distance_squared / far_distance_squared
+    far_distance_squared = height**2 + (1.0 + radial_distance) ** 2
+    distance_product = jnp.sqrt(
+        jnp.where(
+            near_axis,
+            half_squared_distance_sum**2 - 4.0 * radial_distance_squared,
+            near_distance_squared * far_distance_squared,
+        )
+    )
+    off_conductor = near_axis | (near_distance_squared > _ON_CONDUCTOR_TOLERANCE**2)
     return _LoopGeometry(
         radius=radius,
         scaled_position=scaled_position,
         height=height,
-        modulus_squared=modulus_ratio * radial_distance,
-        modulus_ratio=modulus_ratio,
-        complementary_modulus_squared=complementary_modulus_squared,
-        complementary_modulus=jnp.sqrt(complementary_modulus_squared),
-        on_conductor=~(
-            jnp.isfinite(near_distance_squared)
-            & (near_distance_squared > _ON_CONDUCTOR_TOLERANCE**2)
-        ),
+        radial_distance_squared=radial_distance_squared,
+        half_squared_distance_sum=half_squared_distance_sum,
+        distance_product=distance_product,
+        distance_sum=jnp.sqrt(2.0 * half_squared_distance_sum + 2.0 * distance_product),
+        on_conductor=~(jnp.isfinite(half_squared_distance_sum) & off_conductor),
     )

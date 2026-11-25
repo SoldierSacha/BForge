@@ -3,8 +3,8 @@
 The integral is cel(k_c, 1, c, s), the integral from 0 to pi/2 of
 (c cos^2 + s sin^2) / sqrt(cos^2 + k_c^2 sin^2) (Ortner et al., Magnetism 3, 11 (2023),
 DOI 10.3390/magnetism3010002, Eq. 13 with p = 1). The function under test takes the
-state of the algorithm after its first step: the sum c + s and the cross term
-2 (s + c k_c).
+state of the algorithm after its first step: the mean 1 + k_c, the product k_c, the
+sum c + s and the cross term 2 (s + c k_c).
 """
 
 import jax
@@ -29,13 +29,20 @@ def cel_by_quadrature(
     return float(0.25 * np.pi * np.sum(weights * integrand))
 
 
-def cel(complementary_modulus: float, cosine_weight: float, sine_weight: float) -> float:
-    """Evaluate cel(k_c, 1, c, s) through the function under test."""
-    return float(
+def cel(
+    complementary_modulus: float, cosine_weight: float, sine_weight: float, scale: float = 1.0
+) -> float:
+    """Evaluate cel(k_c, 1, c, s) through the function under test.
+
+    The function under test is homogeneous: with its starting values scaled by ``scale``
+    as below, it returns the integral divided by ``scale``.
+    """
+    return scale * float(
         bulirsch_cel_tail(
-            complementary_modulus,
+            scale * (1.0 + complementary_modulus),
+            scale**2 * complementary_modulus,
             cosine_weight + sine_weight,
-            2.0 * (sine_weight + cosine_weight * complementary_modulus),
+            scale * 2.0 * (sine_weight + cosine_weight * complementary_modulus),
         )
     )
 
@@ -65,6 +72,15 @@ def test_matches_quadrature_of_the_definition(
     )
 
 
+@pytest.mark.parametrize("scale", [3.7, 1.0e-60, 1.0e60])
+def test_scaled_starting_values_give_the_scaled_integral(scale: float) -> None:
+    # Each pass of the algorithm keeps the degree of every quantity in the scale, so
+    # scaling the starting values as in `cel` divides the result by the scale.
+    expected = cel_by_quadrature(0.4, 1.0, 0.3)
+
+    assert_allclose(cel(0.4, 1.0, 0.3, scale), expected, rtol=1e-13)
+
+
 def test_zero_modulus_gives_half_pi() -> None:
     # With k = 0 the integrand of K and of E is 1, so both integrals are pi / 2.
     assert_allclose(first_kind(0.0), 0.5 * np.pi, rtol=1e-15)
@@ -91,7 +107,12 @@ def test_broadcasts_over_arrays_and_returns_float64() -> None:
     complementary_modulus = np.array([[0.9], [0.5]])
     sum_term = np.array([2.0, 1.3])
 
-    result = bulirsch_cel_tail(complementary_modulus, sum_term, 2.0 * (1.0 + complementary_modulus))
+    result = bulirsch_cel_tail(
+        1.0 + complementary_modulus,
+        complementary_modulus,
+        sum_term,
+        2.0 * (1.0 + complementary_modulus),
+    )
 
     assert isinstance(result, jax.Array)
     assert result.shape == (2, 2)
@@ -105,7 +126,12 @@ def test_derivative_of_the_first_kind_matches_its_closed_form() -> None:
 
     def first_kind_traced(traced_modulus: jax.Array) -> jax.Array:
         complementary_modulus = jnp.sqrt(1.0 - traced_modulus**2)
-        return bulirsch_cel_tail(complementary_modulus, 2.0, 2.0 * (1.0 + complementary_modulus))
+        return bulirsch_cel_tail(
+            1.0 + complementary_modulus,
+            complementary_modulus,
+            2.0,
+            2.0 * (1.0 + complementary_modulus),
+        )
 
     expected = (second_kind(modulus) - complementary_squared * first_kind(modulus)) / (
         modulus * complementary_squared
