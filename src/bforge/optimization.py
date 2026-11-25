@@ -220,13 +220,14 @@ def optimize(
     0.5
     """
     fixed_values = dict(fixed or {})
-    _check_problem(assembly, minimize, variables, fixed_values, constraints, start or {})
+    start_values = dict(start or {})
+    _check_problem(assembly, minimize, variables, fixed_values, constraints, start_values)
 
     names = tuple(variables)
     lower = np.array([variables[name][0] for name in names], dtype=np.float64)
     span = np.array([variables[name][1] for name in names], dtype=np.float64) - lower
     start_point = np.array(
-        [(start or {}).get(name, 0.5 * sum(variables[name])) for name in names], dtype=np.float64
+        [start_values.get(name, 0.5 * sum(variables[name])) for name in names], dtype=np.float64
     )
     scaled_start = (start_point - lower) / span
 
@@ -418,7 +419,7 @@ def _constraint_scale(constraint: Constraint, quantities: Mapping[str, Array]) -
         The size of the bound, in the units of the constrained quantity. Where the
         bound is zero, the size of the constrained quantity at the start, or 1.
     """
-    bound = quantities[constraint.bound] if isinstance(constraint.bound, str) else constraint.bound
+    bound = _bound_value(constraint, quantities)
     if float(bound) != 0.0:
         return _scale_of(bound)
     return _scale_of(quantities[constraint.quantity])
@@ -440,9 +441,29 @@ def _margin(constraint: Constraint, quantities: Mapping[str, Array]) -> Array:
         The margin, in the units of the constrained quantity: zero or positive where an
         inequality holds, and zero where an equality holds.
     """
-    bound = quantities[constraint.bound] if isinstance(constraint.bound, str) else constraint.bound
-    difference = quantities[constraint.quantity] - bound
+    difference = quantities[constraint.quantity] - _bound_value(constraint, quantities)
     return -difference if constraint.relation == "at_most" else difference
+
+
+def _bound_value(constraint: Constraint, quantities: Mapping[str, Array]) -> Array | float:
+    """Return the value of a constraint's bound.
+
+    Parameters
+    ----------
+    constraint : Constraint
+        The constraint.
+    quantities : Mapping[str, Array]
+        Every quantity of the assembly, in the units of its model.
+
+    Returns
+    -------
+    Array or float
+        The bound, in the units of the constrained quantity: the named quantity where
+        the bound is a name, and the number itself otherwise.
+    """
+    if isinstance(constraint.bound, str):
+        return quantities[constraint.bound]
+    return constraint.bound
 
 
 def _component(
