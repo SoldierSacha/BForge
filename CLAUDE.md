@@ -86,6 +86,17 @@ opens or updates the PR with its report as the description.
 | Ion temperature on the magnetic axis | `core_ion_temperature` | J |
 | Exponent of a `(1 - rho^2)^alpha` profile | `density_peaking`, `temperature_peaking` | 1 |
 | Fusion power | `fusion_power` | W |
+| Electron temperature, as `k_B T` | `core_electron_temperature` | J |
+| Electron and total ion density on the magnetic axis | `core_electron_density`, `core_ion_density` | m^-3 |
+| Line-averaged electron density | `line_averaged_density` | m^-3 |
+| Average minor radius of the plasma | `minor_radius` | m |
+| Major radius of the plasma | `major_radius` | m |
+| Magnetic field strength on the magnetic axis | `magnetic_field_strength` | T |
+| Rotational transform at two thirds of the minor radius | `rotational_transform` | 1 |
+| Factor applied to a confinement scaling | `confinement_enhancement` | 1 |
+| Power lost by transport, or absorbed heating power | `heating_power` | W |
+| Thermal energy of the plasma | `thermal_energy` | J |
+| Effective ion charge | `effective_charge` | 1 |
 | One kiloelectronvolt | `KEV` | J |
 | Energy of one D-T reaction and of its products | `DT_FUSION_ENERGY`, `DT_ALPHA_ENERGY`, `DT_NEUTRON_ENERGY` | J |
 | Vacuum permeability   | `MU_0`             | H/m   |
