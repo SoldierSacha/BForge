@@ -1,0 +1,831 @@
+"""Constrained optimization of an assembly of models."""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from jax import Array
+from numpy.typing import NDArray
+from scipy.optimize import NonlinearConstraint, OptimizeResult
+from scipy.optimize import minimize as scipy_minimize
+
+from bforge._active_set import ACTIVE_TOLERANCE, ScaledProblem, refine
+from bforge.assembly import Assembly
+
+# The optimizer works on scaled quantities of order one. It stops a run when the
+# scaled objective changes by less than this.
+_OBJECTIVE_TOLERANCE = 1.0e-12
+_DEFAULT_ITERATION_LIMIT = 500
+_MESSAGE_NO_ITERATION = "no iteration was allowed"
+_RELATIONS = ("at_least", "at_most", "equal_to")
+
+
+@dataclass(frozen=True)
+class Constraint:
+    """A relation that an optimum must satisfy.
+
+    Create one with `at_least`, `at_most` or `equal_to`.
+
+    Attributes
+    ----------
+    quantity : str
+        Name of the constrained quantity.
+    relation : {"at_least", "at_most", "equal_to"}
+        How the quantity relates to the bound.
+    bound : float or str
+        The bound: a number in the units of the quantity, or the name of another
+        quantity.
+    """
+
+    quantity: str
+    relation: Literal["at_least", "at_most", "equal_to"]
+    bound: float | str
+
+
+def at_least(quantity: str, bound: float | str) -> Constraint:
+    """Require a quantity to be at least a bound.
+
+    Parameters
+    ----------
+    quantity : str
+        Name of the constrained quantity.
+    bound : float or str
+        The lower bound: a number in the units of the quantity, or the name of another
+        quantity.
+
+    Returns
+    -------
+    Constraint
+        The constraint ``quantity >= bound``.
+    """
+    return Constraint(quantity, "at_least", bound)
+
+
+def at_most(quantity: str, bound: float | str) -> Constraint:
+    """Require a quantity to be at most a bound.
+
+    Parameters
+    ----------
+    quantity : str
+        Name of the constrained quantity.
+    bound : float or str
+        The upper bound: a number in the units of the quantity, or the name of another
+        quantity.
+
+    Returns
+    -------
+    Constraint
+        The constraint ``quantity <= bound``.
+    """
+    return Constraint(quantity, "at_most", bound)
+
+
+def equal_to(quantity: str, bound: float | str) -> Constraint:
+    """Require a quantity to equal a bound.
+
+    Parameters
+    ----------
+    quantity : str
+        Name of the constrained quantity.
+    bound : float or str
+        The required value: a number in the units of the quantity, or the name of
+        another quantity.
+
+    Returns
+    -------
+    Constraint
+        The constraint ``quantity == bound``.
+    """
+    return Constraint(quantity, "equal_to", bound)
+
+
+@dataclass(frozen=True)
+class OptimizationResult:
+    """The outcome of `optimize`.
+
+    Attributes
+    ----------
+    values : dict[str, Array]
+        Every quantity of the assembly at the final point, by name, each in the units
+        of its model.
+    converged : bool
+        Whether the final point was verified as a constrained local minimum: every
+        constraint holds to 1e-7 of its scale, and the first- and second-order
+        conditions that a minimum must satisfy hold to within a move of 1e-7 of the
+        distance between the limits of a variable. The notes of `optimize` say how
+        they are tested and what the test cannot tell. If false, ``values`` is the
+        last point tried and has not been verified.
+    multipliers : tuple of float
+        For each constraint, in the order given, the derivative of the minimized
+        quantity at the optimum with respect to that constraint's bound, in the units
+        of the minimized quantity per unit of the bound. It is zero for a constraint
+        that does not limit the optimum. Where the bound is another quantity, it is
+        the derivative with respect to a number added to that quantity. Where the
+        limits and constraints that hold with equality at the optimum are not
+        independent, as when a constraint coincides with a limit of a variable or
+        with another constraint, the derivative differs on the two sides of the bound
+        and the value given is from one of the sets of multipliers that balance the
+        gradient: it need not be either of the two. Where the gradient of such a
+        constraint vanishes at the optimum, as for a constraint that a single point
+        satisfies, the derivative does not exist and the value given means nothing.
+        All are zero unless ``converged`` is true.
+    iteration_count : int
+        Number of iterations of the optimizer plus the number of steps of the
+        refinement that follows it.
+    message : str
+        Why the optimization stopped.
+    """
+
+    values: dict[str, Array]
+    converged: bool
+    multipliers: tuple[float, ...]
+    iteration_count: int
+    message: str
+
+
+def optimize(
+    assembly: Assembly,
+    minimize: str,
+    variables: Mapping[str, tuple[float, float]],
+    *,
+    fixed: Mapping[str, float] | None = None,
+    constraints: Sequence[Constraint] = (),
+    start: Mapping[str, float] | None = None,
+    iteration_limit: int = _DEFAULT_ITERATION_LIMIT,
+) -> OptimizationResult:
+    """Minimize one quantity of an assembly, subject to constraints.
+
+    Parameters
+    ----------
+    assembly : Assembly
+        The models to optimize.
+    minimize : str
+        Name of the quantity to minimize, which must be a scalar. To maximize a
+        quantity, add a model that returns its negative and minimize that.
+    variables : Mapping[str, tuple[float, float]]
+        The inputs to vary, each with its lower and upper limit in the units of the
+        input. Both limits are required and must be finite: they also set the scale
+        of the variable. At least one variable is needed.
+    fixed : Mapping[str, float], optional
+        The value of every other input, in the units of the input.
+    constraints : Sequence[Constraint], optional
+        Relations the optimum must satisfy, made with `at_least`, `at_most` and
+        `equal_to`. The quantities they relate must be scalars.
+    start : Mapping[str, float], optional
+        Where to start each variable, in the units of the input. The default is the
+        middle of its limits. The method finds a local optimum, so the start matters
+        when there are several.
+    iteration_limit : int, optional
+        Largest number of iterations of the optimizer and steps of the refinement
+        that follows it, together. A value below 1 returns the starting point as not
+        converged.
+
+    Returns
+    -------
+    OptimizationResult
+        Every quantity at the final point, whether the optimization converged, and the
+        sensitivity of the optimum to each constraint.
+
+    Raises
+    ------
+    ValueError
+        If a name is not a quantity of the assembly, the variables and fixed inputs
+        are not exactly its inputs, there is no variable, the limits of a variable are
+        not two finite numbers with the lower below the upper, a start is not a number
+        within its limits, a constraint has an unknown relation or a bound that is
+        neither a finite number nor a name, or the minimized quantity or a constrained
+        one is not a scalar. An optimization that fails to converge raises nothing:
+        see ``converged``.
+
+    Notes
+    -----
+    Each variable is scaled to run from 0 to 1 between its limits, the minimized
+    quantity by the size of its gradient in those variables, and each constraint by
+    the size of its bound, so that quantities of very different sizes can be
+    optimized together. A bound that is zero or another quantity has no size of its
+    own: the constraint is then scaled by the size, around the start, of the
+    difference between the constrained quantity and its bound, which is the larger
+    of its value there and of its largest change across the limits of one variable,
+    to first order. The scaled problem is first solved by sequential least-squares
+    quadratic programming, SLSQP [1]_, as implemented in SciPy, with the gradients
+    of the minimized quantity and of the constraints computed exactly by JAX.
+
+    That method can stop early, at a point that is not an optimum, when the minimized
+    quantity varies much more steeply in some directions than in others. Its result
+    is therefore tested against the second-order conditions for a constrained local
+    minimum [2]_ with the exact second derivatives, which JAX provides, and moved by
+    an active-set Newton method [3]_ until it passes. At each point the limits the
+    variables are on and the constraints that hold with equality form the working
+    set, and the quadratic model of the Lagrangian is minimized on it: a Newton step
+    along the directions of positive curvature, and a move to the limits along a
+    direction of negative curvature, which leaves a maximum or a saddle, or along
+    one of no curvature and a slope. The limits and inequalities whose multipliers
+    are not clearly positive are then released, in every combination, to see whether
+    the model falls on their feasible side. A move is taken only as far as the
+    minimized quantity itself is lower once the constraints are restored, so that
+    the point stays feasible and the quantity does not rise, each to within its
+    rounding error. A point that violates a constraint is first brought back to the
+    constraints, by the trust-region reflective method for bounded least squares
+    [4]_ and then by Newton steps. The result is ``converged`` only if no move is
+    left and every constraint holds, whatever SLSQP itself reports.
+
+    The test relies on second derivatives, on tolerances and on double precision, so
+    that:
+
+    - along a direction with neither slope nor curvature the minimized quantity is
+      level to second order, and the point passes although it may be a point of
+      inflection or a maximum of higher order, such as the origin for ``x**3`` or for
+      ``-x**4``. A level stretch is followed only to the nearest point where a limit
+      or an inequality stops holding the point. Along a curved constraint, a
+      negative curvature counts as none if moving the point by 1e-7 of the distance
+      between the limits would cancel it by changing the multipliers;
+    - a minimum is kept however small the region around it in which nothing is
+      lower, down to 1e-7 of the distance between the limits of a variable. A
+      variable closer to a limit than 1e-9 of that distance is put on the limit,
+      which changes the minimized quantity and the constraints by up to 1e-9 of
+      what they change across the limits. Where a constraint that holds with
+      equality needs a variable to be that close to a limit without being on it,
+      the variable is put on the limit all the same. If the constraint is still
+      met there within its tolerance, the result may be that point, converged,
+      with the multipliers found there, which are not those of the point just
+      off the limit. Otherwise the refinement cannot follow the constraint past
+      that place, and the result is not converged;
+    - a limit or a constraint counts as holding the point from within that 1e-7,
+      but several of them only if they are all met within it of the point: beside
+      the place where two constraints touch, the point is not taken for a corner of
+      the feasible set;
+    - a point may violate a constraint by up to 1e-7 of its scale. Apart from
+      putting such a variable on its limit, the refinement does not add to a
+      violation, beyond the rounding error of the constraint, to lower the minimized
+      quantity, but the point SLSQP hands it may already do so;
+    - a slope or a curvature smaller than the rounding error of the terms it is
+      computed from counts as zero. Where a direction is coupled, through a cross
+      derivative or a constraint, to one that is much steeper, the position along it
+      is known only to about 1e-15 times the ratio of the two curvatures, as a
+      fraction of the distance between the limits, and beyond a ratio of about 1e14
+      only its slope is tested;
+    - a change of the minimized quantity smaller than its rounding error cannot be
+      seen, and a step that is predicted to lower it by less is taken on trust if the
+      quantity does not rise. Where the quantity is a small variation on top of a
+      constant many orders of magnitude larger, most steps are of that kind:
+      subtract the constant in a model;
+    - with more than ten limits and inequalities that may be released, only each of
+      them alone and all of them together are released, and the result is not
+      converged unless that is conclusive;
+    - where curved constraints that hold with equality have gradients that vanish,
+      or that depend on one another or on the limits, at the point or within 1e-7 of
+      it, the test may be inconclusive, and the result is then not converged;
+    - a point where a quantity or one of its derivatives is not finite is never
+      converged.
+
+    The models run under JAX, but the optimizer does not: this function cannot itself
+    be differentiated or compiled.
+
+    References
+    ----------
+    .. [1] D. Kraft, "A software package for sequential quadratic programming",
+       DFVLR-FB 88-28, DLR German Aerospace Center, Institute for Flight Mechanics,
+       Cologne (1988).
+    .. [2] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
+       (2006), Theorems 12.5 and 12.6. DOI 10.1007/978-0-387-40065-5
+    .. [3] Ibid., Section 16.2 (null-space method) and Algorithm 16.3 (active-set
+       method).
+    .. [4] M. A. Branch, T. F. Coleman and Y. Li, "A subspace, interior, and conjugate
+       gradient method for large-scale bound-constrained minimization problems",
+       SIAM Journal on Scientific Computing 21, 1 (1999). DOI 10.1137/S1064827595289108
+
+    Examples
+    --------
+    The point of the half-plane x + y >= 1 closest to the origin:
+
+    >>> import bforge
+    >>> plane = bforge.assemble({
+    ...     "squared_distance": lambda x, y: x**2 + y**2,
+    ...     "total": lambda x, y: x + y,
+    ... })
+    >>> result = bforge.optimize(
+    ...     plane,
+    ...     "squared_distance",
+    ...     {"x": (-5.0, 5.0), "y": (-5.0, 5.0)},
+    ...     constraints=[bforge.at_least("total", 1.0)],
+    ... )
+    >>> result.converged
+    True
+    >>> round(float(result.values["x"]), 6)
+    0.5
+    """
+    fixed_values = dict(fixed or {})
+    start_values = dict(start or {})
+    _check_problem(assembly, minimize, variables, fixed_values, constraints, start_values)
+
+    names = tuple(variables)
+    lower = np.array([variables[name][0] for name in names], dtype=np.float64)
+    span = np.array([variables[name][1] for name in names], dtype=np.float64) - lower
+    start_point = np.array(
+        [start_values.get(name, 0.5 * sum(variables[name])) for name in names], dtype=np.float64
+    )
+    point = (start_point - lower) / span
+
+    def _quantities(scaled_variables: Array) -> dict[str, Array]:
+        """Evaluate the assembly at a point given in scaled variables."""
+        physical = jnp.asarray(lower) + scaled_variables * jnp.asarray(span)
+        inputs: dict[str, Array | float] = dict(fixed_values)
+        inputs.update({name: physical[index] for index, name in enumerate(names)})
+        return assembly.evaluate(inputs)
+
+    start_quantities = _quantities(jnp.asarray(point))
+    _check_scalars(minimize, constraints, start_quantities)
+
+    def _margins(scaled_variables: Array) -> Array:
+        """Return the margin of every constraint, in the units of its quantity."""
+        values = _quantities(scaled_variables)
+        margins = [_margin(constraint, values) for constraint in constraints]
+        return jnp.stack(margins) if margins else jnp.zeros((0,))
+
+    constraint_scales = np.array(
+        [
+            _constraint_scale(constraint, start_quantities, float(size))
+            for constraint, size in zip(
+                constraints, _margin_sizes(_margins, jnp.asarray(point)), strict=True
+            )
+        ],
+        dtype=np.float64,
+    )
+
+    def _objective(scaled_variables: Array) -> Array:
+        """Return the minimized quantity, in its own units."""
+        return _quantities(scaled_variables)[minimize]
+
+    def _scaled_margins(scaled_variables: Array) -> Array:
+        """Return the margin of every constraint over its scale."""
+        return _margins(scaled_variables) / jnp.asarray(constraint_scales)
+
+    problem = ScaledProblem(
+        objective_and_gradient=jax.jit(jax.value_and_grad(_objective)),
+        objective_hessian=jax.jit(jax.hessian(_objective)),
+        margins=jax.jit(_scaled_margins),
+        margins_jacobian=jax.jit(jax.jacfwd(_scaled_margins)),
+        margins_hessian=jax.jit(jax.jacfwd(jax.jacfwd(_scaled_margins))),
+        is_equality=np.array(
+            [constraint.relation == "equal_to" for constraint in constraints], dtype=bool
+        ),
+        offsets=lower / span,
+    )
+
+    if iteration_limit < 1:
+        return OptimizationResult(
+            values=start_quantities,
+            converged=False,
+            multipliers=(0.0,) * len(constraints),
+            iteration_count=0,
+            message=_MESSAGE_NO_ITERATION,
+        )
+
+    objective_scale = _free_gradient_scale(problem, point)
+    solution = _run(problem, point, objective_scale, iteration_limit)
+    solver_iterations = int(solution.nit)
+    refinement = refine(
+        problem,
+        np.clip(np.asarray(solution.x, dtype=np.float64), 0.0, 1.0),
+        objective_scale,
+        iteration_limit - max(solver_iterations, 1),
+    )
+
+    bound_signs = np.array(
+        [-1.0 if constraint.relation == "at_most" else 1.0 for constraint in constraints]
+    )
+    # Adding zero turns the negative zero of an inactive upper bound into zero.
+    multipliers = bound_signs * refinement.multipliers * objective_scale / constraint_scales + 0.0
+
+    return OptimizationResult(
+        values=_quantities(jnp.asarray(refinement.point)),
+        converged=refinement.converged,
+        multipliers=tuple(float(multiplier) for multiplier in multipliers),
+        iteration_count=solver_iterations + refinement.step_count,
+        message=refinement.message,
+    )
+
+
+def _free_gradient_scale(problem: ScaledProblem, point: NDArray[np.float64]) -> float:
+    """Choose the scale of the minimized quantity at a point.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    point : NDArray[np.float64]
+        The scaled variables, dimensionless.
+
+    Returns
+    -------
+    float
+        The largest component of the gradient with respect to the scaled variables
+        that are free to follow it, in the units of the minimized quantity: how much
+        the quantity changes across the limits of one variable. A variable on a limit
+        that the gradient pushes it against does not count. Where no such component
+        is finite and positive, the largest component of the whole gradient, then the
+        size of the quantity itself, then 1.
+    """
+    value, gradient = problem.objective_and_gradient(jnp.asarray(point))
+    slopes = np.abs(np.asarray(gradient, dtype=np.float64))
+    is_held = _is_held_by_limit(point, np.asarray(gradient, dtype=np.float64))
+    for candidates in (slopes[~is_held], slopes):
+        steepest = float(np.max(candidates, initial=0.0))
+        if np.isfinite(steepest) and steepest > 0.0:
+            return steepest
+    return _scale_of(value)
+
+
+def _is_held_by_limit(
+    point: NDArray[np.float64], gradient: NDArray[np.float64]
+) -> NDArray[np.bool_]:
+    """Find the variables that a limit keeps from following a gradient downhill.
+
+    Parameters
+    ----------
+    point : NDArray[np.float64]
+        The scaled variables, dimensionless.
+    gradient : NDArray[np.float64]
+        The gradient to descend, with respect to the scaled variables, in any units.
+
+    Returns
+    -------
+    NDArray[np.bool_]
+        For each variable, whether it is on its lower limit with a positive gradient
+        or on its upper limit with a negative one. A variable on a limit with no
+        gradient is not held: the curvature decides whether it should leave.
+    """
+    at_lower = point <= ACTIVE_TOLERANCE
+    at_upper = point >= 1.0 - ACTIVE_TOLERANCE
+    return (at_lower & (gradient > 0.0)) | (at_upper & (gradient < 0.0))
+
+
+def _run(
+    problem: ScaledProblem,
+    point: NDArray[np.float64],
+    objective_scale: float,
+    iteration_limit: int,
+) -> OptimizeResult:
+    """Run SLSQP once from a point.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    point : NDArray[np.float64]
+        The scaled variables to start from, dimensionless.
+    objective_scale : float
+        The scale of the minimized quantity for this run, in its units.
+    iteration_limit : int
+        Largest number of iterations for this run.
+
+    Returns
+    -------
+    OptimizeResult
+        SciPy's result, for the minimized quantity measured from its value at the
+        start of the run and divided by its scale.
+    """
+    reference_value = float(problem.objective_and_gradient(jnp.asarray(point))[0])
+
+    def _objective_for_solver(
+        scaled_variables: NDArray[np.float64],
+    ) -> tuple[float, NDArray[np.float64]]:
+        """Return the scaled objective and its gradient as NumPy values."""
+        value, gradient = problem.objective_and_gradient(jnp.asarray(scaled_variables))
+        return (
+            (float(value) - reference_value) / objective_scale,
+            np.asarray(gradient, dtype=np.float64) / objective_scale,
+        )
+
+    solver_constraints = [
+        NonlinearConstraint(
+            _component(problem.margins, index),
+            0.0,
+            0.0 if is_equality else np.inf,
+            jac=_component(problem.margins_jacobian, index),
+        )
+        for index, is_equality in enumerate(problem.is_equality)
+    ]
+    return scipy_minimize(
+        _objective_for_solver,
+        point,
+        method="SLSQP",
+        jac=True,
+        bounds=[(0.0, 1.0)] * point.size,
+        constraints=solver_constraints,
+        options={"maxiter": iteration_limit, "ftol": _OBJECTIVE_TOLERANCE},
+    )
+
+
+def _check_problem(
+    assembly: Assembly,
+    minimize: str,
+    variables: Mapping[str, tuple[float, float]],
+    fixed: Mapping[str, float],
+    constraints: Sequence[Constraint],
+    start: Mapping[str, float],
+) -> None:
+    """Refuse an optimization problem that does not fit its assembly.
+
+    Parameters
+    ----------
+    assembly : Assembly
+        The models to optimize.
+    minimize : str
+        Name of the quantity to minimize.
+    variables : Mapping[str, tuple[float, float]]
+        The inputs to vary, each with its lower and upper limit, in the units of the
+        input.
+    fixed : Mapping[str, float]
+        The values of the other inputs, in the units of each input.
+    constraints : Sequence[Constraint]
+        The constraints.
+    start : Mapping[str, float]
+        Where to start each variable, in the units of the input.
+
+    Raises
+    ------
+    ValueError
+        If the problem names something that is not a quantity of the assembly, does
+        not give every input exactly once, has no variable, has limits that are not
+        two finite numbers in order or a start that is not a number within them, or
+        has a constraint with an unknown relation or a bound that is neither a finite
+        number nor a name.
+    """
+    known = {*assembly.inputs, *assembly.outputs}
+    named = [minimize, *(constraint.quantity for constraint in constraints)]
+    named += [constraint.bound for constraint in constraints if isinstance(constraint.bound, str)]
+    unknown = [name for name in named if name not in known]
+    if unknown:
+        raise ValueError(f"not quantities of this assembly: {', '.join(unknown)}")
+
+    both = [name for name in variables if name in fixed]
+    if both:
+        raise ValueError(f"both a variable and fixed: {', '.join(both)}")
+    given = {*variables, *fixed}
+    missing = [name for name in assembly.inputs if name not in given]
+    if missing:
+        raise ValueError(f"inputs that are neither a variable nor fixed: {', '.join(missing)}")
+    extra = [name for name in given if name not in assembly.inputs]
+    if extra:
+        raise ValueError(f"not inputs of this assembly: {', '.join(extra)}")
+
+    if not variables:
+        raise ValueError("there is no variable to optimize")
+    unordered = [name for name, limits in variables.items() if not _are_ordered_limits(limits)]
+    if unordered:
+        raise ValueError(
+            f"limits not two finite numbers with the lower below the upper: {', '.join(unordered)}"
+        )
+    outside = [
+        name
+        for name, value in start.items()
+        if name not in variables
+        or not _is_finite_number(value)
+        or not variables[name][0] <= value <= variables[name][1]
+    ]
+    if outside:
+        raise ValueError(f"start is not a variable within its limits: {', '.join(outside)}")
+
+    relations = [str(c.relation) for c in constraints if c.relation not in _RELATIONS]
+    if relations:
+        raise ValueError(f"unknown relations in constraints: {', '.join(relations)}")
+    bounds = [
+        c.quantity
+        for c in constraints
+        if not (isinstance(c.bound, str) or _is_finite_number(c.bound))
+    ]
+    if bounds:
+        raise ValueError(f"bound is neither a finite number nor a name, for: {', '.join(bounds)}")
+
+
+def _are_ordered_limits(limits: object) -> bool:
+    """Tell whether a value can serve as the limits of a variable.
+
+    Parameters
+    ----------
+    limits : object
+        The value given as the limits of a variable.
+
+    Returns
+    -------
+    bool
+        Whether it is a pair of finite real numbers, neither of them a boolean, with
+        the first below the second.
+    """
+    pair = np.asarray(limits, dtype=object)
+    if pair.shape != (2,) or not all(_is_finite_number(limit) for limit in pair):
+        return False
+    return bool(pair[0] < pair[1])
+
+
+def _is_finite_number(value: object) -> bool:
+    """Tell whether a value is a finite real number.
+
+    Parameters
+    ----------
+    value : object
+        The value given as a bound or a start.
+
+    Returns
+    -------
+    bool
+        Whether it is a real scalar that is finite and not a boolean, such as a
+        Python number or a NumPy or JAX scalar.
+    """
+    as_array = np.asarray(value)
+    return bool(as_array.ndim == 0 and _is_real(as_array) and np.isfinite(as_array))
+
+
+def _is_real(values: NDArray[np.generic]) -> bool:
+    """Tell whether an array holds real numbers.
+
+    Parameters
+    ----------
+    values : NDArray[np.generic]
+        An array of any type.
+
+    Returns
+    -------
+    bool
+        Whether its elements are floating-point numbers or integers.
+    """
+    return bool(np.issubdtype(values.dtype, np.floating) or np.issubdtype(values.dtype, np.integer))
+
+
+def _check_scalars(
+    minimize: str, constraints: Sequence[Constraint], quantities: Mapping[str, Array]
+) -> None:
+    """Refuse a problem whose minimized or constrained quantities are not scalars.
+
+    Parameters
+    ----------
+    minimize : str
+        Name of the quantity to minimize.
+    constraints : Sequence[Constraint]
+        The constraints.
+    quantities : Mapping[str, Array]
+        Every quantity of the assembly at the starting point, in the units of its
+        model.
+
+    Raises
+    ------
+    ValueError
+        If the minimized quantity, a constrained quantity or a bound quantity is an
+        array with more than one dimension or element.
+    """
+    named = [minimize, *(constraint.quantity for constraint in constraints)]
+    named += [constraint.bound for constraint in constraints if isinstance(constraint.bound, str)]
+    arrays = [name for name in dict.fromkeys(named) if quantities[name].ndim != 0]
+    if arrays:
+        raise ValueError(f"not scalars: {', '.join(arrays)}")
+
+
+def _scale_of(value: Array | float) -> float:
+    """Return the size of a number for use as a scale, or 1 if it has none.
+
+    Parameters
+    ----------
+    value : Array or float
+        A scalar, in any units.
+
+    Returns
+    -------
+    float
+        Its absolute value, in the same units, or 1 if that is zero or not finite.
+    """
+    size = abs(float(value))
+    return size if np.isfinite(size) and size > 0.0 else 1.0
+
+
+def _margin_sizes(
+    margins: Callable[[Array], Array], scaled_variables: Array
+) -> NDArray[np.float64]:
+    """Measure how large the margin of each constraint is around a point.
+
+    Parameters
+    ----------
+    margins : Callable[[Array], Array]
+        Takes the scaled variables and returns the margin of every constraint, each
+        in the units of its constrained quantity.
+    scaled_variables : Array
+        The point, in variables that run from 0 to 1 between their limits.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        For each constraint, the larger of the size of the margin at the point and
+        of its largest change across the limits of one variable, to first order, in
+        the units of the constrained quantity. Not finite where one of them is not.
+
+    Notes
+    -----
+    Neither will do alone. The margin vanishes, up to a rounding error, where the
+    point meets the constraint, and its first derivatives do where the point is a
+    stationary point of the constrained quantity, such as the centre of a circle.
+    """
+    values = np.abs(np.asarray(margins(scaled_variables), dtype=np.float64))
+    rates = np.abs(np.asarray(jax.jacfwd(margins)(scaled_variables), dtype=np.float64))
+    return np.asarray(np.maximum(values, np.max(rates, axis=1, initial=0.0)), dtype=np.float64)
+
+
+def _constraint_scale(
+    constraint: Constraint, quantities: Mapping[str, Array], margin_size: float
+) -> float:
+    """Choose the scale of a constraint.
+
+    Parameters
+    ----------
+    constraint : Constraint
+        The constraint.
+    quantities : Mapping[str, Array]
+        Every quantity of the assembly at the starting point, in the units of its
+        model.
+    margin_size : float
+        The size of the margin of the constraint around the starting point (see
+        `_margin_sizes`), in the units of the constrained quantity.
+
+    Returns
+    -------
+    float
+        The size of the bound, in the units of the constrained quantity, if the bound
+        is a number other than zero. Otherwise the size of the margin around the
+        start, which does not vanish where the start happens to meet the constraint.
+        If that is zero or not finite, the size of the constrained quantity at the
+        start, or 1.
+    """
+    if not isinstance(constraint.bound, str) and float(constraint.bound) != 0.0:
+        return _scale_of(constraint.bound)
+    if np.isfinite(margin_size) and margin_size > 0.0:
+        return margin_size
+    return _scale_of(quantities[constraint.quantity])
+
+
+def _margin(constraint: Constraint, quantities: Mapping[str, Array]) -> Array:
+    """Compute how far a constraint is from being violated.
+
+    Parameters
+    ----------
+    constraint : Constraint
+        The constraint.
+    quantities : Mapping[str, Array]
+        Every quantity of the assembly, in the units of its model.
+
+    Returns
+    -------
+    Array
+        The margin, in the units of the constrained quantity: zero or positive where an
+        inequality holds, and zero where an equality holds.
+    """
+    difference = quantities[constraint.quantity] - _bound_value(constraint, quantities)
+    return -difference if constraint.relation == "at_most" else difference
+
+
+def _bound_value(constraint: Constraint, quantities: Mapping[str, Array]) -> Array | float:
+    """Return the value of a constraint's bound.
+
+    Parameters
+    ----------
+    constraint : Constraint
+        The constraint.
+    quantities : Mapping[str, Array]
+        Every quantity of the assembly, in the units of its model.
+
+    Returns
+    -------
+    Array or float
+        The bound, in the units of the constrained quantity: the named quantity where
+        the bound is a name, and the number itself otherwise.
+    """
+    if isinstance(constraint.bound, str):
+        return quantities[constraint.bound]
+    return constraint.bound
+
+
+def _component(
+    vector_function: Callable[[Array], Array], index: int
+) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+    """Wrap one component of a JAX function for the optimizer, which works in NumPy.
+
+    Parameters
+    ----------
+    vector_function : Callable[[Array], Array]
+        A function of the scaled variables whose result has one entry per constraint
+        along its first axis, dimensionless.
+    index : int
+        Which entry to return.
+
+    Returns
+    -------
+    Callable[[NDArray[np.float64]], NDArray[np.float64]]
+        A function of the scaled variables that returns that entry as a NumPy array.
+    """
+
+    def _component_for_solver(scaled_variables: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Evaluate the wrapped function and return one of its entries."""
+        return np.asarray(vector_function(jnp.asarray(scaled_variables))[index], dtype=np.float64)
+
+    return _component_for_solver
