@@ -1,11 +1,11 @@
-"""Confinement, operating limits, stored energy and radiation of a stellarator plasma."""
+"""Confinement, limits, stored energy, radiation and heating of a stellarator plasma."""
 
 import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import betaln
 from numpy.typing import ArrayLike
 
-from bforge.constants import KEV, MU_0
+from bforge.constants import DT_ALPHA_ENERGY, DT_FUSION_ENERGY, KEV, MU_0
 
 _MEGAWATT = 1.0e6
 
@@ -551,6 +551,80 @@ def bremsstrahlung_power(
         / (1.0 + 2.0 * density_exponent + 0.5 * temperature_exponent)
     )
     return _nan_outside_profile_domain(power, density_exponent, temperature_exponent)
+
+
+def auxiliary_heating_power(
+    heating_power: ArrayLike,
+    bremsstrahlung_power: ArrayLike,
+    fusion_power: ArrayLike,
+    alpha_heating_fraction: ArrayLike,
+) -> Array:
+    r"""Heating power that a plasma needs from outside to stay in steady state.
+
+    Parameters
+    ----------
+    heating_power : ArrayLike
+        Power that leaves the plasma by transport, in W.
+    bremsstrahlung_power : ArrayLike
+        Power that the plasma radiates, in W. Bremsstrahlung is the only radiation
+        computed so far, so the result is an underestimate.
+    fusion_power : ArrayLike
+        Fusion power of the deuterium-tritium plasma, alpha particles and neutrons
+        together, in W.
+    alpha_heating_fraction : ArrayLike
+        Fraction of the alpha power that heats the plasma, dimensionless. The rest
+        leaves with alpha particles that are lost before they slow down.
+
+    Returns
+    -------
+    Array
+        The auxiliary heating power absorbed by the plasma, in W, with the broadcast
+        shape of the arguments. Zero is an ignited plasma. A negative value is a
+        plasma that the alpha particles heat by more than it loses: it is not in
+        steady state and would heat up.
+
+    Notes
+    -----
+    In steady state the plasma loses what heats it [1]_,
+
+    .. math::
+
+        P_\mathrm{rad} + P_\mathrm{transport}
+            = f_\alpha P_\alpha + P_\mathrm{aux},
+
+    where the alpha particles carry the fraction :math:`E_\alpha / E`, 3.56 of
+    17.59 MeV, of the fusion power. Hence
+
+    .. math::
+
+        P_\mathrm{aux} = P_\mathrm{transport} + P_\mathrm{rad}
+            - f_\alpha \frac{E_\alpha}{E} P_\mathrm{fusion}.
+
+    References
+    ----------
+    .. [1] J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator for a
+       prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
+       DOI 10.1016/j.fusengdes.2025.114868, Eq. (A.2).
+
+    Examples
+    --------
+    A plasma that conducts 400 MW and radiates 150 MW while making 2 GW of fusion
+    power, with all its alpha particles confined:
+
+    >>> import bforge
+    >>> float(bforge.auxiliary_heating_power(4e8, 1.5e8, 2e9, 1.0))
+    1.4511e+08
+    """
+    alpha_heating = (
+        jnp.asarray(alpha_heating_fraction, dtype=jnp.float64)
+        * (DT_ALPHA_ENERGY / DT_FUSION_ENERGY)
+        * jnp.asarray(fusion_power, dtype=jnp.float64)
+    )
+    return (
+        jnp.asarray(heating_power, dtype=jnp.float64)
+        + jnp.asarray(bremsstrahlung_power, dtype=jnp.float64)
+        - alpha_heating
+    )
 
 
 def _iss04_power_free_factor(

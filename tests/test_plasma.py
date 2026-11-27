@@ -17,6 +17,7 @@ from numpy.testing import assert_allclose
 from bforge import (
     KEV,
     MU_0,
+    auxiliary_heating_power,
     bremsstrahlung_power,
     iss04_confinement_time,
     iss04_loss_power,
@@ -351,3 +352,40 @@ def test_functions_broadcast_compile_and_return_float64() -> None:
         iss04_loss_power(1, 1, 1, 1, 1, 1, 1),
     ):
         assert value.dtype == jnp.float64
+
+
+def test_heating_power_of_a_plasma_without_fusion_replaces_every_loss() -> None:
+    # Lion et al., Fusion Eng. Des. 214, 114868 (2025), Eq. (A.2): the radiated and the
+    # conducted power together equal the alpha heating and the auxiliary heating.
+    assert_allclose(auxiliary_heating_power(3.0e8, 1.2e8, 0.0, 0.95), 4.2e8, rtol=1e-14)
+
+
+def test_alpha_heating_is_a_fifth_of_the_fusion_power() -> None:
+    # The Stellaris design makes 2700 MW of fusion power, of which 2160 MW is neutron
+    # power (Lion et al. (2025), Table 5 and Section 2.8), which leaves 540 MW for the
+    # alpha particles. That source rounds the neutron energy to four fifths of the
+    # reaction energy; the fraction is 14.03 / 17.59, hence the tolerance. A plasma
+    # that loses nothing is left with all of it to spare, as a negative heating power.
+    surplus = auxiliary_heating_power(0.0, 0.0, 2700.0 * MEGAWATT, 1.0)
+
+    assert_allclose(surplus, -540.0 * MEGAWATT, rtol=1.5e-2)
+    assert_allclose(surplus, -2700.0 * MEGAWATT * 3.56 / 17.59, rtol=1e-3)
+
+
+def test_alpha_particles_that_are_lost_must_be_replaced_by_heating() -> None:
+    # Of the alpha power only the fraction that stays in the plasma heats it.
+    confined = auxiliary_heating_power(3.0e8, 1.2e8, 2.0e9, 1.0)
+    partly_lost = auxiliary_heating_power(3.0e8, 1.2e8, 2.0e9, 0.9)
+
+    assert_allclose(partly_lost - confined, 0.1 * 2.0e9 * 3.56 / 17.59, rtol=1e-3)
+
+
+def test_heating_power_balances_the_plasma_of_the_stellaris_design() -> None:
+    # Design point A of Stellaris is ignited: its heating power is zero. It confines
+    # 504.65 MJ for 1.46 s, so it conducts 345.6 MW, and 95% of its 540 MW of alpha
+    # power heats it (Lion et al. (2025), Tables 4 and 5). By its Eq. (A.2) it must
+    # then radiate 0.95 * 540 - 345.6 = 167.4 MW. The alpha power differs from the
+    # rounded 540 MW by 1.2%, which is 6.6 MW, hence the absolute tolerance.
+    heating = auxiliary_heating_power(504.65e6 / 1.46, 167.4 * MEGAWATT, 2700.0 * MEGAWATT, 0.95)
+
+    assert_allclose(heating, 0.0, atol=7.0 * MEGAWATT)
