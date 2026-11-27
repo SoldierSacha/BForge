@@ -22,6 +22,12 @@ from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.fusion import deuterium_tritium_reactivity, fusion_power
 from bforge.geometry import first_wall_area, plasma_surface_area, torus_volume
 from bforge.loop import loop_magnetic_field, loop_vector_potential
+from bforge.magnets import (
+    coil_current,
+    nb3sn_critical_current_density,
+    peak_coil_field,
+    superconductor_current_density,
+)
 from bforge.optimization import (
     Constraint,
     OptimizationResult,
@@ -57,6 +63,7 @@ __all__ = [
     "at_least",
     "at_most",
     "bremsstrahlung_power",
+    "coil_current",
     "coil_plasma_distance",
     "coil_thickness",
     "deuterium_tritium_reactivity",
@@ -70,12 +77,15 @@ __all__ = [
     "line_averaged_density",
     "loop_magnetic_field",
     "loop_vector_potential",
+    "nb3sn_critical_current_density",
     "optimize",
+    "peak_coil_field",
     "plasma_beta",
     "plasma_surface_area",
     "poincare_section",
     "required_coil_distance",
     "sudo_density_limit",
+    "superconductor_current_density",
     "thermal_energy",
     "torus_volume",
     "trace_field_line",
