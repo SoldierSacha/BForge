@@ -28,6 +28,7 @@ from bforge.magnets import (
     peak_coil_field,
     superconductor_current_density,
 )
+from bforge.neutronics import coil_neutron_fluence, neutron_wall_load
 from bforge.optimization import (
     Constraint,
     OptimizationResult,
@@ -64,6 +65,7 @@ __all__ = [
     "at_most",
     "bremsstrahlung_power",
     "coil_current",
+    "coil_neutron_fluence",
     "coil_plasma_distance",
     "coil_thickness",
     "deuterium_tritium_reactivity",
@@ -78,6 +80,7 @@ __all__ = [
     "loop_magnetic_field",
     "loop_vector_potential",
     "nb3sn_critical_current_density",
+    "neutron_wall_load",
     "optimize",
     "peak_coil_field",
     "plasma_beta",
