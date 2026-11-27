@@ -1,7 +1,7 @@
 import numpy as np
 from numpy.testing import assert_allclose
 
-from bforge import MEGAWATT_HOUR, MU_0
+from bforge import MEGAWATT_HOUR, MU_0, YEAR
 
 
 def test_mu_0_is_the_codata_2022_value() -> None:
@@ -19,3 +19,9 @@ def test_mu_0_is_close_to_but_not_the_pre_2019_defined_value() -> None:
 
 def test_megawatt_hour_is_a_megawatt_for_an_hour() -> None:
     assert MEGAWATT_HOUR == 1.0e6 * 3600.0
+
+
+def test_year_is_the_8760_hours_of_the_cost_model() -> None:
+    # Sheffield and Spong, Fusion Sci. Technol. 70, 36 (2016), Eq. (A.20), divides the
+    # yearly costs by the power times 8760 hours.
+    assert YEAR == 8760.0 * 3600.0

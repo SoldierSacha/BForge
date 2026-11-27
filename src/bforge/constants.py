@@ -18,6 +18,15 @@ A plasma temperature is given as the energy ``k_B T`` in J, so ``15 * KEV`` is a
 temperature of 15 keV.
 """
 
+YEAR: Final = 3.1536e7
+"""One year of 8760 hours in s, which is 365 days.
+
+This is the year of the cost model, which spreads the yearly costs of a plant over
+the 8760 hours of a year (Sheffield and Spong, Fusion Sci. Technol. 70, 36 (2016),
+DOI 10.13182/FST15-161, Eq. (A.20)). It is neither the Julian year of 365.25 days nor
+the tropical year. A rate of 7.8% per year is ``0.078 / YEAR``.
+"""
+
 MEGAWATT_HOUR: Final = 3.6e9
 """One megawatt hour in J, exact.
 

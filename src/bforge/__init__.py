@@ -17,6 +17,7 @@ from bforge.constants import (
     KEV,
     MEGAWATT_HOUR,
     MU_0,
+    YEAR,
 )
 from bforge.cost import (
     capital_cost,
@@ -84,6 +85,7 @@ __all__ = [
     "KEV",
     "MEGAWATT_HOUR",
     "MU_0",
+    "YEAR",
     "Assembly",
     "Constraint",
     "OptimizationResult",

@@ -64,7 +64,7 @@ opens or updates the PR with its report as the description.
   or keV. A plasma temperature is the energy `k_B T` in J; write `15 * KEV`. The
   temperature of a conductor is in K. A cost is in US dollars of 2010, a cost of
   energy in dollars per J (multiply by `MEGAWATT_HOUR` for dollars per MWh), and a
-  rate per year is given per s.
+  rate per year is given per s: write `0.078 / YEAR`.
 - Points and vectors are arrays of shape `(N, 3)` in Cartesian `(x, y, z)`.
   A single point is `(1, 3)`, not `(3,)`.
 - Library code computes with `jax.numpy`, so that every public function can be
@@ -143,6 +143,7 @@ opens or updates the PR with its report as the description.
 | Neutron energy per area of first wall that the blanket withstands | `blanket_fluence_limit` | J/m^2 |
 | One kiloelectronvolt | `KEV` | J |
 | One megawatt hour | `MEGAWATT_HOUR` | J |
+| One year of 8760 hours, the year of the cost model | `YEAR` | s |
 | Energy of one D-T reaction and of its products | `DT_FUSION_ENERGY`, `DT_ALPHA_ENERGY`, `DT_NEUTRON_ENERGY` | J |
 | Vacuum permeability   | `MU_0`             | H/m   |
 

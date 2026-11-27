@@ -8,7 +8,8 @@ costs every function must reproduce from its published volumes and powers, and b
 prefactor and the exponent of each term of the model.
 
 The source works in millions of 2010 US dollars, MW, years and mill/kWh. The functions
-work in dollars, W, s and dollars per J, so the conversions are tested as well.
+work in dollars, W, s and dollars per J, so the conversions are tested as well. A
+year is the exported `YEAR`, the 8760 hours that the source counts.
 """
 
 import jax
@@ -17,6 +18,7 @@ from numpy.testing import assert_allclose
 
 from bforge import (
     MEGAWATT_HOUR,
+    YEAR,
     capital_cost,
     cost_of_electricity,
     direct_capital_cost,
@@ -26,8 +28,6 @@ from bforge import (
 
 MEGAWATT = 1.0e6
 MILLION = 1.0e6
-# The source counts 8760 hours in a year.
-YEAR = 8760.0 * 3600.0
 
 # Reference reactor of Sheffield and Spong (2016), Tables VIII and IX: thermal power,
 # net electric power and auxiliary heating power, and the volumes in m^3 of the coils,
