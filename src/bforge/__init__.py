@@ -20,7 +20,16 @@ from bforge.constants import (
 from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.fusion import deuterium_tritium_reactivity, fusion_power
-from bforge.geometry import first_wall_area, plasma_surface_area, torus_volume
+from bforge.geometry import (
+    blanket_volume,
+    coil_volume,
+    first_wall_area,
+    fusion_island_volume,
+    plasma_surface_area,
+    shield_volume,
+    structure_volume,
+    torus_volume,
+)
 from bforge.loop import loop_magnetic_field, loop_vector_potential
 from bforge.magnets import (
     coil_current,
@@ -73,11 +82,13 @@ __all__ = [
     "at_least",
     "at_most",
     "auxiliary_heating_power",
+    "blanket_volume",
     "bremsstrahlung_power",
     "coil_current",
     "coil_neutron_fluence",
     "coil_plasma_distance",
     "coil_thickness",
+    "coil_volume",
     "coolant_pumping_power",
     "cryogenic_electric_power",
     "deuterium_tritium_reactivity",
@@ -85,6 +96,7 @@ __all__ = [
     "filament_magnetic_field",
     "filament_vector_potential",
     "first_wall_area",
+    "fusion_island_volume",
     "fusion_power",
     "gross_electric_power",
     "heating_electric_power",
@@ -102,6 +114,8 @@ __all__ = [
     "plasma_surface_area",
     "poincare_section",
     "required_coil_distance",
+    "shield_volume",
+    "structure_volume",
     "sudo_density_limit",
     "superconductor_current_density",
     "thermal_energy",

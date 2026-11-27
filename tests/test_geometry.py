@@ -9,7 +9,16 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-from bforge import first_wall_area, plasma_surface_area, torus_volume
+from bforge import (
+    blanket_volume,
+    coil_volume,
+    first_wall_area,
+    fusion_island_volume,
+    plasma_surface_area,
+    shield_volume,
+    structure_volume,
+    torus_volume,
+)
 
 
 def test_volume_is_the_cross_section_times_the_path_of_its_centre() -> None:
@@ -98,3 +107,150 @@ def test_areas_broadcast_and_differentiate() -> None:
         1960.0 / 1.8,
         rtol=1e-14,
     )
+
+
+# A plant of the size of HELIAS 5-B, in m: major and minor radius of the plasma,
+# distance to the first wall, thickness of the first wall and of the blanket, major
+# and minor radius of the coils and radial width of their winding packs.
+PLASMA_RADII = (22.0, 1.8)
+SCRAPE_OFF_THICKNESS = 0.2
+WALL_AND_BLANKET = (0.05, 0.7)
+COIL_RADII = (22.1, 4.7)
+WINDING_PACK_WIDTH = 0.6
+
+
+def test_blanket_volume_is_the_difference_of_two_tori() -> None:
+    # By Pappus's theorem the blanket is the torus out to its outer surface, of minor
+    # radius 1.8 + 0.2 + 0.05 + 0.7 = 2.75 m, less the torus inside the wall, of minor
+    # radius 2.0 m: 2 pi^2 * 22 * (2.75^2 - 2.0^2) = 1547 m^3.
+    volume = blanket_volume(*PLASMA_RADII, SCRAPE_OFF_THICKNESS, *WALL_AND_BLANKET)
+
+    assert_allclose(volume, torus_volume(22.0, 2.75) - torus_volume(22.0, 2.0), rtol=1e-13)
+    assert_allclose(volume, 1547.0, rtol=1e-3)
+
+
+def test_a_thin_blanket_has_the_wall_area_times_its_thickness() -> None:
+    # The wall of a circular torus has the area 4 pi^2 R a.
+    thickness = 1.0e-6
+
+    volume = blanket_volume(*PLASMA_RADII, SCRAPE_OFF_THICKNESS, 0.0, thickness)
+
+    assert_allclose(volume, 4.0 * np.pi**2 * 22.0 * 2.0 * thickness, rtol=1e-6)
+
+
+def test_chamber_blanket_and_shield_fill_the_space_inside_the_coils() -> None:
+    # Sheffield and Spong, Fusion Sci. Technol. 70, 36 (2016), Eqs. (A.6) and (A.8):
+    # the shield and the gaps are what is left inside the inner edge of the coils, at
+    # the minor radius 4.7 - 0.3 = 4.4 m around the major radius of the coils, after
+    # the blanket and the chamber inside the wall.
+    blanket = blanket_volume(*PLASMA_RADII, SCRAPE_OFF_THICKNESS, *WALL_AND_BLANKET)
+
+    shield = shield_volume(
+        *PLASMA_RADII, SCRAPE_OFF_THICKNESS, *COIL_RADII, WINDING_PACK_WIDTH, blanket
+    )
+
+    chamber = torus_volume(22.0, 2.0)
+    assert_allclose(chamber + blanket + shield, torus_volume(22.1, 4.4), rtol=1e-13)
+    assert_allclose(shield, 2.0 * np.pi**2 * (22.1 * 4.4**2 - 22.0 * 2.75**2), rtol=1e-13)
+
+
+def test_coil_volume_of_the_reference_reactor_of_its_source() -> None:
+    # Sheffield and Spong (2016), Tables VIII and IX: a field of 8.17 T at R = 20 m and
+    # 15.42 T on the coils give, by their Eqs. (A.1) and (A.2), a winding pack area of
+    # 5 B R / (35 (12 / B_m)^0.8) = 28.53 m^2 in all, and the coils with their local
+    # structure take 5739 m^3. The number of coils is not printed: 24 is the number
+    # with which their Eqs. (A.5), (A.9) and (A.13) give the 5739, 5956 and 44796 m^3
+    # of Table IX, to 0.2%. Each coil is c_t wide radially and 2 c_t toroidally (their
+    # Eq. (A.3)), and its length is that of a circle of the average radius of their
+    # Eqs. (25) to (27), from the wall radii 3.2445 m and 8.11125 m and the shield and
+    # gap thicknesses 1.2 m and 1.8 m.
+    coil_count = 24.0
+    winding_pack_area = 5.0 * 8.17 * 20.0 / (35.0 * (12.0 / 15.42) ** 0.8)
+    radial_width = np.sqrt(0.5 * winding_pack_area / coil_count)
+    horizontal_radius = 0.5 * (1.2 + 2.0 * 3.2445 + 1.8 + radial_width)
+    vertical_radius = 0.5 * (2.0 * 8.11125 + 2.0 * 1.8 + radial_width)
+    average_radius = horizontal_radius * np.sqrt(
+        0.5 * (1.0 + (vertical_radius / horizontal_radius) ** 2)
+    )
+
+    volume = coil_volume(coil_count, radial_width, 0.5, average_radius, 15.42)
+
+    assert_allclose(volume, 5739.0, rtol=3e-3)
+
+
+def test_coil_volume_at_twelve_tesla_is_winding_pack_and_as_much_structure() -> None:
+    # At 12 T the local structure takes the volume of the winding pack: 10 coils of
+    # 0.5 m by 0.25 m and of length 2 pi * 3 m have 1.6 * 2 * 10 * 0.125 * 6 pi m^3.
+    volume = coil_volume(10.0, 0.5, 2.0, 3.0, 12.0)
+
+    assert_allclose(volume, 1.6 * 2.0 * 1.25 * 6.0 * np.pi, rtol=1e-13)
+
+
+def test_local_coil_structure_grows_with_the_peak_field_to_the_power_three_halves() -> None:
+    without_field = float(coil_volume(10.0, 0.5, 2.0, 3.0, 0.0))
+
+    structure = [
+        float(coil_volume(10.0, 0.5, 2.0, 3.0, field)) - without_field for field in (8.0, 16.0)
+    ]
+
+    assert_allclose(structure[1] / structure[0], 2.0**1.5, rtol=1e-12)
+
+
+def test_structure_volume_is_a_shell_around_the_coils_less_the_coils() -> None:
+    # Sheffield and Spong (2016), Eq. (A.9): a toroidal shell from the minor radius
+    # a_c - c_t to a_c + c_t, less the volume of the coils and their local structure
+    # without the factor 1.6 that their Eq. (A.5) applies to the length of a coil.
+    coils = coil_volume(50.0, WINDING_PACK_WIDTH, 1.2, COIL_RADII[1], 12.8)
+
+    structure = structure_volume(*COIL_RADII, WINDING_PACK_WIDTH, coils)
+
+    shell = torus_volume(22.1, 5.3) - torus_volume(22.1, 4.1)
+    assert_allclose(structure, shell - coils / 1.6, rtol=1e-13)
+
+
+def test_fusion_island_volume_is_a_cylinder_around_the_coils() -> None:
+    # Sheffield and Spong (2016), Eq. (A.13): a cylinder that reaches the middle of the
+    # outer leg of the coils, at the radius 22.1 + 4.7 + 0.3 = 27.1 m, and of height
+    # 2 * (4.7 + 0.3) = 10 m: pi * 27.1^2 * 10 = 23072 m^3.
+    volume = fusion_island_volume(*COIL_RADII, WINDING_PACK_WIDTH)
+
+    assert_allclose(volume, 23072.0, rtol=1e-4)
+
+
+def test_volumes_scale_with_the_cube_of_the_size() -> None:
+    def volumes(scale: float) -> np.ndarray:
+        blanket = blanket_volume(scale * 22.0, scale * 1.8, scale * 0.2, scale * 0.05, scale * 0.7)
+        coils = coil_volume(50.0, scale * 0.6, 1.2, scale * 4.7, 12.8)
+        return np.array(
+            [
+                blanket,
+                shield_volume(
+                    scale * 22.0,
+                    scale * 1.8,
+                    scale * 0.2,
+                    scale * 22.1,
+                    scale * 4.7,
+                    scale * 0.6,
+                    blanket,
+                ),
+                coils,
+                structure_volume(scale * 22.1, scale * 4.7, scale * 0.6, coils),
+                fusion_island_volume(scale * 22.1, scale * 4.7, scale * 0.6),
+            ]
+        )
+
+    assert_allclose(volumes(2.0), 8.0 * volumes(1.0), rtol=1e-13)
+
+
+def test_volumes_broadcast_and_are_float64() -> None:
+    radii = np.array([10.0, 20.0, 30.0])
+
+    for volume in (
+        blanket_volume(radii, 1.8, 0.2, 0.05, 0.7),
+        shield_volume(radii, 1.8, 0.2, radii, 4.7, 0.6, 100.0),
+        coil_volume(50.0, 0.6, 1.2, radii, 12.8),
+        structure_volume(radii, 4.7, 0.6, 100.0),
+        fusion_island_volume(radii, 4.7, 0.6),
+    ):
+        assert volume.shape == (3,)
+        assert volume.dtype == np.float64

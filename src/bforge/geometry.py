@@ -1,8 +1,15 @@
-"""Geometry of a toroidal plasma and of the wall around it."""
+"""Geometry of a toroidal plasma and of the components around it."""
 
 import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
+
+# Generic reactor model of Sheffield and Spong: the factor by which the modular coils
+# of a stellarator are longer than a circle of their average radius, and the peak
+# field in T at which the structure of a coil takes the volume of its winding pack.
+_COIL_LENGTH_FACTOR = 1.6
+_COIL_STRUCTURE_FIELD = 12.0
+_COIL_STRUCTURE_EXPONENT = 1.5
 
 
 def torus_volume(major_radius: ArrayLike, minor_radius: ArrayLike) -> Array:
@@ -181,3 +188,335 @@ def first_wall_area(
         * wall_minor_radius
         / plasma_minor_radius
     )
+
+
+def blanket_volume(
+    major_radius: ArrayLike,
+    minor_radius: ArrayLike,
+    scrape_off_thickness: ArrayLike,
+    first_wall_thickness: ArrayLike,
+    blanket_thickness: ArrayLike,
+) -> Array:
+    r"""Volume of the first wall and the blanket around a plasma.
+
+    Parameters
+    ----------
+    major_radius : ArrayLike
+        Major radius of the plasma, in m.
+    minor_radius : ArrayLike
+        Average minor radius of the plasma, in m.
+    scrape_off_thickness : ArrayLike
+        Average distance between the last closed flux surface and the first wall, in
+        m.
+    first_wall_thickness : ArrayLike
+        Thickness of the first wall, in m.
+    blanket_thickness : ArrayLike
+        Thickness of the breeding blanket, in m.
+
+    Returns
+    -------
+    Array
+        The volume of the first wall and the blanket together, in m^3, with the
+        broadcast shape of the arguments. Openings for ports and divertors are not
+        subtracted. The arguments are not checked: a negative thickness gives a
+        negative volume.
+
+    Notes
+    -----
+    The blanket fills the space between two tori around the magnetic axis: the first
+    wall at the minor radius :math:`a_w = a + \Delta` and the outer surface of the
+    blanket at :math:`a_w + t`, where :math:`t` is the thickness of the first wall and
+    the blanket together [1]_:
+
+    .. math::
+
+        V_\mathrm{blanket} = 2 \pi^2 R \left( (a_w + t)^2 - a_w^2 \right).
+
+    The source writes each torus with an ellipticity. Here both are circular, with
+    the average minor radius, as in `torus_volume`.
+
+    References
+    ----------
+    .. [1] J. Sheffield and D. A. Spong, "Catalyzed D-D stellarator reactor", Fusion
+       Sci. Technol. 70, 36 (2016), DOI 10.13182/FST15-161, Eq. (A.7).
+
+    Examples
+    --------
+    >>> import bforge
+    >>> float(bforge.blanket_volume(22.0, 1.8, 0.2, 0.05, 0.7))
+    1547.06
+    """
+    wall_minor_radius = jnp.asarray(minor_radius, dtype=jnp.float64) + jnp.asarray(
+        scrape_off_thickness, dtype=jnp.float64
+    )
+    outer_minor_radius = (
+        wall_minor_radius
+        + jnp.asarray(first_wall_thickness, dtype=jnp.float64)
+        + jnp.asarray(blanket_thickness, dtype=jnp.float64)
+    )
+    return torus_volume(major_radius, outer_minor_radius) - torus_volume(
+        major_radius, wall_minor_radius
+    )
+
+
+def shield_volume(
+    major_radius: ArrayLike,
+    minor_radius: ArrayLike,
+    scrape_off_thickness: ArrayLike,
+    coil_major_radius: ArrayLike,
+    coil_minor_radius: ArrayLike,
+    winding_pack_width: ArrayLike,
+    blanket_volume: ArrayLike,
+) -> Array:
+    r"""Volume between the blanket and the coils: shield, vacuum vessel and gaps.
+
+    Parameters
+    ----------
+    major_radius : ArrayLike
+        Major radius of the plasma, in m.
+    minor_radius : ArrayLike
+        Average minor radius of the plasma, in m.
+    scrape_off_thickness : ArrayLike
+        Average distance between the last closed flux surface and the first wall, in
+        m.
+    coil_major_radius : ArrayLike
+        Average major radius of the coils, in m.
+    coil_minor_radius : ArrayLike
+        Average minor radius of the coils, to the centre of their winding packs, in
+        m.
+    winding_pack_width : ArrayLike
+        Radial width of the winding pack, in m.
+    blanket_volume : ArrayLike
+        Volume of the first wall and the blanket, in m^3.
+
+    Returns
+    -------
+    Array
+        The volume of the shield and the gaps, in m^3, with the broadcast shape of
+        the arguments. It is negative where the coils are too small to hold the
+        blanket.
+
+    Notes
+    -----
+    It is the volume inside the inner edge of the coils, a torus of minor radius
+    :math:`a_c - w / 2` around the major radius :math:`R_c` of the coils, less the
+    chamber inside the first wall and the blanket [1]_:
+
+    .. math::
+
+        V_\mathrm{shield} = 2 \pi^2 R_c \left( a_c - \tfrac{1}{2} w \right)^2
+            - 2 \pi^2 R\, a_w^2 - V_\mathrm{blanket}.
+
+    The source writes each torus with an ellipticity. Here both are circular. All of
+    this volume is counted as shield, whatever the thicknesses of the shield and the
+    vessel of the radial build: the coils of a stellarator are further from the
+    plasma almost everywhere than at their closest point.
+
+    References
+    ----------
+    .. [1] J. Sheffield and D. A. Spong, "Catalyzed D-D stellarator reactor", Fusion
+       Sci. Technol. 70, 36 (2016), DOI 10.13182/FST15-161, Eqs. (A.6) and (A.8).
+
+    Examples
+    --------
+    >>> import bforge
+    >>> float(bforge.shield_volume(22.0, 1.8, 0.2, 22.1, 4.7, 0.6, 1547.06))
+    5161.43
+    """
+    wall_minor_radius = jnp.asarray(minor_radius, dtype=jnp.float64) + jnp.asarray(
+        scrape_off_thickness, dtype=jnp.float64
+    )
+    coil_inner_radius = jnp.asarray(coil_minor_radius, dtype=jnp.float64) - 0.5 * jnp.asarray(
+        winding_pack_width, dtype=jnp.float64
+    )
+    return (
+        torus_volume(coil_major_radius, coil_inner_radius)
+        - torus_volume(major_radius, wall_minor_radius)
+        - jnp.asarray(blanket_volume, dtype=jnp.float64)
+    )
+
+
+def coil_volume(
+    coil_count: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
+    coil_minor_radius: ArrayLike,
+    peak_coil_field: ArrayLike,
+) -> Array:
+    r"""Volume of the coils of a stellarator with the structure that belongs to them.
+
+    Parameters
+    ----------
+    coil_count : ArrayLike
+        Number of coils, dimensionless.
+    winding_pack_width : ArrayLike
+        Radial width of the winding pack, in m.
+    winding_pack_ratio : ArrayLike
+        Radial width of the winding pack over its toroidal width, dimensionless. Zero
+        gives ``inf`` or ``nan``.
+    coil_minor_radius : ArrayLike
+        Average minor radius of the coils, in m.
+    peak_coil_field : ArrayLike
+        Largest magnetic field strength on the conductor, in T. A negative value
+        gives ``nan``.
+
+    Returns
+    -------
+    Array
+        The volume of the winding packs and of their local structure, in m^3, with
+        the broadcast shape of the arguments.
+
+    Notes
+    -----
+    The winding packs have the area :math:`A = N w^2 / r` in all. The structure that
+    holds each against its own forces is costed with it and takes the volume of the
+    winding pack times :math:`(B_\mathrm{max} / 12\,\mathrm{T})^{1.5}`. A modular
+    coil is longer than the circle of its average radius, by a factor taken as 1.6
+    from the ARIES-CS design [1]_:
+
+    .. math::
+
+        V_\mathrm{coil} = 1.6\, A \left( 1
+            + \left( \frac{B_\mathrm{max}}{12} \right)^{1.5} \right) 2 \pi a_c.
+
+    The source sizes the winding pack from a current density that it assumes. Here
+    the winding pack is that of the design.
+
+    References
+    ----------
+    .. [1] J. Sheffield and D. A. Spong, "Catalyzed D-D stellarator reactor", Fusion
+       Sci. Technol. 70, 36 (2016), DOI 10.13182/FST15-161, Eqs. (27), (A.4) and
+       (A.5), and Section III.B.1 for the factor 1.6.
+
+    Examples
+    --------
+    Fifty coils with winding packs of 0.6 m by 0.5 m:
+
+    >>> import bforge
+    >>> float(bforge.coil_volume(50.0, 0.6, 1.2, 4.7, 12.8))
+    1489.5
+    """
+    radial_width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    winding_pack_area = (
+        jnp.asarray(coil_count, dtype=jnp.float64)
+        * radial_width
+        * radial_width
+        / jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+    )
+    structure_ratio = (
+        jnp.asarray(peak_coil_field, dtype=jnp.float64) / _COIL_STRUCTURE_FIELD
+    ) ** _COIL_STRUCTURE_EXPONENT
+    circle_length = 2.0 * jnp.pi * jnp.asarray(coil_minor_radius, dtype=jnp.float64)
+    return _COIL_LENGTH_FACTOR * winding_pack_area * (1.0 + structure_ratio) * circle_length
+
+
+def structure_volume(
+    coil_major_radius: ArrayLike,
+    coil_minor_radius: ArrayLike,
+    winding_pack_width: ArrayLike,
+    coil_volume: ArrayLike,
+) -> Array:
+    r"""Volume of the structure that supports the coils of a stellarator.
+
+    Parameters
+    ----------
+    coil_major_radius : ArrayLike
+        Average major radius of the coils, in m.
+    coil_minor_radius : ArrayLike
+        Average minor radius of the coils, in m.
+    winding_pack_width : ArrayLike
+        Radial width of the winding pack, in m.
+    coil_volume : ArrayLike
+        Volume of the coils with their local structure, as `coil_volume` gives it,
+        in m^3.
+
+    Returns
+    -------
+    Array
+        The volume of the support structure, in m^3, with the broadcast shape of the
+        arguments. It is negative where the coils are so many or so thick that they
+        would fill more than the shell.
+
+    Notes
+    -----
+    The structure is taken to be a toroidal shell at the radius of the coils and
+    twice as thick as their winding packs, less the coils and their local structure,
+    which are costed separately [1]_:
+
+    .. math::
+
+        V_\mathrm{structure} = 2 \pi^2 R_c \left( (a_c + w)^2 - (a_c - w)^2 \right)
+            - \frac{V_\mathrm{coil}}{1.6}.
+
+    The factor 1.6 that `coil_volume` applies to the length of a coil is not in the
+    volume the source subtracts. The source writes the shell with an ellipticity;
+    here it is circular.
+
+    References
+    ----------
+    .. [1] J. Sheffield and D. A. Spong, "Catalyzed D-D stellarator reactor", Fusion
+       Sci. Technol. 70, 36 (2016), DOI 10.13182/FST15-161, Eq. (A.9).
+
+    Examples
+    --------
+    >>> import bforge
+    >>> float(bforge.structure_volume(22.1, 4.7, 0.6, 1489.5))
+    3989.81
+    """
+    radial_width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    minor_radius = jnp.asarray(coil_minor_radius, dtype=jnp.float64)
+    shell_volume = torus_volume(coil_major_radius, minor_radius + radial_width) - torus_volume(
+        coil_major_radius, minor_radius - radial_width
+    )
+    return shell_volume - jnp.asarray(coil_volume, dtype=jnp.float64) / _COIL_LENGTH_FACTOR
+
+
+def fusion_island_volume(
+    coil_major_radius: ArrayLike, coil_minor_radius: ArrayLike, winding_pack_width: ArrayLike
+) -> Array:
+    r"""Volume of the cylinder that encloses the coils of a plant.
+
+    Parameters
+    ----------
+    coil_major_radius : ArrayLike
+        Average major radius of the coils, in m.
+    coil_minor_radius : ArrayLike
+        Average minor radius of the coils, in m.
+    winding_pack_width : ArrayLike
+        Radial width of the winding pack, in m.
+
+    Returns
+    -------
+    Array
+        The volume of the fusion island, in m^3, with the broadcast shape of the
+        arguments. The cost of the reactor building is scaled with it.
+
+    Notes
+    -----
+    The cylinder reaches the middle of the outer leg of the coils, at the radius
+    :math:`R_c + a_c + w / 2`, and that far above and below the midplane [1]_:
+
+    .. math::
+
+        V_\mathrm{island} = \pi \left( R_c + a_c + \tfrac{1}{2} w \right)^2
+            \cdot 2 \left( a_c + \tfrac{1}{2} w \right).
+
+    The source has the larger vertical radius of an elliptical coil in the height.
+    Here the coil is circular, with its average radius.
+
+    References
+    ----------
+    .. [1] J. Sheffield and D. A. Spong, "Catalyzed D-D stellarator reactor", Fusion
+       Sci. Technol. 70, 36 (2016), DOI 10.13182/FST15-161, Eq. (A.13).
+
+    Examples
+    --------
+    >>> import bforge
+    >>> float(bforge.fusion_island_volume(22.1, 4.7, 0.6))
+    23072.2
+    """
+    outer_extent = jnp.asarray(coil_minor_radius, dtype=jnp.float64) + 0.5 * jnp.asarray(
+        winding_pack_width, dtype=jnp.float64
+    )
+    cylinder_radius = jnp.asarray(coil_major_radius, dtype=jnp.float64) + outer_extent
+    return jnp.pi * cylinder_radius * cylinder_radius * 2.0 * outer_extent

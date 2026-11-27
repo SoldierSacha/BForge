@@ -127,6 +127,9 @@ opens or updates the PR with its report as the description.
 | Electric power of the heating systems, of the cryogenic plant and of all other loads | `heating_electric_power`, `cryogenic_electric_power`, `base_electric_power` | W |
 | Heat removed at the conductor temperature | `cryogenic_heat_load` | W |
 | Fraction of the efficiency of an ideal refrigerator that the cryogenic plant reaches | `cryogenic_efficiency` | 1 |
+| Volume of the first wall and blanket, and of the shield and gaps out to the coils | `blanket_volume`, `shield_volume` | m^3 |
+| Volume of the coils with their local structure, and of the structure that supports them | `coil_volume`, `structure_volume` | m^3 |
+| Volume of the cylinder that encloses the coils | `fusion_island_volume` | m^3 |
 | One kiloelectronvolt | `KEV` | J |
 | Energy of one D-T reaction and of its products | `DT_FUSION_ENERGY`, `DT_ALPHA_ENERGY`, `DT_NEUTRON_ENERGY` | J |
 | Vacuum permeability   | `MU_0`             | H/m   |
