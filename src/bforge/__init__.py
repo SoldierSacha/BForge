@@ -19,7 +19,7 @@ from bforge.constants import (
 from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.fusion import deuterium_tritium_reactivity, fusion_power
-from bforge.geometry import torus_volume
+from bforge.geometry import first_wall_area, plasma_surface_area, torus_volume
 from bforge.loop import loop_magnetic_field, loop_vector_potential
 from bforge.optimization import (
     Constraint,
@@ -60,6 +60,7 @@ __all__ = [
     "equal_to",
     "filament_magnetic_field",
     "filament_vector_potential",
+    "first_wall_area",
     "fusion_power",
     "iss04_confinement_time",
     "iss04_loss_power",
@@ -68,6 +69,7 @@ __all__ = [
     "loop_vector_potential",
     "optimize",
     "plasma_beta",
+    "plasma_surface_area",
     "poincare_section",
     "sudo_density_limit",
     "thermal_energy",
