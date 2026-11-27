@@ -61,7 +61,8 @@ opens or updates the PR with its report as the description.
 # Physics conventions
 
 - SI units everywhere, inside and outside the library: W, m^-3, J, not MW, 1e20 m^-3
-  or keV. A plasma temperature is the energy `k_B T` in J; write `15 * KEV`.
+  or keV. A plasma temperature is the energy `k_B T` in J; write `15 * KEV`. The
+  temperature of a conductor is in K.
 - Points and vectors are arrays of shape `(N, 3)` in Cartesian `(x, y, z)`.
   A single point is `(1, 3)`, not `(3,)`.
 - Library code computes with `jax.numpy`, so that every public function can be
@@ -98,6 +99,24 @@ opens or updates the PR with its report as the description.
 | Power lost by transport, or absorbed heating power | `heating_power` | W |
 | Thermal energy of the plasma | `thermal_energy` | J |
 | Effective ion charge | `effective_charge` | 1 |
+| Area of the last closed flux surface, and of the first wall | `plasma_surface_area`, `first_wall_area` | m^2 |
+| A quantity of the stellarator configuration at its reference size | `reference_` + the name, as in `reference_major_radius` | as the quantity |
+| Smallest distance from the plasma to the centre line of a coil, and the distance the radial build needs | `coil_plasma_distance`, `required_coil_distance` | m |
+| Derivative of `coil_plasma_distance` with respect to `minor_radius` | `coil_plasma_distance_slope` | 1 |
+| Thickness of a layer of the radial build | `scrape_off_thickness`, `first_wall_thickness`, `blanket_thickness`, `shield_thickness`, `vessel_thickness`, `coil_case_thickness`, `winding_pack_insulation_thickness`, `coil_thickness` | m |
+| Gap between the vacuum vessel and the coil | `vessel_coil_gap` | m |
+| Number of coils | `coil_count` | 1 |
+| Average major and minor radius of the coils | `coil_major_radius`, `coil_minor_radius` | m |
+| Radial width of a winding pack, and its ratio to the toroidal width | `winding_pack_width`, `winding_pack_ratio` | m, 1 |
+| Fit parameters of the peak field on the coils | `peak_field_offset`, `peak_field_slope` | 1 |
+| Largest magnetic field strength on the conductor | `peak_coil_field` | T |
+| Fraction of the winding pack that is superconductor | `superconductor_fraction` | 1 |
+| Current density in the superconductor, and its critical value | `superconductor_current_density`, `critical_current_density` | A/m^2 |
+| Temperature of a conductor, in kelvin and not as an energy | `conductor_temperature` | K |
+| Intrinsic strain of a superconductor | `conductor_strain` | 1 |
+| Neutron power per area of first wall, and its peak over its average | `neutron_wall_load`, `wall_load_peaking` | W/m^2, 1 |
+| Fast-neutron fluence at the superconductor | `coil_neutron_fluence` | m^-2 |
+| Time at full power | `full_power_time` | s |
 | One kiloelectronvolt | `KEV` | J |
 | Energy of one D-T reaction and of its products | `DT_FUSION_ENERGY`, `DT_ALPHA_ENERGY`, `DT_NEUTRON_ENERGY` | J |
 | Vacuum permeability   | `MU_0`             | H/m   |
