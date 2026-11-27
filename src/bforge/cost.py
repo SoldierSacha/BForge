@@ -438,9 +438,10 @@ def cost_of_electricity(
     >>> float(cost * bforge.MEGAWATT_HOUR)
     209.02
     """
-    cost_rate = jnp.asarray(capital_cost, dtype=jnp.float64) * jnp.asarray(
+    capital_charge = jnp.asarray(capital_cost, dtype=jnp.float64) * jnp.asarray(
         fixed_charge_rate, dtype=jnp.float64
-    ) + jnp.asarray(operating_cost, dtype=jnp.float64)
+    )
+    cost_rate = capital_charge + jnp.asarray(operating_cost, dtype=jnp.float64)
     delivered_power = jnp.asarray(net_electric_power, dtype=jnp.float64) * jnp.asarray(
         plant_availability, dtype=jnp.float64
     )
