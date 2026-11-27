@@ -15,12 +15,30 @@ from bforge.constants import (
     DT_FUSION_ENERGY,
     DT_NEUTRON_ENERGY,
     KEV,
+    MEGAWATT_HOUR,
     MU_0,
+    YEAR,
+)
+from bforge.cost import (
+    capital_cost,
+    cost_of_electricity,
+    direct_capital_cost,
+    fusion_island_cost,
+    operating_cost,
 )
 from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.fusion import deuterium_tritium_reactivity, fusion_power
-from bforge.geometry import first_wall_area, plasma_surface_area, torus_volume
+from bforge.geometry import (
+    blanket_volume,
+    coil_volume,
+    first_wall_area,
+    fusion_island_volume,
+    plasma_surface_area,
+    shield_volume,
+    structure_volume,
+    torus_volume,
+)
 from bforge.loop import loop_magnetic_field, loop_vector_potential
 from bforge.magnets import (
     coil_current,
@@ -38,6 +56,7 @@ from bforge.optimization import (
     optimize,
 )
 from bforge.plasma import (
+    auxiliary_heating_power,
     bremsstrahlung_power,
     iss04_confinement_time,
     iss04_loss_power,
@@ -45,6 +64,14 @@ from bforge.plasma import (
     plasma_beta,
     sudo_density_limit,
     thermal_energy,
+)
+from bforge.power import (
+    coolant_pumping_power,
+    cryogenic_electric_power,
+    gross_electric_power,
+    heating_electric_power,
+    net_electric_power,
+    thermal_power,
 )
 
 # `jax.config.update` has no type annotations, so its signature is stated here.
@@ -56,40 +83,59 @@ __all__ = [
     "DT_FUSION_ENERGY",
     "DT_NEUTRON_ENERGY",
     "KEV",
+    "MEGAWATT_HOUR",
     "MU_0",
+    "YEAR",
     "Assembly",
     "Constraint",
     "OptimizationResult",
     "assemble",
     "at_least",
     "at_most",
+    "auxiliary_heating_power",
+    "blanket_volume",
     "bremsstrahlung_power",
+    "capital_cost",
     "coil_current",
     "coil_neutron_fluence",
     "coil_plasma_distance",
     "coil_thickness",
+    "coil_volume",
+    "coolant_pumping_power",
+    "cost_of_electricity",
+    "cryogenic_electric_power",
     "deuterium_tritium_reactivity",
+    "direct_capital_cost",
     "equal_to",
     "filament_magnetic_field",
     "filament_vector_potential",
     "first_wall_area",
+    "fusion_island_cost",
+    "fusion_island_volume",
     "fusion_power",
+    "gross_electric_power",
+    "heating_electric_power",
     "iss04_confinement_time",
     "iss04_loss_power",
     "line_averaged_density",
     "loop_magnetic_field",
     "loop_vector_potential",
     "nb3sn_critical_current_density",
+    "net_electric_power",
     "neutron_wall_load",
+    "operating_cost",
     "optimize",
     "peak_coil_field",
     "plasma_beta",
     "plasma_surface_area",
     "poincare_section",
     "required_coil_distance",
+    "shield_volume",
+    "structure_volume",
     "sudo_density_limit",
     "superconductor_current_density",
     "thermal_energy",
+    "thermal_power",
     "torus_volume",
     "trace_field_line",
 ]
