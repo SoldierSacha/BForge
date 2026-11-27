@@ -9,6 +9,7 @@ from collections.abc import Callable
 import jax
 
 from bforge.assembly import Assembly, assemble
+from bforge.build import coil_plasma_distance, coil_thickness, required_coil_distance
 from bforge.constants import (
     DT_ALPHA_ENERGY,
     DT_FUSION_ENERGY,
@@ -19,8 +20,15 @@ from bforge.constants import (
 from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.fusion import deuterium_tritium_reactivity, fusion_power
-from bforge.geometry import torus_volume
+from bforge.geometry import first_wall_area, plasma_surface_area, torus_volume
 from bforge.loop import loop_magnetic_field, loop_vector_potential
+from bforge.magnets import (
+    coil_current,
+    nb3sn_critical_current_density,
+    peak_coil_field,
+    superconductor_current_density,
+)
+from bforge.neutronics import coil_neutron_fluence, neutron_wall_load
 from bforge.optimization import (
     Constraint,
     OptimizationResult,
@@ -56,20 +64,31 @@ __all__ = [
     "at_least",
     "at_most",
     "bremsstrahlung_power",
+    "coil_current",
+    "coil_neutron_fluence",
+    "coil_plasma_distance",
+    "coil_thickness",
     "deuterium_tritium_reactivity",
     "equal_to",
     "filament_magnetic_field",
     "filament_vector_potential",
+    "first_wall_area",
     "fusion_power",
     "iss04_confinement_time",
     "iss04_loss_power",
     "line_averaged_density",
     "loop_magnetic_field",
     "loop_vector_potential",
+    "nb3sn_critical_current_density",
+    "neutron_wall_load",
     "optimize",
+    "peak_coil_field",
     "plasma_beta",
+    "plasma_surface_area",
     "poincare_section",
+    "required_coil_distance",
     "sudo_density_limit",
+    "superconductor_current_density",
     "thermal_energy",
     "torus_volume",
     "trace_field_line",
