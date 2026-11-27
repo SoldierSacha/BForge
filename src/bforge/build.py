@@ -81,8 +81,11 @@ def coil_plasma_distance(
     size_ratio = jnp.asarray(major_radius, dtype=jnp.float64) / jnp.asarray(
         reference_major_radius, dtype=jnp.float64
     )
-    minor_radius_excess = jnp.asarray(minor_radius, dtype=jnp.float64) - size_ratio * jnp.asarray(
+    scaled_reference_minor_radius = size_ratio * jnp.asarray(
         reference_minor_radius, dtype=jnp.float64
+    )
+    minor_radius_excess = (
+        jnp.asarray(minor_radius, dtype=jnp.float64) - scaled_reference_minor_radius
     )
     return (
         size_ratio * jnp.asarray(reference_coil_plasma_distance, dtype=jnp.float64)

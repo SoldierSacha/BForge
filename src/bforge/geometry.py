@@ -112,7 +112,7 @@ def plasma_surface_area(
     >>> float(bforge.plasma_surface_area(11.0, 0.9, 22.0, 1.8, 1960.0))
     490.0
     """
-    size_ratio = jnp.asarray(major_radius, dtype=jnp.float64) / jnp.asarray(
+    major_radius_ratio = jnp.asarray(major_radius, dtype=jnp.float64) / jnp.asarray(
         reference_major_radius, dtype=jnp.float64
     )
     minor_radius_ratio = jnp.asarray(minor_radius, dtype=jnp.float64) / jnp.asarray(
@@ -120,7 +120,7 @@ def plasma_surface_area(
     )
     return (
         jnp.asarray(reference_plasma_surface_area, dtype=jnp.float64)
-        * size_ratio
+        * major_radius_ratio
         * minor_radius_ratio
     )
 
