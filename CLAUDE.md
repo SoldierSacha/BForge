@@ -62,7 +62,9 @@ opens or updates the PR with its report as the description.
 
 - SI units everywhere, inside and outside the library: W, m^-3, J, not MW, 1e20 m^-3
   or keV. A plasma temperature is the energy `k_B T` in J; write `15 * KEV`. The
-  temperature of a conductor is in K.
+  temperature of a conductor is in K. A cost is in US dollars of 2010, a cost of
+  energy in dollars per J (multiply by `MEGAWATT_HOUR` for dollars per MWh), and a
+  rate per year is given per s: write `0.078 / YEAR`.
 - Points and vectors are arrays of shape `(N, 3)` in Cartesian `(x, y, z)`.
   A single point is `(1, 3)`, not `(3,)`.
 - Library code computes with `jax.numpy`, so that every public function can be
@@ -117,7 +119,31 @@ opens or updates the PR with its report as the description.
 | Neutron power per area of first wall, and its peak over its average | `neutron_wall_load`, `wall_load_peaking` | W/m^2, 1 |
 | Fast-neutron fluence at the superconductor | `coil_neutron_fluence` | m^-2 |
 | Time at full power | `full_power_time` | s |
+| Heating power absorbed by the plasma from outside | `auxiliary_heating_power` | W |
+| Fraction of the alpha power that heats the plasma | `alpha_heating_fraction` | 1 |
+| Heat released in the blanket per unit of neutron energy | `blanket_energy_multiplication` | 1 |
+| Heat deposited in the coolants by the plasma and its neutrons | `thermal_power` | W |
+| Power of the coolant pumps, and its ratio to the thermal power | `coolant_pumping_power`, `coolant_pumping_fraction` | W, 1 |
+| Electric power per unit of heat, and absorbed heating power per unit of electric power | `thermal_efficiency`, `heating_efficiency` | 1 |
+| Electric power generated, and delivered after the plant's own loads | `gross_electric_power`, `net_electric_power` | W |
+| Electric power of the heating systems, of the cryogenic plant and of all other loads | `heating_electric_power`, `cryogenic_electric_power`, `base_electric_power` | W |
+| Heat removed at the conductor temperature | `cryogenic_heat_load` | W |
+| Fraction of the efficiency of an ideal refrigerator that the cryogenic plant reaches | `cryogenic_efficiency` | 1 |
+| Volume of the first wall and blanket, and of the shield and gaps out to the coils | `blanket_volume`, `shield_volume` | m^3 |
+| Volume of the coils with their local structure, and of the structure that supports them | `coil_volume`, `structure_volume` | m^3 |
+| Volume of the cylinder that encloses the coils | `fusion_island_volume` | m^3 |
+| Heating power the heating systems can deliver | `installed_heating_power` | W |
+| Cost of the fusion island, direct capital cost and capital cost, in US dollars of 2010 | `fusion_island_cost`, `direct_capital_cost`, `capital_cost` | USD |
+| Cost per time of running the plant | `operating_cost` | USD/s |
+| Cost of the electric energy delivered | `cost_of_electricity` | USD/J |
+| Factor for the interest paid during construction | `capitalization_factor` | 1 |
+| Time the plant takes to build | `construction_time` | s |
+| Fraction of the capital cost charged per time | `fixed_charge_rate` | 1/s |
+| Fraction of the time at full power | `plant_availability` | 1 |
+| Neutron energy per area of first wall that the blanket withstands | `blanket_fluence_limit` | J/m^2 |
 | One kiloelectronvolt | `KEV` | J |
+| One megawatt hour | `MEGAWATT_HOUR` | J |
+| One year of 8760 hours, the year of the cost model | `YEAR` | s |
 | Energy of one D-T reaction and of its products | `DT_FUSION_ENERGY`, `DT_ALPHA_ENERGY`, `DT_NEUTRON_ENERGY` | J |
 | Vacuum permeability   | `MU_0`             | H/m   |
 
@@ -166,3 +192,5 @@ opens or updates the PR with its report as the description.
 - Work on a branch and open a PR. Never commit to `main`.
 - One logical change per commit. Imperative-mood messages ("Add loop field solver").
 - Never commit secrets, `.env` files, or generated output (write it to `output/`).
+  The one exception is the cell outputs of the notebooks in `examples/`, which are
+  committed so that the notebooks can be read without running them.
