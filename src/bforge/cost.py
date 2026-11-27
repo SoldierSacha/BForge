@@ -8,10 +8,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
-from bforge.constants import MEGAWATT_HOUR
-
-# The source counts its rates per year of 8760 hours.
-_YEAR = 8760.0 * 3600.0
+from bforge.constants import MEGAWATT_HOUR, YEAR
 
 # Thermal power in W, net electric power in W and volume of the fusion island in m^3
 # to which the source normalizes its costs.
@@ -38,14 +35,14 @@ _DUCT_SHIELDING_FACTOR = 1.25
 _SPARES_FACTOR = 1.1
 
 # Indirect charges grow by half of the direct cost in this construction time, in s.
-_INDIRECT_CHARGE_TIME = 16.0 * _YEAR
+_INDIRECT_CHARGE_TIME = 16.0 * YEAR
 
 # Yearly costs, as rates in dollars per s: operations and maintenance at the reference
 # electric power, miscellaneous replacements with the fuel, and the fraction of the
 # cost of the heating systems that is spent on them again.
-_MAINTENANCE_COST_RATE = 108.0e6 / _YEAR
-_MISCELLANEOUS_COST_RATE = 7.5e6 / _YEAR
-_HEATING_REPLACEMENT_RATE = 0.1 / _YEAR
+_MAINTENANCE_COST_RATE = 108.0e6 / YEAR
+_MISCELLANEOUS_COST_RATE = 7.5e6 / YEAR
+_HEATING_REPLACEMENT_RATE = 0.1 / YEAR
 
 # Charge for decommissioning, in dollars per J: 0.5 mill/kWh.
 _DECOMMISSIONING_CHARGE = 0.5 / MEGAWATT_HOUR
@@ -247,10 +244,10 @@ def capital_cost(
 
     Examples
     --------
-    Ten billion dollars built in 6 years of 8760 hours:
+    Ten billion dollars built in 6 years:
 
     >>> import bforge
-    >>> float(bforge.capital_cost(1e10, 1.075, 6 * 8760 * 3600.0))
+    >>> float(bforge.capital_cost(1e10, 1.075, 6 * bforge.YEAR))
     1.47812e+10
     """
     return (
@@ -293,7 +290,7 @@ def operating_cost(
         J/m^2. Zero gives ``inf`` or ``nan``.
     fixed_charge_rate : ArrayLike
         Fraction of the capital cost charged per time, in 1/s. The source takes 0.078
-        per year, which is 2.47e-9 per s.
+        per year, which is ``0.078 / YEAR``.
     capitalization_factor : ArrayLike
         Factor for the interest paid during construction, dimensionless, as in
         `capital_cost`.
@@ -313,8 +310,8 @@ def operating_cost(
     availability :math:`f_\mathrm{av}`, and one blanket, of cost
     :math:`C_\mathrm{blanket}` at 0.75 million dollars per m^3, is bought in each such
     time. A tenth of the cost :math:`C_\mathrm{heating}` of the heating systems, at
-    5.3 million dollars per MW, is spent on them again each year. Both carry the
-    capital charges of a year, the factor
+    5.3 million dollars per MW, is spent on them again each year of 8760 hours,
+    `YEAR`. Both carry the capital charges of a year, the factor
     :math:`m = 1 + F_\mathrm{CR} f_\mathrm{CAP} f_\mathrm{IND}` with the fixed charge
     rate per year and the indirect charges :math:`f_\mathrm{IND}` of `capital_cost`.
     Miscellaneous replacements and fuel cost 7.5 million dollars per year, and
@@ -340,19 +337,18 @@ def operating_cost(
     Examples
     --------
     Miscellaneous replacements, operations and maintenance of a plant of 1200 MW,
-    115.5 million dollars per year of 8760 hours:
+    115.5 million dollars per year:
 
     >>> import bforge
-    >>> year = 8760 * 3600.0
     >>> rate = bforge.operating_cost(
-    ...     0.0, 1e6, 0.0, 1.2e9, 0.8, 4.73e14, 0.078 / year, 1.075, 6 * year
+    ...     0.0, 1e6, 0.0, 1.2e9, 0.8, 4.73e14, 0.078 / bforge.YEAR, 1.075, 6 * bforge.YEAR
     ... )
-    >>> float(rate * year)
+    >>> float(rate * bforge.YEAR)
     1.155e+08
     """
     capital_charge_factor = 1.0 + (
         jnp.asarray(fixed_charge_rate, dtype=jnp.float64)
-        * _YEAR
+        * YEAR
         * jnp.asarray(capitalization_factor, dtype=jnp.float64)
         * _indirect_charge_factor(construction_time)
     )
@@ -397,7 +393,7 @@ def cost_of_electricity(
         Net electric power of the plant, in W. Zero gives ``inf`` or ``nan``.
     fixed_charge_rate : ArrayLike
         Fraction of the capital cost charged per time, in 1/s. The source takes 0.078
-        per year, which is 2.47e-9 per s.
+        per year, which is ``0.078 / YEAR``.
     plant_availability : ArrayLike
         Fraction of the time that the plant runs at full power, dimensionless. Zero
         gives ``inf`` or ``nan``.
@@ -429,12 +425,13 @@ def cost_of_electricity(
 
     Examples
     --------
-    Fifteen billion dollars at 7.8% per year of 8760 hours and 200 million dollars
+    Fifteen billion dollars at 7.8% per year and 200 million dollars
     per year of operation, for 1 GW at an availability of 75%, in dollars per MWh:
 
     >>> import bforge
-    >>> year = 8760 * 3600.0
-    >>> cost = bforge.cost_of_electricity(1.5e10, 2e8 / year, 1e9, 0.078 / year, 0.75)
+    >>> cost = bforge.cost_of_electricity(
+    ...     1.5e10, 2e8 / bforge.YEAR, 1e9, 0.078 / bforge.YEAR, 0.75
+    ... )
     >>> float(cost * bforge.MEGAWATT_HOUR)
     209.02
     """

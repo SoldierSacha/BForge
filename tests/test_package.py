@@ -22,6 +22,7 @@ def test_public_names_are_exported() -> None:
         "KEV",
         "MEGAWATT_HOUR",
         "MU_0",
+        "YEAR",
         "Assembly",
         "Constraint",
         "OptimizationResult",
