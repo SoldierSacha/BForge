@@ -1,7 +1,7 @@
 import numpy as np
 from numpy.testing import assert_allclose
 
-from bforge import MU_0
+from bforge import MEGAWATT_HOUR, MU_0
 
 
 def test_mu_0_is_the_codata_2022_value() -> None:
@@ -15,3 +15,7 @@ def test_mu_0_is_close_to_but_not_the_pre_2019_defined_value() -> None:
     # value now differs from it by a few parts in 1e10.
     assert 4e-7 * np.pi != MU_0
     assert_allclose(MU_0, 4e-7 * np.pi, rtol=1e-9)
+
+
+def test_megawatt_hour_is_a_megawatt_for_an_hour() -> None:
+    assert MEGAWATT_HOUR == 1.0e6 * 3600.0

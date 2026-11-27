@@ -62,7 +62,9 @@ opens or updates the PR with its report as the description.
 
 - SI units everywhere, inside and outside the library: W, m^-3, J, not MW, 1e20 m^-3
   or keV. A plasma temperature is the energy `k_B T` in J; write `15 * KEV`. The
-  temperature of a conductor is in K.
+  temperature of a conductor is in K. A cost is in US dollars of 2010, a cost of
+  energy in dollars per J (multiply by `MEGAWATT_HOUR` for dollars per MWh), and a
+  rate per year is given per s.
 - Points and vectors are arrays of shape `(N, 3)` in Cartesian `(x, y, z)`.
   A single point is `(1, 3)`, not `(3,)`.
 - Library code computes with `jax.numpy`, so that every public function can be
@@ -130,7 +132,17 @@ opens or updates the PR with its report as the description.
 | Volume of the first wall and blanket, and of the shield and gaps out to the coils | `blanket_volume`, `shield_volume` | m^3 |
 | Volume of the coils with their local structure, and of the structure that supports them | `coil_volume`, `structure_volume` | m^3 |
 | Volume of the cylinder that encloses the coils | `fusion_island_volume` | m^3 |
+| Heating power the heating systems can deliver | `installed_heating_power` | W |
+| Cost of the fusion island, direct capital cost and capital cost, in US dollars of 2010 | `fusion_island_cost`, `direct_capital_cost`, `capital_cost` | USD |
+| Cost per time of running the plant | `operating_cost` | USD/s |
+| Cost of the electric energy delivered | `cost_of_electricity` | USD/J |
+| Factor for the interest paid during construction | `capitalization_factor` | 1 |
+| Time the plant takes to build | `construction_time` | s |
+| Fraction of the capital cost charged per time | `fixed_charge_rate` | 1/s |
+| Fraction of the time at full power | `plant_availability` | 1 |
+| Neutron energy per area of first wall that the blanket withstands | `blanket_fluence_limit` | J/m^2 |
 | One kiloelectronvolt | `KEV` | J |
+| One megawatt hour | `MEGAWATT_HOUR` | J |
 | Energy of one D-T reaction and of its products | `DT_FUSION_ENERGY`, `DT_ALPHA_ENERGY`, `DT_NEUTRON_ENERGY` | J |
 | Vacuum permeability   | `MU_0`             | H/m   |
 

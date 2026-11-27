@@ -18,6 +18,13 @@ A plasma temperature is given as the energy ``k_B T`` in J, so ``15 * KEV`` is a
 temperature of 15 keV.
 """
 
+MEGAWATT_HOUR: Final = 3.6e9
+"""One megawatt hour in J, exact.
+
+Costs of energy are in US dollars per J, so multiplying one by ``MEGAWATT_HOUR`` gives
+dollars per MWh, which is also the mill/kWh of older studies.
+"""
+
 _SPEED_OF_LIGHT: Final = 299792458.0
 _DEUTERON_MASS: Final = 3.3435837768e-27
 _TRITON_MASS: Final = 5.0073567512e-27
