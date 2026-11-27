@@ -483,3 +483,13 @@ them is users of releases 1 to 3.
    - Release 1 is five pull requests: fusion power; confinement, limits and plasma
      power balance; model assembly and optimizer; radial build, magnets and shielding;
      plant power balance and cost.
+   - Added 2026-11-27: of the magnet limits, release 1 has the peak field on the coils
+     and the critical current density of the superconductor. Protection against a
+     quench, the stored magnetic energy and the stress in the coils wait for release
+     3. Until then nothing but the critical current limits the current density, so a
+     design should also carry an `at_most` constraint on
+     `superconductor_current_density`, at a value known to be buildable.
+   - Added 2026-11-27: the neutron fluence at the coils is the fit that PROCESS takes
+     from ITER shielding calculations of 1990, for which no primary source was found.
+     It is a fit for thick steel shields and overestimates thin ones. It is there to
+     give the shield thickness a lower limit until release 5.
