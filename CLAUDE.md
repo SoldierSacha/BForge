@@ -117,6 +117,16 @@ opens or updates the PR with its report as the description.
 | Neutron power per area of first wall, and its peak over its average | `neutron_wall_load`, `wall_load_peaking` | W/m^2, 1 |
 | Fast-neutron fluence at the superconductor | `coil_neutron_fluence` | m^-2 |
 | Time at full power | `full_power_time` | s |
+| Heating power absorbed by the plasma from outside | `auxiliary_heating_power` | W |
+| Fraction of the alpha power that heats the plasma | `alpha_heating_fraction` | 1 |
+| Heat released in the blanket per unit of neutron energy | `blanket_energy_multiplication` | 1 |
+| Heat deposited in the coolants by the plasma and its neutrons | `thermal_power` | W |
+| Power of the coolant pumps, and its ratio to the thermal power | `coolant_pumping_power`, `coolant_pumping_fraction` | W, 1 |
+| Electric power per unit of heat, and absorbed heating power per unit of electric power | `thermal_efficiency`, `heating_efficiency` | 1 |
+| Electric power generated, and delivered after the plant's own loads | `gross_electric_power`, `net_electric_power` | W |
+| Electric power of the heating systems, of the cryogenic plant and of all other loads | `heating_electric_power`, `cryogenic_electric_power`, `base_electric_power` | W |
+| Heat removed at the conductor temperature | `cryogenic_heat_load` | W |
+| Fraction of the efficiency of an ideal refrigerator that the cryogenic plant reaches | `cryogenic_efficiency` | 1 |
 | One kiloelectronvolt | `KEV` | J |
 | Energy of one D-T reaction and of its products | `DT_FUSION_ENERGY`, `DT_ALPHA_ENERGY`, `DT_NEUTRON_ENERGY` | J |
 | Vacuum permeability   | `MU_0`             | H/m   |

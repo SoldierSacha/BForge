@@ -38,6 +38,7 @@ from bforge.optimization import (
     optimize,
 )
 from bforge.plasma import (
+    auxiliary_heating_power,
     bremsstrahlung_power,
     iss04_confinement_time,
     iss04_loss_power,
@@ -45,6 +46,14 @@ from bforge.plasma import (
     plasma_beta,
     sudo_density_limit,
     thermal_energy,
+)
+from bforge.power import (
+    coolant_pumping_power,
+    cryogenic_electric_power,
+    gross_electric_power,
+    heating_electric_power,
+    net_electric_power,
+    thermal_power,
 )
 
 # `jax.config.update` has no type annotations, so its signature is stated here.
@@ -63,23 +72,29 @@ __all__ = [
     "assemble",
     "at_least",
     "at_most",
+    "auxiliary_heating_power",
     "bremsstrahlung_power",
     "coil_current",
     "coil_neutron_fluence",
     "coil_plasma_distance",
     "coil_thickness",
+    "coolant_pumping_power",
+    "cryogenic_electric_power",
     "deuterium_tritium_reactivity",
     "equal_to",
     "filament_magnetic_field",
     "filament_vector_potential",
     "first_wall_area",
     "fusion_power",
+    "gross_electric_power",
+    "heating_electric_power",
     "iss04_confinement_time",
     "iss04_loss_power",
     "line_averaged_density",
     "loop_magnetic_field",
     "loop_vector_potential",
     "nb3sn_critical_current_density",
+    "net_electric_power",
     "neutron_wall_load",
     "optimize",
     "peak_coil_field",
@@ -90,6 +105,7 @@ __all__ = [
     "sudo_density_limit",
     "superconductor_current_density",
     "thermal_energy",
+    "thermal_power",
     "torus_volume",
     "trace_field_line",
 ]
