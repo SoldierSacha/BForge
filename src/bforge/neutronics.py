@@ -48,15 +48,18 @@ def neutron_wall_load(
 
         q = f_\mathrm{peak}\, \frac{E_n}{E}\, \frac{P_\mathrm{fusion}}{A},
 
-    with the peaking factor :math:`f_\mathrm{peak}` of the configuration, which is
-    about 1.6 for a five-period HELIAS [1]_. Every neutron is counted as crossing the
-    wall: none is lost through ports or to the divertor.
+    with the peaking factor :math:`f_\mathrm{peak}` of the configuration [1]_, which
+    is 1.6 in the HELIAS configurations distributed with PROCESS [2]_. Every neutron
+    is counted as crossing the wall: none is lost through ports or to the divertor.
 
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eq. (32) and Section 3.6.
+    .. [2] UKAEA, PROCESS systems code, ``neutron_peakfactor`` in
+       ``process/models/stellarator/preset_config.py``,
+       https://github.com/ukaea/PROCESS.
 
     Examples
     --------
