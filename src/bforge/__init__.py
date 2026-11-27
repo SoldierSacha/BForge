@@ -9,6 +9,7 @@ from collections.abc import Callable
 import jax
 
 from bforge.assembly import Assembly, assemble
+from bforge.build import coil_plasma_distance, coil_thickness, required_coil_distance
 from bforge.constants import (
     DT_ALPHA_ENERGY,
     DT_FUSION_ENERGY,
@@ -56,6 +57,8 @@ __all__ = [
     "at_least",
     "at_most",
     "bremsstrahlung_power",
+    "coil_plasma_distance",
+    "coil_thickness",
     "deuterium_tritium_reactivity",
     "equal_to",
     "filament_magnetic_field",
@@ -71,6 +74,7 @@ __all__ = [
     "plasma_beta",
     "plasma_surface_area",
     "poincare_section",
+    "required_coil_distance",
     "sudo_density_limit",
     "thermal_energy",
     "torus_volume",
