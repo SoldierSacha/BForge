@@ -191,3 +191,5 @@ opens or updates the PR with its report as the description.
 - Work on a branch and open a PR. Never commit to `main`.
 - One logical change per commit. Imperative-mood messages ("Add loop field solver").
 - Never commit secrets, `.env` files, or generated output (write it to `output/`).
+  The one exception is the cell outputs of the notebooks in `examples/`, which are
+  committed so that the notebooks can be read without running them.
