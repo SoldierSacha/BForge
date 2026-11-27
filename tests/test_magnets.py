@@ -151,7 +151,6 @@ def test_critical_current_of_the_iter_strand_at_its_test_point() -> None:
     #   t      = 4.2 / (16.06 * s**(1/3)) = 0.265747
     #   B_c2   = 32.97 * s * (1 - t**1.52) = 27.2294 T,  b = 12 / B_c2 = 0.440701
     #   I_c    = (16500 / 12) s (1 - t**1.52) (1 - t**2) b**0.63 (1 - b)**2.1 = 185.90 A
-    # which is the critical current of about 190 A that such a strand is tested for.
     critical_current_density = nb3sn_critical_current_density(12.0, 4.2, -0.0025)
 
     assert_allclose(critical_current_density * STRAND_SUPERCONDUCTOR_AREA, 185.899, rtol=1e-5)
