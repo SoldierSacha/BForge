@@ -1,0 +1,280 @@
+"""The release-1 models assembled into one model of a stellarator power plant."""
+
+from collections.abc import Mapping
+
+import jax.numpy as jnp
+from jax import Array
+from numpy.typing import ArrayLike
+
+from bforge.assembly import Assembly, ModelFunction, assemble
+from bforge.build import coil_plasma_distance, coil_thickness, required_coil_distance
+from bforge.cost import (
+    capital_cost,
+    cost_of_electricity,
+    direct_capital_cost,
+    fusion_island_cost,
+    operating_cost,
+)
+from bforge.fusion import fusion_power
+from bforge.geometry import (
+    blanket_volume,
+    coil_volume,
+    first_wall_area,
+    fusion_island_volume,
+    plasma_surface_area,
+    shield_volume,
+    structure_volume,
+    torus_volume,
+)
+from bforge.magnets import (
+    coil_current,
+    nb3sn_critical_current_density,
+    peak_coil_field,
+    superconductor_current_density,
+)
+from bforge.neutronics import coil_neutron_fluence, neutron_wall_load
+from bforge.plasma import (
+    auxiliary_heating_power,
+    bremsstrahlung_power,
+    iss04_loss_power,
+    line_averaged_density,
+    plasma_beta,
+    sudo_density_limit,
+    thermal_energy,
+)
+from bforge.power import (
+    coolant_pumping_power,
+    cryogenic_electric_power,
+    gross_electric_power,
+    heating_electric_power,
+    net_electric_power,
+    thermal_power,
+)
+
+
+def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -> Assembly:
+    """Assemble the models of a stellarator power plant.
+
+    The plant goes from the size, the field and the plasma of a design to its net
+    electric power and its cost of electricity. Each quantity is computed by the
+    function of this package named after it, with these exceptions:
+
+    - ``plasma_volume`` is `torus_volume`;
+    - ``line_averaged_density`` is that of the electrons;
+    - ``heating_power``, the power lost by transport, is `iss04_loss_power`;
+    - ``critical_current_density`` is `nb3sn_critical_current_density`;
+    - ``coil_major_radius`` and ``coil_minor_radius`` are their reference values
+      times ``major_radius / reference_major_radius``: the coils keep their shape
+      when the device is resized, as `peak_coil_field` assumes [1]_;
+    - ``required_heating_power`` is `auxiliary_heating_power`, the heating from
+      outside that would hold the plasma in steady state.
+
+    The input ``auxiliary_heating_power`` is the heating power that the plant
+    delivers to the plasma, and the power balance of the plant uses it. The plasma is
+    in steady state where it equals ``required_heating_power``, and it is ignited
+    where that is zero or negative. Nothing here enforces either: nor that the radial
+    build fits between the plasma and the coils, nor any operating limit. A design
+    states them as constraints of `optimize`, such as
+    ``at_most("required_heating_power", "auxiliary_heating_power")`` and
+    ``at_least("coil_plasma_distance", "required_coil_distance")``.
+
+    Parameters
+    ----------
+    extra_models : Mapping[str, ModelFunction], optional
+        Models to add to those of the plant, by the name of the quantity each
+        computes. A model named after a quantity of the plant replaces the plant's
+        model of it. The units of each quantity are those of its model.
+
+    Returns
+    -------
+    Assembly
+        The plant. Its ``inputs`` and ``outputs`` are quantities named as in the
+        documentation of the functions that take and return them, each in the SI
+        units given there.
+
+    Raises
+    ------
+    ValueError
+        If an extra model has positional-only or variadic parameters, or makes
+        models need each other's quantities in a loop.
+
+    References
+    ----------
+    .. [1] J. Lion et al., "A general stellarator version of the systems code
+       PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
+       Eqs. (37) to (39).
+
+    Examples
+    --------
+    >>> import bforge
+    >>> plant = bforge.stellarator_plant()
+    >>> "major_radius" in plant.inputs
+    True
+    >>> plant.outputs[-1]
+    'cost_of_electricity'
+    """
+    models: dict[str, ModelFunction] = {
+        "plasma_volume": torus_volume,
+        "plasma_surface_area": plasma_surface_area,
+        "first_wall_area": first_wall_area,
+        "fusion_power": fusion_power,
+        "thermal_energy": thermal_energy,
+        "plasma_beta": plasma_beta,
+        "line_averaged_density": _electron_line_averaged_density,
+        "heating_power": iss04_loss_power,
+        "sudo_density_limit": sudo_density_limit,
+        "bremsstrahlung_power": bremsstrahlung_power,
+        "required_heating_power": _required_heating_power,
+        "coil_plasma_distance": coil_plasma_distance,
+        "coil_thickness": coil_thickness,
+        "required_coil_distance": required_coil_distance,
+        "coil_major_radius": _coil_major_radius,
+        "coil_minor_radius": _coil_minor_radius,
+        "coil_current": coil_current,
+        "peak_coil_field": peak_coil_field,
+        "superconductor_current_density": superconductor_current_density,
+        "critical_current_density": nb3sn_critical_current_density,
+        "neutron_wall_load": neutron_wall_load,
+        "coil_neutron_fluence": coil_neutron_fluence,
+        "thermal_power": thermal_power,
+        "coolant_pumping_power": coolant_pumping_power,
+        "gross_electric_power": gross_electric_power,
+        "heating_electric_power": heating_electric_power,
+        "cryogenic_electric_power": cryogenic_electric_power,
+        "net_electric_power": net_electric_power,
+        "blanket_volume": blanket_volume,
+        "shield_volume": shield_volume,
+        "coil_volume": coil_volume,
+        "structure_volume": structure_volume,
+        "fusion_island_volume": fusion_island_volume,
+        "fusion_island_cost": fusion_island_cost,
+        "direct_capital_cost": direct_capital_cost,
+        "capital_cost": capital_cost,
+        "operating_cost": operating_cost,
+        "cost_of_electricity": cost_of_electricity,
+    }
+    return assemble({**models, **(extra_models or {})})
+
+
+def _electron_line_averaged_density(
+    core_electron_density: ArrayLike, density_peaking: ArrayLike
+) -> Array:
+    """Line-averaged density of the electrons.
+
+    Parameters
+    ----------
+    core_electron_density : ArrayLike
+        Electron density on the magnetic axis, in m^-3.
+    density_peaking : ArrayLike
+        Exponent of the density profile, dimensionless.
+
+    Returns
+    -------
+    Array
+        The line-averaged electron density, in m^-3.
+    """
+    return line_averaged_density(core_electron_density, density_peaking)
+
+
+def _required_heating_power(
+    heating_power: ArrayLike,
+    bremsstrahlung_power: ArrayLike,
+    fusion_power: ArrayLike,
+    alpha_heating_fraction: ArrayLike,
+) -> Array:
+    """Heating from outside that holds the plasma in steady state.
+
+    Parameters
+    ----------
+    heating_power : ArrayLike
+        Power lost by transport, in W.
+    bremsstrahlung_power : ArrayLike
+        Power radiated as bremsstrahlung, in W.
+    fusion_power : ArrayLike
+        Fusion power, in W.
+    alpha_heating_fraction : ArrayLike
+        Fraction of the alpha power that heats the plasma, dimensionless.
+
+    Returns
+    -------
+    Array
+        The result of `auxiliary_heating_power`, in W, under the name that leaves
+        ``auxiliary_heating_power`` to the power the plant delivers.
+    """
+    return auxiliary_heating_power(
+        heating_power, bremsstrahlung_power, fusion_power, alpha_heating_fraction
+    )
+
+
+def _coil_major_radius(
+    major_radius: ArrayLike,
+    reference_major_radius: ArrayLike,
+    reference_coil_major_radius: ArrayLike,
+) -> Array:
+    """Average major radius of the coils of a resized device.
+
+    Parameters
+    ----------
+    major_radius : ArrayLike
+        Major radius of the plasma, in m.
+    reference_major_radius : ArrayLike
+        Major radius of the plasma at the reference size, in m.
+    reference_coil_major_radius : ArrayLike
+        Average major radius of the coils at the reference size, in m.
+
+    Returns
+    -------
+    Array
+        The average major radius of the coils, in m.
+    """
+    return _resized(reference_coil_major_radius, major_radius, reference_major_radius)
+
+
+def _coil_minor_radius(
+    major_radius: ArrayLike,
+    reference_major_radius: ArrayLike,
+    reference_coil_minor_radius: ArrayLike,
+) -> Array:
+    """Average minor radius of the coils of a resized device.
+
+    Parameters
+    ----------
+    major_radius : ArrayLike
+        Major radius of the plasma, in m.
+    reference_major_radius : ArrayLike
+        Major radius of the plasma at the reference size, in m.
+    reference_coil_minor_radius : ArrayLike
+        Average minor radius of the coils at the reference size, in m.
+
+    Returns
+    -------
+    Array
+        The average minor radius of the coils, in m.
+    """
+    return _resized(reference_coil_minor_radius, major_radius, reference_major_radius)
+
+
+def _resized(
+    reference_length: ArrayLike, major_radius: ArrayLike, reference_major_radius: ArrayLike
+) -> Array:
+    """Length of a part of the coils when the device is resized as a whole.
+
+    Parameters
+    ----------
+    reference_length : ArrayLike
+        The length at the reference size, in m.
+    major_radius : ArrayLike
+        Major radius of the plasma, in m.
+    reference_major_radius : ArrayLike
+        Major radius of the plasma at the reference size, in m.
+
+    Returns
+    -------
+    Array
+        The length times ``major_radius / reference_major_radius``, in m.
+    """
+    return (
+        jnp.asarray(reference_length, dtype=jnp.float64)
+        * jnp.asarray(major_radius, dtype=jnp.float64)
+        / jnp.asarray(reference_major_radius, dtype=jnp.float64)
+    )
