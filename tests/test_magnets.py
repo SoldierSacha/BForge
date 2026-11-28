@@ -1,10 +1,11 @@
-"""Tests of the coil current, the peak field on the coils and the superconductor limit.
+"""Tests of the plant's models of the coils: current, peak field, superconductor, energy.
 
 Of the invariants CLAUDE.md lists for fields, linearity in ``coil_current`` applies to
-the peak field and to the current density, and is tested. The others do not: these are
-single numbers for a whole coil set, with no divergence, no symmetry and no far-field
-limit. Their place is taken by the scaling of the Biot-Savart law with size, by the
-field of an ideal toroid, and by the published form of the critical surface.
+the peak field and to the current density, and is tested; the stored energy is
+quadratic in it. The others do not: these are single numbers for a whole coil set, with
+no divergence, no symmetry and no far-field limit. Their place is taken by the scaling
+of the Biot-Savart law with size, by the field and the inductance of an ideal toroid,
+and by the published form of the critical surface.
 """
 
 import jax
@@ -16,9 +17,11 @@ from numpy.testing import assert_allclose
 from bforge import (
     MU_0,
     coil_current,
+    coil_set_inductance,
     loop_magnetic_field,
     nb3sn_critical_current_density,
     peak_coil_field,
+    stored_magnetic_energy,
     superconductor_current_density,
 )
 
@@ -255,13 +258,63 @@ def test_critical_current_at_extreme_fields_is_finite(field_strength: float) -> 
     assert critical_current_density >= 0.0
 
 
+def test_inductance_at_the_reference_point_is_the_reference_inductance() -> None:
+    assert_allclose(coil_set_inductance(22.0, 4.7, 22.0, 4.7, 1.6e-3), 1.6e-3, rtol=1e-14)
+
+
+def test_inductance_follows_that_of_an_ideal_toroid() -> None:
+    # Lion et al., Nucl. Fusion 61, 126021 (2021), Eq. (51), which rests on an ideal
+    # toroid. A toroid of N turns, each of minor radius a at the major radius R, holds
+    # the field mu_0 N I / (2 pi R) by Ampere's law, so the flux through one turn is
+    # that field times pi a^2 and the inductance is N times that flux over the current,
+    # mu_0 N^2 a^2 / (2 R). The reference is a toroid of 50 turns with a = 4.7 m and
+    # R = 22 m. Scaled to a = 3 m and R = 15 m it must be the toroid of that size.
+    reference = MU_0 * 50.0**2 * 4.7**2 / (2.0 * 22.0)
+
+    inductance = coil_set_inductance(15.0, 3.0, 22.0, 4.7, reference)
+
+    assert_allclose(inductance, MU_0 * 50.0**2 * 3.0**2 / (2.0 * 15.0), rtol=1e-14)
+
+
+def test_inductance_of_a_coil_set_enlarged_as_a_whole_grows_as_its_size() -> None:
+    # An inductance is mu_0 times a length. With every length doubled it doubles:
+    # 1.6 mH times 2^2 for the minor radius, over 2 for the major radius, is 3.2 mH.
+    # The square of the minor radius alone quadruples it, and the major radius alone
+    # halves it.
+    assert_allclose(coil_set_inductance(44.0, 9.4, 22.0, 4.7, 1.6e-3), 3.2e-3, rtol=1e-14)
+    assert_allclose(coil_set_inductance(22.0, 9.4, 22.0, 4.7, 1.6e-3), 6.4e-3, rtol=1e-14)
+    assert_allclose(coil_set_inductance(44.0, 4.7, 22.0, 4.7, 1.6e-3), 0.8e-3, rtol=1e-14)
+
+
+def test_stored_energy_is_half_the_inductance_times_the_squared_coil_current() -> None:
+    # W = L I^2 / 2: with 1.6 mH and 12.5 MA, 0.5 * 1.6e-3 * 1.5625e14 = 1.25e11 J.
+    # A missing half or a current that is not squared would fail.
+    assert_allclose(stored_magnetic_energy(12.5e6, 1.6e-3), 1.25e11, rtol=1e-14)
+
+
+def test_stored_energy_is_quadratic_in_the_coil_current() -> None:
+    reference = stored_magnetic_energy(12.5e6, 1.6e-3)
+
+    assert_allclose(stored_magnetic_energy(-37.5e6, 1.6e-3), 9.0 * reference, rtol=1e-14)
+    assert_allclose(stored_magnetic_energy(0.0, 1.6e-3), 0.0, atol=0.0)
+
+
 def test_magnet_quantities_are_float64_jax_arrays_and_broadcast() -> None:
     currents = coil_current(np.array([5.0, 6.0]), 20.0, 13.0e6, 5.6, 22.0)
     peak_fields = peak_coil_field(currents, 50.0, 20.0, 0.8, 22.0, 22.2, 4.7, 0.03, 0.06)
     current_densities = superconductor_current_density(currents, 0.8, 1.2, 0.2)
     critical_current_densities = nb3sn_critical_current_density(peak_fields, 4.5, -0.003)
+    inductances = coil_set_inductance(np.array([20.0, 21.0]), 4.5, 22.0, 4.7, 1.6e-3)
+    energies = stored_magnetic_energy(currents, inductances)
 
-    for quantity in (currents, peak_fields, current_densities, critical_current_densities):
+    for quantity in (
+        currents,
+        peak_fields,
+        current_densities,
+        critical_current_densities,
+        inductances,
+        energies,
+    ):
         assert isinstance(quantity, jax.Array)
         assert quantity.dtype == jnp.float64
         assert quantity.shape == (2,)

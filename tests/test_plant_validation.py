@@ -7,7 +7,8 @@ fixed before the output of the PROCESS run was read. The run is of commit
 ab6f6ab7b19be51f7f8fab00b3c012729aa360c2 of https://github.com/ukaea/PROCESS on its
 input ``tests/regression/input_files/helias_5b.IN.DAT``, by ``process -i
 helias_5b.IN.DAT``. The numbers are copied from its ``helias_5b.OUT.DAT``, where
-powers are in MW, temperatures in keV and currents in MA, and are written here in SI.
+powers are in MW, temperatures in keV, currents in MA and the stored energy in GJ, and
+are written here in SI.
 
 The comparison with the Stellaris design point A (Lion et al., Fusion Eng. Des. 214,
 114868 (2025), DOI 10.1016/j.fusengdes.2025.114868) is a consistency check: its
@@ -96,6 +97,7 @@ STELLARIS_INPUTS = {
     "coil_plasma_distance_slope": -1.6,
     "reference_coil_major_radius": 12.74,
     "reference_coil_minor_radius": 3.5,
+    "reference_coil_set_inductance": 1.0e-3,
     "peak_field_offset": 0.5,
     "peak_field_slope": 0.03,
     "winding_pack_width": 0.5,
@@ -173,6 +175,7 @@ PROCESS_INPUTS = {
     "reference_magnetic_field_strength": 5.6,
     "reference_coil_major_radius": 22.44,
     "reference_coil_minor_radius": 4.76,
+    "reference_coil_set_inductance": 1655.76e-6,
     "peak_field_offset": 0.688,
     "peak_field_slope": 0.025,
     "coil_count": 50.0,
@@ -228,6 +231,8 @@ PROCESS_VALUES = [
     ("line_averaged_density", PROCESS_LINE_AVERAGED_DENSITY, 1e-3),
     ("coil_current", 12.71122908623e6, 1e-3),
     ("peak_coil_field", 12.80677258018, 1e-2),
+    ("coil_set_inductance", 1.640843243243e-3, 1e-3),
+    ("stored_magnetic_energy", 132.5599064627e9, 1e-3),
     ("plasma_volume", PROCESS_THERMAL_ENERGY / PROCESS_THERMAL_ENERGY_DENSITY, 2e-2),
     ("fusion_power", 3170.273211280 * MEGAWATT, 3e-2),
     ("thermal_energy", PROCESS_THERMAL_ENERGY, 3e-2),

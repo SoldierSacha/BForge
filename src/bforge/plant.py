@@ -1,4 +1,4 @@
-"""The release-1 models assembled into one model of a stellarator power plant."""
+"""The models of a stellarator power plant, assembled into one."""
 
 from collections.abc import Mapping
 
@@ -28,8 +28,10 @@ from bforge.geometry import (
 )
 from bforge.magnets import (
     coil_current,
+    coil_set_inductance,
     nb3sn_critical_current_density,
     peak_coil_field,
+    stored_magnetic_energy,
     superconductor_current_density,
 )
 from bforge.neutronics import coil_neutron_fluence, neutron_wall_load
@@ -77,6 +79,10 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     states them as constraints of `optimize`, such as
     ``at_most("required_heating_power", "auxiliary_heating_power")`` and
     ``at_least("coil_plasma_distance", "required_coil_distance")``.
+
+    ``stored_magnetic_energy``, the energy of the field of the coils, is an output
+    that no other model uses yet: the plant does not limit the current density of the
+    coils by their protection against a quench.
 
     Two quantities serve more than one model. ``neutron_wall_load`` includes
     ``wall_load_peaking``, and both the fluence at the coils and the replacement of
@@ -141,6 +147,8 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
         "peak_coil_field": peak_coil_field,
         "superconductor_current_density": superconductor_current_density,
         "critical_current_density": nb3sn_critical_current_density,
+        "coil_set_inductance": coil_set_inductance,
+        "stored_magnetic_energy": stored_magnetic_energy,
         "neutron_wall_load": neutron_wall_load,
         "coil_neutron_fluence": coil_neutron_fluence,
         "thermal_power": thermal_power,

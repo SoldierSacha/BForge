@@ -1,4 +1,4 @@
-"""Coil current, peak field on the coils and superconductor limit of a stellarator."""
+"""Coil current, peak field, superconductor limit and stored energy of a stellarator."""
 
 import jax.numpy as jnp
 from jax import Array
@@ -257,6 +257,142 @@ def superconductor_current_density(
         * jnp.asarray(superconductor_fraction, dtype=jnp.float64)
     )
     return jnp.asarray(coil_current, dtype=jnp.float64) / superconductor_area
+
+
+def coil_set_inductance(
+    major_radius: ArrayLike,
+    coil_minor_radius: ArrayLike,
+    reference_major_radius: ArrayLike,
+    reference_coil_minor_radius: ArrayLike,
+    reference_coil_set_inductance: ArrayLike,
+) -> Array:
+    r"""Inductance of a coil set, scaled from a reference size.
+
+    Parameters
+    ----------
+    major_radius : ArrayLike
+        Major radius of the plasma, in m. Zero gives ``inf`` or ``nan``.
+    coil_minor_radius : ArrayLike
+        Average minor radius of the coils, in m.
+    reference_major_radius : ArrayLike
+        Major radius of the plasma at the reference point, in m.
+    reference_coil_minor_radius : ArrayLike
+        Average minor radius of the coils at the reference point, in m. Zero gives
+        ``inf`` or ``nan``.
+    reference_coil_set_inductance : ArrayLike
+        Inductance of the coil set at the reference point, in H: the energy that the
+        set stores is half of it times the square of the current of one coil, summed
+        over its turns. It is the sum of all entries of the inductance matrix of the
+        coils, such as `winding_pack_inductance_matrix` gives.
+
+    Returns
+    -------
+    Array
+        The inductance of the coil set, in H, with the broadcast shape of the
+        arguments.
+
+    Notes
+    -----
+    The inductance :math:`\hat L` is found once, from the coil shapes at the major
+    radius :math:`\hat R` and the coil minor radius :math:`\hat a_c`, and then [1]_
+
+    .. math::
+
+        L = \hat L\, \frac{a_c^2}{\hat a_c^2}\, \frac{\hat R}{R}.
+
+    This is how the inductance of an ideal toroid changes with its two radii: its
+    turns hold a field that goes as :math:`1 / R` over a cross-section that goes as
+    :math:`a_c^2`. Where the coils keep their shape, so that :math:`a_c` goes as
+    :math:`R`, the inductance grows as the size, as that of any coil set does.
+
+    Eq. (51) of [1]_ is this expression. The PROCESS code multiplies it by the
+    square of the ratio of the number of coils to that of the reference [2]_, which
+    is left out here: PROCESS sets that ratio to one.
+
+    References
+    ----------
+    .. [1] J. Lion et al., "A general stellarator version of the systems code
+       PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
+       Eq. (51).
+    .. [2] UKAEA, PROCESS systems code, ``calculate_inductance`` in
+       ``process/models/stellarator/coils/calculate.py``,
+       https://github.com/ukaea/PROCESS.
+
+    Examples
+    --------
+    A coil set of 1.66 mH at a major radius of 22.2 m, built at half the size:
+
+    >>> import bforge
+    >>> float(bforge.coil_set_inductance(11.1, 2.38, 22.2, 4.76, 1.66e-3))
+    0.00083
+    """
+    minor_radius_ratio = jnp.asarray(coil_minor_radius, dtype=jnp.float64) / jnp.asarray(
+        reference_coil_minor_radius, dtype=jnp.float64
+    )
+    inverse_size_ratio = jnp.asarray(reference_major_radius, dtype=jnp.float64) / jnp.asarray(
+        major_radius, dtype=jnp.float64
+    )
+    return (
+        jnp.asarray(reference_coil_set_inductance, dtype=jnp.float64)
+        * minor_radius_ratio
+        * minor_radius_ratio
+        * inverse_size_ratio
+    )
+
+
+def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLike) -> Array:
+    r"""Magnetic energy stored in a coil set whose coils carry the same current.
+
+    Parameters
+    ----------
+    coil_current : ArrayLike
+        Current in each coil, summed over its turns, in A.
+    coil_set_inductance : ArrayLike
+        Inductance of the coil set, in H: the sum of all entries of the inductance
+        matrix of the coils.
+
+    Returns
+    -------
+    Array
+        The energy of the magnetic field of the coil set, in J, with the broadcast
+        shape of the arguments. It is the same for either direction of the current.
+
+    Notes
+    -----
+    With the same current :math:`I` in every coil, the energy
+    :math:`\tfrac{1}{2} \sum_i \sum_j L_{ij} I_i I_j` of a coil set with the
+    inductance matrix :math:`L_{ij}` is
+
+    .. math::
+
+        W = \frac{1}{2} L I^2, \qquad L = \sum_i \sum_j L_{ij}.
+
+    Eq. (50) of [1]_ has this energy divided by the number of coils, as the energy of
+    one coil, and the PROCESS code evaluates the expression above [2]_. For currents
+    that differ from coil to coil the energy is `coil_set_magnetic_energy`.
+
+    The energy has to be removed from the coils when one of them quenches, which is
+    what limits the current density of a large coil.
+
+    References
+    ----------
+    .. [1] J. Lion et al., "A general stellarator version of the systems code
+       PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
+       Eq. (50).
+    .. [2] UKAEA, PROCESS systems code, ``calculate_stored_magnetic_energy`` in
+       ``process/models/stellarator/coils/calculate.py``,
+       https://github.com/ukaea/PROCESS.
+
+    Examples
+    --------
+    Coils of 12.5 MA each in a set of 1.6 mH store 125 GJ:
+
+    >>> import bforge
+    >>> float(bforge.stored_magnetic_energy(12.5e6, 1.6e-3))
+    1.25e+11
+    """
+    current = jnp.asarray(coil_current, dtype=jnp.float64)
+    return 0.5 * jnp.asarray(coil_set_inductance, dtype=jnp.float64) * current * current
 
 
 def nb3sn_critical_current_density(

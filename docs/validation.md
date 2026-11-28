@@ -1,7 +1,13 @@
 # Validation of the release-1 plant model and of the release-3 coil models
 
-Sections 1 to 3 are about the plant model of release 1. Sections 4 and 5 compare the
-coil models of release 3 with SIMSOPT and with a bundle of filaments.
+Sections 1 to 3 are about the plant model of release 1. Sections 4 to 6 compare the
+coil models of release 3 with SIMSOPT, with a bundle of filaments and with a solenoid.
+The comparisons with SIMSOPT, in sections 4, 5.1 and 6.1, are validations: their
+tolerances were written down before SIMSOPT was run. The comparison with a bundle of
+filaments, in section 5.2, is a consistency check: its tolerances were set after the
+results were known. So is the comparison with a solenoid, in section 6.2: the
+tolerance fixed for it in advance was not met, and the one it has now was set after
+the result was known.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -50,6 +56,8 @@ prints.
 | Plasma surface area | 1925.4 m² | 1925.4 m² | 0.00% | 0.1% |
 | Line-averaged density | 2.3989e20 m⁻³ | 2.3989e20 m⁻³ | 0.00% | 0.1% |
 | Coil current | 12.711 MA | 12.711 MA | 0.00% | 0.1% |
+| Inductance of the coil set | 1.6408 mH | 1.6408 mH | 0.00% | 0.1% |
+| Stored magnetic energy | 132.56 GJ | 132.56 GJ | 0.00% | 0.1% |
 | First wall area, before openings | 2168.2 m² | 2168.2 m² | 0.00% | 1% |
 | Peak field on the coils | 12.807 T | 12.807 T | 0.00% | 1% |
 | Plasma volume | 1382.5 m³ | 1385.3 m³ | −0.20% | 2% |
@@ -68,6 +76,14 @@ prints.
 Two rows of this table did not pass as PROCESS prints them: the first wall area and
 the Sudo density limit. They are compared after a conversion, described below. Every
 other quantity is within its tolerance as printed.
+
+**The inductance and the stored energy** were added with pull request 4 of release
+3, from a second run of the same commit on the same input. Their tolerance of 0.1% was
+fixed in the plan of that pull request, before the output of that run was read.
+PROCESS scales the inductance of its preset, 1655.76 µH, by the expression of
+`coil_set_inductance`, and takes the energy as half of it times the square of the
+current of one coil, as `stored_magnetic_energy` does. The two codes therefore agree
+to rounding wherever the coil current does.
 
 **Where the differences come from.**
 
@@ -336,9 +352,9 @@ self-field differs by rounding alone. With 400 segments the force from the other
 coil differs by 5.7e-5, reported only, against the 4.7e-5 that the estimate above
 gives: the polyline sets the difference, as estimated.
 
-## 5. Rectangular winding packs: SIMSOPT, and a bundle of filaments
+## 5. Rectangular winding packs: SIMSOPT, and a bundle of filaments as a consistency check
 
-### 5.1 SIMSOPT on one coil: the frame, the self-field and the self-force
+### 5.1 SIMSOPT on one coil: the validation of the frame, the self-field and the self-force
 
 **Reference.** SIMSOPT 1.11.1, as in section 4. SIMSOPT has the centroid frame and the
 regularized field of a rectangular conductor. It has no model of the field inside the
@@ -406,23 +422,28 @@ it.
 | Normal of the winding pack | 3.6e-16 | 1e-10 |
 | Binormal of the winding pack | 3.6e-16 | 1e-10 |
 
-### 5.2 A bundle of filaments: the field in the conductor and the self-force
+### 5.2 A bundle of filaments: a consistency check of the field in the conductor and the self-force
 
 **Reference.** A bundle of thin filaments that fills the conductor, each a closed
 polyline whose field is `filament_magnetic_field`, which release 0 validated. Each
 filament keeps its offsets along the normal and the binormal of the winding pack, as
 a turn of a wound conductor does, and carries an equal share of the current. Nothing
-in the bundle comes from arXiv:2310.12087 or arXiv:2310.09313. The tolerances were set
-after the results were known, so this is a consistency check in the sense of section
-2, with one difference: the reference is a direct sum of the Biot-Savart law, and the
-size of every difference below is the size the models predict for themselves.
+in the bundle comes from arXiv:2310.12087 or arXiv:2310.09313.
+
+**These tolerances were set after the results were known.** This is a consistency
+check in the sense of section 2, as the comparison with Stellaris is. Every tolerance
+of this section, the 0.5% on the self-force, the 1% and 1.5% on the field in the
+conductor and the bound of 0.01 on `f`, was chosen once the difference it bounds had
+been computed. Passing them shows that the models and a direct sum of the Biot-Savart
+law do not contradict each other, and that each difference has the size that the
+order of the model leads one to expect. It is not a prediction that was put at risk.
 
 **The self-force.** On `GENERAL_CURVE` with 300 kA, at points 0, 8, 24 and 40 of 64,
 the force that the filaments exert on each other is summed, leaving out the force of
 each filament on itself. What is left out falls as the inverse of the number of
 filaments, so two bundles are extrapolated to an infinite number.
 
-| Conductor | Function | Coarse bundle | Fine bundle | Extrapolated | Asserted |
+| Conductor | Function | Coarse bundle | Fine bundle | Extrapolated | Tolerance, set after the results were known |
 |---|---|---|---|---|---|
 | Round, radius 0.05 m | `curve_self_force_per_length` | 100 filaments: 1.5% to 1.7% | 200 filaments: 0.8% to 0.9% | 0.06% to 0.09% | 0.5% |
 | Rectangular, 0.12 m by 0.04 m | `winding_pack_self_force_per_length` | 17 by 6 filaments: 1.3% to 1.5% | 24 by 8 filaments: 0.7% to 0.8% | 0.03% to 0.16% | 0.5% |
@@ -438,8 +459,8 @@ lie in a plane that does not rest on that paper.
 by 16 filaments is compared with `winding_pack_magnetic_field` at four places inside
 the conductor, on several cross-sections. On a planar ellipse, whose frame does not
 twist, all three components agree within 0.9% of the field strength at the place
-(asserted: 1%). On `GENERAL_CURVE` the two components across the tangent agree within
-1.3% (asserted: 1.5%). The model is of first order in the width of the pack over the
+(tolerance, set afterwards: 1%). On `GENERAL_CURVE` the two components across the
+tangent agree within 1.3% (tolerance, set afterwards: 1.5%). The model is of first order in the width of the pack over the
 radius of curvature, which is 0.06 m over 0.6 m to 1.7 m at the compared
 cross-sections, so its own error is of the second order, about 1% and less. In a circular coil of radius 2 m, against a sum of
 circular loops, the error at the same kind of place falls from 0.9% for a pack 0.3 m
@@ -468,10 +489,171 @@ The error of the largest field strength of this coil from the missing tangential
 field is therefore 3e-7 of it, and it is at most 2.4e-5 on any cross-section. The
 test `test_field_along_a_twisting_coil_is_small_where_the_field_peaks` measures `f`
 on point 3 and on every fourth cross-section, and asserts `f < 0.01`, which is
-`f^2 / 2 < 5e-5`. The scan of all 64 cross-sections that found point 44 is reported
+`f^2 / 2 < 5e-5`, a bound set after `f` had been measured. The scan of all 64 cross-sections that found point 44 is reported
 only. Doubling the number of filaments along each side changes `f` by about
 1e-5.
 
 This bound is for this coil and this winding pack. `f` grows with the rate at which
 the frame twists times the size of the pack, so a coil with a stronger twist or a
 thicker pack should be measured in the same way.
+
+## 6. Inductance: SIMSOPT on two coils, and a solenoid against the current sheet
+
+### 6.1 SIMSOPT on two coils: the validation of the inductance matrix
+
+**Reference.** SIMSOPT 1.11.1, as in section 4: the function
+`_coil_coil_inductances_pure` of `simsopt.field.force`, which gives the inductance
+matrix of a coil set from the regularized integrals of arXiv:2310.09313 and
+arXiv:2310.12087.
+
+**Case.** `GENERAL_CURVE` and `OTHER_CURVE` of `tests/test_inductance.py`, the two
+coils of section 4. Three numbers are compared: their mutual inductance, and the
+self-inductance of the first with a round conductor of radius 0.05 m and with a
+rectangular one of 0.06 m by 0.04 m.
+
+**Tolerances.** They were fixed in the plan of pull request 4, before the script was
+run. Each is on the relative difference between the two codes.
+
+| Quantity | Tolerance | Where it comes from |
+|---|---|---|
+| Mutual inductance, both codes with 64 points on each coil | 1e-8 | Both codes take the same sum. SIMSOPT has 1e-7 H/m for `mu_0 / (4 pi)`, which is 1.3e-10 from the CODATA 2022 value, and adds 1e-10 m to each component of the separation of two points. |
+| Self-inductance with the round conductor, SIMSOPT with 4096 points and BForge with 256 | 1e-5 | SIMSOPT sums the integrand of Eq. (10) of arXiv:2310.09313 as it is. Its peak has a width of 0.02 to 0.04 of the curve parameter here, which 4096 points resolve. BForge subtracts the peak and adds its integral back, and a prototype had put its error with 256 points at 2e-7. |
+| Self-inductance with the rectangular conductor, the same numbers of points | 1e-5 | The same expression with another regularization. |
+
+The plan gave 5.5e-10 for the difference in `mu_0 / (4 pi)`. That is the difference
+from the CODATA 2018 value. BForge has that of 2022, and the difference is 1.3e-10.
+
+**Script.**
+
+```python
+import numpy as np
+from simsopt.field.force import _coil_coil_inductances_pure
+from simsopt.field.selffield import regularization_circ, regularization_rect
+from simsopt.geo import CurveXYZFourier
+
+ROTATION = np.array(
+    [[1.0, 0.0, 0.0], [0.0, np.cos(1.1), -np.sin(1.1)], [0.0, np.sin(1.1), np.cos(1.1)]]
+) @ np.array([[np.cos(0.7), -np.sin(0.7), 0.0], [np.sin(0.7), np.cos(0.7), 0.0], [0.0, 0.0, 1.0]])
+GENERAL_CURVE = np.array(
+    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
+)
+OTHER_CURVE = (GENERAL_CURVE * np.array([0.8, 1.1, 0.9])) @ ROTATION.T
+OTHER_CURVE[0] += np.array([0.3, 0.2, 2.5])
+
+
+def simsopt_inductance_matrix(coil_set_coefficients, point_count, regularizations):
+    curves = []
+    for curve_coefficients in coil_set_coefficients:
+        curve = CurveXYZFourier(np.arange(point_count) / point_count, 2)
+        curve.x = curve_coefficients.T.reshape(-1)
+        curves.append(curve)
+    return np.asarray(
+        _coil_coil_inductances_pure(
+            np.array([curve.gamma() for curve in curves]),
+            np.array([curve.gammadash() for curve in curves]),
+            1,
+            np.asarray(regularizations),
+        )
+    )
+
+
+round_conductor = regularization_circ(0.05)
+rectangular_conductor = regularization_rect(0.06, 0.04)
+print(
+    repr(simsopt_inductance_matrix([GENERAL_CURVE, OTHER_CURVE], 64, [round_conductor] * 2)[0, 1])
+)
+for regularization in (round_conductor, rectangular_conductor):
+    print(repr(simsopt_inductance_matrix([GENERAL_CURVE], 4096, [regularization])[0, 0]))
+```
+
+**Result.** Every quantity is within its tolerance. The three tests named
+`..._matches_simsopt` in `tests/test_inductance.py` assert it.
+
+| Quantity | SIMSOPT | Relative difference | Tolerance |
+|---|---|---|---|
+| Mutual inductance | 0.11794 µH | 3.4e-11 | 1e-8 |
+| Self-inductance, round conductor | 6.2269 µH | 2.2e-7 | 1e-5 |
+| Self-inductance, rectangular conductor | 7.2249 µH | 1.4e-6 | 1e-5 |
+
+The differences in the self-inductances are the error of BForge's sum over 256
+points. Reported only: with 512 points they are 3e-10 and 2e-8. SIMSOPT's own sum
+changes by less than 1e-12 from 2048 to 4096 points.
+
+A check that does not rest on SIMSOPT is in the same test file: Eq. (10) of
+arXiv:2310.09313 integrated for `GENERAL_CURVE` by Gauss-Legendre quadrature, which
+BForge reproduces to 2.2e-7 with 256 points (tolerance 1e-6) and SIMSOPT to 1.3e-10,
+the difference in the vacuum permeability.
+
+### 6.2 A solenoid against the current sheet of Lorenz: a consistency check
+
+**Reference.** Lorenz's formula for the self-inductance of a cylindrical current
+sheet, Eq. (72) of E. B. Rosa and F. W. Grover, "Formulas and tables for the
+calculation of mutual and self-inductance", Bull. Bur. Stand. 8, 1 (1912), Sci. Pap.
+169, p. 118. For a length of four radii it is Nagaoka's coefficient 0.818136 (their
+Table XXI, p. 224) times the inductance of a long solenoid, which the test checks.
+
+**Case.** A solenoid of radius 1 m and length 4 m, of 40 and of 80 circular turns of
+thin tape, each as wide as the pitch, so that the turns together are the current
+sheet. With the same current in every turn, the inductance of the winding is the sum
+of all entries of `winding_pack_inductance_matrix`.
+
+**The tolerance fixed in advance was not met.** The plan of pull request 4 expected
+the sum to be below Lorenz's value by at most 1% for 40 turns and 0.5% for 80. It is
+below by 1.24% and 0.64%.
+
+| Turns | Lorenz | BForge | Difference | Tolerance of the plan |
+|---|---|---|---|---|
+| 40 | 1.29195 mH | 1.27589 mH | −1.24% | 1% |
+| 80 | 5.16779 mH | 5.13488 mH | −0.64% | 0.5% |
+
+**The cause is the estimate behind that tolerance, not the function.**
+
+- *The function computes its model.* The same sum from closed forms alone, Maxwell's
+  formula for each pair of turns and Eq. (12) of arXiv:2310.09313 for each turn, is
+  1.2430% below Lorenz for 40 turns. BForge with 128 points on each turn gives that
+  sum to 1.3e-6, which a test asserts at 1e-5.
+- *The estimate counted the neighbouring turns only.* The matrix has, for two turns,
+  the mutual inductance of two filaments at their centres. The current sheet has that
+  of two strips, which is larger. The 0.9% of the plan is that difference for the
+  pairs of turns that touch, from the geometric mean distance of two such strips.
+  Every other pair of turns adds to it.
+- *The prototype that seemed to confirm it was under-resolved.* It gave −0.79%.
+  BForge reproduces that number with 32 points on each turn, which are twice as far
+  apart as two neighbouring turns. With 128 points the sum has converged.
+
+**The difference is Rosa's correction for a winding.** Eq. (80) of Rosa and Grover
+gives the inductance of a winding as that of the current sheet less
+`mu_0 a n (A + B)` in SI units, for the radius `a` and `n` turns. Its term `B` is the
+difference between the mutual inductances of the strips and of filaments at their
+centres, summed over all pairs of turns. Its term `A` is the same for the
+self-inductance of a turn, and is zero here, where a turn is the strip itself. `B` is
+`(2 / n) sum_m (n - m) ln(m / R_m)`, with `R_m` the geometric mean distance of two
+strips `m` pitches apart in units of the pitch.
+
+The tests evaluate that sum. It reproduces the printed `B` of Table VIII (p. 199) to
+its four digits for 2, 3, 4, 5, 10 and 15 turns. For 20 turns and more the printed
+values are above the sum, by up to 0.0011 and not evenly: 0.3148 against 0.3142 for
+40 turns and 0.3257 against 0.3246 for 80. The sum is used. The difference is 2e-5 of
+the inductance of these solenoids.
+
+**This tolerance was set after the result was known.** It is a consistency check in
+the sense of section 2.
+
+| Turns | Lorenz less Rosa's correction | BForge | Difference | Tolerance, set after the result was known |
+|---|---|---|---|---|
+| 40, with 128 points on each | 1.27615 mH | 1.27589 mH | −2.0e-4 | 1e-3 |
+| 80, with 256 points on each | 5.13516 mH | 5.13488 mH | −5.4e-5 | 2.5e-4 |
+
+`B` takes the mutual inductance of two turns as that of two long straight strips,
+which is its logarithm. What that leaves out is of second order in the pitch, and the
+tolerance is a tenth of the squared pitch over the squared radius. The difference
+falls by 3.8 when the number of turns doubles, where second order gives 4, and the
+test asserts that ratio within 10%.
+
+What this shows about the function: its self-inductances and its mutual inductances,
+summed over a set of 40 and of 80 coils that are close together, add up to a
+classical result that was derived in another way, once a classical correction is
+applied. What it shows about its use: turns that are a pitch apart need points along
+them that are closer than the pitch, and the matrix of a winding is that of filaments
+at the centres of its turns, which for these touching turns is 1.2% and 0.6% below
+the winding.
