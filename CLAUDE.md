@@ -172,10 +172,9 @@ opens or updates the PR with its report as the description.
   JAX computes in 32-bit unless 64-bit mode is on, so `bforge` enables it on import.
 - Plasma and plant quantities (temperatures, densities, powers, sizes) are scalars.
   Functions broadcast over arrays of them and do not validate their shape.
-- Every public function validates its point and vector arguments through the shared
-  validation helpers in `src/bforge/_validation.py`, which raise `ValueError` on a
-  wrong shape: `as_vectors` for `(N, 3)` and `as_vector_sets` for the `(C, M, 3)` of a
-  coil set. Never validate inline.
+- Every public function validates its point and vector arguments, and the arrays of
+  a coil set, through the shared validation helpers in `src/bforge/_validation.py`,
+  which raise `ValueError` on a wrong shape. Never validate inline.
 - Scalar arguments are not validated. The docstring says what a non-physical
   value (a negative `coil_radius`) gives.
 - Where a field diverges (a field point on a conductor), return `nan` or `inf`
