@@ -523,3 +523,50 @@ them is users of releases 1 to 3.
      that a steady plasma needs. A design constrains the second to be at most the
      first. Clipping the required power at zero inside the plant would put a kink in
      the gradients at ignition.
+9. **Scope of release 3.** Decided 2026-11-27: release 3 is ten pull requests, each
+   with its own approved plan.
+   1. Coil centre lines as Fourier curves: position, tangent, curvature, torsion,
+      length and the closed polyline for the filament functions. Validated against
+      the circle and the ellipse in closed form.
+   2. Self-field and self-force of a coil with a circular cross-section, by the
+      regularized Biot-Savart integral of Hurwitz, Landreman and Antonsen
+      ([arXiv 2310.09313](https://arxiv.org/abs/2310.09313)), and the force from the
+      other coils. Validated against the hoop force of a circular loop and the force
+      between two coaxial loops.
+   3. Rectangular winding packs: the frame of the winding pack, the field inside the
+      conductor and its peak
+      ([arXiv 2310.12087](https://arxiv.org/abs/2310.12087)). Validated against a
+      straight bar, a thick circular coil and a bundle of filaments. The frame must
+      stay defined where the curvature of the centre line is zero, as the centroid
+      frame does. The Frenet frame does not: its normal is undefined at a straight
+      point and turns abruptly near one.
+   4. Inductance and stored magnetic energy, with the plant's model of the stored
+      energy. Validated against the mutual inductance of coaxial loops and the long
+      solenoid.
+   5. Forces on a coil set and the stress in the coils, with the plant's model of the
+      stress. Validated against the hoop stress of a thin solenoid.
+   6. Critical current of a high-temperature superconductor, its temperature margin
+      and the strain of a wound tape. Validated against the published fit and the
+      strain of a circular coil.
+   7. Protection against a quench: the time to discharge the stored energy, the
+      hot-spot temperature and the current density they allow, with the plant's
+      model of that limit. Validated against an exponential discharge in closed form
+      and against PROCESS.
+   8. Clearances between coils and from coils to the plasma, and the smallest bend
+      radius, in forms an optimizer can differentiate.
+   9. Coil optimization: stellarator symmetry, the normal field on a given plasma
+      boundary, the results of 2 to 8 as constraints, the sensitivity to
+      manufacturing tolerances and the import of MAKEGRID coil files.
+   10. The fidelity loop: the results for a coil set correct the plant's models of
+       the peak field, the coil current and the distance to the plasma near the
+       design.
+
+   - The plant's models of the stored energy, the stress and the quench limit, which
+     release 1 deferred, come with pull requests 4, 5 and 7, so the tenth is the
+     fidelity loop alone.
+   - SIMSOPT is a reference from pull request 2 on, as PROCESS was in release 1: run
+     at a pinned version outside the tests, with tolerances written into
+     `docs/validation.md` before its results are read. It is not a dependency.
+   - The coefficients of a curve are stored in the order of SIMSOPT's
+     `CurveXYZFourier`, and every integral along a curve is a sum over a uniform grid
+     of the curve parameter.
