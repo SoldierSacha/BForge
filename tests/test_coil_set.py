@@ -1012,8 +1012,8 @@ def test_gradient_matches_a_finite_difference(
             rtol=1e-6,
             atol=1e-6 * float(jnp.max(jnp.abs(coefficient_gradient))),
         )
+    current_step = 1.0
     for coil in range(2):
-        current_step = 1.0
         offset = jnp.zeros_like(currents).at[coil].set(current_step)
         finite_difference = (
             quantity(coefficients, currents + offset) - quantity(coefficients, currents - offset)
