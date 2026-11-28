@@ -100,7 +100,8 @@ def curve_self_magnetic_field(
     amplitude. Until the grid resolves that width, the error of the sum falls about
     as :math:`N^{-2}`, and geometrically after that. With :math:`a / |\mathbf{r}'|`
     near 0.01 the error is about 1e-3 of the field with 32 points and a few times
-    1e-5 with 128; [1]_ reports 1% with 12 points.
+    1e-5 with 128. For one coil at that ratio, [1]_ reports 1% with 12 points of
+    Gauss-Legendre quadrature, and with slightly more points on a uniform grid.
 
     The last term is the integral of the subtracted term in the limit of a small
     conductor, Eq. (25) of [1]_, so this result differs from the first integral by
