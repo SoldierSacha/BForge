@@ -1,0 +1,245 @@
+"""Tests of the assembly of the release-1 models into a stellarator plant.
+
+The plant adds no physics, so the field invariants CLAUDE.md lists do not apply: it
+has no divergence, no symmetry and no far-field limit. What must hold is that every
+quantity is the value its model gives for the quantities it is computed from, that
+the plant asks for the inputs it should and no others, and that derivatives pass
+through it. Its values are compared with a published design and with the PROCESS
+code in ``tests/test_plant_validation.py``.
+"""
+
+import jax
+import jax.numpy as jnp
+import pytest
+from numpy.testing import assert_allclose
+
+import bforge
+from bforge import KEV, YEAR, stellarator_plant
+
+# A plant of the size of HELIAS 5-B. The values need only be physical: every test
+# here compares the plant with a direct call of a model on the same numbers.
+PLANT_INPUTS = {
+    "major_radius": 22.0,
+    "minor_radius": 1.8,
+    "magnetic_field_strength": 5.5,
+    "rotational_transform": 0.9,
+    "confinement_enhancement": 1.2,
+    "core_electron_density": 2.8e20,
+    "core_ion_density": 2.5e20,
+    "core_deuterium_density": 1.1e20,
+    "core_tritium_density": 1.1e20,
+    "core_electron_temperature": 15.0 * KEV,
+    "core_ion_temperature": 14.0 * KEV,
+    "density_peaking": 0.35,
+    "temperature_peaking": 1.2,
+    "effective_charge": 1.4,
+    "alpha_heating_fraction": 0.95,
+    "auxiliary_heating_power": 2.0e7,
+    "installed_heating_power": 5.0e7,
+    "reference_major_radius": 22.2,
+    "reference_minor_radius": 1.8,
+    "reference_plasma_surface_area": 1950.0,
+    "reference_coil_plasma_distance": 1.9,
+    "coil_plasma_distance_slope": -1.6,
+    "reference_coil_current": 13.0e6,
+    "reference_magnetic_field_strength": 5.6,
+    "reference_coil_major_radius": 22.2,
+    "reference_coil_minor_radius": 4.7,
+    "peak_field_offset": 0.025,
+    "peak_field_slope": 0.056,
+    "coil_count": 50.0,
+    "winding_pack_width": 0.8,
+    "winding_pack_ratio": 1.2,
+    "superconductor_fraction": 0.1,
+    "conductor_temperature": 4.2,
+    "conductor_strain": -0.005,
+    "coil_case_thickness": 0.06,
+    "winding_pack_insulation_thickness": 0.01,
+    "scrape_off_thickness": 0.25,
+    "first_wall_thickness": 0.05,
+    "blanket_thickness": 0.7,
+    "shield_thickness": 0.5,
+    "vessel_thickness": 0.35,
+    "vessel_coil_gap": 0.025,
+    "wall_load_peaking": 1.6,
+    "full_power_time": 30.0 * YEAR,
+    "blanket_energy_multiplication": 1.18,
+    "coolant_pumping_fraction": 0.06,
+    "thermal_efficiency": 0.4,
+    "heating_efficiency": 0.5,
+    "cryogenic_heat_load": 1.0e5,
+    "cryogenic_efficiency": 0.13,
+    "base_electric_power": 1.0e8,
+    "plant_availability": 0.75,
+    "blanket_fluence_limit": 15.0e6 * YEAR,
+    "fixed_charge_rate": 0.078 / YEAR,
+    "capitalization_factor": 1.06,
+    "construction_time": 6.0 * YEAR,
+}
+
+# The quantities whose model is the public function of the same name.
+QUANTITIES_NAMED_AFTER_THEIR_MODEL = (
+    "fusion_power",
+    "thermal_energy",
+    "sudo_density_limit",
+    "plasma_beta",
+    "bremsstrahlung_power",
+    "plasma_surface_area",
+    "first_wall_area",
+    "coil_plasma_distance",
+    "coil_thickness",
+    "required_coil_distance",
+    "coil_current",
+    "peak_coil_field",
+    "superconductor_current_density",
+    "neutron_wall_load",
+    "coil_neutron_fluence",
+    "thermal_power",
+    "coolant_pumping_power",
+    "gross_electric_power",
+    "heating_electric_power",
+    "cryogenic_electric_power",
+    "net_electric_power",
+    "blanket_volume",
+    "shield_volume",
+    "coil_volume",
+    "structure_volume",
+    "fusion_island_volume",
+    "fusion_island_cost",
+    "direct_capital_cost",
+    "capital_cost",
+    "operating_cost",
+    "cost_of_electricity",
+)
+
+
+@pytest.fixture(scope="module")
+def plant_values() -> dict[str, jax.Array]:
+    return stellarator_plant().evaluate(PLANT_INPUTS)
+
+
+def test_plant_asks_for_exactly_the_inputs_of_a_design() -> None:
+    assert set(stellarator_plant().inputs) == set(PLANT_INPUTS)
+
+
+@pytest.mark.parametrize("name", QUANTITIES_NAMED_AFTER_THEIR_MODEL)
+def test_quantity_is_the_value_of_the_model_of_its_name(
+    plant_values: dict[str, jax.Array], name: str
+) -> None:
+    model = getattr(bforge, name)
+    parameters = model.__code__.co_varnames[: model.__code__.co_argcount]
+
+    expected = model(*(plant_values[parameter] for parameter in parameters))
+
+    assert_allclose(plant_values[name], expected, rtol=1e-14)
+
+
+def test_plasma_volume_is_that_of_a_torus(plant_values: dict[str, jax.Array]) -> None:
+    assert_allclose(plant_values["plasma_volume"], bforge.torus_volume(22.0, 1.8), rtol=1e-14)
+
+
+def test_line_average_is_that_of_the_electron_density(
+    plant_values: dict[str, jax.Array],
+) -> None:
+    expected = bforge.line_averaged_density(2.8e20, 0.35)
+
+    assert_allclose(plant_values["line_averaged_density"], expected, rtol=1e-14)
+
+
+def test_transport_loss_is_that_of_the_iss04_scaling(plant_values: dict[str, jax.Array]) -> None:
+    expected = bforge.iss04_loss_power(
+        plant_values["thermal_energy"],
+        1.8,
+        22.0,
+        plant_values["line_averaged_density"],
+        5.5,
+        0.9,
+        1.2,
+    )
+
+    assert_allclose(plant_values["heating_power"], expected, rtol=1e-14)
+
+
+def test_required_heating_power_closes_the_power_balance_of_the_plasma(
+    plant_values: dict[str, jax.Array],
+) -> None:
+    # Lion et al., Fusion Eng. Des. 214, 114868 (2025), Eq. (A.2): the heating from
+    # outside that a steady plasma needs is what it loses by transport and radiation
+    # less the alpha heating. It is not the heating power the plant delivers, which
+    # is an input.
+    expected = bforge.auxiliary_heating_power(
+        plant_values["heating_power"],
+        plant_values["bremsstrahlung_power"],
+        plant_values["fusion_power"],
+        0.95,
+    )
+
+    assert_allclose(plant_values["required_heating_power"], expected, rtol=1e-14)
+    assert_allclose(plant_values["auxiliary_heating_power"], 2.0e7, rtol=1e-14)
+
+
+def test_critical_current_density_is_that_of_nb3sn(plant_values: dict[str, jax.Array]) -> None:
+    expected = bforge.nb3sn_critical_current_density(plant_values["peak_coil_field"], 4.2, -0.005)
+
+    assert_allclose(plant_values["critical_current_density"], expected, rtol=1e-14)
+
+
+def test_coils_grow_with_the_plasma(plant_values: dict[str, jax.Array]) -> None:
+    # The coils keep their shape when the device is resized, as `peak_coil_field`
+    # assumes (Lion et al., Nucl. Fusion 61, 126021 (2021), Eqs. (37) to (39)): here
+    # the plasma is 22.0 / 22.2 of its reference size.
+    assert_allclose(plant_values["coil_major_radius"], 22.2 * 22.0 / 22.2, rtol=1e-14)
+    assert_allclose(plant_values["coil_minor_radius"], 4.7 * 22.0 / 22.2, rtol=1e-14)
+
+
+def test_net_electric_power_falls_by_each_watt_of_base_load() -> None:
+    # The base load is subtracted once and enters nothing else, so the derivative is
+    # exactly -1: a wrong sign or a load counted twice would fail.
+    plant = stellarator_plant()
+
+    def net_electric_power(base_electric_power: jax.Array) -> jax.Array:
+        inputs: dict[str, jax.Array | float] = {
+            **PLANT_INPUTS,
+            "base_electric_power": base_electric_power,
+        }
+        return plant.evaluate(inputs)["net_electric_power"]
+
+    assert_allclose(jax.grad(net_electric_power)(jnp.asarray(1.0e8)), -1.0, rtol=1e-14)
+
+
+def test_every_derivative_of_the_cost_of_electricity_is_finite() -> None:
+    plant = stellarator_plant()
+    inputs = {name: jnp.asarray(value) for name, value in PLANT_INPUTS.items()}
+
+    gradient = jax.grad(lambda values: plant.evaluate(values)["cost_of_electricity"])(inputs)
+
+    assert set(gradient) == set(PLANT_INPUTS)
+    assert all(bool(jnp.isfinite(derivative)) for derivative in gradient.values())
+
+
+def test_an_extra_model_adds_a_quantity(plant_values: dict[str, jax.Array]) -> None:
+    def negative_net_electric_power(net_electric_power: jax.Array) -> jax.Array:
+        return -net_electric_power
+
+    plant = stellarator_plant({"negative_net_electric_power": negative_net_electric_power})
+    values = plant.evaluate(PLANT_INPUTS)
+
+    assert_allclose(
+        values["negative_net_electric_power"], -plant_values["net_electric_power"], rtol=1e-14
+    )
+
+
+def test_an_extra_model_replaces_the_model_of_its_name() -> None:
+    def plasma_volume(reference_plasma_volume: jax.Array) -> jax.Array:
+        return reference_plasma_volume
+
+    plant = stellarator_plant({"plasma_volume": plasma_volume})
+    values = plant.evaluate({**PLANT_INPUTS, "reference_plasma_volume": 1400.0})
+
+    assert "reference_plasma_volume" in plant.inputs
+    assert_allclose(values["plasma_volume"], 1400.0, rtol=1e-14)
+    assert_allclose(
+        values["thermal_energy"],
+        bforge.thermal_energy(1400.0, 2.8e20, 2.5e20, 15.0 * KEV, 14.0 * KEV, 0.35, 1.2),
+        rtol=1e-14,
+    )

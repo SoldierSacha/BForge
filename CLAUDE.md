@@ -100,6 +100,8 @@ opens or updates the PR with its report as the description.
 | Factor applied to a confinement scaling | `confinement_enhancement` | 1 |
 | Power lost by transport, or absorbed heating power | `heating_power` | W |
 | Thermal energy of the plasma | `thermal_energy` | J |
+| Ratio of the average plasma pressure to the magnetic pressure | `plasma_beta` | 1 |
+| Largest line-averaged density of the Sudo scaling | `sudo_density_limit` | m^-3 |
 | Effective ion charge | `effective_charge` | 1 |
 | Area of the last closed flux surface, and of the first wall | `plasma_surface_area`, `first_wall_area` | m^2 |
 | A quantity of the stellarator configuration at its reference size | `reference_` + the name, as in `reference_major_radius` | as the quantity |
@@ -120,6 +122,7 @@ opens or updates the PR with its report as the description.
 | Fast-neutron fluence at the superconductor | `coil_neutron_fluence` | m^-2 |
 | Time at full power | `full_power_time` | s |
 | Heating power absorbed by the plasma from outside | `auxiliary_heating_power` | W |
+| Heating power from outside that would hold the plasma in steady state | `required_heating_power` | W |
 | Fraction of the alpha power that heats the plasma | `alpha_heating_fraction` | 1 |
 | Heat released in the blanket per unit of neutron energy | `blanket_energy_multiplication` | 1 |
 | Heat deposited in the coolants by the plasma and its neutrons | `thermal_power` | W |
