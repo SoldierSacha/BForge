@@ -87,6 +87,8 @@ opens or updates the PR with its report as the description.
 | Number of points on the uniform grid of a curve parameter | `point_count` | 1 |
 | Curvature and torsion of a curve | `curve_curvature`, `curve_torsion` | 1/m |
 | Length of a curve | `curve_length` | m |
+| Radius of the circular cross-section of a conductor | `conductor_radius` | m |
+| Force per length of coil | `force_per_length` | N/m |
 | Ion temperature, as `k_B T` | `ion_temperature` | J |
 | Fusion reactivity | `reactivity` | m^3/s |
 | Plasma volume | `plasma_volume` | m^3 |
