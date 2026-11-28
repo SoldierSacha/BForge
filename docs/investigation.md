@@ -607,4 +607,6 @@ them is users of releases 1 to 3.
      conductor, summed by `filament_magnetic_field`, checks the self-force of a
      rectangular and of a round conductor on a curve that does not lie in a plane.
      For the round conductor of pull request 2 this is a check that does not rest on
-     the paper it follows: the two agree within 0.1%.
+     the paper it follows: the two agree within 0.1%. The tolerances of the
+     comparisons with the bundle were set after the results were known, so they are
+     consistency checks, as the comparison with Stellaris is, and not validations.
