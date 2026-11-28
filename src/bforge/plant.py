@@ -78,6 +78,13 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     ``at_most("required_heating_power", "auxiliary_heating_power")`` and
     ``at_least("coil_plasma_distance", "required_coil_distance")``.
 
+    Two quantities serve more than one model. ``neutron_wall_load`` includes
+    ``wall_load_peaking``, and both the fluence at the coils and the replacement of
+    the blanket in `operating_cost` use it: with a peaking above 1 the whole blanket
+    is replaced as often as its most loaded part. Each layer between the plasma and
+    the coils has one thickness, which gives both its volume and the room it takes
+    where the coils are closest.
+
     Parameters
     ----------
     extra_models : Mapping[str, ModelFunction], optional

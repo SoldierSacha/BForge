@@ -137,6 +137,8 @@ PROCESS_RADIATED_POWER = 553.8400891815 * MEGAWATT
 PROCESS_FIRST_WALL_AREA = 2125.142724503
 PROCESS_DIVERTOR_AREA = 42.16083828145
 PROCESS_SUDO_DENSITY_LIMIT = 1.354160466745e20
+PROCESS_NEUTRON_POWER = 2530.491293685 * MEGAWATT
+PROCESS_NEUTRON_WALL_LOAD = 1.209148935656 * MEGAWATT
 # The reference point is its preset "Helias 5b" in
 # process/models/stellarator/preset_config.py. That preset stores the derivative of
 # the coil distance as -1.0, which is the slope of `coil_plasma_distance` plus one.
@@ -209,8 +211,12 @@ PROCESS_INBOARD_BUILD = {
     "shield_thickness": 0.4,
 }
 
-# Quantity, value of PROCESS in SI units and relative tolerance. Three values are not
+# Quantity, value of PROCESS in SI units and relative tolerance. Four values are not
 # printed by PROCESS as such and are formed from what it prints:
+# - the plasma surface area is 0.92 of its neutron power over its neutron wall load,
+#   because it computes that wall load as the fraction `ffwal` = 0.92 of the neutron
+#   power over the plasma surface area (`st_phys` in
+#   process/models/stellarator/stellarator.py, for `i_pflux_fw_neutron` = 1);
 # - the plasma volume is its thermal energy over its thermal energy density;
 # - the thermal beta is its total beta less that of the fast alpha particles, because
 #   it prints zero for the thermal beta of a stellarator;
@@ -218,7 +224,7 @@ PROCESS_INBOARD_BUILD = {
 # Two are printed under another definition and are converted, as the tests of them
 # below explain: the first wall area and the density limit.
 PROCESS_VALUES = [
-    ("plasma_surface_area", 1960.0 * (22.0 / 22.2) * (PROCESS_MINOR_RADIUS / 1.8), 1e-3),
+    ("plasma_surface_area", 0.92 * PROCESS_NEUTRON_POWER / PROCESS_NEUTRON_WALL_LOAD, 1e-3),
     ("line_averaged_density", PROCESS_LINE_AVERAGED_DENSITY, 1e-3),
     ("coil_current", 12.71122908623e6, 1e-3),
     ("peak_coil_field", 12.80677258018, 1e-2),
@@ -226,7 +232,7 @@ PROCESS_VALUES = [
     ("fusion_power", 3170.273211280 * MEGAWATT, 3e-2),
     ("thermal_energy", PROCESS_THERMAL_ENERGY, 3e-2),
     ("plasma_beta", PROCESS_TOTAL_BETA - PROCESS_FAST_ALPHA_BETA, 3e-2),
-    ("neutron_wall_load", 1.209148935656 * MEGAWATT, 5e-2),
+    ("neutron_wall_load", PROCESS_NEUTRON_WALL_LOAD, 5e-2),
     ("thermal_power", PROCESS_PRIMARY_HEAT - PROCESS_PUMPING_POWER, 8e-2),
     ("gross_electric_power", 1481.282505885 * MEGAWATT, 8e-2),
     ("heating_power", 474.9793160056 * MEGAWATT, 1e-1),
@@ -291,7 +297,7 @@ def test_stellaris_thermal_energy_is_that_of_helium_ash_on_the_fuel_profile(
     # fuel profile reproduces the plant: the difference from the paper is not an
     # error of `thermal_energy`. The remaining 0.2% is the published peak electron
     # density, 5.06e20 m^-3, against the 5.04e20 m^-3 that neutralize the fuel and
-    # the helium: the rest is tungsten.
+    # the helium. The two agree within the rounding of the four published densities.
     _, energy = stellaris_profiles(helium_follows_the_reaction_rate=False)
 
     assert_allclose(stellaris["thermal_energy"], energy, rtol=5e-3)

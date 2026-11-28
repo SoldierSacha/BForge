@@ -76,8 +76,12 @@ Every quantity is within its tolerance.
 - *Neutron wall load.* The plant divides the neutron power by the area of the first
   wall. PROCESS, in the mode this input selects, divides 92% of it by the area of the
   plasma surface.
-- *Thermal beta.* PROCESS computes the reactivity and the pressure on its own
-  numerical profiles.
+- *Thermal beta.* The thermal energy densities agree to six digits, so the pressure
+  is the same. PROCESS divides it by the pressure of the total field, which includes
+  an average poloidal field. `plasma_beta` uses the field strength on the axis. A
+  poloidal field of (a / R) × 0.9 × 5.5 T = 0.40 T accounts for the 0.53%; that value
+  is inferred from the printed numbers and was not traced through the PROCESS source
+  beyond the line that adds the two fields in quadrature.
 
 **Quantities compared under a converted definition.** Two values that PROCESS prints
 are defined differently from the quantity of the same name here. They were converted
@@ -99,8 +103,10 @@ scrape-off layer, the blanket and the shield. The plant has one of each. The tab
 uses the average of the two, at which PROCESS places its first wall, except for the
 two rows of the radial build, which use the inboard thicknesses as PROCESS does.
 
-**Three values formed from what PROCESS prints.** The plasma volume is its thermal
-energy over its thermal energy density. The thermal beta is its total beta less that
+**Four values formed from what PROCESS prints.** PROCESS does not print its plasma
+surface area. It computes its neutron wall load as 92% of the neutron power over that
+area, so the area is 0.92 × 2530.5 MW / 1.2091 MW/m² = 1925.4 m². The plasma volume
+is its thermal energy over its thermal energy density. The thermal beta is its total beta less that
 of the fast alpha particles, because it prints zero for the thermal beta of a
 stellarator. The thermal power is its primary heat less the 200 MW of heat from the
 coolant pumps.
@@ -116,7 +122,7 @@ coolant pumps.
   553.8 MW in all, with line and synchrotron radiation, of which it counts 132.9 MW
   in the power balance of the core. The test asserts only that the plant radiates
   less than PROCESS does in all. Reported only: with its 128.7 MW the plant needs
-  −6.5 MW of heating, which is ignition to within 1% of the alpha heating, as in
+  −6.5 MW of heating, which is ignition to within about 1% of the alpha heating, as in
   PROCESS, where the plasma is ignited.
 - *Cost.* Not compared. The cost model is that of Sheffield and Spong and the cost
   model of PROCESS for stellarators rests on unpublished sources (decision 8).
@@ -161,7 +167,7 @@ With the published peak values, `thermal_energy` gives 574.6 MJ. The paper print
 **It is not an error of `thermal_energy`.** An independent numerical integration of
 the same profiles gives 573.4 MJ. The 0.2% between the two is the published peak
 electron density, 5.06e20 m⁻³, against the 5.04e20 m⁻³ that neutralize the fuel and
-the helium.
+the helium, which agree within the rounding of the published densities.
 
 **It is the profile of the helium ash.** The plant gives every species the profile
 of the fuel, as PROCESS does. In the paper the helium ash follows the reaction rate
