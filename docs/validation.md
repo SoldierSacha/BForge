@@ -62,7 +62,9 @@ prints.
 | Power lost by transport | 472.6 MW | 475.0 MW | −0.51% | 10% |
 | Net electric power | 1040.6 MW | 1000.0 MW | +4.06% | 15% |
 
-Every quantity is within its tolerance.
+Two rows of this table did not pass as PROCESS prints them: the first wall area and
+the Sudo density limit. They are compared after a conversion, described below. Every
+other quantity is within its tolerance as printed.
 
 **Where the differences come from.**
 
@@ -83,20 +85,26 @@ Every quantity is within its tolerance.
   is inferred from the printed numbers and was not traced through the PROCESS source
   beyond the line that adds the two fields in quadrature.
 
-**Quantities compared under a converted definition.** Two values that PROCESS prints
-are defined differently from the quantity of the same name here. They were converted
-with other values that PROCESS prints, and then compared at the tolerance fixed in
-advance. Compared as printed, both would have been outside it, so the conversions
-are stated in full:
+**Two quantities missed their tolerance as printed.** Compared with the value that
+PROCESS prints, the first wall area was 2.0% above against a tolerance of 1%, and the
+Sudo density limit 12.5% above against a tolerance of 6%. In each case the cause was
+then looked for and found to be a difference of definition. The conversion was
+identified after the miss was seen, not before, so these two rows do not have the
+standing of the others: the tolerance was fixed in advance, and the quantity it is
+applied to was not. The tolerances were not widened. Each printed value was
+converted with other values that PROCESS prints:
 
 - *First wall area.* PROCESS prints 2125.1 m², which is the wall less the fraction
   that its divertor covers, 42.16 m² out of 2125.1 m². `first_wall_area` documents
   that it does not subtract openings. The comparison is with the PROCESS area before
-  the subtraction, 2125.1 / (1 − 42.16 / 2125.1) = 2168.2 m².
+  the subtraction, 2125.1 / (1 − 42.16 / 2125.1) = 2168.2 m². The plant gives
+  2168.2 m²: +2.0% as printed, 0.00% after the conversion.
 - *Sudo density limit.* PROCESS evaluates the same scaling and multiplies the result
   by its ratio of volume-averaged to line-averaged density, to print a limit on the
   volume average, 1.3542e20 m⁻³. `sudo_density_limit` is the limit on the line
-  average. The printed value is converted back with the two densities PROCESS prints.
+  average. The printed value is converted back with the two densities PROCESS prints,
+  to 1.5268e20 m⁻³. The plant gives 1.5229e20 m⁻³: +12.5% as printed, −0.25% after
+  the conversion.
 
 **One thickness per layer.** PROCESS has an inboard and an outboard thickness of the
 scrape-off layer, the blanket and the shield. The plant has one of each. The table
@@ -111,13 +119,14 @@ of the fast alpha particles, because it prints zero for the thermal beta of a
 stellarator. The thermal power is its primary heat less the 200 MW of heat from the
 coolant pumps.
 
-**Planned and not compared.**
+**Not compared.**
 
-- *Critical current density.* A tolerance of 25% had been fixed. PROCESS does not
-  print the critical current density for this input, so there is nothing to compare.
-  The plant gives 4.66e8 A/m² at 12.81 T and 4.2 K, against 3.74e8 A/m² in the
+- *Critical current density.* Not compared, because PROCESS does not print it for
+  `helias_5b`. A tolerance of 25% had been fixed for it and was never used. The
+  plant gives 4.66e8 A/m² at 12.81 T and 4.2 K, against 3.74e8 A/m² in the
   superconductor.
-- *Neutron fluence at the coils.* Not printed by PROCESS for this input.
+- *Neutron fluence at the coils.* Not compared, because PROCESS does not print it for
+  `helias_5b`. The plant gives 1.09e20 m⁻² after 30 years at full power.
 - *Radiation.* The plant computes bremsstrahlung only, 128.7 MW. PROCESS radiates
   553.8 MW in all, with line and synchrotron radiation, of which it counts 132.9 MW
   in the power balance of the core. The test asserts only that the plant radiates
