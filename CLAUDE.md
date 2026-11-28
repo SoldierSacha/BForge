@@ -89,6 +89,9 @@ opens or updates the PR with its report as the description.
 | Length of a curve | `curve_length` | m |
 | Radius of the circular cross-section of a conductor | `conductor_radius` | m |
 | Force per length of coil | `force_per_length` | N/m |
+| Fourier coefficients of the centre lines of a coil set, of shape `(C, M, 3)`: one `curve_coefficients` for each coil, padded with rows of zeros | `coil_set_coefficients` | m |
+| Inductance matrix of a coil set: the self-inductances on its diagonal, the mutual inductances elsewhere | `inductance_matrix` | H |
+| Current in each coil of a coil set | `coil_currents` | A |
 | Ion temperature, as `k_B T` | `ion_temperature` | J |
 | Fusion reactivity | `reactivity` | m^3/s |
 | Plasma volume | `plasma_volume` | m^3 |
@@ -127,6 +130,8 @@ opens or updates the PR with its report as the description.
 | Current density in the superconductor, and its critical value | `superconductor_current_density`, `critical_current_density` | A/m^2 |
 | Temperature of a conductor, in kelvin and not as an energy | `conductor_temperature` | K |
 | Intrinsic strain of a superconductor | `conductor_strain` | 1 |
+| Inductance of a coil set whose coils carry the same current: the sum of its inductance matrix | `coil_set_inductance` | H |
+| Magnetic energy stored in the coils | `stored_magnetic_energy` | J |
 | Neutron power per area of first wall, and its peak over its average | `neutron_wall_load`, `wall_load_peaking` | W/m^2, 1 |
 | Fast-neutron fluence at the superconductor | `coil_neutron_fluence` | m^-2 |
 | Time at full power | `full_power_time` | s |
@@ -167,9 +172,10 @@ opens or updates the PR with its report as the description.
   JAX computes in 32-bit unless 64-bit mode is on, so `bforge` enables it on import.
 - Plasma and plant quantities (temperatures, densities, powers, sizes) are scalars.
   Functions broadcast over arrays of them and do not validate their shape.
-- Every public function validates its point and vector arguments through the one shared
-  validation helper in `src/bforge`, which raises `ValueError` on a wrong shape.
-  Never validate inline.
+- Every public function validates its point and vector arguments through the shared
+  validation helpers in `src/bforge/_validation.py`, which raise `ValueError` on a
+  wrong shape: `as_vectors` for `(N, 3)` and `as_vector_sets` for the `(C, M, 3)` of a
+  coil set. Never validate inline.
 - Scalar arguments are not validated. The docstring says what a non-physical
   value (a negative `coil_radius`) gives.
 - Where a field diverges (a field point on a conductor), return `nan` or `inf`
