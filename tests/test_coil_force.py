@@ -258,10 +258,11 @@ def test_self_force_of_a_circle_is_the_hoop_force() -> None:
 def test_self_field_of_a_general_curve_matches_the_regularized_integral() -> None:
     # Eq. (26) differs from Eq. (17) by the error of Eq. (25), which is of the order
     # of (a / |r'|)^2 = 1e-4 times the logarithmic term here, and by the error of the
-    # sum over the grid. The paper reports 1% for that error with 12 points at this
-    # ratio of the conductor radius to the size of the coil (its Fig. 9). It falls at
-    # least as fast as the inverse square of the number of points, so it is below
-    # 1e-4 with 128.
+    # sum over the grid. For one coil at this ratio of the conductor radius to the
+    # size of the coil, the paper reports 1% for that error with 12 Gauss-Legendre
+    # points, and with slightly more on a uniform grid (its Fig. 9 and the text beside
+    # it). The error falls about as the inverse square of the number of points, which
+    # puts it near 1e-4 with 128, ten times below the tolerance.
     point_count = 128
     conductor_radius = 0.01
     magnetic_field = np.asarray(
