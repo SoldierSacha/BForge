@@ -8,6 +8,11 @@ platform does not exist yet. The first release covers magnetic field calculation
 [`docs/proposal.md`](docs/proposal.md) describes the vision and
 [`docs/investigation.md`](docs/investigation.md) the roadmap.
 
+[`docs/validation.md`](docs/validation.md) compares the model of a stellarator plant
+with the PROCESS systems code and with a published design, and
+[`examples/`](examples/) holds a notebook on what limits the net electric power of a
+plant.
+
 ## Conventions
 
 - SI units everywhere: positions in m, currents in A, magnetic fields in T.

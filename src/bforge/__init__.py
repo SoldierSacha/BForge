@@ -55,6 +55,7 @@ from bforge.optimization import (
     equal_to,
     optimize,
 )
+from bforge.plant import stellarator_plant
 from bforge.plasma import (
     auxiliary_heating_power,
     bremsstrahlung_power,
@@ -131,6 +132,7 @@ __all__ = [
     "poincare_section",
     "required_coil_distance",
     "shield_volume",
+    "stellarator_plant",
     "structure_volume",
     "sudo_density_limit",
     "superconductor_current_density",

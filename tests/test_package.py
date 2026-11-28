@@ -68,6 +68,7 @@ def test_public_names_are_exported() -> None:
         "poincare_section",
         "required_coil_distance",
         "shield_volume",
+        "stellarator_plant",
         "structure_volume",
         "sudo_density_limit",
         "superconductor_current_density",
