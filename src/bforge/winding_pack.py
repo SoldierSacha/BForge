@@ -639,10 +639,7 @@ def winding_pack_peak_field(
     >>> print(f"{float(peak_field[0]):.2f}")
     4.83
     """
-    side = jnp.linspace(-1.0, 1.0, max(side_point_count, 1))
-    edge = jnp.ones_like(side)
-    normal_fraction = jnp.concatenate([side, side, edge, -edge])[:, None]
-    binormal_fraction = jnp.concatenate([edge, -edge, side, side])[:, None]
+    normal_fraction, binormal_fraction = _surface_fractions(side_point_count)
     width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
     ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
     field = _conductor_magnetic_field(
@@ -700,6 +697,28 @@ def _frame(
     normal = jnp.cos(rotation) * centroid_normal - jnp.sin(rotation) * centroid_binormal
     binormal = jnp.sin(rotation) * centroid_normal + jnp.cos(rotation) * centroid_binormal
     return tangent, normal, binormal
+
+
+def _surface_fractions(side_point_count: int) -> tuple[Array, Array]:
+    """Places on the four sides of a cross-section at which a field is sampled.
+
+    Parameters
+    ----------
+    side_point_count : int
+        Number ``S`` of places on each side, evenly spaced from corner to corner. A
+        value below 2 gives one corner of each side.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The offset of each place along the normal over half the width, and along the
+        binormal over half the other side, dimensionless, each of shape ``(4 S, 1)``.
+    """
+    side = jnp.linspace(-1.0, 1.0, max(side_point_count, 1))
+    edge = jnp.ones_like(side)
+    normal_fraction = jnp.concatenate([side, side, edge, -edge])[:, None]
+    binormal_fraction = jnp.concatenate([edge, -edge, side, side])[:, None]
+    return normal_fraction, binormal_fraction
 
 
 def _regularization_length(winding_pack_width: ArrayLike, winding_pack_ratio: ArrayLike) -> Array:

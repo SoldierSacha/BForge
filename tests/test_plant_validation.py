@@ -98,6 +98,8 @@ STELLARIS_INPUTS = {
     "reference_coil_major_radius": 12.74,
     "reference_coil_minor_radius": 3.5,
     "reference_coil_set_inductance": 1.0e-3,
+    "reference_peak_coil_field": 20.0,
+    "reference_peak_force_per_length": 1.0e8,
     "peak_field_offset": 0.5,
     "peak_field_slope": 0.03,
     "winding_pack_width": 0.5,
@@ -141,6 +143,14 @@ PROCESS_DIVERTOR_AREA = 42.16083828145
 PROCESS_SUDO_DENSITY_LIMIT = 1.354160466745e20
 PROCESS_NEUTRON_POWER = 2530.491293685 * MEGAWATT
 PROCESS_NEUTRON_WALL_LOAD = 1.209148935656 * MEGAWATT
+# The preset "Helias 5b" stores the largest force per volume of winding pack, in a
+# winding pack of 0.8 m by 0.6 m. PROCESS uses the two only as their product, which is
+# the largest force per length that `peak_force_per_length` takes.
+PROCESS_REFERENCE_FORCE_DENSITY = 120.0e6
+PROCESS_REFERENCE_WINDING_PACK_AREA = 0.8 * 0.6
+PROCESS_WINDING_PACK_WIDTH = 0.5160829464692
+PROCESS_FORCE_DENSITY = 282.7631131875e6
+PROCESS_STRESS = 145.9292206066e6
 # The reference point is its preset "Helias 5b" in
 # process/models/stellarator/preset_config.py. That preset stores the derivative of
 # the coil distance as -1.0, which is the slope of `coil_plasma_distance` plus one.
@@ -176,10 +186,13 @@ PROCESS_INPUTS = {
     "reference_coil_major_radius": 22.44,
     "reference_coil_minor_radius": 4.76,
     "reference_coil_set_inductance": 1655.76e-6,
+    "reference_peak_coil_field": 11.44,
+    "reference_peak_force_per_length": PROCESS_REFERENCE_FORCE_DENSITY
+    * PROCESS_REFERENCE_WINDING_PACK_AREA,
     "peak_field_offset": 0.688,
     "peak_field_slope": 0.025,
     "coil_count": 50.0,
-    "winding_pack_width": 0.5160829464692,
+    "winding_pack_width": PROCESS_WINDING_PACK_WIDTH,
     "winding_pack_ratio": 1.2,
     "superconductor_fraction": 0.1532108571429,
     "conductor_temperature": 4.2,
@@ -361,6 +374,18 @@ def test_plant_reproduces_process(
     helias: dict[str, jax.Array], name: str, process_value: float, tolerance: float
 ) -> None:
     assert_allclose(helias[name], process_value, rtol=tolerance)
+
+
+def test_stress_in_the_winding_pack_is_that_of_process(helias: dict[str, jax.Array]) -> None:
+    # A consistency check and not a validation: the two numbers of PROCESS were read,
+    # and reproduced by hand from its formula, before the tolerance of 0.1% was written
+    # in the plan of pull request 5 of release 3. PROCESS prints the stress and the
+    # force per volume of winding pack, whose area is its radial width squared over
+    # the ratio of its sides, 1.2.
+    process_force_per_length = PROCESS_FORCE_DENSITY * PROCESS_WINDING_PACK_WIDTH**2 / 1.2
+
+    assert_allclose(helias["peak_force_per_length"], process_force_per_length, rtol=1e-3)
+    assert_allclose(helias["peak_winding_pack_stress"], PROCESS_STRESS, rtol=1e-3)
 
 
 def test_first_wall_area_is_that_of_process_before_it_removes_the_divertor(
