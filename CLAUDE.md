@@ -83,6 +83,10 @@ opens or updates the PR with its report as the description.
 | Vertices of a filamentary coil | `filament_vertices` | m |
 | Starting point of a field line | `start_position` | m |
 | Arc-length step of a field line | `step_length` | m |
+| Fourier coefficients of a closed curve, rows in the order constant, sine 1, cosine 1, sine 2, ... | `curve_coefficients` | m |
+| Number of points on the uniform grid of a curve parameter | `point_count` | 1 |
+| Curvature and torsion of a curve | `curve_curvature`, `curve_torsion` | 1/m |
+| Length of a curve | `curve_length` | m |
 | Ion temperature, as `k_B T` | `ion_temperature` | J |
 | Fusion reactivity | `reactivity` | m^3/s |
 | Plasma volume | `plasma_volume` | m^3 |

@@ -1,0 +1,445 @@
+"""Closed curves given by Fourier coefficients, such as the centre line of a coil."""
+
+import jax.numpy as jnp
+from jax import Array
+from numpy.typing import ArrayLike
+
+from bforge._validation import as_vectors
+
+
+def curve_position(curve_coefficients: ArrayLike, point_count: int) -> Array:
+    r"""Position along a closed curve given by Fourier coefficients.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``, with one column
+        for each of ``x``, ``y`` and ``z``. Row 0 is the constant term, row
+        ``2n - 1`` the coefficient of :math:`\sin(n \varphi)` and row ``2n`` that of
+        :math:`\cos(n \varphi)`. An even number of rows leaves out the cosine of the
+        highest order. No rows give a curve that is the single point at the origin.
+    point_count : int
+        Number ``N`` of points, at the curve parameters
+        :math:`\varphi_j = 2 \pi j / N` for ``j`` from 0 to ``N - 1``. A value below
+        1 gives no points. It sets the shape of the result, so it must be a Python
+        integer and not a traced value when the function is compiled.
+
+    Returns
+    -------
+    Array
+        The points of the curve, in m, of shape ``(N, 3)``. The first point is not
+        repeated at the end.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    Each Cartesian coordinate of the curve is a Fourier series in the curve parameter
+    :math:`\varphi`, which runs from 0 to :math:`2 \pi` [1]_:
+
+    .. math::
+
+        \mathbf{r}(\varphi) = \mathbf{X}_{c,0} + \sum_{n=1}^{N_F} \left[
+            \mathbf{X}_{c,n} \cos(n \varphi) + \mathbf{X}_{s,n} \sin(n \varphi) \right].
+
+    The rows are in the order :math:`\mathbf{X}_{c,0}, \mathbf{X}_{s,1},
+    \mathbf{X}_{c,1}, \mathbf{X}_{s,2}, \mathbf{X}_{c,2}, \ldots`, which is the order
+    in which SIMSOPT stores the degrees of freedom of each coordinate of its
+    ``CurveXYZFourier`` [2]_: the transpose of those degrees of freedom, reshaped to
+    three rows, is this array.
+
+    The curve parameter is not the arc length, so the points are not evenly spaced
+    along the curve.
+
+    References
+    ----------
+    .. [1] C. Zhu, S. R. Hudson, Y. Song and Y. Wan, "New method to design
+       stellarator coils without the winding surface", Nucl. Fusion 58, 016008
+       (2018), DOI 10.1088/1741-4326/aa8e0a, arXiv:1705.02333, Eq. (2).
+    .. [2] M. Landreman et al., "SIMSOPT: A flexible framework for stellarator
+       optimization", J. Open Source Softw. 6, 3525 (2021), DOI 10.21105/joss.03525,
+       class ``CurveXYZFourier`` in ``src/simsopt/geo/curvexyzfourier.py``,
+       https://github.com/hiddenSymmetries/simsopt.
+
+    Examples
+    --------
+    A circle of radius 2 m in the plane ``z = 0``, centred on the origin:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> position = bforge.curve_position(circle, 4)
+    >>> [float(coordinate) for coordinate in position[1]]
+    [0.0, 2.0, 0.0]
+    """
+    return _curve_derivative(curve_coefficients, point_count, 0)
+
+
+def curve_filament_vertices(curve_coefficients: ArrayLike, point_count: int) -> Array:
+    r"""Polyline of filament vertices through the points of a closed curve.
+
+    The result is the ``filament_vertices`` argument of `filament_magnetic_field` and
+    `filament_vector_potential` for a coil whose centre line is the curve. The
+    current flows in the direction of increasing curve parameter.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``, in the row
+        order of `curve_position`.
+    point_count : int
+        Number ``N`` of segments of the polyline. Its vertices are the points of
+        `curve_position`. A value below 1 gives no vertices. It must be a Python
+        integer and not a traced value when the function is compiled.
+
+    Returns
+    -------
+    Array
+        The vertices, in m, of shape ``(N + 1, 3)``. The last vertex repeats the
+        first, which closes the polyline.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    The vertices are :math:`\mathbf{r}(2 \pi j / N)` for ``j`` from 0 to ``N``, with
+    :math:`\mathbf{r}` the Fourier series of [1]_. The field of the polyline
+    approaches that of the curve with an error of second order in ``N`` [2]_.
+
+    References
+    ----------
+    .. [1] C. Zhu, S. R. Hudson, Y. Song and Y. Wan, "New method to design
+       stellarator coils without the winding surface", Nucl. Fusion 58, 016008
+       (2018), DOI 10.1088/1741-4326/aa8e0a, arXiv:1705.02333, Eq. (2).
+    .. [2] N. McGreivy, C. Zhu, L. Gunderson and S. Hudson, "Computation of the
+       Biot-Savart line integral with higher-order convergence using straight
+       segments", arXiv:2105.12522 (2021).
+
+    Examples
+    --------
+    The field at the centre of a circular coil of radius 2 m with 1 A, close to
+    :math:`\mu_0 I / (2 R)`:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> vertices = bforge.curve_filament_vertices(circle, 200)
+    >>> magnetic_field = bforge.filament_magnetic_field([[0, 0, 0]], vertices, 1.0)
+    >>> float(magnetic_field[0, 2])
+    3.1419e-07
+    """
+    position = curve_position(curve_coefficients, point_count)
+    return jnp.concatenate([position, position[:1]])
+
+
+def curve_tangent(curve_coefficients: ArrayLike, point_count: int) -> Array:
+    r"""Tangent unit vector of a closed curve given by Fourier coefficients.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``, in the row
+        order of `curve_position`.
+    point_count : int
+        Number ``N`` of points, which are those of `curve_position`. A value below 1
+        gives no points. It must be a Python integer and not a traced value when the
+        function is compiled.
+
+    Returns
+    -------
+    Array
+        The unit vector along the direction of increasing curve parameter at each
+        point, dimensionless, of shape ``(N, 3)``. A point at which the derivative of
+        the position is zero, where the curve stops or has a cusp, gets ``nan``.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    With a prime for the derivative with respect to the curve parameter, the tangent
+    is [1]_
+
+    .. math::
+
+        \mathbf{e}_1 = \frac{\mathbf{r}'}{|\mathbf{r}'|}.
+
+    The derivative is that of the Fourier series, term by term, so it is exact.
+
+    References
+    ----------
+    .. [1] S. Hurwitz, M. Landreman and T. M. Antonsen, "Efficient calculation of the
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils", arXiv:2310.09313 (2023), Eq. (1a).
+
+    Examples
+    --------
+    A circle that is traced counter-clockwise starts along ``+y``:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> tangent = bforge.curve_tangent(circle, 4)
+    >>> [float(component) for component in tangent[0]]
+    [0.0, 1.0, 0.0]
+    """
+    velocity = _curve_derivative(curve_coefficients, point_count, 1)
+    return velocity / _norm(velocity)[:, None]
+
+
+def curve_curvature(curve_coefficients: ArrayLike, point_count: int) -> Array:
+    r"""Curvature of a closed curve given by Fourier coefficients.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``, in the row
+        order of `curve_position`.
+    point_count : int
+        Number ``N`` of points, which are those of `curve_position`. A value below 1
+        gives no points. It must be a Python integer and not a traced value when the
+        function is compiled.
+
+    Returns
+    -------
+    Array
+        The curvature at each point, in 1/m, of shape ``(N,)``: the inverse of the
+        radius of the circle that fits the curve there. It is never negative, and
+        zero where the curve is straight. A point at which the derivative of the
+        position is zero gets ``nan``.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    With primes for derivatives with respect to the curve parameter, the curvature
+    is [1]_
+
+    .. math::
+
+        \kappa = \frac{|\mathbf{r}' \times \mathbf{r}''|}{|\mathbf{r}'|^3}.
+
+    The derivatives are those of the Fourier series, term by term, so they are
+    exact. The curvature itself is finite at a straight point, but its derivative
+    with respect to the coefficients is not defined there and is ``nan``.
+
+    References
+    ----------
+    .. [1] S. Hurwitz, M. Landreman and T. M. Antonsen, "Efficient calculation of the
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils", arXiv:2310.09313 (2023), Eq. (3a).
+
+    Examples
+    --------
+    A circle of radius 2 m:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> float(bforge.curve_curvature(circle, 4)[0])
+    0.5
+    """
+    velocity = _curve_derivative(curve_coefficients, point_count, 1)
+    acceleration = _curve_derivative(curve_coefficients, point_count, 2)
+    return _norm(jnp.cross(velocity, acceleration)) / _norm(velocity) ** 3
+
+
+def curve_torsion(curve_coefficients: ArrayLike, point_count: int) -> Array:
+    r"""Torsion of a closed curve given by Fourier coefficients.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``, in the row
+        order of `curve_position`.
+    point_count : int
+        Number ``N`` of points, which are those of `curve_position`. A value below 1
+        gives no points. It must be a Python integer and not a traced value when the
+        function is compiled.
+
+    Returns
+    -------
+    Array
+        The torsion at each point, in 1/m, of shape ``(N,)``: the rate, per arc
+        length, at which the plane of the curve turns about its tangent. It is zero
+        for a curve that lies in a plane, positive where the curve turns like a
+        right-handed screw, and changes sign when the curve is mirrored. A point at
+        which the curvature is zero, where no plane of the curve is defined, gets
+        ``nan``, and so does a point at which the derivative of the position is
+        zero.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    With primes for derivatives with respect to the curve parameter, the torsion is
+    [1]_
+
+    .. math::
+
+        \tau = \frac{(\mathbf{r}' \times \mathbf{r}'') \cdot \mathbf{r}'''}
+                    {|\mathbf{r}' \times \mathbf{r}''|^2}.
+
+    The derivatives are those of the Fourier series, term by term, so they are
+    exact.
+
+    References
+    ----------
+    .. [1] S. Hurwitz, M. Landreman and T. M. Antonsen, "Efficient calculation of the
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils", arXiv:2310.09313 (2023), Eq. (3b).
+
+    Examples
+    --------
+    The curve :math:`(\cos \varphi, \sin \varphi, 0.5 \cos 2 \varphi)` at
+    :math:`\varphi = \pi / 4`:
+
+    >>> import bforge
+    >>> saddle = [[0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 0], [0, 0, 0.5]]
+    >>> float(bforge.curve_torsion(saddle, 8)[1])
+    1.5
+    """
+    velocity = _curve_derivative(curve_coefficients, point_count, 1)
+    acceleration = _curve_derivative(curve_coefficients, point_count, 2)
+    jerk = _curve_derivative(curve_coefficients, point_count, 3)
+    binormal_direction = jnp.cross(velocity, acceleration)
+    return jnp.sum(binormal_direction * jerk, axis=-1) / jnp.sum(
+        binormal_direction * binormal_direction, axis=-1
+    )
+
+
+def curve_length(curve_coefficients: ArrayLike, point_count: int) -> Array:
+    r"""Length of a closed curve given by Fourier coefficients.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``, in the row
+        order of `curve_position`.
+    point_count : int
+        Number ``N`` of points of `curve_position` over which the length is summed.
+        A few times the highest order of the coefficients is enough for a smooth
+        curve. A value below 1 gives ``nan``. It must be a Python integer and not a
+        traced value when the function is compiled.
+
+    Returns
+    -------
+    Array
+        The length of the curve, in m, a scalar.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    The length is the integral of the speed over the curve parameter [1]_, summed
+    over the uniform grid:
+
+    .. math::
+
+        L = \int_0^{2 \pi} |\mathbf{r}'| \, d\varphi
+          \approx \frac{2 \pi}{N} \sum_{j=0}^{N-1} |\mathbf{r}'(2 \pi j / N)|.
+
+    For a periodic integrand that is analytic, as the speed is wherever it is not
+    zero, the error of this sum falls geometrically with ``N`` [2]_. A curve on
+    which the speed reaches zero is not analytic there and the sum converges slowly.
+    This is the length of the curve, which is longer than the polyline of
+    `curve_filament_vertices` through the same points.
+
+    References
+    ----------
+    .. [1] C. Zhu, S. R. Hudson, Y. Song and Y. Wan, "New method to design
+       stellarator coils without the winding surface", Nucl. Fusion 58, 016008
+       (2018), DOI 10.1088/1741-4326/aa8e0a, arXiv:1705.02333, Eq. (14).
+    .. [2] L. N. Trefethen and J. A. C. Weideman, "The exponentially convergent
+       trapezoidal rule", SIAM Rev. 56, 385 (2014), DOI 10.1137/130932132.
+
+    Examples
+    --------
+    The circumference of a circle of radius 2 m:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> float(bforge.curve_length(circle, 8))
+    12.566371
+    """
+    speed = _norm(_curve_derivative(curve_coefficients, point_count, 1))
+    return 2.0 * jnp.pi * jnp.mean(speed)
+
+
+def _curve_derivative(
+    curve_coefficients: ArrayLike, point_count: int, derivative_order: int
+) -> Array:
+    """Differentiate the Fourier series of a curve with respect to its parameter.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``, in the row
+        order of `curve_position`.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+    derivative_order : int
+        How many times to differentiate. Zero gives the position.
+
+    Returns
+    -------
+    Array
+        The derivative at each point, in m, of shape ``(N, 3)``.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+    """
+    coefficients = as_vectors(curve_coefficients, "curve_coefficients")
+    row = jnp.arange(coefficients.shape[0])
+    harmonic = (row + 1) // 2
+    grid_size = max(point_count, 1)
+    point = jnp.arange(max(point_count, 0))
+    # The phase of each harmonic at each point is counted in whole numbers, as
+    # `phase_count` quarter turns over `grid_size`, and split into the nearest whole
+    # quarter turn and a remainder of at most an eighth of a turn. Only the remainder
+    # becomes an angle, so a high order loses no accuracy and a harmonic is exactly
+    # zero where it should be.
+    phase_count = (4 * harmonic[None, :] * point[:, None]) % (4 * grid_size)
+    nearest_quarter_turn = (2 * phase_count + grid_size) // (2 * grid_size)
+    remainder_angle = 0.5 * jnp.pi * (phase_count - nearest_quarter_turn * grid_size) / grid_size
+    # A sine is a cosine a quarter turn behind, and each differentiation multiplies a
+    # harmonic by its order and advances it by a quarter turn.
+    quarter_turns = (nearest_quarter_turn + derivative_order - row[None, :] % 2) % 4
+    magnitude = jnp.where(
+        quarter_turns % 2 == 0, jnp.cos(remainder_angle), jnp.sin(remainder_angle)
+    )
+    shifted_cosine = jnp.where((quarter_turns == 1) | (quarter_turns == 2), -magnitude, magnitude)
+    amplitude = jnp.asarray(harmonic, dtype=jnp.float64) ** derivative_order
+    return (amplitude[None, :] * shifted_cosine) @ coefficients
+
+
+def _norm(vectors: Array) -> Array:
+    """Euclidean norm of each vector.
+
+    Parameters
+    ----------
+    vectors : Array
+        Vectors of shape ``(N, 3)``, in any units.
+
+    Returns
+    -------
+    Array
+        The norm of each vector, in the units of ``vectors``, of shape ``(N,)``.
+    """
+    norm: Array = jnp.linalg.norm(vectors, axis=-1)
+    return norm
