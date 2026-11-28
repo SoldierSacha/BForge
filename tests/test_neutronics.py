@@ -11,10 +11,9 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-from bforge import coil_neutron_fluence, neutron_wall_load
+from bforge import YEAR, coil_neutron_fluence, neutron_wall_load
 
 MEGAWATT = 1.0e6
-YEAR = 3.154e7
 
 
 def test_wall_load_times_the_wall_area_is_the_neutron_power() -> None:
