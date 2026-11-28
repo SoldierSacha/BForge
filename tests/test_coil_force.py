@@ -70,6 +70,13 @@ def circle_coefficients(coil_radius: float, height: float = 0.0) -> FloatArray:
     return np.array([[0.0, 0.0, height], [0.0, coil_radius, 0.0], [coil_radius, 0.0, 0.0]])
 
 
+def outward_unit_vectors(point_count: int) -> FloatArray:
+    """Unit vectors away from the z axis at the points of the circle of radius COIL_RADIUS."""
+    position = np.asarray(curve_position(circle_coefficients(COIL_RADIUS), point_count))
+    outward: FloatArray = position / COIL_RADIUS
+    return outward
+
+
 def curve_derivative_at(
     curve_coefficients: FloatArray, curve_parameter: float, derivative_order: int
 ) -> FloatArray:
@@ -241,9 +248,7 @@ def test_self_force_of_a_circle_is_the_hoop_force() -> None:
         / (4.0 * np.pi * COIL_RADIUS)
         * (np.log(8.0 * COIL_RADIUS / CONDUCTOR_RADIUS) - 0.75)
     )
-    outward = np.asarray(curve_position(circle_coefficients(COIL_RADIUS), point_count)) / (
-        COIL_RADIUS
-    )
+    outward = outward_unit_vectors(point_count)
     assert_allclose(force, expected_strength * outward, rtol=1e-12, atol=1e-12 * expected_strength)
 
 
@@ -323,9 +328,7 @@ def test_force_per_length_in_a_uniform_field() -> None:
         COIL_CURRENT,
         np.tile([0.0, 0.0, field_strength], (point_count, 1)),
     )
-    outward = np.asarray(curve_position(circle_coefficients(COIL_RADIUS), point_count)) / (
-        COIL_RADIUS
-    )
+    outward = outward_unit_vectors(point_count)
     assert_allclose(
         force,
         COIL_CURRENT * field_strength * outward,
@@ -645,10 +648,8 @@ def test_curve_that_is_a_single_point_gives_nan() -> None:
 def test_no_points_give_empty_results(point_count: int) -> None:
     assert curve_self_magnetic_field(GENERAL_CURVE, point_count, 1.0, 0.1).shape == (0, 3)
     assert curve_self_force_per_length(GENERAL_CURVE, point_count, 1.0, 0.1).shape == (0, 3)
-    assert curve_force_per_length(GENERAL_CURVE, point_count, 1.0, np.zeros((0, 3))).shape == (
-        0,
-        3,
-    )
+    no_field = np.zeros((0, 3))
+    assert curve_force_per_length(GENERAL_CURVE, point_count, 1.0, no_field).shape == (0, 3)
 
 
 def test_nan_in_the_field_stays_at_its_point() -> None:
