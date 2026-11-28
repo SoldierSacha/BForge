@@ -639,3 +639,43 @@ them is users of releases 1 to 3.
      correction, at a tolerance set after the result was known, so it is a
      consistency check: section 6.2 of `docs/validation.md`. The comparison with
      SIMSOPT in section 6.1 is the validation.
+   - Added 2026-11-28, with pull request 5: the force on every coil of a coil set is
+     that of its own field and of the field of the other coils on its centre line.
+     For a coil set that field is summed over the uniform grid of each other coil,
+     and no longer taken from a polyline, as pull request 2 decided for two coils: the
+     sum converges geometrically where the polyline is of second order, it is the sum
+     of the inductance matrix, so that the net force on a coil is the gradient of the
+     energy to the error of the sums, and SIMSOPT takes the same sum. It is not a
+     public field function. The functions of pull request 2 are unchanged.
+   - Added 2026-11-28, with pull request 5: the peak field of a coil set has the
+     field of the other coils at each sampled place of the surface of a conductor,
+     which pull request 3 had left for this one. The other coils are filaments on
+     their centre lines, so the result is not to be trusted where two conductors
+     nearly touch.
+   - Added 2026-11-28, with pull request 5: the stress of a coil is the pressure
+     with which the force on its winding pack presses on the ground insulation, the
+     force per length over the side of the winding pack along its binormal, as Lion
+     et al. state it (Nucl. Fusion 61, 126021 (2021), Eq. (44)). No other stress has
+     a source that holds for a coil of any shape: the two papers of 2026 named in
+     section 3 compute it by finite elements. There is no function for a hoop
+     stress. A coil that a case and a structure hold in place has no hoop stress
+     that its own load determines, and the stress in that structure needs its
+     design.
+   - Added 2026-11-28, with pull request 5: the thin solenoid of this list is a
+     stack of 81 turns of thin tape. Its force per length is within 1e-5 of the sum
+     of the closed forms of its turns. In a thin solenoid the pressure on the winding
+     is the magnetic pressure and the hoop stress is that pressure times the radius
+     over the thickness. The stack is 0.65% below both for a current sheet of its
+     length, because its turns are filaments at their centres, and that sheet is 5.4%
+     below an infinitely long one: section 7.2 of `docs/validation.md`.
+   - Added 2026-11-28, with pull request 5: the plant has the largest force per
+     length on its coils and the stress it puts on the insulation, in the form of
+     PROCESS: the force follows the coil current and the peak field from a reference
+     value, and the stress is that force over the toroidal width of the winding pack.
+     PROCESS stores a force per volume and the area of a winding pack and uses only
+     their product, so the plant takes that product as one input. The stress is an
+     output, which a design limits with a constraint. With the critical current it
+     is the second limit on the current density of the coils; protection against a
+     quench, the third, comes with pull request 7. The comparison with PROCESS is a
+     consistency check, because its numbers were read before the tolerance was
+     written: section 7.3 of `docs/validation.md`.

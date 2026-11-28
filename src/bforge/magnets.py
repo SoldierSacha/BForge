@@ -1,4 +1,4 @@
-"""Coil current, peak field, superconductor limit and stored energy of a stellarator."""
+"""Coil current, peak field, superconductor limit, stored energy and stress of a stellarator."""
 
 import jax.numpy as jnp
 from jax import Array
@@ -230,10 +230,11 @@ def superconductor_current_density(
         J = \frac{I}{A\, f} = \frac{I\, r}{w^2 f}.
 
     The coil works only where this is below the critical current density of the
-    superconductor, with a margin. Nothing else limits the current density yet:
-    protection against a quench and the stress in the winding pack are not computed,
-    and each would limit it further. Until they are, also constrain this quantity to
-    at most a value known to be buildable.
+    superconductor, with a margin. The stress in the winding pack,
+    `peak_winding_pack_stress`, limits the current density further, where a design
+    constrains it. Protection against a quench is not computed yet and would limit it
+    further still. Until it is, also constrain this quantity to at most a value known
+    to be buildable.
 
     References
     ----------
@@ -393,6 +394,153 @@ def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLi
     """
     current = jnp.asarray(coil_current, dtype=jnp.float64)
     return 0.5 * jnp.asarray(coil_set_inductance, dtype=jnp.float64) * current * current
+
+
+def peak_force_per_length(
+    coil_current: ArrayLike,
+    peak_coil_field: ArrayLike,
+    reference_coil_current: ArrayLike,
+    reference_peak_coil_field: ArrayLike,
+    reference_peak_force_per_length: ArrayLike,
+) -> Array:
+    r"""Largest force per length on the coils of a coil set, scaled from a reference.
+
+    Parameters
+    ----------
+    coil_current : ArrayLike
+        Current in each coil, summed over its turns, in A.
+    peak_coil_field : ArrayLike
+        Largest magnetic field strength on the conductor, in T, with the sign of the
+        current as `peak_coil_field` gives it.
+    reference_coil_current : ArrayLike
+        Current in each coil at the reference point, in A. Zero gives ``inf`` or
+        ``nan``.
+    reference_peak_coil_field : ArrayLike
+        Largest magnetic field strength on the conductor at the reference point, in
+        T. Zero gives ``inf`` or ``nan``.
+    reference_peak_force_per_length : ArrayLike
+        Largest force per length of coil at the reference point, in N/m: the largest
+        magnitude, over all coils, of what `winding_pack_set_force_per_length` gives
+        for the coil set there.
+
+    Returns
+    -------
+    Array
+        The largest force per length of coil, in N/m, with the broadcast shape of the
+        arguments. It is the same for either direction of the current, whose sign the
+        peak field has.
+
+    Notes
+    -----
+    The force per length on a conductor is its current times the field across it,
+    averaged over its cross-section. That average is taken to stay in the same ratio
+    to the peak field on the conductor, so the force :math:`\hat{\bar f}` found once,
+    from the coil shapes with the current :math:`\hat I` and the peak field
+    :math:`\hat B_\mathrm{max}`, becomes [1]_
+
+    .. math::
+
+        \bar f = \hat{\bar f}\, \frac{I}{\hat I}\,
+                 \frac{B_\mathrm{max}}{\hat B_\mathrm{max}}.
+
+    The PROCESS code stores the force per volume of winding pack and the area of the
+    winding pack at the reference point, and uses them only as their product, which
+    is :math:`\hat{\bar f}` [2]_.
+
+    References
+    ----------
+    .. [1] J. Lion et al., "A general stellarator version of the systems code
+       PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
+       Eq. (42).
+    .. [2] UKAEA, PROCESS systems code, ``calculate_max_force_density`` in
+       ``process/models/stellarator/coils/forces.py``,
+       https://github.com/ukaea/PROCESS.
+
+    Examples
+    --------
+    Coils with at most 57.6 MN/m at 13.06 MA and 11.44 T, at 12 MA and 12.5 T:
+
+    >>> import bforge
+    >>> float(bforge.peak_force_per_length(12.0e6, 12.5, 13.06e6, 11.44, 57.6e6))
+    5.78288e+07
+    """
+    current_ratio = jnp.asarray(coil_current, dtype=jnp.float64) / jnp.asarray(
+        reference_coil_current, dtype=jnp.float64
+    )
+    field_ratio = jnp.asarray(peak_coil_field, dtype=jnp.float64) / jnp.asarray(
+        reference_peak_coil_field, dtype=jnp.float64
+    )
+    return (
+        jnp.asarray(reference_peak_force_per_length, dtype=jnp.float64)
+        * current_ratio
+        * field_ratio
+    )
+
+
+def peak_winding_pack_stress(
+    peak_force_per_length: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
+) -> Array:
+    r"""Largest stress with which a winding pack of a coil set presses on its insulation.
+
+    Parameters
+    ----------
+    peak_force_per_length : ArrayLike
+        Largest force per length of coil, in N/m.
+    winding_pack_width : ArrayLike
+        Radial width of the winding pack, in m. Zero gives ``inf`` or ``nan``.
+    winding_pack_ratio : ArrayLike
+        Radial width of the winding pack over its toroidal width, dimensionless.
+
+    Returns
+    -------
+    Array
+        The largest stress on the ground insulation of the winding packs, in Pa, with
+        the broadcast shape of the arguments.
+
+    Notes
+    -----
+    A winding pack of radial width :math:`w` and toroidal width :math:`w / r` has the
+    area :math:`A = w^2 / r`. The force per length :math:`\bar f` over that area is
+    the force per volume, averaged over the cross-section. It is taken to press the
+    winding pack on the insulation of its outer face, which the case holds in place,
+    so that the stress there is the force per volume times the radial width [1]_:
+
+    .. math::
+
+        \sigma = \frac{\bar f}{A}\, w = \frac{\bar f\, r}{w},
+
+    the force per length over the toroidal width. It is `winding_pack_set_stress` of
+    a coil set at the place where the force per length is largest. The PROCESS code
+    evaluates the same expression [2]_.
+
+    The ground insulation withstands a stress of the order of 100 MPa [1]_. A design
+    states its limit as a constraint: nothing here enforces it. The stress in the
+    case of the coil and in the structure between the coils is not modelled.
+
+    References
+    ----------
+    .. [1] J. Lion et al., "A general stellarator version of the systems code
+       PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
+       Eqs. (41), (44) and (45).
+    .. [2] UKAEA, PROCESS systems code, ``calculate_maximum_stress`` in
+       ``process/models/stellarator/coils/forces.py``,
+       https://github.com/ukaea/PROCESS.
+
+    Examples
+    --------
+    A winding pack of 0.6 m by 0.5 m that bears 57.8 MN/m:
+
+    >>> import bforge
+    >>> float(bforge.peak_winding_pack_stress(57.8e6, 0.6, 1.2))
+    1.156e+08
+    """
+    return (
+        jnp.asarray(peak_force_per_length, dtype=jnp.float64)
+        * jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+        / jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    )
 
 
 def nb3sn_critical_current_density(

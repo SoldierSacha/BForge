@@ -15,6 +15,12 @@ from bforge.coil_force import (
     curve_self_force_per_length,
     curve_self_magnetic_field,
 )
+from bforge.coil_set import (
+    curve_set_force_per_length,
+    winding_pack_set_force_per_length,
+    winding_pack_set_peak_field,
+    winding_pack_set_stress,
+)
 from bforge.constants import (
     DT_ALPHA_ENERGY,
     DT_FUSION_ENERGY,
@@ -63,6 +69,8 @@ from bforge.magnets import (
     coil_set_inductance,
     nb3sn_critical_current_density,
     peak_coil_field,
+    peak_force_per_length,
+    peak_winding_pack_stress,
     stored_magnetic_energy,
     superconductor_current_density,
 )
@@ -143,6 +151,7 @@ __all__ = [
     "curve_position",
     "curve_self_force_per_length",
     "curve_self_magnetic_field",
+    "curve_set_force_per_length",
     "curve_tangent",
     "curve_torsion",
     "deuterium_tritium_reactivity",
@@ -167,6 +176,8 @@ __all__ = [
     "operating_cost",
     "optimize",
     "peak_coil_field",
+    "peak_force_per_length",
+    "peak_winding_pack_stress",
     "plasma_beta",
     "plasma_surface_area",
     "poincare_section",
@@ -188,4 +199,7 @@ __all__ = [
     "winding_pack_peak_field",
     "winding_pack_self_force_per_length",
     "winding_pack_self_magnetic_field",
+    "winding_pack_set_force_per_length",
+    "winding_pack_set_peak_field",
+    "winding_pack_set_stress",
 ]
