@@ -1,0 +1,957 @@
+"""Winding packs with a rectangular cross-section: their frame, field and self-force."""
+
+import jax.numpy as jnp
+from jax import Array
+from numpy.typing import ArrayLike
+
+from bforge._validation import as_vectors
+from bforge.coil_force import _regularized_magnetic_field, curve_force_per_length
+from bforge.constants import MU_0
+from bforge.curve import _curve_derivative, _norm
+
+
+def winding_pack_normal(
+    curve_coefficients: ArrayLike, point_count: int, winding_pack_rotation: ArrayLike
+) -> Array:
+    r"""Direction of the width of a winding pack, in the centroid frame.
+
+    The winding pack is a rectangle in the plane perpendicular to the centre line of
+    the coil. This is the direction of the side whose length is
+    ``winding_pack_width``. With no rotation it points away from the centroid of the
+    coil, which for a coil around a plasma is away from the plasma.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``, in the
+        row order of `curve_position`.
+    point_count : int
+        Number ``N`` of points, which are those of `curve_position`. A value below 1
+        gives no points. It must be a Python integer and not a traced value when the
+        function is compiled.
+    winding_pack_rotation : ArrayLike
+        Angle by which the winding pack is turned about the tangent from the
+        centroid frame, in rad, a scalar or one value for each point, of shape
+        ``(N,)``. A positive angle turns the normal towards minus the binormal.
+
+    Returns
+    -------
+    Array
+        The unit vector at each point, dimensionless, of shape ``(N, 3)``. It is
+        perpendicular to the tangent. A point at which the tangent points straight
+        at the centroid or away from it, or lies on it, gets ``nan``, and so does a
+        point at which the derivative of the position is zero.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    With :math:`\mathbf{t}` the tangent and :math:`\boldsymbol{\delta}` the vector
+    from the centroid of the coil to the point, the centroid frame [1]_ has the
+    normal and the binormal, Eq. (11) of [2]_,
+
+    .. math::
+
+        \mathbf{n} = \frac{\boldsymbol{\delta} - (\boldsymbol{\delta} \cdot
+        \mathbf{t}) \, \mathbf{t}}{|\boldsymbol{\delta} - (\boldsymbol{\delta} \cdot
+        \mathbf{t}) \, \mathbf{t}|}, \qquad \mathbf{b} = \mathbf{t} \times \mathbf{n},
+
+    and the winding pack turned by the angle :math:`\alpha` has, Eq. (9) of [2]_,
+
+    .. math::
+
+        \mathbf{p} = \cos\alpha \, \mathbf{n} - \sin\alpha \, \mathbf{b}, \qquad
+        \mathbf{q} = \sin\alpha \, \mathbf{n} + \cos\alpha \, \mathbf{b}.
+
+    This function returns :math:`\mathbf{p}` and `winding_pack_binormal` returns
+    :math:`\mathbf{q}`, so that :math:`\mathbf{t}, \mathbf{p}, \mathbf{q}` is
+    right-handed. The centroid is the average of the position over the curve
+    parameter, which is the constant term of the Fourier series, as in [2]_ and in
+    SIMSOPT [3]_.
+
+    The frame does not use the curvature of the centre line. Unlike the Frenet
+    frame, whose normal is undefined where the centre line is straight and turns
+    abruptly near such a point, it is defined and differentiable there.
+
+    References
+    ----------
+    .. [1] L. Singh, T. G. Kruger, A. Bader, C. Zhu, S. R. Hudson and D. T. Anderson,
+       "Optimization of finite-build stellarator coils", J. Plasma Phys. 86,
+       905860404 (2020), DOI 10.1017/S0022377820000756.
+    .. [2] N. McGreivy, S. R. Hudson and C. Zhu, "Optimized finite-build stellarator
+       coils using automatic differentiation", arXiv:2009.00196 (2020), Eqs. (9)
+       and (11).
+    .. [3] M. Landreman et al., "SIMSOPT: A flexible framework for stellarator
+       optimization", J. Open Source Softw. 6, 3525 (2021), DOI 10.21105/joss.03525,
+       function ``rotated_centroid_frame`` in ``src/simsopt/geo/framedcurve.py``,
+       https://github.com/hiddenSymmetries/simsopt.
+
+    Examples
+    --------
+    On a circle about the origin the normal points away from the axis:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> normal = bforge.winding_pack_normal(circle, 4, 0.0)
+    >>> [float(component) for component in normal[0]]
+    [1.0, 0.0, 0.0]
+    """
+    return _frame(curve_coefficients, point_count, winding_pack_rotation)[1]
+
+
+def winding_pack_binormal(
+    curve_coefficients: ArrayLike, point_count: int, winding_pack_rotation: ArrayLike
+) -> Array:
+    r"""Direction of the height of a winding pack, in the centroid frame.
+
+    This is the direction of the side of the winding pack whose length is
+    ``winding_pack_width / winding_pack_ratio``: the tangent of the centre line
+    crossed with `winding_pack_normal`.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``, in the
+        row order of `curve_position`.
+    point_count : int
+        Number ``N`` of points, which are those of `curve_position`. A value below 1
+        gives no points. It must be a Python integer and not a traced value when the
+        function is compiled.
+    winding_pack_rotation : ArrayLike
+        Angle by which the winding pack is turned about the tangent from the
+        centroid frame, in rad, a scalar or one value for each point, of shape
+        ``(N,)``. A positive angle turns the binormal towards the normal.
+
+    Returns
+    -------
+    Array
+        The unit vector at each point, dimensionless, of shape ``(N, 3)``. It is
+        perpendicular to the tangent and to `winding_pack_normal`. A point at which
+        `winding_pack_normal` is ``nan`` gets ``nan``.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    With :math:`\mathbf{n}` and :math:`\mathbf{b} = \mathbf{t} \times \mathbf{n}`
+    the normal and the binormal of the centroid frame [1]_, which
+    `winding_pack_normal` defines, and :math:`\alpha` the rotation, this is,
+    Eq. (9) of [2]_,
+
+    .. math::
+
+        \mathbf{q} = \sin\alpha \, \mathbf{n} + \cos\alpha \, \mathbf{b}.
+
+    References
+    ----------
+    .. [1] L. Singh, T. G. Kruger, A. Bader, C. Zhu, S. R. Hudson and D. T. Anderson,
+       "Optimization of finite-build stellarator coils", J. Plasma Phys. 86,
+       905860404 (2020), DOI 10.1017/S0022377820000756.
+    .. [2] N. McGreivy, S. R. Hudson and C. Zhu, "Optimized finite-build stellarator
+       coils using automatic differentiation", arXiv:2009.00196 (2020), Eqs. (9)
+       and (11).
+
+    Examples
+    --------
+    On a circle that is traced counter-clockwise seen from ``+z``, the tangent
+    crossed with the outward normal is ``-z``:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> binormal = bforge.winding_pack_binormal(circle, 4, 0.0)
+    >>> [float(component) for component in binormal[0]]
+    [0.0, 0.0, -1.0]
+    """
+    return _frame(curve_coefficients, point_count, winding_pack_rotation)[2]
+
+
+def winding_pack_self_magnetic_field(
+    curve_coefficients: ArrayLike,
+    point_count: int,
+    coil_current: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
+) -> Array:
+    r"""Magnetic field of a coil with a rectangular cross-section on its own centre line.
+
+    The coil carries a uniform current density over a rectangular cross-section,
+    along a centre line given by Fourier coefficients. The result is the part of its
+    own field that exerts a net force on each cross-section. It is not the field at
+    a point of the conductor, which is `winding_pack_magnetic_field`.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``, in the
+        row order of `curve_position`.
+    point_count : int
+        Number ``N`` of points, which are those of `curve_position`. They are both
+        the points at which the field is given and the points over which the
+        integral along the coil is summed. A value below 1 gives no points. It must
+        be a Python integer and not a traced value when the function is compiled.
+    coil_current : ArrayLike
+        Current in the coil, in A, a scalar, flowing in the direction of increasing
+        curve parameter. A negative value reverses the field.
+    winding_pack_width : ArrayLike
+        Length of one side of the rectangular cross-section, in m, a scalar. The
+        model holds where both sides are small compared with the radius of curvature
+        of the centre line. Zero or a negative value gives ``nan``.
+    winding_pack_ratio : ArrayLike
+        ``winding_pack_width`` over the length of the other side, dimensionless, a
+        scalar. Zero or a negative value gives ``nan``.
+
+    Returns
+    -------
+    Array
+        The regularized magnetic field at each point, in T, of shape ``(N, 3)``. If
+        the derivative of the position is zero at a point, the field is ``nan``
+        there.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    For a conductor with sides :math:`a` and :math:`b` and a uniform current
+    density, the average of the field over the cross-section that enters the force
+    is, to first order in the sides over the scale of the centre line, the
+    regularized Biot-Savart integral, Eq. (15) of [1]_,
+
+    .. math::
+
+        \mathbf{B}_\mathrm{reg}(\varphi) = \frac{\mu_0 I}{4 \pi} \int_0^{2 \pi}
+        \frac{\tilde{\mathbf{r}}' \times (\mathbf{r} - \tilde{\mathbf{r}})}
+        {\left( |\mathbf{r} - \tilde{\mathbf{r}}|^2 + \delta a b \right)^{3/2}}
+        \, d\tilde\varphi,
+
+    with :math:`\mathbf{r}` the centre line at the parameter :math:`\varphi`, a
+    tilde for the same at :math:`\tilde\varphi`, and a prime for the derivative
+    with respect to the parameter. The number :math:`\delta` depends on the ratio
+    of the sides alone, Eqs. (12) and (13) of [1]_:
+
+    .. math::
+
+        \delta = \exp\left( -\frac{25}{6} + k \right), \qquad
+        k = \frac{4 b}{3 a} \tan^{-1}\frac{a}{b} + \frac{4 a}{3 b} \tan^{-1}\frac{b}{a}
+        + \frac{b^2}{6 a^2} \ln\frac{b}{a} + \frac{a^2}{6 b^2} \ln\frac{a}{b}
+        - \frac{a^4 - 6 a^2 b^2 + b^4}{6 a^2 b^2} \ln\left( \frac{a}{b} + \frac{b}{a}
+        \right).
+
+    The length :math:`\sqrt{\delta a b}` is the geometric mean distance of the
+    rectangle from itself [2]_: 0.44705 times the side of a square. The integral is
+    evaluated as Eq. (23) of [1]_, in which a term with the same peak around
+    :math:`\tilde\varphi = \varphi` is subtracted from the integrand and its
+    integral, in its limit for a small conductor, added back. It is the expression
+    of `curve_self_magnetic_field` with :math:`\delta a b` in the place of
+    :math:`a^2 / \sqrt{e}`, and what is said there of the sum over the uniform grid
+    and of its accuracy holds here.
+
+    The field does not depend on the orientation of the rectangle about the
+    tangent, and is the same when the two sides are exchanged. On a circle of
+    radius :math:`R` it is :math:`\mu_0 I / (4 \pi R) \, (\ln(8 R / \sqrt{a b}) +
+    13/12 - k/2)` along the axis of the circle.
+
+    References
+    ----------
+    .. [1] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eqs. (12),
+       (13), (15) and (23).
+    .. [2] J. C. Maxwell, "A Treatise on Electricity and Magnetism", vol. 2,
+       Clarendon Press (1873), Art. 692.
+
+    Examples
+    --------
+    A circular coil of radius 2 m with 1 MA in a square winding pack of side 0.1 m:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> magnetic_field = bforge.winding_pack_self_magnetic_field(circle, 8, 1.0e6, 0.1, 1.0)
+    >>> print(f"{float(magnetic_field[0, 2]):.4f}")
+    0.2440
+    """
+    width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+    regularization_length = jnp.sqrt(jnp.exp(_log_regularization(ratio)) / ratio) * width
+    return _regularized_magnetic_field(
+        curve_coefficients, point_count, coil_current, regularization_length
+    )
+
+
+def winding_pack_self_force_per_length(
+    curve_coefficients: ArrayLike,
+    point_count: int,
+    coil_current: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
+) -> Array:
+    r"""Force per length that a coil with a rectangular cross-section exerts on itself.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``, in the
+        row order of `curve_position`.
+    point_count : int
+        Number ``N`` of points, which are those of `curve_position`. They are both
+        the points at which the force is given and the points over which the
+        integral along the coil is summed. A value below 1 gives no points. It must
+        be a Python integer and not a traced value when the function is compiled.
+    coil_current : ArrayLike
+        Current in the coil, in A, a scalar. The force is the same for either
+        direction of the current.
+    winding_pack_width : ArrayLike
+        Length of one side of the rectangular cross-section, in m, a scalar. The
+        model holds where both sides are small compared with the radius of curvature
+        of the centre line. Zero or a negative value gives ``nan``.
+    winding_pack_ratio : ArrayLike
+        ``winding_pack_width`` over the length of the other side, dimensionless, a
+        scalar. Zero or a negative value gives ``nan``.
+
+    Returns
+    -------
+    Array
+        The force per length of coil at each point, in N/m, of shape ``(N, 3)``. If
+        the derivative of the position is zero at a point, the force is ``nan``
+        there.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    The force per length is that of a filament in the regularized field
+    :math:`\mathbf{B}_\mathrm{reg}` of `winding_pack_self_magnetic_field`, Eq. (14)
+    of [1]_:
+
+    .. math::
+
+        \frac{d\mathbf{F}}{d\ell} = I \, \mathbf{t} \times \mathbf{B}_\mathrm{reg},
+
+    with :math:`\mathbf{t}` the tangent. It holds to first order in the sides of the
+    cross-section over the scale of the centre line, and does not depend on the
+    orientation of the rectangle about the tangent. On a circle of radius :math:`R`
+    it is the hoop force :math:`\mu_0 I^2 / (4 \pi R) \, (\ln(8 R / D) - 1)`,
+    directed outward, with :math:`D = \sqrt{\delta a b}` the geometric mean distance
+    of the rectangle from itself.
+
+    As for a circular cross-section, the sum of this result along the coil is zero
+    only to the order of the squared ratio of the sides to the scale of the centre
+    line.
+
+    References
+    ----------
+    .. [1] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eqs. (14)
+       and (15).
+
+    Examples
+    --------
+    The hoop force on a circular coil of radius 2 m with 1 MA in a square winding
+    pack of side 0.1 m, which points outward:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> force = bforge.winding_pack_self_force_per_length(circle, 8, 1.0e6, 0.1, 1.0)
+    >>> print(f"{float(force[0, 0]):.0f}")
+    244013
+    """
+    self_field = winding_pack_self_magnetic_field(
+        curve_coefficients, point_count, coil_current, winding_pack_width, winding_pack_ratio
+    )
+    return curve_force_per_length(curve_coefficients, point_count, coil_current, self_field)
+
+
+def winding_pack_magnetic_field(
+    curve_coefficients: ArrayLike,
+    point_count: int,
+    coil_current: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
+    winding_pack_rotation: ArrayLike,
+    normal_offset: ArrayLike,
+    binormal_offset: ArrayLike,
+) -> Array:
+    r"""Magnetic field of a coil inside its own rectangular conductor.
+
+    The coil carries a uniform current density over a rectangular cross-section,
+    along a centre line given by Fourier coefficients. The field is given in each
+    of ``N`` cross-sections, at the place that is ``normal_offset`` along
+    `winding_pack_normal` and ``binormal_offset`` along `winding_pack_binormal` from
+    the centre line. It is the field of this coil alone.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``, in the
+        row order of `curve_position`.
+    point_count : int
+        Number ``N`` of points of `curve_position`, each the centre of one
+        cross-section. They are also the points over which the integral along the
+        coil is summed. A value below 1 gives no points. It must be a Python integer
+        and not a traced value when the function is compiled.
+    coil_current : ArrayLike
+        Current in the coil, in A, a scalar, flowing in the direction of increasing
+        curve parameter. A negative value reverses the field.
+    winding_pack_width : ArrayLike
+        Length of the side of the cross-section along `winding_pack_normal`, in m,
+        a scalar. The model holds where both sides are small compared with the
+        radius of curvature of the centre line. Zero or a negative value gives
+        ``nan``.
+    winding_pack_ratio : ArrayLike
+        ``winding_pack_width`` over the length of the side along
+        `winding_pack_binormal`, dimensionless, a scalar. Zero or a negative value
+        gives ``nan``.
+    winding_pack_rotation : ArrayLike
+        Angle by which the winding pack is turned about the tangent from the
+        centroid frame, in rad, a scalar or of shape ``(N,)``.
+    normal_offset : ArrayLike
+        Distance from the centre line along `winding_pack_normal`, in m, a scalar or
+        of shape ``(N,)``, from minus half the width to half the width.
+    binormal_offset : ArrayLike
+        Distance from the centre line along `winding_pack_binormal`, in m, a scalar
+        or of shape ``(N,)``, from minus half the other side to half of it.
+
+    Returns
+    -------
+    Array
+        The magnetic field in each cross-section, in T, of shape ``(N, 3)``. A place
+        outside the conductor, for which the model is not derived, gets ``nan``; a
+        place on its surface gets the field. A cross-section at which
+        `winding_pack_normal` is ``nan`` gets ``nan``.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    To first order in the sides :math:`a` and :math:`b` of the cross-section over
+    the scale of the centre line, the field at :math:`\mathbf{r}_c + \tfrac{1}{2} u
+    a \, \mathbf{p} + \tfrac{1}{2} v b \, \mathbf{q}`, with :math:`\mathbf{p}` and
+    :math:`\mathbf{q}` the normal and the binormal of the winding pack and
+    :math:`u` and :math:`v` between -1 and 1, is, Eq. (16) of [1]_,
+
+    .. math::
+
+        \mathbf{B} = \mathbf{B}_\mathrm{reg} + \mathbf{B}_0 + \mathbf{B}_\kappa
+        + \mathbf{B}_b.
+
+    :math:`\mathbf{B}_\mathrm{reg}` is `winding_pack_self_magnetic_field`, which is
+    the same everywhere in a cross-section. :math:`\mathbf{B}_0` is the field of a
+    straight bar with the same cross-section, Eqs. (17) and (18) of [1]_, with sums
+    over :math:`s_u = \pm 1` and :math:`s_v = \pm 1`:
+
+    .. math::
+
+        \mathbf{B}_0 = \frac{\mu_0 I}{4 \pi a b} \sum_{s_u, s_v} s_u s_v \left[
+        G(b (v - s_v), a (u - s_u)) \, \mathbf{q}
+        - G(a (u - s_u), b (v - s_v)) \, \mathbf{p} \right], \qquad
+        G(x, y) = y \tan^{-1}\frac{x}{y} + \frac{x}{2} \ln\left( 1 + \frac{y^2}{x^2}
+        \right).
+
+    It is of the order of :math:`\mu_0 I / a` and zero at the centre. The other two
+    terms are of the order of :math:`\mu_0 I \kappa`, with :math:`\kappa` the
+    curvature of the centre line, Eqs. (19) to (21) of [1]_:
+
+    .. math::
+
+        \mathbf{B}_\kappa = \frac{\mu_0 I}{64 \pi} \sum_{s_u, s_v} s_u s_v \,
+        \mathbf{K}(u - s_u, v - s_v), \qquad
+        \mathbf{B}_b = \frac{\mu_0 I}{8 \pi} (\kappa_1 \mathbf{q} - \kappa_2
+        \mathbf{p}) (4 + 2 \ln 2 + \ln\delta),
+
+    .. math::
+
+        \mathbf{K}(U, V) = \left[ -2 U V (\kappa_1 \mathbf{q} - \kappa_2 \mathbf{p})
+        + (\kappa_2 \mathbf{q} - \kappa_1 \mathbf{p}) \, w \right] \ln w
+        + \frac{4 a U^2 \kappa_2 \mathbf{p}}{b} \tan^{-1}\frac{b V}{a U}
+        - \frac{4 b V^2 \kappa_1 \mathbf{q}}{a} \tan^{-1}\frac{a U}{b V}, \qquad
+        w = \frac{a U^2}{b} + \frac{b V^2}{a}.
+
+    Here :math:`\kappa_1` and :math:`\kappa_2` are the components along
+    :math:`\mathbf{p}` and :math:`\mathbf{q}` of the derivative of the tangent with
+    respect to the arc length, and :math:`\delta` is that of
+    `winding_pack_self_magnetic_field`. They are computed from the derivatives of
+    the centre line and not from its Frenet frame, so the field is finite and
+    differentiable where the centre line is straight.
+
+    In :math:`G`, the term :math:`-x \ln x`, whose slope is infinite on the surface
+    of the conductor, cancels in the sums and is left out. The field is finite at
+    the corners of the cross-section, where its derivatives with respect to the
+    offsets are not.
+
+    The current of the model flows along the tangent of the centre line everywhere
+    in the cross-section, Eq. (10) of [1]_. The turns of a wound conductor keep
+    their place in the winding pack instead, and where the frame of the winding pack
+    twists about the tangent they wind around the centre line. That adds a field
+    along the tangent, of the order of :math:`\mu_0 I` times the rate of the twist,
+    which this model does not have. It is perpendicular to :math:`\mathbf{B}_0`, so
+    it changes the field strength where that is large only at second order, and it
+    exerts no net force on a cross-section at the order of the model.
+
+    References
+    ----------
+    .. [1] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eqs. (10)
+       and (16) to (21).
+
+    Examples
+    --------
+    A circular coil of radius 2 m with 1 MA in a winding pack of 0.05 m along the
+    normal by 0.1 m along the binormal. At the middle of the wide face nearer the
+    axis a straight bar has 4.53 T, and the curvature of the coil adds to it:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> magnetic_field = bforge.winding_pack_magnetic_field(
+    ...     circle, 8, 1.0e6, 0.05, 0.5, 0.0, -0.025, 0.0
+    ... )
+    >>> print(f"{float(magnetic_field[0, 2]):.2f}")
+    4.81
+    """
+    width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+    normal_fraction = 2.0 * jnp.asarray(normal_offset, dtype=jnp.float64) / width
+    binormal_fraction = 2.0 * jnp.asarray(binormal_offset, dtype=jnp.float64) * ratio / width
+    field = _conductor_magnetic_field(
+        curve_coefficients,
+        point_count,
+        coil_current,
+        (width, ratio, winding_pack_rotation),
+        normal_fraction,
+        binormal_fraction,
+    )
+    in_conductor = (jnp.abs(normal_fraction) <= 1.0) & (jnp.abs(binormal_fraction) <= 1.0)
+    return jnp.where(in_conductor[..., None], field, jnp.nan)
+
+
+def winding_pack_peak_field(
+    curve_coefficients: ArrayLike,
+    point_count: int,
+    coil_current: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
+    winding_pack_rotation: ArrayLike,
+    side_point_count: int,
+    magnetic_field: ArrayLike | None = None,
+) -> Array:
+    r"""Largest magnetic field strength on each cross-section of a rectangular conductor.
+
+    The field is that of the coil in its own conductor, `winding_pack_magnetic_field`,
+    to which the field of other coils can be added. The largest value of the result
+    along the coil is the ``peak_coil_field`` of the coil.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``, in the
+        row order of `curve_position`.
+    point_count : int
+        Number ``N`` of points of `curve_position`, each the centre of one
+        cross-section. They are also the points over which the integral along the
+        coil is summed. A value below 1 gives no points. It must be a Python integer
+        and not a traced value when the function is compiled.
+    coil_current : ArrayLike
+        Current in the coil, in A, a scalar, flowing in the direction of increasing
+        curve parameter.
+    winding_pack_width : ArrayLike
+        Length of the side of the cross-section along `winding_pack_normal`, in m,
+        a scalar. Zero or a negative value gives ``nan``.
+    winding_pack_ratio : ArrayLike
+        ``winding_pack_width`` over the length of the side along
+        `winding_pack_binormal`, dimensionless, a scalar. Zero or a negative value
+        gives ``nan``.
+    winding_pack_rotation : ArrayLike
+        Angle by which the winding pack is turned about the tangent from the
+        centroid frame, in rad, a scalar or of shape ``(N,)``.
+    side_point_count : int
+        Number of places on each of the four sides of the cross-section at which the
+        field is sampled, evenly spaced from corner to corner. A value below 2
+        samples one corner of each side. It must be a Python integer and not a
+        traced value when the function is compiled.
+    magnetic_field : ArrayLike or None, optional
+        Magnetic field of everything but this coil at each point of the centre line,
+        in T, of shape ``(N, 3)``, such as `filament_magnetic_field` of the other
+        coils at `curve_position`. One vector, of shape ``(1, 3)``, is a uniform
+        field. It is taken to be the same over a cross-section. The default is no
+        other field.
+
+    Returns
+    -------
+    Array
+        The largest field strength among the sampled places of each cross-section,
+        in T, of shape ``(N,)``. A cross-section at which
+        `winding_pack_magnetic_field` is ``nan`` gets ``nan``.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` or ``magnetic_field`` does not have shape
+        ``(N, 3)``.
+
+    Notes
+    -----
+    In a straight bar with a uniform current density each Cartesian component of the
+    field is a harmonic function, so the field strength has no maximum inside the
+    conductor [1]_. The curvature of the coil changes that only at the next order,
+    and the field of the model, Eq. (16) of [2]_, is therefore sampled on the
+    surface alone. In a bar without other fields the maximum is at the middle of the
+    narrow faces, as the field of a thin strip is strongest at its edges.
+
+    The result is the largest of the samples and not the maximum over the surface,
+    which it approaches from below as ``side_point_count`` grows. The field varies
+    smoothly along a side, so the difference falls with the square of the spacing
+    of the samples.
+
+    The field of the other coils changes across a winding pack by about its value
+    times the width of the pack over the distance to those coils, which taking it
+    from the centre line leaves out. What `winding_pack_magnetic_field` says of the
+    field of a wound conductor along the tangent holds here.
+
+    References
+    ----------
+    .. [1] J. D. Jackson, "Classical Electrodynamics", 3rd ed., Wiley (1999),
+       section 1.8: a harmonic function has no maximum inside its domain.
+    .. [2] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eq. (16).
+
+    Examples
+    --------
+    A circular coil of radius 2 m with 1 MA in a winding pack of 0.05 m along the
+    normal by 0.1 m along the binormal, sampled at 9 places on each side:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> peak_field = bforge.winding_pack_peak_field(circle, 8, 1.0e6, 0.05, 0.5, 0.0, 9)
+    >>> print(f"{float(peak_field[0]):.2f}")
+    4.83
+    """
+    side = jnp.linspace(-1.0, 1.0, max(side_point_count, 1))
+    edge = jnp.ones_like(side)
+    normal_fraction = jnp.concatenate([side, side, edge, -edge])[:, None]
+    binormal_fraction = jnp.concatenate([edge, -edge, side, side])[:, None]
+    width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+    field = _conductor_magnetic_field(
+        curve_coefficients,
+        point_count,
+        coil_current,
+        (width, ratio, winding_pack_rotation),
+        normal_fraction,
+        binormal_fraction,
+    )
+    other_field = (
+        jnp.zeros((1, 3))
+        if magnetic_field is None
+        else as_vectors(magnetic_field, "magnetic_field")
+    )
+    return jnp.max(_norm(field + other_field), axis=0)
+
+
+def _frame(
+    curve_coefficients: ArrayLike, point_count: int, winding_pack_rotation: ArrayLike
+) -> tuple[Array, Array, Array]:
+    """Tangent of a curve with the normal and the binormal of its winding pack.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+    winding_pack_rotation : ArrayLike
+        Angle of the winding pack from the centroid frame, in rad, a scalar or of
+        shape ``(N,)``.
+
+    Returns
+    -------
+    tuple[Array, Array, Array]
+        The tangent, the normal and the binormal, each dimensionless and of shape
+        ``(N, 3)``.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+    """
+    coefficients = as_vectors(curve_coefficients, "curve_coefficients")
+    velocity = _curve_derivative(coefficients, point_count, 1)
+    tangent = velocity / _norm(velocity)[:, None]
+    # The centroid is the constant term of the series, and the origin if there is none.
+    centroid = jnp.sum(coefficients[:1], axis=0)
+    from_centroid = _curve_derivative(coefficients, point_count, 0) - centroid
+    across = from_centroid - jnp.sum(from_centroid * tangent, axis=-1, keepdims=True) * tangent
+    centroid_normal = across / _norm(across)[:, None]
+    centroid_binormal = jnp.cross(tangent, centroid_normal)
+    rotation = jnp.asarray(winding_pack_rotation, dtype=jnp.float64)[..., None]
+    normal = jnp.cos(rotation) * centroid_normal - jnp.sin(rotation) * centroid_binormal
+    binormal = jnp.sin(rotation) * centroid_normal + jnp.cos(rotation) * centroid_binormal
+    return tangent, normal, binormal
+
+
+def _log_regularization(winding_pack_ratio: Array) -> Array:
+    r"""Logarithm of the number that regularizes the field of a rectangular conductor.
+
+    Parameters
+    ----------
+    winding_pack_ratio : Array
+        One side of the rectangle over the other, dimensionless.
+
+    Returns
+    -------
+    Array
+        :math:`\ln\delta = k - 25/6` of Eqs. (12) and (13) of arXiv:2310.12087,
+        dimensionless. Zero or a negative ratio gives ``nan``.
+
+    Notes
+    -----
+    With :math:`\rho = a / b`, the logarithms of Eq. (13) are grouped as
+    :math:`\ln(\rho + 1/\rho) - (\rho^2 / 6) \ln(1 + \rho^{-2})
+    - \ln(1 + \rho^2) / (6 \rho^2)`, which does not subtract large numbers when the
+    ratio is far from 1.
+    """
+    ratio = winding_pack_ratio
+    shape_term = (
+        4.0 / (3.0 * ratio) * jnp.arctan(ratio)
+        + 4.0 * ratio / 3.0 * jnp.arctan(1.0 / ratio)
+        + jnp.log(ratio + 1.0 / ratio)
+        - ratio**2 / 6.0 * jnp.log1p(ratio**-2)
+        - jnp.log1p(ratio**2) / (6.0 * ratio**2)
+    )
+    return shape_term - 25.0 / 6.0
+
+
+def _conductor_magnetic_field(
+    curve_coefficients: ArrayLike,
+    point_count: int,
+    coil_current: ArrayLike,
+    winding_pack: tuple[Array, Array, ArrayLike],
+    normal_fraction: Array,
+    binormal_fraction: Array,
+) -> Array:
+    """Field of a coil in its rectangular conductor, at fractions of its half sides.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+    coil_current : ArrayLike
+        Current in the coil, in A, a scalar.
+    winding_pack : tuple[Array, Array, ArrayLike]
+        The width of the winding pack in m, its ratio to the other side, and the
+        rotation of the pack in rad.
+    normal_fraction : Array
+        Offset along the normal over half the width, :math:`u` of arXiv:2310.12087,
+        dimensionless, of a shape that broadcasts against ``(N,)``.
+    binormal_fraction : Array
+        Offset along the binormal over half the other side, :math:`v`,
+        dimensionless, of a shape that broadcasts against ``(N,)``.
+
+    Returns
+    -------
+    Array
+        The magnetic field, in T, of the broadcast shape followed by 3. Fractions
+        outside the conductor are not turned into ``nan`` here.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+    """
+    width, ratio, rotation = winding_pack
+    _, normal, binormal = _frame(curve_coefficients, point_count, rotation)
+    velocity = _curve_derivative(curve_coefficients, point_count, 1)
+    acceleration = _curve_derivative(curve_coefficients, point_count, 2)
+    squared_speed = jnp.sum(velocity**2, axis=-1, keepdims=True)
+    along = jnp.sum(acceleration * velocity, axis=-1, keepdims=True) / squared_speed
+    curvature_vector = (acceleration - along * velocity) / squared_speed
+    normal_curvature = jnp.sum(curvature_vector * normal, axis=-1)
+    binormal_curvature = jnp.sum(curvature_vector * binormal, axis=-1)
+
+    bar_normal, bar_binormal = _straight_bar_terms(ratio, normal_fraction, binormal_fraction)
+    curved_normal, curved_binormal = _curvature_terms(
+        ratio, normal_fraction, binormal_fraction, normal_curvature, binormal_curvature
+    )
+    uniform = 0.5 * (4.0 + 2.0 * jnp.log(2.0) + _log_regularization(ratio))
+    along_normal = ratio / width * bar_normal + curved_normal / 16.0 - uniform * binormal_curvature
+    along_binormal = (
+        ratio / width * bar_binormal + curved_binormal / 16.0 + uniform * normal_curvature
+    )
+    local_field = (
+        MU_0
+        * jnp.asarray(coil_current)
+        / (4.0 * jnp.pi)
+        * (along_normal[..., None] * normal + along_binormal[..., None] * binormal)
+    )
+    self_field = winding_pack_self_magnetic_field(
+        curve_coefficients, point_count, coil_current, width, ratio
+    )
+    return self_field + local_field
+
+
+def _straight_bar_terms(
+    ratio: Array, normal_fraction: Array, binormal_fraction: Array
+) -> tuple[Array, Array]:
+    r"""Sum Eq. (17) of arXiv:2310.12087 for the field of a straight bar.
+
+    Parameters
+    ----------
+    ratio : Array
+        The side :math:`a` along the normal over the side :math:`b` along the
+        binormal, dimensionless.
+    normal_fraction : Array
+        Offset along the normal over half of :math:`a`, dimensionless.
+    binormal_fraction : Array
+        Offset along the binormal over half of :math:`b`, dimensionless.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The components along the normal and the binormal of the field of the bar,
+        in units of :math:`\mu_0 I / (4 \pi b)`, each of the broadcast shape of the
+        fractions.
+
+    Notes
+    -----
+    Lengths are in units of :math:`a`, in which Eq. (17) is unchanged but for its
+    prefactor. :math:`G` is evaluated as :math:`y \tan^{-1}(x / y) + (x / 2)
+    \ln(x^2 + y^2)`: the term :math:`-x \ln x` of Eq. (18) depends on one sign only
+    and cancels in the sum over the other.
+    """
+    along_normal = jnp.zeros(())
+    along_binormal = jnp.zeros(())
+    for normal_sign in (-1.0, 1.0):
+        for binormal_sign in (-1.0, 1.0):
+            normal_distance = normal_fraction - normal_sign
+            binormal_distance = (binormal_fraction - binormal_sign) / ratio
+            squared_distance = normal_distance**2 + binormal_distance**2
+            half_logarithm = 0.5 * _log_or_zero(squared_distance)
+            sign = normal_sign * binormal_sign
+            along_normal = along_normal - sign * (
+                binormal_distance * _arctan_of_ratio(normal_distance, binormal_distance)
+                + normal_distance * half_logarithm
+            )
+            along_binormal = along_binormal + sign * (
+                normal_distance * _arctan_of_ratio(binormal_distance, normal_distance)
+                + binormal_distance * half_logarithm
+            )
+    return along_normal, along_binormal
+
+
+def _curvature_terms(
+    ratio: Array,
+    normal_fraction: Array,
+    binormal_fraction: Array,
+    normal_curvature: Array,
+    binormal_curvature: Array,
+) -> tuple[Array, Array]:
+    r"""Sum Eqs. (19) and (20) of arXiv:2310.12087 for the field of the curvature.
+
+    Parameters
+    ----------
+    ratio : Array
+        The side :math:`a` along the normal over the side :math:`b` along the
+        binormal, dimensionless.
+    normal_fraction : Array
+        Offset along the normal over half of :math:`a`, dimensionless.
+    binormal_fraction : Array
+        Offset along the binormal over half of :math:`b`, dimensionless.
+    normal_curvature : Array
+        Component :math:`\kappa_1` of the curvature vector along the normal, in 1/m,
+        of shape ``(N,)``.
+    binormal_curvature : Array
+        Component :math:`\kappa_2` of the curvature vector along the binormal, in
+        1/m, of shape ``(N,)``.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The components along the normal and the binormal of the sum of
+        :math:`s_u s_v \mathbf{K}`, in 1/m, each of the broadcast shape of the
+        fractions and the curvatures.
+    """
+    along_normal = jnp.zeros(())
+    along_binormal = jnp.zeros(())
+    for normal_sign in (-1.0, 1.0):
+        for binormal_sign in (-1.0, 1.0):
+            normal_distance = normal_fraction - normal_sign
+            binormal_distance = binormal_fraction - binormal_sign
+            weight = ratio * normal_distance**2 + binormal_distance**2 / ratio
+            logarithm = _log_or_zero(weight)
+            product = 2.0 * normal_distance * binormal_distance * logarithm
+            sign = normal_sign * binormal_sign
+            along_normal = along_normal + sign * (
+                product * binormal_curvature
+                - weight * logarithm * normal_curvature
+                + 4.0
+                * ratio
+                * normal_distance**2
+                * _arctan_of_ratio(binormal_distance, ratio * normal_distance)
+                * binormal_curvature
+            )
+            along_binormal = along_binormal + sign * (
+                -product * normal_curvature
+                + weight * logarithm * binormal_curvature
+                - 4.0
+                / ratio
+                * binormal_distance**2
+                * _arctan_of_ratio(ratio * normal_distance, binormal_distance)
+                * normal_curvature
+            )
+    return along_normal, along_binormal
+
+
+def _log_or_zero(argument: Array) -> Array:
+    """Logarithm that is zero, with a zero derivative, where its argument is not positive.
+
+    Parameters
+    ----------
+    argument : Array
+        Argument of the logarithm, dimensionless.
+
+    Returns
+    -------
+    Array
+        The natural logarithm, or zero where the argument is zero or negative. Every
+        use multiplies it by a factor that vanishes with the argument.
+    """
+    positive = argument > 0.0
+    return jnp.where(positive, jnp.log(jnp.where(positive, argument, 1.0)), 0.0)
+
+
+def _arctan_of_ratio(numerator: Array, denominator: Array) -> Array:
+    """Arctangent of a ratio that is zero, with a zero derivative, where the denominator is.
+
+    Parameters
+    ----------
+    numerator : Array
+        Numerator of the ratio, in any units.
+    denominator : Array
+        Denominator of the ratio, in the units of the numerator.
+
+    Returns
+    -------
+    Array
+        The principal value of the arctangent, in rad, or zero where the denominator
+        is zero. Every use multiplies it by a factor that vanishes with the
+        denominator.
+    """
+    nonzero = denominator != 0.0
+    return jnp.where(nonzero, jnp.arctan(numerator / jnp.where(nonzero, denominator, 1.0)), 0.0)

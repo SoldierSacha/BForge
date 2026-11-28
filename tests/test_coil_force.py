@@ -13,6 +13,10 @@ direction of the curve, and the equal and opposite forces of two coils on each
 other) and the far-field limit of the force between two coils. Zero divergence does
 not apply: the self-field is known only on the centre line of the coil. The
 far-field limit does not apply to the self-field, which is evaluated on the coil.
+
+A check of the self-force that does not rest on arXiv:2310.09313, against a bundle of
+filaments that fills the conductor, is in ``tests/test_winding_pack.py``, with the
+bundle it shares with the tests of the rectangular conductor.
 """
 
 import jax

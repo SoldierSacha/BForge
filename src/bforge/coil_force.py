@@ -128,11 +128,77 @@ def curve_self_magnetic_field(
     >>> print(f"{float(magnetic_field[0, 2]):.4f}")
     0.2163
     """
+    regularization_length = math.sqrt(_CIRCULAR_REGULARIZATION) * jnp.asarray(
+        conductor_radius, dtype=jnp.float64
+    )
+    return _regularized_magnetic_field(
+        curve_coefficients, point_count, coil_current, regularization_length
+    )
+
+
+def _regularized_magnetic_field(
+    curve_coefficients: ArrayLike,
+    point_count: int,
+    coil_current: ArrayLike,
+    regularization_length: Array,
+) -> Array:
+    r"""Regularized Biot-Savart integral of a coil on its own centre line.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``, in the
+        row order of `curve_position`.
+    point_count : int
+        Number ``N`` of points, which are those of `curve_position`.
+    coil_current : ArrayLike
+        Current in the coil, in A, a scalar.
+    regularization_length : Array
+        Length :math:`\lambda` whose square is added to the squared distance between
+        two points of the centre line, in m, a scalar. It is
+        :math:`a e^{-1/4}` for a circular cross-section of radius :math:`a` [1]_ and
+        :math:`\sqrt{\delta a b}` for a rectangular one of sides :math:`a` and
+        :math:`b` [2]_. Zero or a negative value gives ``nan``.
+
+    Returns
+    -------
+    Array
+        The regularized magnetic field at each point, in T, of shape ``(N, 3)``.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    Eq. (26) of [1]_ and Eq. (23) of [2]_ are the same expression in
+    :math:`\lambda`:
+
+    .. math::
+
+        \mathbf{B}_\mathrm{reg} = \frac{\mu_0 I}{4 \pi} \left[ \int_0^{2 \pi} \left(
+        \frac{\tilde{\mathbf{r}}' \times (\mathbf{r} - \tilde{\mathbf{r}})}
+        {\left( |\mathbf{r} - \tilde{\mathbf{r}}|^2 + \lambda^2 \right)^{3/2}}
+        - \frac{\kappa \mathbf{e}_3 \, (1 - \cos \Delta\varphi)}
+        {2^{3/2} \left( 1 - \cos \Delta\varphi
+        + \lambda^2 / (2 |\mathbf{r}'|^2) \right)^{3/2}} \right) d\tilde\varphi
+        + \kappa \mathbf{e}_3 \left( \ln \frac{8 |\mathbf{r}'|}{\lambda} - 1
+        \right) \right].
+
+    References
+    ----------
+    .. [1] S. Hurwitz, M. Landreman and T. M. Antonsen, "Efficient calculation of the
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils", arXiv:2310.09313 (2023), Eq. (26).
+    .. [2] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eq. (23).
+    """
     position = _curve_derivative(curve_coefficients, point_count, 0)
     velocity = _curve_derivative(curve_coefficients, point_count, 1)
     acceleration = _curve_derivative(curve_coefficients, point_count, 2)
-    radius = jnp.asarray(conductor_radius, dtype=jnp.float64)
-    regularization = _CIRCULAR_REGULARIZATION * radius**2
+    regularization = regularization_length**2
     speed = _norm(velocity)
     curvature_binormal = jnp.cross(velocity, acceleration) / speed[:, None] ** 3
 
@@ -149,7 +215,9 @@ def curve_self_magnetic_field(
     subtracted_kernel = curvature_binormal[:, None, :] * peak[:, :, None]
 
     smooth_integral = 2.0 * jnp.pi / grid_size * jnp.sum(kernel - subtracted_kernel, axis=1)
-    peak_integral = curvature_binormal * (jnp.log(8.0 * speed / radius) - 0.75)[:, None]
+    peak_integral = (
+        curvature_binormal * (jnp.log(8.0 * speed / regularization_length) - 1.0)[:, None]
+    )
     return MU_0 * jnp.asarray(coil_current) / (4.0 * jnp.pi) * (smooth_integral + peak_integral)
 
 
