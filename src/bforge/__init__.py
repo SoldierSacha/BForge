@@ -26,6 +26,14 @@ from bforge.cost import (
     fusion_island_cost,
     operating_cost,
 )
+from bforge.curve import (
+    curve_curvature,
+    curve_filament_vertices,
+    curve_length,
+    curve_position,
+    curve_tangent,
+    curve_torsion,
+)
 from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.fusion import deuterium_tritium_reactivity, fusion_power
@@ -105,6 +113,12 @@ __all__ = [
     "coolant_pumping_power",
     "cost_of_electricity",
     "cryogenic_electric_power",
+    "curve_curvature",
+    "curve_filament_vertices",
+    "curve_length",
+    "curve_position",
+    "curve_tangent",
+    "curve_torsion",
     "deuterium_tritium_reactivity",
     "direct_capital_cost",
     "equal_to",
