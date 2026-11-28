@@ -132,6 +132,8 @@ opens or updates the PR with its report as the description.
 | Intrinsic strain of a superconductor | `conductor_strain` | 1 |
 | Inductance of a coil set whose coils carry the same current: the sum of its inductance matrix | `coil_set_inductance` | H |
 | Magnetic energy stored in the coils | `stored_magnetic_energy` | J |
+| Largest force per length on the coils of a coil set | `peak_force_per_length` | N/m |
+| Stress with which the force on a winding pack presses on its insulation, and its largest value in a coil set | `winding_pack_stress`, `peak_winding_pack_stress` | Pa |
 | Neutron power per area of first wall, and its peak over its average | `neutron_wall_load`, `wall_load_peaking` | W/m^2, 1 |
 | Fast-neutron fluence at the superconductor | `coil_neutron_fluence` | m^-2 |
 | Time at full power | `full_power_time` | s |

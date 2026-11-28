@@ -1,11 +1,13 @@
-"""Tests of the plant's models of the coils: current, peak field, superconductor, energy.
+"""Tests of the plant's models of the coils: current, field, superconductor, energy, stress.
 
 Of the invariants CLAUDE.md lists for fields, linearity in ``coil_current`` applies to
 the peak field and to the current density, and is tested; the stored energy is
 quadratic in it. The others do not: these are single numbers for a whole coil set, with
 no divergence, no symmetry and no far-field limit. Their place is taken by the scaling
 of the Biot-Savart law with size, by the field and the inductance of an ideal toroid,
-and by the published form of the critical surface.
+and by the published form of the critical surface. The largest force per length is
+linear in the coil current at a given peak field, and quadratic in it where the peak
+field follows the current.
 """
 
 import jax
@@ -21,6 +23,8 @@ from bforge import (
     loop_magnetic_field,
     nb3sn_critical_current_density,
     peak_coil_field,
+    peak_force_per_length,
+    peak_winding_pack_stress,
     stored_magnetic_energy,
     superconductor_current_density,
 )
@@ -299,6 +303,53 @@ def test_stored_energy_is_quadratic_in_the_coil_current() -> None:
     assert_allclose(stored_magnetic_energy(0.0, 1.6e-3), 0.0, atol=0.0)
 
 
+def test_force_per_length_at_the_reference_point_is_the_reference_force() -> None:
+    assert_allclose(peak_force_per_length(13.0e6, 12.0, 13.0e6, 12.0, 6.0e7), 6.0e7, rtol=1e-14)
+
+
+def test_force_per_length_follows_the_coil_current_and_the_peak_field() -> None:
+    # Lion et al., Nucl. Fusion 61, 126021 (2021), Eq. (42): the reference force times
+    # the ratios of the currents and of the peak fields. With half the current and
+    # 15 T against 12 T: 6.0e7 * 0.5 * 1.25 = 3.75e7 N/m. A ratio upside down would fail.
+    assert_allclose(peak_force_per_length(6.5e6, 15.0, 13.0e6, 12.0, 6.0e7), 3.75e7, rtol=1e-14)
+    # The force on a filament is its current times the field: both exponents are 1.
+    current_exponent, field_exponent = jax.grad(
+        lambda log_current, log_field: jnp.log(
+            peak_force_per_length(jnp.exp(log_current), jnp.exp(log_field), 13.0e6, 12.0, 6.0e7)
+        ),
+        argnums=(0, 1),
+    )(jnp.log(6.5e6), jnp.log(15.0))
+    assert_allclose(current_exponent, 1.0, rtol=1e-12)
+    assert_allclose(field_exponent, 1.0, rtol=1e-12)
+
+
+def test_force_per_length_is_the_same_for_either_direction_of_the_current() -> None:
+    # `peak_coil_field` has the sign of the current, so both change sign together.
+    assert_allclose(peak_force_per_length(-6.5e6, -15.0, 13.0e6, 12.0, 6.0e7), 3.75e7, rtol=1e-14)
+
+
+def test_stress_is_the_force_density_times_the_radial_width() -> None:
+    # Lion et al. (2021), Eqs. (41) and (45). A winding pack 0.5 m wide along the radius
+    # and 0.4 m across has the area 0.2 m^2. With 3.75e7 N/m the force per volume is
+    # 1.875e8 N/m^3, and times the radial width of 0.5 m it is 9.375e7 Pa: the force per
+    # length over the 0.4 m of the side that bears it. Dividing by the radial width
+    # instead would give 7.5e7 Pa and fail.
+    assert_allclose(peak_winding_pack_stress(3.75e7, 0.5, 1.25), 9.375e7, rtol=1e-14)
+
+
+def test_stress_of_the_helias_preset_of_process() -> None:
+    # The preset "Helias 5b" of PROCESS has a force density of 120 MN/m^3 in a winding
+    # pack of 0.8 m by 0.6 m at 13.06 MA and 11.44 T. PROCESS scales the force density
+    # by the current, the peak field and the inverse of the area, and multiplies it by
+    # the radial width (`calculate_max_force_density` and `calculate_maximum_stress` in
+    # process/models/stellarator/coils/forces.py). At 12.0 MA and 12.5 T in a winding
+    # pack 0.6 m wide with a ratio of 1.2, whose area is 0.3 m^2, that is, by hand,
+    #   120e6 * (12.0 / 13.06) * (12.5 / 11.44) * (0.48 / 0.3) = 1.927628e8 N/m^3
+    #   1.927628e8 * 0.6 = 1.156577e8 Pa
+    force = peak_force_per_length(12.0e6, 12.5, 13.06e6, 11.44, 120.0e6 * 0.48)
+    assert_allclose(peak_winding_pack_stress(force, 0.6, 1.2), 1.156577e8, rtol=1e-6)
+
+
 def test_magnet_quantities_are_float64_jax_arrays_and_broadcast() -> None:
     currents = coil_current(np.array([5.0, 6.0]), 20.0, 13.0e6, 5.6, 22.0)
     peak_fields = peak_coil_field(currents, 50.0, 20.0, 0.8, 22.0, 22.2, 4.7, 0.03, 0.06)
@@ -306,6 +357,8 @@ def test_magnet_quantities_are_float64_jax_arrays_and_broadcast() -> None:
     critical_current_densities = nb3sn_critical_current_density(peak_fields, 4.5, -0.003)
     inductances = coil_set_inductance(np.array([20.0, 21.0]), 4.5, 22.0, 4.7, 1.6e-3)
     energies = stored_magnetic_energy(currents, inductances)
+    forces = peak_force_per_length(currents, peak_fields, 13.0e6, 11.4, 6.0e7)
+    stresses = peak_winding_pack_stress(forces, 0.8, 1.2)
 
     for quantity in (
         currents,
@@ -314,6 +367,8 @@ def test_magnet_quantities_are_float64_jax_arrays_and_broadcast() -> None:
         critical_current_densities,
         inductances,
         energies,
+        forces,
+        stresses,
     ):
         assert isinstance(quantity, jax.Array)
         assert quantity.dtype == jnp.float64

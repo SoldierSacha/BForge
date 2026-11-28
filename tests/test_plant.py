@@ -48,6 +48,8 @@ PLANT_INPUTS = {
     "reference_coil_major_radius": 22.2,
     "reference_coil_minor_radius": 4.7,
     "reference_coil_set_inductance": 1.6e-3,
+    "reference_peak_coil_field": 11.5,
+    "reference_peak_force_per_length": 6.0e7,
     "peak_field_offset": 0.025,
     "peak_field_slope": 0.056,
     "coil_count": 50.0,
@@ -97,6 +99,8 @@ QUANTITIES_NAMED_AFTER_THEIR_MODEL = (
     "superconductor_current_density",
     "coil_set_inductance",
     "stored_magnetic_energy",
+    "peak_force_per_length",
+    "peak_winding_pack_stress",
     "neutron_wall_load",
     "coil_neutron_fluence",
     "thermal_power",
@@ -239,6 +243,48 @@ def test_stored_energy_grows_as_the_cube_of_the_size_and_the_square_of_the_field
 
     assert_allclose(size_exponent, 3.0, rtol=1e-12)
     assert_allclose(field_exponent, 2.0, rtol=1e-12)
+
+
+def test_stress_is_that_of_the_resized_coil_set(plant_values: dict[str, jax.Array]) -> None:
+    # The coil current is 13.0e6 * (5.5 / 5.6) * (22.0 / 22.2) = 1.265283e7 A, as above.
+    # The coils are 22.0 / 22.2 of their reference size, so their radii are 22.0 m and
+    # 4.657658 m, and the peak field of `peak_coil_field` is, by hand,
+    #   mu_0 * 50 * 1.265283e7 / (2 pi (22.0 - 4.657658)) = 7.295918 T
+    #   7.295918 * (0.025 + 0.056 * 22.0 / 0.8) = 11.418112 T
+    # The largest force per length is the reference one times the ratios of the
+    # currents and of the peak fields (Lion et al., Nucl. Fusion 61, 126021 (2021),
+    # Eq. (42)), and the stress is that force over the toroidal width of the winding
+    # pack, 0.8 m / 1.2 (Eqs. (41) and (45)):
+    #   6.0e7 * (1.265283e7 / 13.0e6) * (11.418112 / 11.5) = 5.798185e7 N/m
+    #   5.798185e7 * 1.2 / 0.8 = 8.697278e7 Pa
+    assert_allclose(plant_values["peak_coil_field"], 11.418112, rtol=1e-6)
+    assert_allclose(plant_values["peak_force_per_length"], 5.798185e7, rtol=1e-6)
+    assert_allclose(plant_values["peak_winding_pack_stress"], 8.697278e7, rtol=1e-6)
+
+
+def test_stress_grows_as_the_square_of_the_field_and_falls_with_the_winding_pack() -> None:
+    # The force per length is the coil current times the peak field, and both follow
+    # the field strength, so the stress is quadratic in it. A narrower winding pack is
+    # pressed harder twice over: the same force bears on a narrower side, and the peak
+    # field of `peak_coil_field` rises, by its part 0.056 * 22.0 / 0.8 = 1.54 out of
+    # 0.025 + 1.54 that is inversely proportional to the width. The logarithmic
+    # derivative with respect to the width is therefore -(1 + 1.54 / 1.565).
+    plant = stellarator_plant()
+
+    def log_stress(log_field_strength: jax.Array, log_width: jax.Array) -> jax.Array:
+        inputs: dict[str, jax.Array | float] = {
+            **PLANT_INPUTS,
+            "magnetic_field_strength": jnp.exp(log_field_strength),
+            "winding_pack_width": jnp.exp(log_width),
+        }
+        return jnp.log(plant.evaluate(inputs)["peak_winding_pack_stress"])
+
+    field_exponent, width_exponent = jax.grad(log_stress, argnums=(0, 1))(
+        jnp.log(5.5), jnp.log(0.8)
+    )
+
+    assert_allclose(field_exponent, 2.0, rtol=1e-12)
+    assert_allclose(width_exponent, -(1.0 + 1.54 / 1.565), rtol=1e-12)
 
 
 def test_net_electric_power_falls_by_each_watt_of_base_load() -> None:

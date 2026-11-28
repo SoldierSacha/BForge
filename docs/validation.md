@@ -1,13 +1,15 @@
 # Validation of the release-1 plant model and of the release-3 coil models
 
-Sections 1 to 3 are about the plant model of release 1. Sections 4 to 6 compare the
+Sections 1 to 3 are about the plant model of release 1. Sections 4 to 7 compare the
 coil models of release 3 with SIMSOPT, with a bundle of filaments and with a solenoid.
-The comparisons with SIMSOPT, in sections 4, 5.1 and 6.1, are validations: their
+The comparisons with SIMSOPT, in sections 4, 5.1, 6.1 and 7.1, are validations: their
 tolerances were written down before SIMSOPT was run. The comparison with a bundle of
 filaments, in section 5.2, is a consistency check: its tolerances were set after the
 results were known. So is the comparison with a solenoid, in section 6.2: the
 tolerance fixed for it in advance was not met, and the one it has now was set after
-the result was known.
+the result was known. Section 7.2 compares a stack of turns with a thin solenoid at
+tolerances fixed in advance, and says what that does and does not put at risk. The
+comparison of the plant's stress with PROCESS, in section 7.3, is a consistency check.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -657,3 +659,182 @@ applied. What it shows about its use: turns that are a pitch apart need points a
 them that are closer than the pitch, and the matrix of a winding is that of filaments
 at the centres of its turns, which for these touching turns is 1.2% and 0.6% below
 the winding.
+
+## 7. Forces and stress of a coil set: SIMSOPT, a thin solenoid and PROCESS
+
+### 7.1 SIMSOPT on three coils: the validation of the force on a coil set
+
+**Reference.** SIMSOPT 1.11.1, as in section 4: `B_regularized_pure` for the field of a
+coil on itself, `BiotSavart` for the field of the other coils, and `LpCurveForce` of
+`simsopt.field.force`, which is SIMSOPT's own sum of the forces on the coils of a set.
+
+**Case.** `GENERAL_CURVE`, `OTHER_CURVE` and `THIRD_CURVE` of `tests/test_coil_set.py`,
+with 300 kA, -170 kA and 220 kA and 64 points on each. No two of them come closer than
+1.1 m. The conductors are round, of radius 0.05 m, and then rectangular, of 0.06 m by
+0.04 m.
+
+**Tolerances.** They were fixed in the plan of pull request 5 and written here before
+the script was run.
+
+| Quantity | Tolerance | Where it comes from |
+|---|---|---|
+| Force per length on each coil at every eighth point, round conductors | 1e-8 | Both codes sum the same integrals over the same 64 points of each coil: Eq. (26) of arXiv:2310.09313 for the coil itself and the Biot-Savart integral for the other two. They differ by rounding. The tolerance is on the largest difference at a compared point, as a vector, over the largest magnitude of the force at those points. |
+| The same with rectangular conductors | 1e-8 | The same expression with another regularization. |
+| `LpCurveForce` with `p = 2` and no threshold, on the first two coils in the field of all three, round conductors | 1e-8 | It is half the sum over those two coils of the integral along the coil of the squared force per length in MN/m. SIMSOPT sums the field of the other coils in a function of its own, which has 1e-7 H/m for `mu_0 / (4 pi)`, 1.3e-10 from the CODATA 2022 value, and adds 1e-10 m to each component of a separation. |
+
+The documentation of `LpCurveForce` divides the integral over each coil by the length
+of the coil. Its code, `lp_force_pure`, does not, and the comparison is with what the
+code computes. This was read in the source before the script was run.
+
+**Script.**
+
+```python
+import numpy as np
+from simsopt.field import BiotSavart, Coil, Current, RegularizedCoil
+from simsopt.field.force import LpCurveForce
+from simsopt.field.selffield import B_regularized_pure, regularization_circ, regularization_rect
+from simsopt.geo import CurveXYZFourier
+
+ROTATION = np.array(
+    [[1.0, 0.0, 0.0], [0.0, np.cos(1.1), -np.sin(1.1)], [0.0, np.sin(1.1), np.cos(1.1)]]
+) @ np.array([[np.cos(0.7), -np.sin(0.7), 0.0], [np.sin(0.7), np.cos(0.7), 0.0], [0.0, 0.0, 1.0]])
+GENERAL_CURVE = np.array(
+    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
+)
+OTHER_CURVE = (GENERAL_CURVE * np.array([0.8, 1.1, 0.9])) @ ROTATION.T
+OTHER_CURVE[0] += np.array([0.3, 0.2, 2.5])
+THIRD_CURVE = (GENERAL_CURVE * np.array([0.9, 1.2, 1.1])) @ ROTATION
+THIRD_CURVE[0] += np.array([-0.5, 0.4, -2.4])
+CURRENTS = [3.0e5, -1.7e5, 2.2e5]
+POINT_COUNT = 64
+
+
+def simsopt_curve(curve_coefficients):
+    curve = CurveXYZFourier(np.arange(POINT_COUNT) / POINT_COUNT, 2)
+    curve.x = curve_coefficients.T.reshape(-1)
+    return curve
+
+
+curves = [simsopt_curve(coefficients) for coefficients in (GENERAL_CURVE, OTHER_CURVE, THIRD_CURVE)]
+np.set_printoptions(precision=17, linewidth=100)
+for regularization in (regularization_circ(0.05), regularization_rect(0.06, 0.04)):
+    for coil, curve in enumerate(curves):
+        self_field = np.asarray(
+            B_regularized_pure(
+                curve.gamma(),
+                curve.gammadash(),
+                curve.gammadashdash(),
+                curve.quadpoints,
+                CURRENTS[coil],
+                regularization,
+            )
+        )
+        others = [
+            Coil(curves[other], Current(CURRENTS[other])) for other in range(3) if other != coil
+        ]
+        other_field = BiotSavart(others).set_points(curve.gamma()).B()
+        tangent = curve.gammadash() / np.linalg.norm(curve.gammadash(), axis=1)[:, None]
+        print(repr((CURRENTS[coil] * np.cross(tangent, self_field + other_field))[::8]))
+
+coils = [
+    RegularizedCoil(curve, Current(current), regularization_circ(0.05))
+    for curve, current in zip(curves, CURRENTS)
+]
+print(repr(float(LpCurveForce(coils[:2], coils, p=2.0, threshold=0.0).J())))
+```
+
+**Result.** Every quantity is within its tolerance. The three tests named
+`..._matches_simsopt` in `tests/test_coil_set.py` assert it.
+
+| Quantity | Difference | Tolerance |
+|---|---|---|
+| Force per length, round conductors | 2.2e-11 | 1e-8 |
+| Force per length, rectangular conductors | 1.9e-11 | 1e-8 |
+| `LpCurveForce` on the first two coils, 5.5969e-3 (MN/m)² m | 8.3e-12 | 1e-8 |
+
+The differences are not rounding, as the first row of the tolerances expected. The
+`BiotSavart` of SIMSOPT also has 1e-7 H/m for `mu_0 / (4 pi)`, so its field of the
+other coils is 1.3e-10 above that of BForge, and that field is a part of the force.
+With SIMSOPT's field of the other coils scaled by that ratio the two codes differ by
+9e-14.
+
+BForge sums the field of the other coils over the uniform grid of each, as SIMSOPT
+does, and no longer takes it from a polyline as in section 4: the difference of 2e-6
+of that section is gone.
+
+### 7.2 A stack of turns against a thin solenoid
+
+**Reference.** F. Toral, "Mechanical design of superconducting accelerator magnets",
+CERN-2014-005, p. 293 (2014), arXiv:1501.02932, section 3.1. A thin solenoid with the
+current per length `K` and the average field `B` in its winding is pushed outward with
+the pressure `K B`, Eq. (15). Where it is infinitely long `B` is half the field inside
+and the pressure is `B0^2 / (2 mu_0)`, Eq. (16). The equilibrium of half a turn gives
+the hoop stress as the pressure times the radius over the thickness of the winding,
+Eq. (17).
+
+**Case.** A stack of 81 circular turns of radius 1 m, 0.1 m apart, of tape 5 mm thick
+along the radius and 0.1 m wide along the axis, so that the turns touch. Each carries
+10 kA, and has 128 points. The force is `winding_pack_set_force_per_length` and the
+pressure on the winding is `winding_pack_set_stress`, which divides the force per
+length by the width of the tape.
+
+**Tolerances.** They were fixed in the plan of pull request 5, before the code
+existed, from closed forms that were evaluated for that plan: the field of a circular
+loop for every pair of turns, and the hoop force of a turn.
+
+| Quantity | Tolerance | Where it comes from |
+|---|---|---|
+| Force per length on each turn, against the sum of those closed forms | 1e-5 | The sum over 128 points of the field of a turn 0.1 radius away had been measured against its closed form: 7e-6 for one turn, 9e-7 for the axial field of all of them. |
+| Pressure and hoop stress on the middle turn, against Toral's formulas with the field of a current sheet of the length of the stack | 1% | The closed forms put the stack 0.65% below that sheet, because its turns are discrete, and the sheet 5.4% below an infinite one, because of its length. |
+
+**Result.** Both are within their tolerance.
+
+| Quantity | Reference | BForge | Difference | Tolerance |
+|---|---|---|---|---|
+| Force per length on each turn | sum of closed forms | 128 points a turn | 8.7e-6 of the largest | 1e-5 |
+| Pressure on the middle turn | 5945.2 Pa | 5906.4 Pa | -0.65% | 1% |
+| Hoop stress of the middle turn | 1.1890 MPa | 1.1813 MPa | -0.65% | 1% |
+
+The first row is closer to its tolerance than the plan expected. Along the radius the
+sum is 1.3e-6 from the closed forms. The 8.7e-6 is in the force along the axis on the
+end turns: it is the radial field of the neighbouring turns, which the plan had not
+measured, and which cancels on every turn but the last ones.
+
+Reported only: the pressure of an infinitely long solenoid with this current per
+length, `B0^2 / (2 mu_0)`, is 6283.2 Pa. The stack is 6.0% below it, of which 5.4% is
+its length.
+
+**What this shows, and what it does not.** The closed forms of the first row are those
+of the model, so that row checks that the code computes its model, and the tolerance
+was at risk. The other two rows check that the model is the physics of a solenoid.
+Their tolerance was fixed after the closed forms had shown 0.65%, so for the model
+they are a consistency check in the sense of section 2. The 0.65% is the difference
+between filaments at the centres of the turns and a current sheet, as in section 6.2.
+
+The stress that BForge returns is the pressure. It has no function for the hoop
+stress of a coil: a coil that a case and a structure hold in place has no hoop stress
+that its own load determines, and the test derives the one of this solenoid from the
+equilibrium of half a turn.
+
+### 7.3 PROCESS on `helias_5b`: a consistency check of the plant's stress
+
+**Reference.** The run of section 1. PROCESS prints the largest force per volume of
+winding pack, 282.76 MN/m³, and its "maximal stress (approx.)", 145.93 MPa.
+
+**Method.** The plant is given two more numbers of the preset "Helias 5b": the peak
+field at its reference point, 11.44 T, and the largest force per length there. PROCESS
+stores a force per volume, 120 MN/m³, and the area of the winding pack it belongs to,
+0.8 m by 0.6 m, and uses the two only as their product, 57.6 MN/m, which is what
+`peak_force_per_length` takes. The preset also has a largest force per length of
+98 MN/m, which is not that product and which the stress of PROCESS does not use.
+
+| Quantity | BForge | PROCESS | Difference | Tolerance |
+|---|---|---|---|---|
+| Largest force per length, PROCESS's force per volume times its winding pack area | 62.760 MN/m | 62.760 MN/m | 0.00% | 0.1% |
+| Stress on the insulation of the winding pack | 145.93 MPa | 145.93 MPa | 0.00% | 0.1% |
+
+**This is a consistency check.** The two numbers of PROCESS were read, and reproduced
+by hand from its formula, while the plan of pull request 5 was written, so the
+tolerance was not fixed before the result was known. The comparison shows that the
+plant evaluates the expression of PROCESS. The two codes differ by 1.3e-10, the
+difference in the vacuum permeability of the peak field.

@@ -51,6 +51,7 @@ def test_public_names_are_exported() -> None:
         "curve_position",
         "curve_self_force_per_length",
         "curve_self_magnetic_field",
+        "curve_set_force_per_length",
         "curve_tangent",
         "curve_torsion",
         "deuterium_tritium_reactivity",
@@ -75,6 +76,8 @@ def test_public_names_are_exported() -> None:
         "operating_cost",
         "optimize",
         "peak_coil_field",
+        "peak_force_per_length",
+        "peak_winding_pack_stress",
         "plasma_beta",
         "plasma_surface_area",
         "poincare_section",
@@ -96,5 +99,8 @@ def test_public_names_are_exported() -> None:
         "winding_pack_peak_field",
         "winding_pack_self_force_per_length",
         "winding_pack_self_magnetic_field",
+        "winding_pack_set_force_per_length",
+        "winding_pack_set_peak_field",
+        "winding_pack_set_stress",
     ]
     assert all(hasattr(bforge, name) for name in bforge.__all__)
