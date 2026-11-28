@@ -98,12 +98,15 @@ def curve_set_force_per_length(
     the conductor over that distance. Both are left out.
 
     The integral is summed over the uniform grid of the other coil. The sum converges
-    geometrically, at a rate set by the distance between the two coils. With points
-    whose spacing along the coils equals that distance its error is of the order of
-    1e-2 of the field of the other coil, and of a few times 1e-5 with half that
-    spacing. Coils that are close, as the turns of a solenoid are, therefore need
-    more points than the same coils apart. What `curve_self_magnetic_field` says of the sum for the
-    field of the coil itself holds here.
+    geometrically, at a rate set by the distance between the two coils. For coils
+    that are side by side, as the turns of a solenoid are, with points whose spacing
+    along the coils equals that distance its error is of the order of 1e-2 of the
+    field of the other coil, and of a few times 1e-5 with half that spacing. Where a
+    coil lies in the plane of another and outside it the error is larger, by up to
+    ten times at a distance of 0.4 of the radius of the other. Coils that are close
+    therefore need more points than the same coils apart. What
+    `curve_self_magnetic_field` says of the sum for the field of the coil itself
+    holds here.
 
     The forces that the coils exert on each other add up to zero, and the net force
     on a coil is the gradient of `coil_set_magnetic_energy` of the matrix of
