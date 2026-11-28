@@ -8,6 +8,8 @@ through it. Its values are compared with a published design and with the PROCESS
 code in ``tests/test_plant_validation.py``.
 """
 
+import inspect
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -127,7 +129,7 @@ def test_quantity_is_the_value_of_the_model_of_its_name(
     plant_values: dict[str, jax.Array], name: str
 ) -> None:
     model = getattr(bforge, name)
-    parameters = model.__code__.co_varnames[: model.__code__.co_argcount]
+    parameters = inspect.signature(model).parameters
 
     expected = model(*(plant_values[parameter] for parameter in parameters))
 

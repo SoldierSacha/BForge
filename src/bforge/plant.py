@@ -124,7 +124,7 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
         "heating_power": iss04_loss_power,
         "sudo_density_limit": sudo_density_limit,
         "bremsstrahlung_power": bremsstrahlung_power,
-        "required_heating_power": _required_heating_power,
+        "required_heating_power": auxiliary_heating_power,
         "coil_plasma_distance": coil_plasma_distance,
         "coil_thickness": coil_thickness,
         "required_coil_distance": required_coil_distance,
@@ -174,36 +174,6 @@ def _electron_line_averaged_density(
         The line-averaged electron density, in m^-3.
     """
     return line_averaged_density(core_electron_density, density_peaking)
-
-
-def _required_heating_power(
-    heating_power: ArrayLike,
-    bremsstrahlung_power: ArrayLike,
-    fusion_power: ArrayLike,
-    alpha_heating_fraction: ArrayLike,
-) -> Array:
-    """Heating from outside that holds the plasma in steady state.
-
-    Parameters
-    ----------
-    heating_power : ArrayLike
-        Power lost by transport, in W.
-    bremsstrahlung_power : ArrayLike
-        Power radiated as bremsstrahlung, in W.
-    fusion_power : ArrayLike
-        Fusion power, in W.
-    alpha_heating_fraction : ArrayLike
-        Fraction of the alpha power that heats the plasma, dimensionless.
-
-    Returns
-    -------
-    Array
-        The result of `auxiliary_heating_power`, in W, under the name that leaves
-        ``auxiliary_heating_power`` to the power the plant delivers.
-    """
-    return auxiliary_heating_power(
-        heating_power, bremsstrahlung_power, fusion_power, alpha_heating_fraction
-    )
 
 
 def _coil_major_radius(
