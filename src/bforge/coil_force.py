@@ -93,15 +93,20 @@ def curve_self_magnetic_field(
     curvature and :math:`\mathbf{e}_3` the binormal at :math:`\varphi`. Their
     product is computed as :math:`\kappa \mathbf{e}_3 = \mathbf{r}' \times
     \mathbf{r}'' / |\mathbf{r}'|^3`, from Eqs. (1) and (3a) of [1]_, which is zero
-    and differentiable where the curve is straight and the binormal undefined. The
-    integral is summed over the uniform grid, with an error that falls
-    geometrically with ``N``; some tens of points per coil are enough.
+    and differentiable where the curve is straight and the binormal undefined.
+
+    The integral is summed over the uniform grid. What is left of the integrand
+    after the subtraction still varies over the width of the peak, with a small
+    amplitude. Until the grid resolves that width, the error of the sum falls about
+    as :math:`N^{-2}`, and geometrically after that. With :math:`a / |\mathbf{r}'|`
+    near 0.01 the error is about 1e-3 of the field with 32 points and a few times
+    1e-5 with 128; [1]_ reports 1% with 12 points.
 
     The last term is the integral of the subtracted term in the limit of a small
     conductor, Eq. (25) of [1]_, so this result differs from the first integral by
     the order of :math:`(a / |\mathbf{r}'|)^2`, which the model neglects in any
     case. On a circle of radius :math:`R` the integrand vanishes and the field is
-    :math:`\mu_0 I / (4 \pi R) \, (\ln(8 R / a) - 3/4)` along the normal.
+    :math:`\mu_0 I / (4 \pi R) \, (\ln(8 R / a) - 3/4)` along the axis of the circle.
 
     The current density of a superconducting coil is not uniform, which changes the
     constant beside the logarithm.
