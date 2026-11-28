@@ -144,8 +144,8 @@ def coil_neutron_fluence(
     One full-power year at 1 MW/m^2 behind 0.9 m of wall, blanket, shield and case:
 
     >>> import bforge
-    >>> float(bforge.coil_neutron_fluence(1e6, 0.05, 0.45, 0.34, 0.06, 3.154e7))
-    1.8463e+21
+    >>> float(bforge.coil_neutron_fluence(1e6, 0.05, 0.45, 0.34, 0.06, bforge.YEAR))
+    1.8461e+21
     """
     shielding_thickness = (
         jnp.asarray(first_wall_thickness, dtype=jnp.float64)
