@@ -278,9 +278,7 @@ def winding_pack_self_magnetic_field(
     >>> print(f"{float(magnetic_field[0, 2]):.4f}")
     0.2440
     """
-    width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
-    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
-    regularization_length = jnp.sqrt(jnp.exp(_log_regularization(ratio)) / ratio) * width
+    regularization_length = _regularization_length(winding_pack_width, winding_pack_ratio)
     return _regularized_magnetic_field(
         curve_coefficients, point_count, coil_current, regularization_length
     )
@@ -702,6 +700,30 @@ def _frame(
     normal = jnp.cos(rotation) * centroid_normal - jnp.sin(rotation) * centroid_binormal
     binormal = jnp.sin(rotation) * centroid_normal + jnp.cos(rotation) * centroid_binormal
     return tangent, normal, binormal
+
+
+def _regularization_length(winding_pack_width: ArrayLike, winding_pack_ratio: ArrayLike) -> Array:
+    r"""Length whose square regularizes the integrals along a rectangular conductor.
+
+    Parameters
+    ----------
+    winding_pack_width : ArrayLike
+        Length of one side of the rectangular cross-section, in m, a scalar.
+    winding_pack_ratio : ArrayLike
+        ``winding_pack_width`` over the length of the other side, dimensionless, a
+        scalar.
+
+    Returns
+    -------
+    Array
+        :math:`\sqrt{\delta a b}` of Eqs. (11) to (13) of arXiv:2310.12087, in m, a
+        scalar: the geometric mean distance of the rectangle from itself. A width
+        that is zero or negative gives a length that is, and a ratio that is zero or
+        negative gives ``nan``.
+    """
+    width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+    return jnp.sqrt(jnp.exp(_log_regularization(ratio)) / ratio) * width
 
 
 def _log_regularization(winding_pack_ratio: Array) -> Array:

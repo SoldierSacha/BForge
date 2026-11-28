@@ -607,4 +607,35 @@ them is users of releases 1 to 3.
      conductor, summed by `filament_magnetic_field`, checks the self-force of a
      rectangular and of a round conductor on a curve that does not lie in a plane.
      For the round conductor of pull request 2 this is a check that does not rest on
-     the paper it follows: the two agree within 0.1%.
+     the paper it follows: the two agree within 0.1%. The tolerances of the
+     comparisons with the bundle were set after the results were known, so they are
+     consistency checks, as the comparison with Stellaris is, and not validations.
+   - Added 2026-11-27, with pull request 4: a coil set is one array of shape
+     `(C, M, 3)`, `coil_set_coefficients`, with one `curve_coefficients` for each
+     coil and rows of zeros for a coil of lower order. All its coils share
+     `point_count` and the conductor. One array can be differentiated and mapped
+     over, which a list of arrays cannot. Pull requests 5 and 9 take a coil set in
+     the same form.
+   - Added 2026-11-27, with pull request 4: the inductance matrix has the
+     self-inductances on its diagonal and the mutual inductances elsewhere, so the
+     self-inductance of one coil is the matrix of a set of one. The self-inductance
+     adds back the integral of the term it subtracts, a complete elliptic integral,
+     and not its limit for a thin conductor, which is what pull request 2 adds back
+     for the field. The sum then converges to the regularized integral itself. On the
+     curve of the tests the limit would leave it 6e-5 away.
+   - Added 2026-11-27, with pull request 4: the plant's inductance has the form of
+     PROCESS, the reference value times the square of the coil minor radius over the
+     major radius, without the factor of PROCESS for the number of coils, which
+     PROCESS sets to one. With the same current in every coil it is the sum of all
+     entries of the inductance matrix, which is how pull request 10 will correct it.
+     The stored energy is an output only, until pull request 7 uses it.
+   - Added 2026-11-27, with pull request 4: the long solenoid of this list is a
+     solenoid of thin tape against the current sheet of Lorenz. The matrix has the
+     mutual inductance of two turns as that of filaments at their centres, so its sum
+     is below the current sheet by Rosa's correction for a winding, 1.2% for 40 turns
+     in a length of four radii. The tolerance fixed in the plan, 1%, came from an
+     estimate that counted neighbouring turns alone and from a prototype with too few
+     points, and was not met. The comparison is now with Lorenz's value less Rosa's
+     correction, at a tolerance set after the result was known, so it is a
+     consistency check: section 6.2 of `docs/validation.md`. The comparison with
+     SIMSOPT in section 6.1 is the validation.

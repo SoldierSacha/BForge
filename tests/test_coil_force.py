@@ -16,7 +16,8 @@ far-field limit does not apply to the self-field, which is evaluated on the coil
 
 A check of the self-force that does not rest on arXiv:2310.09313, against a bundle of
 filaments that fills the conductor, is in ``tests/test_winding_pack.py``, with the
-bundle it shares with the tests of the rectangular conductor.
+bundle it shares with the tests of the rectangular conductor. It is a consistency
+check: its tolerance was set after the result was known.
 """
 
 import jax

@@ -52,11 +52,18 @@ from bforge.geometry import (
     structure_volume,
     torus_volume,
 )
+from bforge.inductance import (
+    coil_set_magnetic_energy,
+    curve_inductance_matrix,
+    winding_pack_inductance_matrix,
+)
 from bforge.loop import loop_magnetic_field, loop_vector_potential
 from bforge.magnets import (
     coil_current,
+    coil_set_inductance,
     nb3sn_critical_current_density,
     peak_coil_field,
+    stored_magnetic_energy,
     superconductor_current_density,
 )
 from bforge.neutronics import coil_neutron_fluence, neutron_wall_load
@@ -121,6 +128,8 @@ __all__ = [
     "coil_current",
     "coil_neutron_fluence",
     "coil_plasma_distance",
+    "coil_set_inductance",
+    "coil_set_magnetic_energy",
     "coil_thickness",
     "coil_volume",
     "coolant_pumping_power",
@@ -129,6 +138,7 @@ __all__ = [
     "curve_curvature",
     "curve_filament_vertices",
     "curve_force_per_length",
+    "curve_inductance_matrix",
     "curve_length",
     "curve_position",
     "curve_self_force_per_length",
@@ -163,6 +173,7 @@ __all__ = [
     "required_coil_distance",
     "shield_volume",
     "stellarator_plant",
+    "stored_magnetic_energy",
     "structure_volume",
     "sudo_density_limit",
     "superconductor_current_density",
@@ -171,6 +182,7 @@ __all__ = [
     "torus_volume",
     "trace_field_line",
     "winding_pack_binormal",
+    "winding_pack_inductance_matrix",
     "winding_pack_magnetic_field",
     "winding_pack_normal",
     "winding_pack_peak_field",

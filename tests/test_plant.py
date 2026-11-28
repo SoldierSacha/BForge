@@ -1,4 +1,4 @@
-"""Tests of the assembly of the release-1 models into a stellarator plant.
+"""Tests of the assembly of the plant models into a stellarator plant.
 
 The plant adds no physics, so the field invariants CLAUDE.md lists do not apply: it
 has no divergence, no symmetry and no far-field limit. What must hold is that every
@@ -47,6 +47,7 @@ PLANT_INPUTS = {
     "reference_magnetic_field_strength": 5.6,
     "reference_coil_major_radius": 22.2,
     "reference_coil_minor_radius": 4.7,
+    "reference_coil_set_inductance": 1.6e-3,
     "peak_field_offset": 0.025,
     "peak_field_slope": 0.056,
     "coil_count": 50.0,
@@ -94,6 +95,8 @@ QUANTITIES_NAMED_AFTER_THEIR_MODEL = (
     "coil_current",
     "peak_coil_field",
     "superconductor_current_density",
+    "coil_set_inductance",
+    "stored_magnetic_energy",
     "neutron_wall_load",
     "coil_neutron_fluence",
     "thermal_power",
@@ -192,6 +195,50 @@ def test_coils_grow_with_the_plasma(plant_values: dict[str, jax.Array]) -> None:
     # the plasma is 22.0 / 22.2 of its reference size.
     assert_allclose(plant_values["coil_major_radius"], 22.2 * 22.0 / 22.2, rtol=1e-14)
     assert_allclose(plant_values["coil_minor_radius"], 4.7 * 22.0 / 22.2, rtol=1e-14)
+
+
+def test_stored_energy_is_that_of_the_resized_coil_set(plant_values: dict[str, jax.Array]) -> None:
+    # The plant is 22.0 / 22.2 of its reference size and has 5.5 / 5.6 of its
+    # reference field. The coils keep their shape, so the inductance of Lion et al.,
+    # Nucl. Fusion 61, 126021 (2021), Eq. (51), grows as the size, and the current of
+    # each coil as the field times the size, Eq. (36). The energy is L I^2 / 2:
+    #   L = 1.6e-3 * 22.0 / 22.2 = 1.585586e-3 H
+    #   I = 13.0e6 * (5.5 / 5.6) * (22.0 / 22.2) = 1.265283e7 A
+    #   W = 0.5 * L * I^2 = 1.269215e11 J
+    size_ratio = 22.0 / 22.2
+    expected_inductance = 1.6e-3 * size_ratio
+    expected_current = 13.0e6 * (5.5 / 5.6) * size_ratio
+
+    assert_allclose(plant_values["coil_set_inductance"], expected_inductance, rtol=1e-12)
+    assert_allclose(
+        plant_values["stored_magnetic_energy"],
+        0.5 * expected_inductance * expected_current**2,
+        rtol=1e-12,
+    )
+    assert_allclose(plant_values["stored_magnetic_energy"], 1.269215e11, rtol=1e-6)
+
+
+def test_stored_energy_grows_as_the_cube_of_the_size_and_the_square_of_the_field() -> None:
+    # W = L I^2 / 2 with L proportional to the size and I to the field times the size,
+    # so the logarithmic derivative of the energy is 3 with respect to the major
+    # radius and 2 with respect to the field strength: a field energy density
+    # B^2 / (2 mu_0) in a volume.
+    plant = stellarator_plant()
+
+    def log_stored_energy(log_major_radius: jax.Array, log_field_strength: jax.Array) -> jax.Array:
+        inputs: dict[str, jax.Array | float] = {
+            **PLANT_INPUTS,
+            "major_radius": jnp.exp(log_major_radius),
+            "magnetic_field_strength": jnp.exp(log_field_strength),
+        }
+        return jnp.log(plant.evaluate(inputs)["stored_magnetic_energy"])
+
+    size_exponent, field_exponent = jax.grad(log_stored_energy, argnums=(0, 1))(
+        jnp.log(22.0), jnp.log(5.5)
+    )
+
+    assert_allclose(size_exponent, 3.0, rtol=1e-12)
+    assert_allclose(field_exponent, 2.0, rtol=1e-12)
 
 
 def test_net_electric_power_falls_by_each_watt_of_base_load() -> None:
