@@ -117,7 +117,10 @@ opens or updates the PR with its report as the description.
 | Gap between the vacuum vessel and the coil | `vessel_coil_gap` | m |
 | Number of coils | `coil_count` | 1 |
 | Average major and minor radius of the coils | `coil_major_radius`, `coil_minor_radius` | m |
-| Radial width of a winding pack, and its ratio to the toroidal width | `winding_pack_width`, `winding_pack_ratio` | m, 1 |
+| Radial width of a winding pack, and its ratio to the toroidal width. On a coil given by a curve, the side along the normal of the pack, and its ratio to the side along the binormal | `winding_pack_width`, `winding_pack_ratio` | m, 1 |
+| Angle of a winding pack about the tangent of its centre line, from the centroid frame | `winding_pack_rotation` | rad |
+| Distance from the centre line of a coil along the normal and the binormal of its winding pack | `normal_offset`, `binormal_offset` | m |
+| Number of places on each side of a cross-section at which a field is sampled | `side_point_count` | 1 |
 | Fit parameters of the peak field on the coils | `peak_field_offset`, `peak_field_slope` | 1 |
 | Largest magnetic field strength on the conductor | `peak_coil_field` | T |
 | Fraction of the winding pack that is superconductor | `superconductor_fraction` | 1 |
