@@ -537,6 +537,30 @@ def _coil_set(coil_set_coefficients: ArrayLike, coil_currents: ArrayLike) -> tup
     return coefficients, currents
 
 
+def _coil_set_derivative(coefficients: Array, point_count: int, derivative_order: int) -> Array:
+    """Differentiate the Fourier series of every centre line of a coil set.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre lines, in m, of shape ``(C, M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter of each
+        coil.
+    derivative_order : int
+        How many times to differentiate. Zero gives the positions.
+
+    Returns
+    -------
+    Array
+        The derivative at each point of each coil, in m, of shape ``(C, N, 3)``.
+    """
+    derivative: Array = jax.vmap(
+        lambda curve: _curve_derivative(curve, point_count, derivative_order)
+    )(coefficients)
+    return derivative
+
+
 def _set_force_per_length(
     coil_set_coefficients: ArrayLike,
     point_count: int,
@@ -579,7 +603,7 @@ def _set_force_per_length(
             curve, point_count, current, regularization_length
         )
     )(coefficients, currents)
-    position: Array = jax.vmap(lambda curve: _curve_derivative(curve, point_count, 0))(coefficients)
+    position = _coil_set_derivative(coefficients, point_count, 0)
     other_field = _other_coils_magnetic_field(
         coefficients, point_count, currents, jnp.arange(coefficients.shape[0]), position
     )
@@ -620,12 +644,8 @@ def _other_coils_magnetic_field(
         ``(G, P, 3)``. A field point on a point of the grid of one of those coils
         gets ``inf`` or ``nan``.
     """
-    source_position: Array = jax.vmap(lambda curve: _curve_derivative(curve, point_count, 0))(
-        coefficients
-    )
-    source_velocity: Array = jax.vmap(lambda curve: _curve_derivative(curve, point_count, 1))(
-        coefficients
-    )
+    source_position = _coil_set_derivative(coefficients, point_count, 0)
+    source_velocity = _coil_set_derivative(coefficients, point_count, 1)
     coil = jnp.arange(coefficients.shape[0])
 
     def kernel_sum(group: tuple[Array, Array]) -> Array:
