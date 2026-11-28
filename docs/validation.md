@@ -784,7 +784,7 @@ loop for every pair of turns, and the hoop force of a turn.
 
 | Quantity | Tolerance | Where it comes from |
 |---|---|---|
-| Force per length on each turn, against the sum of those closed forms | 1e-5 | The sum over 128 points of the field of a turn 0.1 radius away had been measured against its closed form: 7e-6 for one turn, 9e-7 for the axial field of all of them. |
+| Force per length on each turn, against the sum of those closed forms | 1e-5 | The sum over 128 points of the axial field of a turn 0.1 radius away had been measured against its closed form: 7e-6 for one turn, 9e-7 for all of them. The radial field had not been measured. |
 | Pressure and hoop stress on the middle turn, against Toral's formulas with the field of a current sheet of the length of the stack | 1% | The closed forms put the stack 0.65% below that sheet, because its turns are discrete, and the sheet 5.4% below an infinite one, because of its length. |
 
 **Result.** Both are within their tolerance.
@@ -798,7 +798,8 @@ loop for every pair of turns, and the hoop force of a turn.
 The first row is closer to its tolerance than the plan expected. Along the radius the
 sum is 1.3e-6 from the closed forms. The 8.7e-6 is in the force along the axis on the
 end turns: it is the radial field of the neighbouring turns, which the plan had not
-measured, and which cancels on every turn but the last ones.
+measured, and which cancels on every turn but the last ones. As a vector, the field
+of the nearest turn is 3e-5 from its closed form with these 128 points.
 
 Reported only: the pressure of an infinitely long solenoid with this current per
 length, `B0^2 / (2 mu_0)`, is 6283.2 Pa. The stack is 6.0% below it, of which 5.4% is
@@ -838,3 +839,25 @@ by hand from its formula, while the plan of pull request 5 was written, so the
 tolerance was not fixed before the result was known. The comparison shows that the
 plant evaluates the expression of PROCESS. The two codes differ by 1.3e-10, the
 difference in the vacuum permeability of the peak field.
+
+### 7.4 Where the plant's model of the force holds
+
+`peak_force_per_length` scales the largest force per length by the coil current and
+by the peak field, as PROCESS does (Lion et al., Eq. (42)). The functions of a coil
+set do not make that assumption, so they say where it holds.
+
+- *A coil set resized as a whole.* The scaling is exact. A test asserts it at 1e-10
+  for three coils at 1.7 times their size, winding packs included, with 0.6 of their
+  currents.
+- *A winding pack resized alone.* The scaling fails. Reported only: 16 circular
+  coils of radius 2 m around a major radius of 6 m, with 5 MA each in square winding
+  packs. From a side of 0.4 m to one of 0.2 m the peak field rises from 6.55 T to
+  11.00 T, by 68%, and the largest force per length from 9.84 MN/m to 10.71 MN/m, by
+  9%. The stress on the insulation rises 2.2 times, where the scaling by the peak
+  field gives 3.4 times. The 0.87 MN/m by which the force rises is
+  `mu_0 I^2 ln(2) / (4 pi R)`, the change of the hoop force of each coil, which a
+  test asserts for two coaxial coils.
+
+The plant's stress is therefore too high for a winding pack narrower than that of the
+reference point and too low for a wider one, while `winding_pack_width` is a
+quantity that a design varies.

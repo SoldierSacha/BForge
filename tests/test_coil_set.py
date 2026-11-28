@@ -47,6 +47,7 @@ from bforge import (
     curve_tangent,
     filament_magnetic_field,
     loop_magnetic_field,
+    peak_force_per_length,
     winding_pack_binormal,
     winding_pack_magnetic_field,
     winding_pack_normal,
@@ -565,6 +566,74 @@ def test_rows_of_zeros_pad_a_coil_of_lower_order() -> None:
     assert np.all(np.isfinite(force))
 
 
+@pytest.mark.parametrize(("second_radius", "separation", "second_current"), COAXIAL_CASES)
+def test_force_follows_the_size_of_the_winding_pack_through_a_logarithm_alone(
+    second_radius: float, separation: float, second_current: float
+) -> None:
+    # The force of the other coil does not depend on the winding pack. The hoop force
+    # of a circular coil is mu_0 I^2 / (4 pi R) (ln(8 R / D) - 1), with D the geometric
+    # mean distance of the winding pack from itself, which is proportional to its size.
+    # Halving both sides therefore adds mu_0 I^2 ln(2) / (4 pi R) along the radius, and
+    # nothing else, while the field on the surface of the conductor nearly doubles.
+    point_count = 128
+    coil_set, radii, _, currents = coaxial_loops(second_radius, separation, second_current)
+    force = np.asarray(pack_set_force(coil_set, point_count, currents))
+    halved = np.asarray(
+        winding_pack_set_force_per_length(
+            coil_set, point_count, currents, 0.5 * PACK_WIDTH, PACK_RATIO
+        )
+    )
+    for coil in range(2):
+        position = np.asarray(curve_position(coil_set[coil], point_count))
+        outward = position * np.array([1.0, 1.0, 0.0]) / radii[coil]
+        added = MU_0 * currents[coil] ** 2 * np.log(2.0) / (4.0 * np.pi * radii[coil])
+        assert_allclose(halved[coil] - force[coil], added * outward, rtol=1e-9, atol=1e-9 * added)
+
+
+def test_largest_force_on_a_coil_set_resized_as_a_whole_is_that_of_the_plant() -> None:
+    # The plant scales the largest force per length by the ratios of the coil currents
+    # and of the peak fields (Lion et al., Nucl. Fusion 61, 126021 (2021), Eq. (42)).
+    # By the Biot-Savart law every field of a coil set that is resized as a whole, with
+    # its winding packs, follows the currents over the size, so there the scaling is
+    # exact: 1.7 times the size at 0.6 of the currents has 0.36 / 1.7 of the force.
+    point_count = 16
+    size_factor = 1.7
+    current_factor = 0.6
+    reference_force = np.max(
+        np.linalg.norm(pack_set_force(THREE_COILS, point_count, THREE_CURRENTS), axis=2)
+    )
+    reference_peak_field = np.max(peak_field(THREE_COILS, point_count, THREE_CURRENTS))
+    resized_coils = size_factor * THREE_COILS
+    resized_currents = current_factor * THREE_CURRENTS
+    resized_force = np.max(
+        np.linalg.norm(
+            winding_pack_set_force_per_length(
+                resized_coils, point_count, resized_currents, size_factor * PACK_WIDTH, PACK_RATIO
+            ),
+            axis=2,
+        )
+    )
+    resized_peak_field = np.max(
+        winding_pack_set_peak_field(
+            resized_coils,
+            point_count,
+            resized_currents,
+            size_factor * PACK_WIDTH,
+            PACK_RATIO,
+            PACK_ROTATION,
+            5,
+        )
+    )
+    assert_allclose(resized_force, current_factor**2 / size_factor * reference_force, rtol=1e-10)
+    assert_allclose(
+        peak_force_per_length(
+            current_factor, resized_peak_field, 1.0, reference_peak_field, reference_force
+        ),
+        resized_force,
+        rtol=1e-10,
+    )
+
+
 # A stack of turns of thin tape, against a thin solenoid.
 
 SOLENOID_RADIUS = 1.0
@@ -669,10 +738,10 @@ def test_field_of_a_long_current_sheet_on_itself_is_half_the_field_inside() -> N
 
 def test_force_on_a_stack_of_turns_is_the_sum_of_closed_forms(solenoid_force: FloatArray) -> None:
     # The turns are 0.1 radius apart, where the sum over 128 points of the field of
-    # the nearest turn is 7e-6 from its closed form. Along the radius the forces of
-    # the turns add up and the sum is 1e-6 from the closed forms. Along the axis the
-    # forces of the two neighbours cancel but for the end turns, where the sum is
-    # 9e-6 from the closed forms.
+    # the nearest turn is 3e-5 from its closed form, and of its axial field 7e-6.
+    # Along the radius the forces of the turns add up and the sum is 1e-6 from the
+    # closed forms. Along the axis the forces of the two neighbours cancel but for
+    # the end turns, where the sum is 9e-6 from the closed forms.
     expected = stack_force_in_closed_form()
     largest = np.max(np.abs(expected))
     assert_allclose(solenoid_force[:, 0, :], expected, rtol=1e-5, atol=1e-5 * largest)

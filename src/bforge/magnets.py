@@ -443,9 +443,21 @@ def peak_force_per_length(
         \bar f = \hat{\bar f}\, \frac{I}{\hat I}\,
                  \frac{B_\mathrm{max}}{\hat B_\mathrm{max}}.
 
+    This is exact where the coil set is resized as a whole, with its winding packs,
+    and where its currents change together: every field of the set then follows the
+    current over the size. It does not hold where the winding pack alone is resized.
+    The peak field of a narrower winding pack is higher, about as the inverse of its
+    width, while the average of the field over its cross-section changes only by a
+    term in the logarithm of its size, that of the force of the coil on itself. For a
+    winding pack narrower than that of the reference point the result is therefore
+    too large, and for a wider one too small. `winding_pack_set_force_per_length`
+    gives the force on a coil set without this assumption.
+
     The PROCESS code stores the force per volume of winding pack and the area of the
     winding pack at the reference point, and uses them only as their product, which
-    is :math:`\hat{\bar f}` [2]_.
+    is :math:`\hat{\bar f}` [2]_. It also divides the ratio of the currents by the
+    ratio of the number of coils to that of the reference point, which it sets to
+    one.
 
     References
     ----------
@@ -513,7 +525,9 @@ def peak_winding_pack_stress(
 
     the force per length over the toroidal width. It is `winding_pack_set_stress` of
     a coil set at the place where the force per length is largest. The PROCESS code
-    evaluates the same expression [2]_.
+    evaluates the same expression [2]_. With the force of `peak_force_per_length` it
+    carries the assumption of that model, and is too large for a winding pack
+    narrower than that of the reference point and too small for a wider one.
 
     The ground insulation withstands a stress of the order of 100 MPa [1]_. A design
     states its limit as a constraint: nothing here enforces it. The stress in the

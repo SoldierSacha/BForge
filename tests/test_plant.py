@@ -268,7 +268,8 @@ def test_stress_grows_as_the_square_of_the_field_and_falls_with_the_winding_pack
     # pressed harder twice over: the same force bears on a narrower side, and the peak
     # field of `peak_coil_field` rises, by its part 0.056 * 22.0 / 0.8 = 1.54 out of
     # 0.025 + 1.54 that is inversely proportional to the width. The logarithmic
-    # derivative with respect to the width is therefore -(1 + 1.54 / 1.565).
+    # derivative with respect to the width is therefore -(1 + 1.54 / 1.565). This is
+    # the model, which `peak_force_per_length` says overstates the second of the two.
     plant = stellarator_plant()
 
     def log_stress(log_field_strength: jax.Array, log_width: jax.Array) -> jax.Array:

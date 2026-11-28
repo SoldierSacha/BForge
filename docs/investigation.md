@@ -679,3 +679,11 @@ them is users of releases 1 to 3.
      quench, the third, comes with pull request 7. The comparison with PROCESS is a
      consistency check, because its numbers were read before the tolerance was
      written: section 7.3 of `docs/validation.md`.
+   - Added 2026-11-28, with pull request 5: the form of PROCESS takes the largest
+     force per length to follow the peak field. That is exact for a coil set resized
+     as a whole. It fails where the winding pack alone is resized: the peak field
+     follows the width of the winding pack and the force hardly does, so the plant's
+     stress is too high for a winding pack narrower than the reference one and too
+     low for a wider one. Section 7.4 of `docs/validation.md` measures it. The
+     review of pull request 5 found it, and whether the plant keeps this form is
+     open.
