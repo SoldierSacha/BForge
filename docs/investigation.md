@@ -511,3 +511,15 @@ them is users of releases 1 to 3.
      notebook in `examples/` with the exact sensitivities of the net electric power
      to each requirement. PROCESS installs from its repository and is not a
      dependency.
+   - Added 2026-11-27: the validation is in `docs/validation.md`. Against PROCESS
+     every compared quantity is within the tolerance fixed for it in advance, and the
+     net electric power is 4% above. Against Stellaris the thermal energy is 14%
+     above the published value, because the plant gives the helium ash the profile of
+     the fuel, as PROCESS does, where the paper gives it that of the reaction rate. A
+     model of the helium ash is left to a later release: it would make the plant a
+     loop through the confinement time.
+   - Added 2026-11-27: in the assembled plant, `auxiliary_heating_power` is an input,
+     the heating that the plant delivers, and `required_heating_power` is the heating
+     that a steady plasma needs. A design constrains the second to be at most the
+     first. Clipping the required power at zero inside the plant would put a kink in
+     the gradients at ignition.
