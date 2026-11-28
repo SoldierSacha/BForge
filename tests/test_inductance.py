@@ -166,14 +166,12 @@ def self_inductance_by_quadrature(curve_coefficients: FloatArray, regularization
     grid_size = 96
     curve_parameter = 2.0 * np.pi * np.arange(grid_size) / grid_size
     other_parameter = curve_parameter[:, None] + offset[None, :]
-    separation = curve_derivative_at(curve_coefficients, curve_parameter, 0)[
-        :, None, :
-    ] - curve_derivative_at(curve_coefficients, other_parameter, 0)
-    alignment = np.sum(
-        curve_derivative_at(curve_coefficients, curve_parameter, 1)[:, None, :]
-        * curve_derivative_at(curve_coefficients, other_parameter, 1),
-        axis=-1,
-    )
+    position = curve_derivative_at(curve_coefficients, curve_parameter, 0)
+    other_position = curve_derivative_at(curve_coefficients, other_parameter, 0)
+    velocity = curve_derivative_at(curve_coefficients, curve_parameter, 1)
+    other_velocity = curve_derivative_at(curve_coefficients, other_parameter, 1)
+    separation = position[:, None, :] - other_position
+    alignment = np.sum(velocity[:, None, :] * other_velocity, axis=-1)
     integrand = alignment / np.sqrt(np.sum(separation**2, axis=-1) + regularization)
     return float(MU_0 / (4.0 * np.pi) * 2.0 * np.pi / grid_size * np.sum(integrand @ offset_weight))
 
@@ -200,9 +198,8 @@ def test_mutual_inductance_of_two_coaxial_loops(second_radius: float, distance: 
     assert_allclose(matrix[1, 0], expected, rtol=1e-10)
     # The same from the flux of the first loop through the second, which is the line
     # integral of its vector potential, 2 pi r A_phi, per unit of its current.
-    azimuthal_potential = loop_vector_potential([[second_radius, 0.0, distance]], COIL_RADIUS, 1.0)[
-        0, 1
-    ]
+    vector_potential = loop_vector_potential([[second_radius, 0.0, distance]], COIL_RADIUS, 1.0)
+    azimuthal_potential = vector_potential[0, 1]
     assert_allclose(matrix[0, 1], 2.0 * np.pi * second_radius * azimuthal_potential, rtol=1e-10)
 
 
@@ -609,7 +606,8 @@ def test_energy_of_two_coils() -> None:
     # I1 = 10 A and I2 = -4 A: 100 + 24 - 20 = 104 J.
     inductance_matrix = [[2.0, 0.5], [0.5, 3.0]]
     assert_allclose(coil_set_magnetic_energy(inductance_matrix, [10.0, -4.0]), 104.0, rtol=1e-14)
-    # Currents of opposite sign in coils that link each other store less energy.
+    # With I2 = 4 A the mutual term changes sign, 100 + 24 + 20 = 144 J: currents of
+    # opposite sign in coils that link each other store less energy.
     assert_allclose(coil_set_magnetic_energy(inductance_matrix, [10.0, 4.0]), 144.0, rtol=1e-14)
 
 
