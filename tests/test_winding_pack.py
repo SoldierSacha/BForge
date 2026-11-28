@@ -1118,7 +1118,7 @@ def test_offsets_and_rotation_may_differ_from_point_to_point() -> None:
 # The largest field strength.
 
 
-def test_peak_field_of_a_straight_bar_is_at_the_middle_of_its_wide_faces() -> None:
+def test_peak_field_of_a_straight_bar_is_at_the_middle_of_its_narrow_faces() -> None:
     # The field of a bar is strongest at its edges, as that of a thin strip is: the
     # sum of the strips is 3% larger at the middle of a narrow face than at the middle
     # of a wide one, and the largest sample is the former.
@@ -1133,8 +1133,8 @@ def test_peak_field_of_a_straight_bar_is_at_the_middle_of_its_wide_faces() -> No
 
 def test_peak_field_adds_the_field_of_other_coils() -> None:
     # Alone, the bar has its largest field on the narrow faces. On the wide face at
-    # -binormal its field is along +normal, 3% weaker, so a uniform
-    # field along +normal adds its full strength to the largest field strength there.
+    # -binormal its field is along +normal, 3% weaker, so a uniform field along +normal
+    # adds its full strength to the largest field strength there.
     circle = circle_coefficients(BAR_RADIUS)
     arguments = (circle, BAR_POINT_COUNT, COIL_CURRENT, BAR_WIDTH, BAR_RATIO, 0.0, 9)
     other_strength = 0.35
@@ -1323,7 +1323,10 @@ def test_field_outside_the_conductor_is_nan(
         binormal_offset,
     )
     assert field.shape == (8, 3)
-    assert np.all(np.isfinite(field)) if inside else np.all(np.isnan(field))
+    if inside:
+        assert np.all(np.isfinite(field))
+    else:
+        assert np.all(np.isnan(field))
 
 
 def test_field_outside_the_conductor_is_nan_point_by_point() -> None:
@@ -1369,19 +1372,15 @@ def test_curve_that_is_a_single_point_gives_nan() -> None:
 
 @pytest.mark.parametrize("point_count", [0, -2])
 def test_no_points_give_empty_results(point_count: int) -> None:
-    assert winding_pack_normal(GENERAL_CURVE, point_count, 0.0).shape == (0, 3)
-    assert winding_pack_binormal(GENERAL_CURVE, point_count, 0.0).shape == (0, 3)
-    assert winding_pack_self_magnetic_field(GENERAL_CURVE, point_count, 1.0, 0.1, 1.0).shape == (
-        0,
-        3,
-    )
-    assert winding_pack_self_force_per_length(GENERAL_CURVE, point_count, 1.0, 0.1, 1.0).shape == (
-        0,
-        3,
-    )
-    assert winding_pack_magnetic_field(
-        GENERAL_CURVE, point_count, 1.0, 0.1, 1.0, 0.0, 0.0, 0.0
-    ).shape == (0, 3)
+    vector_results = [
+        winding_pack_normal(GENERAL_CURVE, point_count, 0.0),
+        winding_pack_binormal(GENERAL_CURVE, point_count, 0.0),
+        winding_pack_self_magnetic_field(GENERAL_CURVE, point_count, 1.0, 0.1, 1.0),
+        winding_pack_self_force_per_length(GENERAL_CURVE, point_count, 1.0, 0.1, 1.0),
+        winding_pack_magnetic_field(GENERAL_CURVE, point_count, 1.0, 0.1, 1.0, 0.0, 0.0, 0.0),
+    ]
+    for result in vector_results:
+        assert result.shape == (0, 3)
     assert winding_pack_peak_field(GENERAL_CURVE, point_count, 1.0, 0.1, 1.0, 0.0, 3).shape == (0,)
 
 
