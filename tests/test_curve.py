@@ -63,6 +63,8 @@ GENERAL_CURVE: FloatArray = np.array(
     ]
 )
 SADDLE_HEIGHT = 0.3
+# r = (cos(phi), 0, 0) runs along a line and turns back at phi = 0 and pi.
+TURNING_LINE: FloatArray = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
 
 
 def angles(point_count: int) -> FloatArray:
@@ -210,18 +212,15 @@ def test_saddle_torsion_matches_hand_derivation() -> None:
     # so Eq. (3b) gives tau = 6h / (1 + 4 h**2) and Eq. (3a) gives
     # kappa = sqrt(1 + 4 h**2) / (1 + 4 h**2)**1.5 = 1 / (1 + 4 h**2).
     height = SADDLE_HEIGHT
-    coefficients = saddle(height)
-    assert_allclose(
-        curve_torsion(coefficients, 8)[1], 6.0 * height / (1.0 + 4.0 * height**2), rtol=1e-13
-    )
-    assert_allclose(curve_curvature(coefficients, 8)[1], 1.0 / (1.0 + 4.0 * height**2), rtol=1e-13)
+    torsion = np.asarray(curve_torsion(saddle(height), 8))
+    curvature = np.asarray(curve_curvature(saddle(height), 8))
+    assert_allclose(torsion[1], 6.0 * height / (1.0 + 4.0 * height**2), rtol=1e-13)
+    assert_allclose(curvature[1], 1.0 / (1.0 + 4.0 * height**2), rtol=1e-13)
     # At phi = 0: r' = (0, 1, 0), r'' = (-1, 0, -4h), r''' = (0, -1, 0), so that
     # r' x r'' = (-4h, 0, 1) is perpendicular to r''' and the torsion is zero, and
     # kappa = sqrt(1 + 16 h**2).
-    assert_allclose(curve_torsion(coefficients, 8)[0], 0.0, rtol=0.0, atol=1e-15)
-    assert_allclose(
-        curve_curvature(coefficients, 8)[0], np.sqrt(1.0 + 16.0 * height**2), rtol=1e-13
-    )
+    assert_allclose(torsion[0], 0.0, rtol=0.0, atol=1e-15)
+    assert_allclose(curvature[0], np.sqrt(1.0 + 16.0 * height**2), rtol=1e-13)
 
 
 def test_tangent_curvature_and_torsion_satisfy_the_frenet_serret_formulas() -> None:
@@ -404,21 +403,19 @@ def test_high_orders_are_evaluated_without_losing_accuracy() -> None:
 
 
 def test_a_point_where_the_curve_stops_has_no_tangent() -> None:
-    # r = (cos(phi), 0, 0) runs along a line and turns back at phi = 0 and pi, where
-    # r' = 0: the tangent, the curvature and the torsion are undefined there.
-    turning_line = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
-    tangent = np.asarray(curve_tangent(turning_line, 4))
+    # At the turning points of TURNING_LINE, phi = 0 and pi, r' = 0: the tangent, the
+    # curvature and the torsion are undefined there.
+    tangent = np.asarray(curve_tangent(TURNING_LINE, 4))
     assert np.all(np.isnan(tangent[[0, 2]]))
     assert_allclose(tangent[[1, 3]], [[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]], rtol=0.0, atol=1e-15)
-    assert np.all(np.isnan(np.asarray(curve_curvature(turning_line, 4))[[0, 2]]))
-    assert np.all(np.isnan(np.asarray(curve_torsion(turning_line, 4))))
+    assert np.all(np.isnan(np.asarray(curve_curvature(TURNING_LINE, 4))[[0, 2]]))
+    assert np.all(np.isnan(np.asarray(curve_torsion(TURNING_LINE, 4))))
 
 
 def test_a_straight_point_has_zero_curvature_and_no_torsion() -> None:
-    # Away from its turning points the line above is straight: r' x r'' = 0.
-    turning_line = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
-    assert_allclose(np.asarray(curve_curvature(turning_line, 4))[[1, 3]], 0.0, rtol=0.0, atol=1e-15)
-    assert np.all(np.isnan(np.asarray(curve_torsion(turning_line, 4))[[1, 3]]))
+    # Away from its turning points TURNING_LINE is straight: r' x r'' = 0.
+    assert_allclose(np.asarray(curve_curvature(TURNING_LINE, 4))[[1, 3]], 0.0, rtol=0.0, atol=1e-15)
+    assert np.all(np.isnan(np.asarray(curve_torsion(TURNING_LINE, 4))[[1, 3]]))
 
 
 def test_a_curve_without_coefficients_is_a_point_at_the_origin() -> None:

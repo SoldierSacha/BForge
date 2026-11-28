@@ -313,9 +313,9 @@ def curve_torsion(curve_coefficients: ArrayLike, point_count: int) -> Array:
     acceleration = _curve_derivative(curve_coefficients, point_count, 2)
     jerk = _curve_derivative(curve_coefficients, point_count, 3)
     binormal_direction = jnp.cross(velocity, acceleration)
-    return jnp.sum(binormal_direction * jerk, axis=-1) / jnp.sum(
-        binormal_direction * binormal_direction, axis=-1
-    )
+    triple_product = jnp.sum(binormal_direction * jerk, axis=-1)
+    binormal_squared_norm = jnp.sum(binormal_direction * binormal_direction, axis=-1)
+    return triple_product / binormal_squared_norm
 
 
 def curve_length(curve_coefficients: ArrayLike, point_count: int) -> Array:
