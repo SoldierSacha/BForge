@@ -772,12 +772,25 @@ def test_no_coils_give_an_empty_matrix() -> None:
 
 
 @pytest.mark.parametrize(
-    ("matrix_shape", "currents_shape"), [((2, 2), (3,)), ((2, 3), (2,)), ((2, 2), ()), ((2,), (2,))]
+    ("matrix_shape", "currents_shape", "wrong_argument"),
+    [
+        ((2, 3), (2,), "inductance_matrix"),
+        ((2,), (2,), "inductance_matrix"),
+        ((2, 2, 2), (2,), "inductance_matrix"),
+        ((2, 2), (3,), "coil_currents"),
+        ((2, 2), (), "coil_currents"),
+        ((2, 2), (2, 1), "coil_currents"),
+        # A length of one must not be stretched to the number of coils.
+        ((1, 3), (3,), "inductance_matrix"),
+        ((3, 1), (3,), "inductance_matrix"),
+        ((1, 1), (3,), "coil_currents"),
+        ((3, 3), (1,), "coil_currents"),
+    ],
 )
 def test_energy_of_shapes_that_do_not_match_raises(
-    matrix_shape: tuple[int, ...], currents_shape: tuple[int, ...]
+    matrix_shape: tuple[int, ...], currents_shape: tuple[int, ...], wrong_argument: str
 ) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=f"{wrong_argument} must have shape"):
         coil_set_magnetic_energy(np.ones(matrix_shape), np.ones(currents_shape))
 
 

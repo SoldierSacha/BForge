@@ -8,7 +8,7 @@ from jax import Array
 from numpy.typing import ArrayLike
 
 from bforge._elliptic import bulirsch_cel_tail
-from bforge._validation import as_vector_sets
+from bforge._validation import as_scalar_set, as_square_matrix, as_vector_sets
 from bforge.coil_force import _CIRCULAR_REGULARIZATION
 from bforge.constants import MU_0
 from bforge.curve import _curve_derivative
@@ -259,8 +259,9 @@ def coil_set_magnetic_energy(inductance_matrix: ArrayLike, coil_currents: ArrayL
     Raises
     ------
     ValueError
-        If ``inductance_matrix`` and ``coil_currents`` do not have the shapes
-        ``(C, C)`` and ``(C,)`` for one number of coils ``C``.
+        If ``inductance_matrix`` does not have shape ``(C, C)``, or ``coil_currents``
+        does not have shape ``(C,)`` for the same number of coils ``C``. One current
+        is not repeated for every coil.
 
     Notes
     -----
@@ -293,8 +294,8 @@ def coil_set_magnetic_energy(inductance_matrix: ArrayLike, coil_currents: ArrayL
     >>> float(bforge.coil_set_magnetic_energy([[2.0, 0.5], [0.5, 3.0]], [10.0, -4.0]))
     104.0
     """
-    matrix = jnp.asarray(inductance_matrix, dtype=jnp.float64)
-    currents = jnp.asarray(coil_currents, dtype=jnp.float64)
+    matrix = as_square_matrix(inductance_matrix, "inductance_matrix")
+    currents = as_scalar_set(coil_currents, matrix.shape[0], "coil_currents")
     return 0.5 * jnp.einsum("i,ij,j->", currents, matrix, currents)
 
 
