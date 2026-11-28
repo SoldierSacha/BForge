@@ -558,8 +558,8 @@ them is users of releases 1 to 3.
       boundary, the results of 2 to 8 as constraints, the sensitivity to
       manufacturing tolerances and the import of MAKEGRID coil files.
    10. The fidelity loop: the results for a coil set correct the plant's models of
-       the peak field, the coil current and the distance to the plasma near the
-       design.
+       the peak field, the coil current, the largest force per length and the
+       distance to the plasma near the design.
 
    - The plant's models of the stored energy, the stress and the quench limit, which
      release 1 deferred, come with pull requests 4, 5 and 7, so the tenth is the
@@ -685,5 +685,6 @@ them is users of releases 1 to 3.
      follows the width of the winding pack and the force hardly does, so the plant's
      stress is too high for a winding pack narrower than the reference one and too
      low for a wider one. Section 7.4 of `docs/validation.md` measures it. The
-     review of pull request 5 found it, and whether the plant keeps this form is
-     open.
+     review of pull request 5 found it. Decided 2026-11-28: the plant keeps the form
+     of PROCESS for now, and the fidelity loop of pull request 10 corrects it from
+     the results of a coil set.
