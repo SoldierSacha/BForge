@@ -10,6 +10,11 @@ import jax
 
 from bforge.assembly import Assembly, assemble
 from bforge.build import coil_plasma_distance, coil_thickness, required_coil_distance
+from bforge.coil_force import (
+    curve_force_per_length,
+    curve_self_force_per_length,
+    curve_self_magnetic_field,
+)
 from bforge.constants import (
     DT_ALPHA_ENERGY,
     DT_FUSION_ENERGY,
@@ -115,8 +120,11 @@ __all__ = [
     "cryogenic_electric_power",
     "curve_curvature",
     "curve_filament_vertices",
+    "curve_force_per_length",
     "curve_length",
     "curve_position",
+    "curve_self_force_per_length",
+    "curve_self_magnetic_field",
     "curve_tangent",
     "curve_torsion",
     "deuterium_tritium_reactivity",
