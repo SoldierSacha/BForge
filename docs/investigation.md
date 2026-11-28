@@ -583,3 +583,28 @@ them is users of releases 1 to 3.
      coil and return a force per length, `curve_self_force_per_length` being the
      force in `curve_self_magnetic_field`. The radius of the conductor is
      `conductor_radius`.
+   - Added 2026-11-27, with pull request 3: the frame is the centroid frame, and the
+     two sides of a winding pack are given by the plant's `winding_pack_width`, along
+     the normal of the frame, and `winding_pack_ratio`. The self-field of a round and
+     of a rectangular conductor are one expression, in the length whose square
+     regularizes the Biot-Savart integral, which for a rectangle is Maxwell's
+     geometric mean distance of the rectangle from itself.
+   - Added 2026-11-27, with pull request 3: the model of the field in the conductor
+     has the current along the tangent of the centre line, as its source has. The
+     turns of a wound conductor keep their place in the winding pack, and where the
+     frame twists they add a field along the tangent that the model lacks. No source
+     was found for that field, so it is left out and its effect is measured instead:
+     section 5.2 of `docs/validation.md`. It does not enter the self-force at the
+     order of the model, and changes the largest field strength of the coil of the
+     tests by 2.4e-5 at most.
+   - Added 2026-11-27, with pull request 3: `winding_pack_peak_field` takes the field
+     of the other coils on the centre line and holds it uniform over a cross-section,
+     as the force functions do. Its error is about that field times the width of the
+     pack over the distance to those coils. The field of a coil set at the surface of
+     each conductor waits for pull request 5. The largest field of a straight bar is
+     at the middle of its narrow faces, not of its wide ones.
+   - Added 2026-11-27, with pull request 3: a bundle of filaments that fills the
+     conductor, summed by `filament_magnetic_field`, checks the self-force of a
+     rectangular and of a round conductor on a curve that does not lie in a plane.
+     For the round conductor of pull request 2 this is a check that does not rest on
+     the paper it follows: the two agree within 0.1%.

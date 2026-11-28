@@ -85,5 +85,11 @@ def test_public_names_are_exported() -> None:
         "thermal_power",
         "torus_volume",
         "trace_field_line",
+        "winding_pack_binormal",
+        "winding_pack_magnetic_field",
+        "winding_pack_normal",
+        "winding_pack_peak_field",
+        "winding_pack_self_force_per_length",
+        "winding_pack_self_magnetic_field",
     ]
     assert all(hasattr(bforge, name) for name in bforge.__all__)

@@ -1,7 +1,7 @@
 # Validation of the release-1 plant model and of the release-3 coil models
 
-Sections 1 to 3 are about the plant model of release 1. Section 4 compares the coil
-models of release 3 with SIMSOPT.
+Sections 1 to 3 are about the plant model of release 1. Sections 4 and 5 compare the
+coil models of release 3 with SIMSOPT and with a bundle of filaments.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -335,3 +335,143 @@ The SciPy 1.18.1 of the run carries the CODATA 2022 vacuum permeability, so the
 self-field differs by rounding alone. With 400 segments the force from the other
 coil differs by 5.7e-5, reported only, against the 4.7e-5 that the estimate above
 gives: the polyline sets the difference, as estimated.
+
+## 5. Rectangular winding packs: SIMSOPT, and a bundle of filaments
+
+### 5.1 SIMSOPT on one coil: the frame, the self-field and the self-force
+
+**Reference.** SIMSOPT 1.11.1, as in section 4. SIMSOPT has the centroid frame and the
+regularized field of a rectangular conductor. It has no model of the field inside the
+conductor, which section 5.2 and the tests of `tests/test_winding_pack.py` check in
+other ways.
+
+**Case.** `GENERAL_CURVE` with 300 kA in a winding pack of 0.06 m by 0.04 m
+(`winding_pack_width` 0.06 m, `winding_pack_ratio` 1.5) turned by 0.6 rad from the
+centroid frame, at every eighth of 64 points.
+
+**Tolerances.** They were written here before the script was run, and are on the
+largest difference at a compared point, as a vector, over the largest magnitude of
+the quantity at those points.
+
+| Quantity | Tolerance | Where it comes from |
+|---|---|---|
+| Self-field, `winding_pack_self_magnetic_field` against `B_regularized_pure` with `regularization_rect` | 1e-8 | Both codes sum Eq. (23) of arXiv:2310.12087 over the same 64 points. BForge groups the logarithms of Eq. (13) differently, which changes the rounding alone. |
+| Self-force per length, `winding_pack_self_force_per_length` | 1e-8 | The cross product of the tangent with the field above. |
+| `winding_pack_normal` and `winding_pack_binormal` against `rotated_centroid_frame` | 1e-10 | The same expression of the same points. SIMSOPT takes the centroid as the mean of the 64 points, which for a Fourier series of order 2 is its constant term to rounding. |
+
+**Script.**
+
+```python
+import numpy as np
+from simsopt.field.selffield import B_regularized_pure, regularization_rect
+from simsopt.geo import CurveXYZFourier
+from simsopt.geo.framedcurve import rotated_centroid_frame
+
+GENERAL_CURVE = np.array(
+    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
+)
+coil_current, winding_pack_width, winding_pack_ratio, winding_pack_rotation = 3.0e5, 0.06, 1.5, 0.6
+curve = CurveXYZFourier(np.arange(64) / 64, 2)
+curve.x = GENERAL_CURVE.T.reshape(-1)
+self_field = np.asarray(
+    B_regularized_pure(
+        curve.gamma(),
+        curve.gammadash(),
+        curve.gammadashdash(),
+        curve.quadpoints,
+        coil_current,
+        regularization_rect(winding_pack_width, winding_pack_width / winding_pack_ratio),
+    )
+)
+tangent, normal, binormal = rotated_centroid_frame(
+    curve.gamma(), curve.gammadash(), np.full(64, winding_pack_rotation)
+)
+np.set_printoptions(precision=17, linewidth=100)
+for values in (
+    self_field,
+    coil_current * np.cross(np.asarray(tangent), self_field),
+    np.asarray(normal),
+    np.asarray(binormal),
+):
+    print(repr(values[::8]))
+```
+**Result.** Every quantity is within its tolerance. The two tests named
+`..._match_simsopt` and `..._matches_simsopt` in `tests/test_winding_pack.py` assert
+it.
+
+| Quantity | Largest relative difference | Tolerance |
+|---|---|---|
+| Self-field | 4.4e-13 | 1e-8 |
+| Self-force per length | 4.4e-13 | 1e-8 |
+| Normal of the winding pack | 3.6e-16 | 1e-10 |
+| Binormal of the winding pack | 3.6e-16 | 1e-10 |
+
+### 5.2 A bundle of filaments: the field in the conductor and the self-force
+
+**Reference.** A bundle of thin filaments that fills the conductor, each a closed
+polyline whose field is `filament_magnetic_field`, which release 0 validated. Each
+filament keeps its offsets along the normal and the binormal of the winding pack, as
+a turn of a wound conductor does, and carries an equal share of the current. Nothing
+in the bundle comes from arXiv:2310.12087 or arXiv:2310.09313. The tolerances were set
+after the results were known, so this is a consistency check in the sense of section
+2, with one difference: the reference is a direct sum of the Biot-Savart law, and the
+size of every difference below is the size the models predict for themselves.
+
+**The self-force.** On `GENERAL_CURVE` with 300 kA, at points 0, 8, 24 and 40 of 64,
+the force that the filaments exert on each other is summed, leaving out the force of
+each filament on itself. What is left out falls as the inverse of the number of
+filaments, so two bundles are extrapolated to an infinite number.
+
+| Conductor | Function | Coarse bundle | Fine bundle | Extrapolated | Asserted |
+|---|---|---|---|---|---|
+| Round, radius 0.05 m | `curve_self_force_per_length` | 100 filaments: 1.5% to 1.7% | 200 filaments: 0.8% to 0.9% | 0.06% to 0.09% | 0.5% |
+| Rectangular, 0.12 m by 0.04 m | `winding_pack_self_force_per_length` | 17 by 6 filaments: 1.3% to 1.5% | 24 by 8 filaments: 0.7% to 0.8% | 0.03% to 0.16% | 0.5% |
+
+Each entry is the difference between the function and the bundle, as a vector, over
+the size of the force, which is 28 kN/m to 47 kN/m. The round conductor is that of
+pull request 2. Its self-force had been checked against the hoop force of a circle,
+against Eq. (17) of arXiv:2310.09313 integrated by quadrature, and against SIMSOPT,
+which follows the same paper. The bundle is the first check on a curve that does not
+lie in a plane that does not rest on that paper.
+
+**The field in the conductor.** With the winding pack of section 5.1, a bundle of 16
+by 16 filaments is compared with `winding_pack_magnetic_field` at four places inside
+the conductor, on several cross-sections. On a planar ellipse, whose frame does not
+twist, all three components agree within 0.9% of the field strength at the place
+(asserted: 1%). On `GENERAL_CURVE` the two components across the tangent agree within
+1.3% (asserted: 1.5%). The model is of first order in the width of the pack over the
+radius of curvature, which is 0.06 m over 0.6 m to 1.7 m at the compared
+cross-sections, so its own error is of the second order, about 1% and less. In a circular coil of radius 2 m, against a sum of
+circular loops, the error at the same kind of place falls from 0.9% for a pack 0.3 m
+wide to 0.12% for one 0.1 m wide.
+
+**The field along the tangent, and what it does to the largest field.** On
+`GENERAL_CURVE` the centroid frame twists about the tangent, and the filaments wind
+around the centre line. Their field has a component along the tangent that the model,
+whose current flows along the tangent, does not have. At the centre of the pack,
+where the field of a straight bar vanishes, it is 1% to 5% of the field strength. It
+matters for the largest field strength only where that is reached, on the surface. Let
+`f` be the size of the tangential component of the bundle's field over the strength
+of that field. The rest of the field is across the tangent, so leaving the tangential
+component out lowers the field strength by the factor `sqrt(1 - f^2)`, which is
+`f^2 / 2` of it.
+
+`f` was measured at the place where `winding_pack_peak_field`, with 9 samples on each
+side, finds the largest field of a cross-section:
+
+| Cross-section | Largest field strength | `f` | `f^2 / 2` |
+|---|---|---|---|
+| Point 3 of 64, which has the largest field of the coil | 2.39 T | 0.0008 | 3.3e-7 |
+| Point 44 of 64, which has the largest `f` of the 64 | 2.20 T | 0.0069 | 2.4e-5 |
+
+The error of the largest field strength of this coil from the missing tangential
+field is therefore 3e-7 of it, and it is at most 2.4e-5 on any cross-section. The
+test `test_field_along_a_twisting_coil_is_small_where_the_field_peaks` measures `f`
+on point 3 and on every fourth cross-section, and asserts `f < 0.01`, which is
+`f^2 / 2 < 5e-5`. The scan of all 64 cross-sections that found point 44 is reported
+only. Doubling the number of filaments along each side changes `f` by about
+1e-5.
+
+This bound is for this coil and this winding pack. `f` grows with the rate at which
+the frame twists times the size of the pack, so a coil with a stronger twist or a
+thicker pack should be measured in the same way.

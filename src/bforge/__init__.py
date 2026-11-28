@@ -87,6 +87,14 @@ from bforge.power import (
     net_electric_power,
     thermal_power,
 )
+from bforge.winding_pack import (
+    winding_pack_binormal,
+    winding_pack_magnetic_field,
+    winding_pack_normal,
+    winding_pack_peak_field,
+    winding_pack_self_force_per_length,
+    winding_pack_self_magnetic_field,
+)
 
 # `jax.config.update` has no type annotations, so its signature is stated here.
 _update_jax_config: Callable[[str, bool], None] = jax.config.update
@@ -162,4 +170,10 @@ __all__ = [
     "thermal_power",
     "torus_volume",
     "trace_field_line",
+    "winding_pack_binormal",
+    "winding_pack_magnetic_field",
+    "winding_pack_normal",
+    "winding_pack_peak_field",
+    "winding_pack_self_force_per_length",
+    "winding_pack_self_magnetic_field",
 ]
