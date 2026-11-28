@@ -570,3 +570,16 @@ them is users of releases 1 to 3.
    - The coefficients of a curve are stored in the order of SIMSOPT's
      `CurveXYZFourier`, and every integral along a curve is a sum over a uniform grid
      of the curve parameter.
+   - Added 2026-11-27, with pull request 2: the self-field is evaluated as Eq. (26)
+     of Hurwitz, Landreman and Antonsen, with the integral of the subtracted term
+     in its limit for a small conductor, Eq. (25), as SIMSOPT does. It differs from
+     the regularized integral, Eq. (17), by the order of the squared ratio of the
+     conductor radius to the scale of the coil, which the model neglects in any
+     case, and the net force of a coil on itself is zero only to that order.
+   - Added 2026-11-27, with pull request 2: the field of the other coils at a coil
+     is that of the polylines of `curve_filament_vertices`, with an error of second
+     order in the number of segments, and not a second field function that sums
+     over the smooth curve. The force functions take a field at the points of the
+     coil and return a force per length, `curve_self_force_per_length` being the
+     force in `curve_self_magnetic_field`. The radius of the conductor is
+     `conductor_radius`.

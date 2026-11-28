@@ -1,4 +1,7 @@
-# Validation of the release-1 plant model
+# Validation of the release-1 plant model and of the release-3 coil models
+
+Sections 1 to 3 are about the plant model of release 1. Section 4 compares the coil
+models of release 3 with SIMSOPT.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -234,3 +237,101 @@ reported and not asserted.
   shows that at the HELIAS 5-B point the room between the plasma and the coils is
   among the requirements that cost the most net electric power. Release 3 computes
   what release 1 takes from a fit.
+
+## 4. SIMSOPT on two coils: the self-field and the forces
+
+**Reference.** SIMSOPT 1.11.1 from PyPI (`pip install simsopt==1.11.1`), in an
+environment of its own. SIMSOPT is not a dependency of BForge, and its output is not
+in this repository: the numbers are copied into `tests/test_coil_force.py` from the
+output of the script below.
+
+**Case.** Two non-planar coils that do not touch, `GENERAL_CURVE` and `OTHER_CURVE`
+of `tests/test_coil_force.py`, with currents of 300 kA and -170 kA and a conductor
+radius of 0.05 m. Three quantities are compared at every eighth of 64 points of the
+first coil: its self-field, the force per length it exerts on itself, and the force
+per length that the second coil exerts on it.
+
+**Tolerances.** They were written here before the script was run. Each is on the
+largest difference between the two codes at a compared point, as a vector, over the
+largest magnitude of the quantity at those points.
+
+| Quantity | Tolerance | Where it comes from |
+|---|---|---|
+| Self-field, `curve_self_magnetic_field` against `B_regularized_pure` | 1e-8 | Both codes sum Eq. (26) of arXiv:2310.09313 over the same 64 points, so they differ by rounding, and by 7e-10 in the vacuum permeability: SciPy, from which SIMSOPT takes it, may carry the CODATA 2018 value, and BForge has that of 2022. |
+| Self-force per length, `curve_self_force_per_length` | 1e-8 | The cross product of the tangent with the field above. |
+| Force per length from the other coil | 1e-5 | See below. |
+
+BForge takes the field of the other coil from a polyline through points of its
+centre line, and SIMSOPT sums the Biot-Savart integral over the smooth curve, here
+over 400 points, where the error of its sum is far below this tolerance. A chord of
+length `h` of a curve of curvature `kappa` departs from the curve by `h^2 kappa / 8`.
+With `M` segments, `h = 2 pi |r'| / M`, and `|r'|^2 kappa` is at most 2.07 m on the
+second coil, so its polyline departs from it by at most `10.2 m / M^2`. The field of
+a conductor displaced by that distance changes by about that distance over the
+distance to the conductor, which is at least 1.35 m between these two coils. The
+relative error is therefore about `7.6 / M^2`: 4.7e-5 with 400 segments, which a
+tolerance of 1e-5 could not meet, and 1.9e-6 with the 2000 segments that are used.
+The tolerance of 1e-5 is five times that, because the estimate is of the leading
+order and not a bound.
+
+**Script.**
+
+```python
+import numpy as np
+from simsopt.field import BiotSavart, Coil, Current
+from simsopt.field.selffield import B_regularized_pure, regularization_circ
+from simsopt.geo import CurveXYZFourier
+
+ROTATION = np.array(
+    [[1.0, 0.0, 0.0], [0.0, np.cos(1.1), -np.sin(1.1)], [0.0, np.sin(1.1), np.cos(1.1)]]
+) @ np.array([[np.cos(0.7), -np.sin(0.7), 0.0], [np.sin(0.7), np.cos(0.7), 0.0], [0.0, 0.0, 1.0]])
+GENERAL_CURVE = np.array(
+    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
+)
+OTHER_CURVE = (GENERAL_CURVE * np.array([0.8, 1.1, 0.9])) @ ROTATION.T
+OTHER_CURVE[0] += np.array([0.3, 0.2, 2.5])
+
+
+def simsopt_curve(curve_coefficients, point_count):
+    curve = CurveXYZFourier(np.arange(point_count) / point_count, 2)
+    curve.x = curve_coefficients.T.reshape(-1)
+    return curve
+
+
+coil_current, other_current, conductor_radius = 3.0e5, -1.7e5, 0.05
+curve = simsopt_curve(GENERAL_CURVE, 64)
+self_field = np.asarray(
+    B_regularized_pure(
+        curve.gamma(),
+        curve.gammadash(),
+        curve.gammadashdash(),
+        curve.quadpoints,
+        coil_current,
+        regularization_circ(conductor_radius),
+    )
+)
+tangent = curve.gammadash() / np.linalg.norm(curve.gammadash(), axis=1)[:, None]
+other_coil = Coil(simsopt_curve(OTHER_CURVE, 400), Current(other_current))
+other_field = BiotSavart([other_coil]).set_points(curve.gamma()).B()
+np.set_printoptions(precision=17, linewidth=100)
+for values in (
+    self_field,
+    coil_current * np.cross(tangent, self_field),
+    coil_current * np.cross(tangent, other_field),
+):
+    print(repr(values[::8]))
+```
+
+**Result.** Every quantity is within its tolerance. The three tests named
+`..._matches_simsopt` in `tests/test_coil_force.py` assert it.
+
+| Quantity | Largest relative difference | Tolerance |
+|---|---|---|
+| Self-field | 9.7e-14 | 1e-8 |
+| Self-force per length | 9.6e-14 | 1e-8 |
+| Force per length from the other coil, 2000 segments | 2.3e-6 | 1e-5 |
+
+The SciPy 1.18.1 of the run carries the CODATA 2022 vacuum permeability, so the
+self-field differs by rounding alone. With 400 segments the force from the other
+coil differs by 5.7e-5, reported only, against the 4.7e-5 that the estimate above
+gives: the polyline sets the difference, as estimated.
