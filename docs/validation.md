@@ -1,7 +1,10 @@
 # Validation of the release-1 plant model and of the release-3 coil models
 
 Sections 1 to 3 are about the plant model of release 1. Sections 4 and 5 compare the
-coil models of release 3 with SIMSOPT and with a bundle of filaments.
+coil models of release 3 with SIMSOPT and with a bundle of filaments. The comparisons
+with SIMSOPT, in sections 4 and 5.1, are validations: their tolerances were written
+down before SIMSOPT was run. The comparison with a bundle of filaments, in section
+5.2, is a consistency check: its tolerances were set after the results were known.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -336,9 +339,9 @@ self-field differs by rounding alone. With 400 segments the force from the other
 coil differs by 5.7e-5, reported only, against the 4.7e-5 that the estimate above
 gives: the polyline sets the difference, as estimated.
 
-## 5. Rectangular winding packs: SIMSOPT, and a bundle of filaments
+## 5. Rectangular winding packs: SIMSOPT, and a bundle of filaments as a consistency check
 
-### 5.1 SIMSOPT on one coil: the frame, the self-field and the self-force
+### 5.1 SIMSOPT on one coil: the validation of the frame, the self-field and the self-force
 
 **Reference.** SIMSOPT 1.11.1, as in section 4. SIMSOPT has the centroid frame and the
 regularized field of a rectangular conductor. It has no model of the field inside the
@@ -406,23 +409,28 @@ it.
 | Normal of the winding pack | 3.6e-16 | 1e-10 |
 | Binormal of the winding pack | 3.6e-16 | 1e-10 |
 
-### 5.2 A bundle of filaments: the field in the conductor and the self-force
+### 5.2 A bundle of filaments: a consistency check of the field in the conductor and the self-force
 
 **Reference.** A bundle of thin filaments that fills the conductor, each a closed
 polyline whose field is `filament_magnetic_field`, which release 0 validated. Each
 filament keeps its offsets along the normal and the binormal of the winding pack, as
 a turn of a wound conductor does, and carries an equal share of the current. Nothing
-in the bundle comes from arXiv:2310.12087 or arXiv:2310.09313. The tolerances were set
-after the results were known, so this is a consistency check in the sense of section
-2, with one difference: the reference is a direct sum of the Biot-Savart law, and the
-size of every difference below is the size the models predict for themselves.
+in the bundle comes from arXiv:2310.12087 or arXiv:2310.09313.
+
+**These tolerances were set after the results were known.** This is a consistency
+check in the sense of section 2, as the comparison with Stellaris is. Every tolerance
+of this section, the 0.5% on the self-force, the 1% and 1.5% on the field in the
+conductor and the bound of 0.01 on `f`, was chosen once the difference it bounds had
+been computed. Passing them shows that the models and a direct sum of the Biot-Savart
+law do not contradict each other, and that each difference has the size that the
+order of the model leads one to expect. It is not a prediction that was put at risk.
 
 **The self-force.** On `GENERAL_CURVE` with 300 kA, at points 0, 8, 24 and 40 of 64,
 the force that the filaments exert on each other is summed, leaving out the force of
 each filament on itself. What is left out falls as the inverse of the number of
 filaments, so two bundles are extrapolated to an infinite number.
 
-| Conductor | Function | Coarse bundle | Fine bundle | Extrapolated | Asserted |
+| Conductor | Function | Coarse bundle | Fine bundle | Extrapolated | Tolerance, set after the results were known |
 |---|---|---|---|---|---|
 | Round, radius 0.05 m | `curve_self_force_per_length` | 100 filaments: 1.5% to 1.7% | 200 filaments: 0.8% to 0.9% | 0.06% to 0.09% | 0.5% |
 | Rectangular, 0.12 m by 0.04 m | `winding_pack_self_force_per_length` | 17 by 6 filaments: 1.3% to 1.5% | 24 by 8 filaments: 0.7% to 0.8% | 0.03% to 0.16% | 0.5% |
@@ -438,8 +446,8 @@ lie in a plane that does not rest on that paper.
 by 16 filaments is compared with `winding_pack_magnetic_field` at four places inside
 the conductor, on several cross-sections. On a planar ellipse, whose frame does not
 twist, all three components agree within 0.9% of the field strength at the place
-(asserted: 1%). On `GENERAL_CURVE` the two components across the tangent agree within
-1.3% (asserted: 1.5%). The model is of first order in the width of the pack over the
+(tolerance, set afterwards: 1%). On `GENERAL_CURVE` the two components across the
+tangent agree within 1.3% (tolerance, set afterwards: 1.5%). The model is of first order in the width of the pack over the
 radius of curvature, which is 0.06 m over 0.6 m to 1.7 m at the compared
 cross-sections, so its own error is of the second order, about 1% and less. In a circular coil of radius 2 m, against a sum of
 circular loops, the error at the same kind of place falls from 0.9% for a pack 0.3 m
@@ -468,7 +476,7 @@ The error of the largest field strength of this coil from the missing tangential
 field is therefore 3e-7 of it, and it is at most 2.4e-5 on any cross-section. The
 test `test_field_along_a_twisting_coil_is_small_where_the_field_peaks` measures `f`
 on point 3 and on every fourth cross-section, and asserts `f < 0.01`, which is
-`f^2 / 2 < 5e-5`. The scan of all 64 cross-sections that found point 44 is reported
+`f^2 / 2 < 5e-5`, a bound set after `f` had been measured. The scan of all 64 cross-sections that found point 44 is reported
 only. Doubling the number of filaments along each side changes `f` by about
 1e-5.
 

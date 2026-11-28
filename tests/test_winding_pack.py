@@ -7,6 +7,9 @@ field of a thick circular coil summed from circular loops, the geometric mean di
 J. C. Maxwell, and a bundle of thin filaments that fills the conductor. None comes from
 the code under test.
 
+The comparisons with the bundle of filaments are consistency checks: their tolerances
+were set after the results were known, as section 5.2 of ``docs/validation.md`` says.
+
 The bundle of filaments also checks ``curve_self_force_per_length`` of
 ``bforge.coil_force``, for a circular cross-section on a curve that does not lie in a
 plane, independently of the paper that function follows (arXiv:2310.09313). That test is
