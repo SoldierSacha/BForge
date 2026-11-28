@@ -31,6 +31,8 @@ from bforge.magnets import (
     coil_set_inductance,
     nb3sn_critical_current_density,
     peak_coil_field,
+    peak_force_per_length,
+    peak_winding_pack_stress,
     stored_magnetic_energy,
     superconductor_current_density,
 )
@@ -82,7 +84,11 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
 
     ``stored_magnetic_energy``, the energy of the field of the coils, is an output
     that no other model uses yet: the plant does not limit the current density of the
-    coils by their protection against a quench.
+    coils by their protection against a quench. ``peak_winding_pack_stress``, the
+    stress with which the force on a winding pack presses on its insulation, is an
+    output too. A design limits it with a constraint such as
+    ``at_most("peak_winding_pack_stress", 1.0e8)``. Its model overstates how the
+    stress follows the width of the winding pack, as `peak_force_per_length` says.
 
     Two quantities serve more than one model. ``neutron_wall_load`` includes
     ``wall_load_peaking``, and both the fluence at the coils and the replacement of
@@ -149,6 +155,8 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
         "critical_current_density": nb3sn_critical_current_density,
         "coil_set_inductance": coil_set_inductance,
         "stored_magnetic_energy": stored_magnetic_energy,
+        "peak_force_per_length": peak_force_per_length,
+        "peak_winding_pack_stress": peak_winding_pack_stress,
         "neutron_wall_load": neutron_wall_load,
         "coil_neutron_fluence": coil_neutron_fluence,
         "thermal_power": thermal_power,

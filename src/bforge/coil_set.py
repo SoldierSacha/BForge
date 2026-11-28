@@ -1,0 +1,687 @@
+"""Forces on the coils of a set, the peak field on their conductors and their stress."""
+
+import math
+
+import jax
+import jax.numpy as jnp
+from jax import Array
+from numpy.typing import ArrayLike
+
+from bforge._validation import as_scalar_set, as_vector_sets
+from bforge.coil_force import (
+    _CIRCULAR_REGULARIZATION,
+    _regularized_magnetic_field,
+    curve_force_per_length,
+)
+from bforge.constants import MU_0
+from bforge.curve import _curve_derivative, _norm
+from bforge.winding_pack import (
+    _conductor_magnetic_field,
+    _frame,
+    _regularization_length,
+    _surface_fractions,
+)
+
+
+def curve_set_force_per_length(
+    coil_set_coefficients: ArrayLike,
+    point_count: int,
+    coil_currents: ArrayLike,
+    conductor_radius: ArrayLike,
+) -> Array:
+    r"""Force per length on every coil of a set of coils with circular cross-sections.
+
+    Each coil carries a uniform current density over a circular cross-section, along
+    a centre line given by Fourier coefficients. The force on a coil is that of its
+    own field and of the field of every other coil of the set.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines, in m, of shape ``(C, M, 3)``: for
+        each of the ``C`` coils, the ``curve_coefficients`` of `curve_position`. Rows
+        of zeros pad a coil of lower order.
+    point_count : int
+        Number ``N`` of points of `curve_position` on each coil. They are both the
+        points at which the force is given and the points over which every integral
+        along a coil is summed. A value below 1 gives no points. It must be a Python
+        integer and not a traced value when the function is compiled.
+    coil_currents : ArrayLike
+        Current in each coil, in A, of shape ``(C,)``, each flowing in the direction
+        of increasing curve parameter of its coil where it is positive.
+    conductor_radius : ArrayLike
+        Radius of the circular cross-section of every conductor, in m, a scalar. The
+        model holds where it is small compared with the radius of curvature of the
+        centre lines and with the distance between two coils. Zero or a negative
+        value gives ``nan``.
+
+    Returns
+    -------
+    Array
+        The force per length of coil at each point of each coil, in N/m, of shape
+        ``(C, N, 3)``. It is perpendicular to the coil. A point of a coil that is also
+        a point of the grid of another coil gets ``inf`` or ``nan``, and so does a
+        point at which the derivative of the position is zero.
+
+    Raises
+    ------
+    ValueError
+        If ``coil_set_coefficients`` does not have shape ``(C, M, 3)``, or
+        ``coil_currents`` does not have shape ``(C,)`` for the same number of coils
+        ``C``. One current is not repeated for every coil.
+
+    Notes
+    -----
+    The force per length on coil :math:`i`, with the current :math:`I_i` along its
+    tangent :math:`\mathbf{t}_i`, is that of a filament, Eqs. (7) and (21) of [1]_,
+
+    .. math::
+
+        \frac{d\mathbf{F}_i}{d\ell} = I_i \, \mathbf{t}_i \times \Bigl(
+        \mathbf{B}_{\mathrm{reg},i} + \sum_{j \ne i} \mathbf{B}_j(\mathbf{r}_i) \Bigr),
+
+    in the regularized field :math:`\mathbf{B}_{\mathrm{reg},i}` of the coil itself,
+    which is `curve_self_magnetic_field`, and in the field of every other coil on the
+    centre line :math:`\mathbf{r}_i`. The field of another coil is that of a filament
+    on its centre line :math:`\mathbf{r}_j`, Eq. (8) of [1]_,
+
+    .. math::
+
+        \mathbf{B}_j(\mathbf{x}) = \frac{\mu_0 I_j}{4 \pi} \int_0^{2 \pi}
+        \frac{\mathbf{r}_j' \times (\mathbf{x} - \mathbf{r}_j)}
+        {|\mathbf{x} - \mathbf{r}_j|^3} \, d\varphi,
+
+    with a prime for the derivative with respect to the curve parameter
+    :math:`\varphi`. The cross-section of the other coil changes its field at this
+    coil by the order of the squared ratio of its size to the distance between the
+    two, and the field varies across this conductor by its value times the size of
+    the conductor over that distance. Both are left out.
+
+    The integral is summed over the uniform grid of the other coil. The sum converges
+    geometrically, at a rate set by the distance between the two coils. For coils
+    that are side by side, as the turns of a solenoid are, with points whose spacing
+    along the coils equals that distance its error is of the order of 1e-2 of the
+    field of the other coil, and of a few times 1e-5 with half that spacing. Where a
+    coil lies in the plane of another and outside it the error is larger, by up to
+    ten times at a distance of 0.4 of the radius of the other. Coils that are close
+    therefore need more points than the same coils apart. What
+    `curve_self_magnetic_field` says of the sum for the field of the coil itself
+    holds here.
+
+    The forces that the coils exert on each other add up to zero, and the net force
+    on a coil is the gradient of `coil_set_magnetic_energy` of the matrix of
+    `curve_inductance_matrix` with respect to a displacement of that coil at constant
+    currents, both to the error of the sums. The net force of a coil on itself is
+    zero only to the order that `curve_self_force_per_length` states.
+
+    References
+    ----------
+    .. [1] S. Hurwitz, M. Landreman and T. M. Antonsen, "Efficient calculation of the
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils", arXiv:2310.09313 (2023), Eqs. (7), (8) and (21).
+
+    Examples
+    --------
+    Two coaxial circular coils of radius 2 m, 1 m apart, with conductors of radius
+    0.1 m and 1 MA each. Each is pushed outward, and they attract each other:
+
+    >>> import bforge
+    >>> coil_set = [[[0, 0, 0], [0, 2, 0], [2, 0, 0]], [[0, 0, 1], [0, 2, 0], [2, 0, 0]]]
+    >>> force = bforge.curve_set_force_per_length(coil_set, 64, [1.0e6, 1.0e6], 0.1)
+    >>> print(f"{float(force[0, 0, 0]):.0f} {float(force[0, 0, 2]):.0f}")
+    301697 164676
+    """
+    regularization_length = math.sqrt(_CIRCULAR_REGULARIZATION) * jnp.asarray(
+        conductor_radius, dtype=jnp.float64
+    )
+    return _set_force_per_length(
+        coil_set_coefficients, point_count, coil_currents, regularization_length
+    )
+
+
+def winding_pack_set_force_per_length(
+    coil_set_coefficients: ArrayLike,
+    point_count: int,
+    coil_currents: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
+) -> Array:
+    r"""Force per length on every coil of a set of coils with rectangular cross-sections.
+
+    Each coil carries a uniform current density over a rectangular cross-section,
+    along a centre line given by Fourier coefficients. The force on a coil is that of
+    its own field and of the field of every other coil of the set.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines, in m, of shape ``(C, M, 3)``: for
+        each of the ``C`` coils, the ``curve_coefficients`` of `curve_position`. Rows
+        of zeros pad a coil of lower order.
+    point_count : int
+        Number ``N`` of points of `curve_position` on each coil. They are both the
+        points at which the force is given and the points over which every integral
+        along a coil is summed. A value below 1 gives no points. It must be a Python
+        integer and not a traced value when the function is compiled.
+    coil_currents : ArrayLike
+        Current in each coil, in A, of shape ``(C,)``, each flowing in the direction
+        of increasing curve parameter of its coil where it is positive.
+    winding_pack_width : ArrayLike
+        Length of one side of the rectangular cross-section of every conductor, in m,
+        a scalar. The model holds where both sides are small compared with the radius
+        of curvature of the centre lines and with the distance between two coils.
+        Zero or a negative value gives ``nan``.
+    winding_pack_ratio : ArrayLike
+        ``winding_pack_width`` over the length of the other side, dimensionless, a
+        scalar. Zero or a negative value gives ``nan``.
+
+    Returns
+    -------
+    Array
+        The force per length of coil at each point of each coil, in N/m, of shape
+        ``(C, N, 3)``, with the singular cases of `curve_set_force_per_length`.
+
+    Raises
+    ------
+    ValueError
+        If ``coil_set_coefficients`` does not have shape ``(C, M, 3)``, or
+        ``coil_currents`` does not have shape ``(C,)`` for the same number of coils
+        ``C``.
+
+    Notes
+    -----
+    The force per length on coil :math:`i` is, Eq. (14) of [1]_,
+
+    .. math::
+
+        \frac{d\mathbf{F}_i}{d\ell} = I_i \, \mathbf{t}_i \times \Bigl(
+        \mathbf{B}_{\mathrm{reg},i} + \sum_{j \ne i} \mathbf{B}_j(\mathbf{r}_i) \Bigr),
+
+    with :math:`\mathbf{B}_{\mathrm{reg},i}` the regularized field of the coil
+    itself, which is `winding_pack_self_magnetic_field`. It is the expression of
+    `curve_set_force_per_length` with that field in the place of
+    `curve_self_magnetic_field`, and what is said there of the field of the other
+    coils, of the sums over the uniform grid and of the net forces holds here.
+
+    The force does not depend on the orientation of the rectangles about their
+    tangents, and is the same when the two sides are exchanged.
+
+    References
+    ----------
+    .. [1] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eqs. (14)
+       and (15).
+
+    Examples
+    --------
+    Two coaxial circular coils of radius 2 m, 1 m apart, with square winding packs of
+    side 0.1 m and 1 MA each:
+
+    >>> import bforge
+    >>> coil_set = [[[0, 0, 0], [0, 2, 0], [2, 0, 0]], [[0, 0, 1], [0, 2, 0], [2, 0, 0]]]
+    >>> force = bforge.winding_pack_set_force_per_length(coil_set, 64, [1.0e6, 1.0e6], 0.1, 1.0)
+    >>> print(f"{float(force[0, 0, 0]):.0f} {float(force[0, 0, 2]):.0f}")
+    329451 164676
+    """
+    regularization_length = _regularization_length(winding_pack_width, winding_pack_ratio)
+    return _set_force_per_length(
+        coil_set_coefficients, point_count, coil_currents, regularization_length
+    )
+
+
+def winding_pack_set_peak_field(
+    coil_set_coefficients: ArrayLike,
+    point_count: int,
+    coil_currents: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
+    winding_pack_rotation: ArrayLike,
+    side_point_count: int,
+) -> Array:
+    r"""Largest magnetic field strength on each cross-section of every coil of a set.
+
+    The coils have rectangular cross-sections. The field at a place on the surface of
+    a conductor is that of its own coil there, `winding_pack_magnetic_field`, plus
+    that of every other coil of the set at the same place. The largest value of the
+    result is the ``peak_coil_field`` of the coil set.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines, in m, of shape ``(C, M, 3)``: for
+        each of the ``C`` coils, the ``curve_coefficients`` of `curve_position`. Rows
+        of zeros pad a coil of lower order.
+    point_count : int
+        Number ``N`` of points of `curve_position` on each coil, each the centre of
+        one cross-section. They are also the points over which every integral along a
+        coil is summed. A value below 1 gives no points. It must be a Python integer
+        and not a traced value when the function is compiled.
+    coil_currents : ArrayLike
+        Current in each coil, in A, of shape ``(C,)``, each flowing in the direction
+        of increasing curve parameter of its coil where it is positive.
+    winding_pack_width : ArrayLike
+        Length of the side of every cross-section along `winding_pack_normal`, in m,
+        a scalar. Zero or a negative value gives ``nan``.
+    winding_pack_ratio : ArrayLike
+        ``winding_pack_width`` over the length of the side along
+        `winding_pack_binormal`, dimensionless, a scalar. Zero or a negative value
+        gives ``nan``.
+    winding_pack_rotation : ArrayLike
+        Angle by which each winding pack is turned about the tangent from the
+        centroid frame of its coil, in rad, a scalar or one value for each point of
+        each coil, of shape ``(C, N)``.
+    side_point_count : int
+        Number of places on each of the four sides of a cross-section at which the
+        field is sampled, evenly spaced from corner to corner. A value below 2
+        samples one corner of each side. It must be a Python integer and not a traced
+        value when the function is compiled.
+
+    Returns
+    -------
+    Array
+        The largest field strength among the sampled places of each cross-section of
+        each coil, in T, of shape ``(C, N)``. A cross-section at which
+        `winding_pack_magnetic_field` is ``nan`` gets ``nan``, and one with a sampled
+        place on a point of the grid of another coil gets ``inf`` or ``nan``.
+
+    Raises
+    ------
+    ValueError
+        If ``coil_set_coefficients`` does not have shape ``(C, M, 3)``, or
+        ``coil_currents`` does not have shape ``(C,)`` for the same number of coils
+        ``C``.
+
+    Notes
+    -----
+    At the place :math:`\mathbf{x}` on the surface of the conductor of coil
+    :math:`i` the field is
+
+    .. math::
+
+        \mathbf{B}(\mathbf{x}) = \mathbf{B}_i(\mathbf{x})
+        + \sum_{j \ne i} \mathbf{B}_j(\mathbf{x}),
+
+    with :math:`\mathbf{B}_i` the field of the coil in its own conductor, Eq. (16) of
+    [1]_, and :math:`\mathbf{B}_j` the field of a filament on the centre line of
+    another coil, Eq. (8) of [2]_, summed over the uniform grid as in
+    `curve_set_force_per_length`. The field strength is sampled on the surface alone,
+    at the places of `winding_pack_peak_field`, for the reason given there, and the
+    result approaches the maximum over the surface from below as
+    ``side_point_count`` grows.
+
+    `winding_pack_peak_field` takes the field of the other coils on the centre line
+    and holds it uniform over a cross-section. Here it is evaluated at each place,
+    which matters where the coils are closer than a few times the size of a winding
+    pack. The cross-section of another coil changes its field by the order of the
+    squared ratio of its size to the distance from its centre line, which is left
+    out, so the result is not to be trusted where two conductors nearly touch. What
+    `winding_pack_magnetic_field` says of the field of a wound conductor along the
+    tangent holds here.
+
+    References
+    ----------
+    .. [1] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eq. (16).
+    .. [2] S. Hurwitz, M. Landreman and T. M. Antonsen, "Efficient calculation of the
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils", arXiv:2310.09313 (2023), Eq. (8).
+
+    Examples
+    --------
+    Two coaxial circular coils of radius 2 m, 0.5 m apart, with 1 MA each in winding
+    packs of 0.05 m along the normal by 0.1 m along the binormal, sampled at 9
+    places on each side. One coil alone has 4.83 T:
+
+    >>> import bforge
+    >>> coil_set = [[[0, 0, 0], [0, 2, 0], [2, 0, 0]], [[0, 0, 0.5], [0, 2, 0], [2, 0, 0]]]
+    >>> peak_field = bforge.winding_pack_set_peak_field(
+    ...     coil_set, 64, [1.0e6, 1.0e6], 0.05, 0.5, 0.0, 9
+    ... )
+    >>> print(f"{float(peak_field[0, 0]):.2f}")
+    5.18
+    """
+    coefficients, currents = _coil_set(coil_set_coefficients, coil_currents)
+    coil_count = coefficients.shape[0]
+    grid_point_count = max(point_count, 0)
+    width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+    rotation = jnp.broadcast_to(
+        jnp.asarray(winding_pack_rotation, dtype=jnp.float64), (coil_count, grid_point_count)
+    )
+    normal_fraction, binormal_fraction = _surface_fractions(side_point_count)
+    place_count = normal_fraction.shape[0]
+
+    def field_and_places(curve: Array, current: Array, coil_rotation: Array) -> tuple[Array, Array]:
+        """Field of one coil at the sampled places of its own conductor, and the places.
+
+        Parameters
+        ----------
+        curve : Array
+            Fourier coefficients of the centre line of the coil, in m, of shape
+            ``(M, 3)``.
+        current : Array
+            Current in the coil, in A, a scalar.
+        coil_rotation : Array
+            Angle of its winding pack from the centroid frame, in rad, of shape
+            ``(N,)``.
+
+        Returns
+        -------
+        tuple[Array, Array]
+            The field of the coil at each sampled place of each of its
+            cross-sections, in T, and the position of each place, in m, both of shape
+            ``(4 S, N, 3)`` for ``S`` places on a side.
+        """
+        own_field = _conductor_magnetic_field(
+            curve,
+            point_count,
+            current,
+            (width, ratio, coil_rotation),
+            normal_fraction,
+            binormal_fraction,
+        )
+        _, normal, binormal = _frame(curve, point_count, coil_rotation)
+        offset = (0.5 * width) * (
+            normal_fraction[:, :, None] * normal
+            + (binormal_fraction / ratio)[:, :, None] * binormal
+        )
+        return own_field, _curve_derivative(curve, point_count, 0) + offset
+
+    own_field, place = jax.vmap(field_and_places)(coefficients, currents, rotation)
+    other_field = _other_coils_magnetic_field(
+        coefficients,
+        point_count,
+        currents,
+        jnp.repeat(jnp.arange(coil_count), place_count),
+        place.reshape(coil_count * place_count, grid_point_count, 3),
+    )
+    field_strength = _norm(own_field + other_field.reshape(own_field.shape))
+    return jnp.max(field_strength, axis=1)
+
+
+def winding_pack_set_stress(
+    coil_set_coefficients: ArrayLike,
+    point_count: int,
+    coil_currents: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
+) -> Array:
+    r"""Stress with which the force on each coil of a set presses on its insulation.
+
+    The coils have rectangular winding packs. The force on a winding pack, from its
+    own field and from that of every other coil of the set, is carried to the case of
+    the coil through the ground insulation of the winding pack. The result is that
+    force over the area of the insulation that bears it, in a simple model of a
+    systems code.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines, in m, of shape ``(C, M, 3)``: for
+        each of the ``C`` coils, the ``curve_coefficients`` of `curve_position`. Rows
+        of zeros pad a coil of lower order.
+    point_count : int
+        Number ``N`` of points of `curve_position` on each coil, each the centre of
+        one cross-section. They are also the points over which every integral along a
+        coil is summed. A value below 1 gives no points. It must be a Python integer
+        and not a traced value when the function is compiled.
+    coil_currents : ArrayLike
+        Current in each coil, in A, of shape ``(C,)``, each flowing in the direction
+        of increasing curve parameter of its coil where it is positive.
+    winding_pack_width : ArrayLike
+        Length of the side of every cross-section along `winding_pack_normal`, in m,
+        a scalar. Zero or a negative value gives ``nan``.
+    winding_pack_ratio : ArrayLike
+        ``winding_pack_width`` over the length of the side along
+        `winding_pack_binormal`, dimensionless, a scalar. Zero or a negative value
+        gives ``nan``.
+
+    Returns
+    -------
+    Array
+        The stress at each cross-section of each coil, in Pa, of shape ``(C, N)``. It
+        is zero or positive, and ``inf`` or ``nan`` where
+        `winding_pack_set_force_per_length` is. Its derivatives are ``nan`` where the
+        force is zero.
+
+    Raises
+    ------
+    ValueError
+        If ``coil_set_coefficients`` does not have shape ``(C, M, 3)``, or
+        ``coil_currents`` does not have shape ``(C,)`` for the same number of coils
+        ``C``.
+
+    Notes
+    -----
+    With :math:`d\mathbf{F} / d\ell` the force per length of
+    `winding_pack_set_force_per_length`, and :math:`b` the side of the winding pack
+    along its binormal, the stress is, Eq. (44) of [1]_,
+
+    .. math::
+
+        \sigma = \frac{1}{b} \left| \frac{d\mathbf{F}}{d\ell} \right|.
+
+    The force is taken to point towards the face of the winding pack that is away
+    from the centroid of the coil, whose width is :math:`b`, and to press the whole
+    winding pack on the insulation of that face, which the case holds in place. It is
+    the largest value of a compressive stress that grows through the winding pack
+    from nothing at the opposite face. With :math:`a` the other side, the same
+    stress is the force per volume, averaged over the cross-section, times
+    :math:`a`, which is how Eq. (45) of [1]_ and the plant's
+    `peak_winding_pack_stress` write it.
+
+    A force along the binormal bears on a face of width :math:`a` instead, so for it
+    the result is off by the ratio of the sides. The stress in the case and in the
+    structure that holds the coils against each other is not modelled: it needs the
+    design of that structure [1]_.
+
+    For a stack of circular turns that touch, as in a thin solenoid of field
+    :math:`B_0`, the result is the magnetic pressure :math:`B_0^2 / (2 \mu_0)` on the
+    winding. Were each turn to hold itself, without a case, its hoop stress would be
+    that pressure times the radius of the turn over :math:`a`, Eqs. (16) and (17) of
+    [2]_.
+
+    References
+    ----------
+    .. [1] J. Lion et al., "A general stellarator version of the systems code
+       PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
+       Eqs. (44) and (45).
+    .. [2] F. Toral, "Mechanical design of superconducting accelerator magnets", in
+       Proceedings of the CAS-CERN Accelerator School: Superconductivity for
+       Accelerators, CERN-2014-005, p. 293 (2014), DOI 10.5170/CERN-2014-005.293,
+       arXiv:1501.02932, Eqs. (16) and (17).
+
+    Examples
+    --------
+    Two coaxial circular coils of radius 2 m, 1 m apart, with square winding packs of
+    side 0.1 m and 1 MA each:
+
+    >>> import bforge
+    >>> coil_set = [[[0, 0, 0], [0, 2, 0], [2, 0, 0]], [[0, 0, 1], [0, 2, 0], [2, 0, 0]]]
+    >>> stress = bforge.winding_pack_set_stress(coil_set, 64, [1.0e6, 1.0e6], 0.1, 1.0)
+    >>> print(f"{float(stress[0, 0]):.3e}")
+    3.683e+06
+    """
+    force_per_length = winding_pack_set_force_per_length(
+        coil_set_coefficients, point_count, coil_currents, winding_pack_width, winding_pack_ratio
+    )
+    side_along_binormal = jnp.asarray(winding_pack_width, dtype=jnp.float64) / jnp.asarray(
+        winding_pack_ratio, dtype=jnp.float64
+    )
+    return _norm(force_per_length) / side_along_binormal
+
+
+def _coil_set(coil_set_coefficients: ArrayLike, coil_currents: ArrayLike) -> tuple[Array, Array]:
+    """Validate the centre lines and the currents of a coil set.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines, in m, of shape ``(C, M, 3)``.
+    coil_currents : ArrayLike
+        Current in each coil, in A, of shape ``(C,)``.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The coefficients, in m and of shape ``(C, M, 3)``, and the currents, in A and
+        of shape ``(C,)``, as ``float64`` arrays.
+
+    Raises
+    ------
+    ValueError
+        If ``coil_set_coefficients`` does not have shape ``(C, M, 3)``, or
+        ``coil_currents`` does not have shape ``(C,)`` for the same ``C``.
+    """
+    coefficients = as_vector_sets(coil_set_coefficients, "coil_set_coefficients")
+    currents = as_scalar_set(coil_currents, coefficients.shape[0], "coil_currents")
+    return coefficients, currents
+
+
+def _coil_set_derivative(coefficients: Array, point_count: int, derivative_order: int) -> Array:
+    """Differentiate the Fourier series of every centre line of a coil set.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre lines, in m, of shape ``(C, M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter of each
+        coil.
+    derivative_order : int
+        How many times to differentiate. Zero gives the positions.
+
+    Returns
+    -------
+    Array
+        The derivative at each point of each coil, in m, of shape ``(C, N, 3)``.
+    """
+    derivative: Array = jax.vmap(
+        lambda curve: _curve_derivative(curve, point_count, derivative_order)
+    )(coefficients)
+    return derivative
+
+
+def _set_force_per_length(
+    coil_set_coefficients: ArrayLike,
+    point_count: int,
+    coil_currents: ArrayLike,
+    regularization_length: Array,
+) -> Array:
+    r"""Force per length on every coil of a set whose self-fields are regularized.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines, in m, of shape ``(C, M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter of each
+        coil.
+    coil_currents : ArrayLike
+        Current in each coil, in A, of shape ``(C,)``.
+    regularization_length : Array
+        Length :math:`\lambda` whose square is added to the squared distance between
+        two points of the same centre line, in m, a scalar. It is :math:`a e^{-1/4}`
+        for a circular cross-section of radius :math:`a` and
+        :math:`\sqrt{\delta a b}` for a rectangular one of sides :math:`a` and
+        :math:`b`. Zero or a negative value gives ``nan``.
+
+    Returns
+    -------
+    Array
+        The force per length at each point of each coil, in N/m, of shape
+        ``(C, N, 3)``.
+
+    Raises
+    ------
+    ValueError
+        If ``coil_set_coefficients`` does not have shape ``(C, M, 3)``, or
+        ``coil_currents`` does not have shape ``(C,)`` for the same ``C``.
+    """
+    coefficients, currents = _coil_set(coil_set_coefficients, coil_currents)
+    self_field: Array = jax.vmap(
+        lambda curve, current: _regularized_magnetic_field(
+            curve, point_count, current, regularization_length
+        )
+    )(coefficients, currents)
+    position = _coil_set_derivative(coefficients, point_count, 0)
+    other_field = _other_coils_magnetic_field(
+        coefficients, point_count, currents, jnp.arange(coefficients.shape[0]), position
+    )
+    force_per_length: Array = jax.vmap(
+        lambda curve, current, field: curve_force_per_length(curve, point_count, current, field)
+    )(coefficients, currents, self_field + other_field)
+    return force_per_length
+
+
+def _other_coils_magnetic_field(
+    coefficients: Array,
+    point_count: int,
+    coil_currents: Array,
+    left_out_coil: Array,
+    position: Array,
+) -> Array:
+    """Magnetic field of every coil of a set but one, at points beside that one.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre lines, in m, of shape ``(C, M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter of each
+        coil, over which the Biot-Savart integral along it is summed.
+    coil_currents : Array
+        Current in each coil, in A, of shape ``(C,)``.
+    left_out_coil : Array
+        For each of ``G`` groups of field points, the index of the coil whose field
+        is left out, of shape ``(G,)``.
+    position : Array
+        Field points of each group, in m, of shape ``(G, P, 3)``.
+
+    Returns
+    -------
+    Array
+        The field of the other coils at each field point, in T, of shape
+        ``(G, P, 3)``. A field point on a point of the grid of one of those coils
+        gets ``inf`` or ``nan``.
+    """
+    source_position = _coil_set_derivative(coefficients, point_count, 0)
+    source_velocity = _coil_set_derivative(coefficients, point_count, 1)
+    coil = jnp.arange(coefficients.shape[0])
+
+    def kernel_sum(group: tuple[Array, Array]) -> Array:
+        """Sum the Biot-Savart kernels of the other coils at the points of one group.
+
+        Parameters
+        ----------
+        group : tuple[Array, Array]
+            The index of the coil that is left out, and the field points, in m and of
+            shape ``(P, 3)``.
+
+        Returns
+        -------
+        Array
+            The sum over the points of the other coils of the current times the
+            kernel, in A/m, of shape ``(P, 3)``.
+        """
+        group_coil, group_position = group
+        # The axes are the field point, the coil and the point of the coil.
+        is_other = (coil != group_coil)[None, :, None]
+        separation = group_position[:, None, None, :] - source_position[None, :, :, :]
+        # The coil that is left out is given a distance of one, so that a field point
+        # on it does not divide by zero, and no current.
+        squared_distance = jnp.where(is_other, jnp.sum(separation**2, axis=-1), 1.0)
+        kernel = (
+            jnp.cross(source_velocity[None, :, :, :], separation)
+            / squared_distance[..., None] ** 1.5
+        )
+        weight = jnp.where(is_other, coil_currents[None, :, None], 0.0)
+        return jnp.sum(weight[..., None] * kernel, axis=(1, 2))
+
+    # One group at a time, so that the memory needed grows as the number of coils and
+    # not as its square.
+    weighted_kernel_sum: Array = jax.lax.map(kernel_sum, (left_out_coil, position))
+    # The integral over a curve parameter is 2 pi times the mean over the grid.
+    return MU_0 / (2.0 * max(point_count, 1)) * weighted_kernel_sum

@@ -125,8 +125,9 @@ def coil_thickness(
 
         t_\mathrm{coil} = w + 2\, t_\mathrm{insulation} + 2\, t_\mathrm{case}.
 
-    The case thickness is an input. Sizing it needs the forces on the coil, which are
-    not computed yet.
+    The case thickness is an input. `peak_force_per_length` is the force that the
+    case has to hold, but sizing the case needs a model of the stress in it, which the
+    plant does not have.
 
     References
     ----------
