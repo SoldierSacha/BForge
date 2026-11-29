@@ -714,15 +714,15 @@ them is users of releases 1 to 3.
      those of `jcrit_rebco` of PROCESS, which names no source for them. The current
      density is that in the layer of REBCO, which the thesis does not say and its own
      conductor shows: section 8.3 of `docs/validation.md`. The measurements behind
-     the fit stop at 15 T between 20 and 40 K and at 20 T at 4.2 K. Above them, where
+     the fit stop at 15 T at 22 and 33 K and at 20 T at 4.2, 14 and 50 K. Above them, where
      the coils of a reactor with such a tape work, it is an extrapolation, and it
      cannot validate the coils of Stellaris at 24.9 T. It also understates the tapes
      made since, mostly because their layers are thicker. Section 8.4 has the numbers.
    - Added 2026-11-28, with the review of pull request 6: the thesis prints a
      critical temperature of 90 K for its fit and plots the fit of 92 K. PROCESS has
-     the printed 90 K. So has the function, which is then lower by up to 2% at 20 K
-     and by more at higher temperatures: section 8.3 of `docs/validation.md`. Which
-     of the two it should have is not decided.
+     the printed 90 K. So has the function, which is then lower by 1.6% at 20 K and
+     15 T and by 8% at 50 K and 10 T: section 8.3 of `docs/validation.md`. Decided
+     2026-11-28: the function keeps the printed 90 K.
    - Added 2026-11-28, with pull request 6: the other fits were set aside for these
      reasons. Senatore et al. (2016 and 2024) give their parameters in figures and in
      tables for single fields. The two other fits of REBCO in PROCESS have constants

@@ -1006,12 +1006,14 @@ well the fit describes a tape.
 **Reference.** Gade's thesis sizes a conductor for a toroidal field coil of EU DEMO
 that carries 50 kA at 13.27 T and 4.5 K. Its Table 3.3 gives the ratio of the operating
 to the critical current as 0.7, the current sharing temperature as 16.4 K and the
-temperature margin as 11.9 K. It estimates them from plots of measurements that it
-takes from a talk of Hazelton of 2010 (its Section 3.2.6 and Figures 3.8 and 3.9),
-and not from its fit, which it makes to those of a talk of Hazelton of 2011 (its
-Section 5.3.5). For the REBCO in the conductor it has two
-areas: 1.46 mm² in its Table 3.2, for which it says the operating point was calculated,
-and 1.826 mm² in its Tables 5.3 and 6.1.
+temperature margin as 11.9 K. It estimates them from its Figures 3.8 and 3.9 (its
+Section 3.2.6), and not from its fit, which it makes in its Section 5.3.5. The
+points of its Figure 3.8 are the measurements to which the fit is made, those of
+its Figure 5.9, times an area of 1.90 mm²: the review of pull request 6 read 44 of
+them off both figures and found that one ratio to 0.7% (reported only). The tables
+of the thesis have two other areas for the REBCO in the conductor: 1.46 mm² in its
+Table 3.2, for which it says the operating point was calculated, and 1.826 mm² in
+its Tables 5.3 and 6.1.
 
 | Quantity | BForge with 1.826 mm² | BForge with 1.46 mm² | Thesis | Tolerance |
 |---|---|---|---|---|
@@ -1022,13 +1024,14 @@ and 1.826 mm² in its Tables 5.3 and 6.1.
 **Standing.** The tolerance was set after the result was known: the numbers with
 1.826 mm² were computed by hand from the fit while the plan of pull request 6 was
 written, to find which area the current density of the fit is over. The thesis does not
-say. The comparison settles that it is the layer of REBCO: with either area the
-conductor is at a fraction of its critical current of the order of the 0.7 of the
-thesis, and the conductor has fifty times as much Hastelloy as REBCO (Table 5.3), so
-over the whole tape it would be at less than a fiftieth of that. The comparison shows
-no more than this. The numbers of the thesis come from other measurements than those
-of the fit, and its two areas give different answers: the numbers with 1.46 mm² are
-reported only. The test `test_rebco_conductor_of_the_thesis` of
+say. The comparison settles that it is the layer of REBCO: with any of the three
+areas the conductor is at a fraction of its critical current of the order of the 0.7
+of the thesis (0.67 with 1.90 mm²), and the conductor has fifty times as much
+Hastelloy as REBCO (Table 5.3), so over the whole tape it would be at less than a
+fiftieth of that. The comparison shows no more than this. The thesis does not take
+its numbers from its fit, and its areas give different answers: the numbers with
+1.46 and with 1.90 mm² are reported only. The test
+`test_rebco_conductor_of_the_thesis` of
 `tests/test_magnets.py` asserts the first and the third row with 1.826 mm².
 
 **The critical temperature of the fit.** Table 5.2 of the thesis prints a critical
@@ -1049,19 +1052,20 @@ PROCESS has 90 K too, and so returns a negative critical current density at 72 K
 which is the lower of the two: against 92 K its critical current density is lower by
 0.3% at 4.2 K and 15 T, by 1.6% at 20 K and 15 T, by 1.9% at 20 K and 24.9 T and by
 8% at 50 K and 10 T, and it vanishes at 72 K above 11.1 T where the plotted fit
-vanishes above 12.6 T. The docstrings of both functions say so. Which of the two
-values the function should have is not decided.
+vanishes above 12.6 T. The docstrings of both functions say so. Decided 2026-11-28:
+the function keeps the printed 90 K.
 
 One more observation, which is not evidence. With 92 K and 1.826 mm² the fit gives
 the conductor above a current sharing temperature of 16.40 K and a margin of 11.90 K,
 the numbers that the thesis estimates from its Figure 3.9, where 90 K gives 16.05 K
-and 11.55 K. That figure is of other measurements, so the agreement may be chance. The
+and 11.55 K. The thesis does not take those numbers from its fit, so the agreement
+says nothing about which critical temperature the fit has. The
 test `test_margin_of_the_conductor_of_the_thesis_with_the_printed_critical_temperature`
 asserts the numbers of the fit with either temperature.
 
 ### 8.4 What the fit of REBCO does not show
 
-- *It is not validated above 15 T at the temperature of a reactor coil.* The
+- *It is not validated above 15 T at 22 and 33 K, nor above 20 T at any temperature.* The
   measurements behind the fit stop at 15 T at 22 and 33 K and at 20 T at 4.2, 14 and
   50 K (Figure 5.9 of the thesis). PROCESS takes the fit to hold from 4.2 to 72 K, up
   to 15 T below 65 K and up to 11.5 T from there on. Beyond the measurements
