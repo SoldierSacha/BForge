@@ -1406,6 +1406,35 @@ def test_field_just_outside_the_surface_is_still_nan() -> None:
     assert np.all(np.isnan(field))
 
 
+# A width that is a power of two, with a ratio of 1, so that an offset of half the width
+# times 1 + k eps gives an offset over half its side of exactly 1 + k eps.
+EDGE_WIDTH = 0.0625
+
+
+@pytest.mark.parametrize("on_normal_face", [True, False])
+@pytest.mark.parametrize(("epsilon_count", "inside"), [(4, True), (5, False)])
+def test_surface_margin_ends_at_four_machine_epsilons(
+    on_normal_face: bool, epsilon_count: int, inside: bool
+) -> None:
+    offset = 0.5 * EDGE_WIDTH * (1.0 + epsilon_count * np.finfo(np.float64).eps)
+    normal_offset, binormal_offset = (offset, 0.0) if on_normal_face else (0.0, offset)
+    assert 2.0 * offset / EDGE_WIDTH == 1.0 + epsilon_count * np.finfo(np.float64).eps
+    field = winding_pack_magnetic_field(
+        GENERAL_CURVE,
+        8,
+        COIL_CURRENT,
+        EDGE_WIDTH,
+        1.0,
+        PACK_ROTATION,
+        normal_offset,
+        binormal_offset,
+    )
+    if inside:
+        assert np.all(np.isfinite(field))
+    else:
+        assert np.all(np.isnan(field))
+
+
 @pytest.mark.parametrize(("width", "ratio"), [(0.0, 1.5), (-0.06, 1.5), (0.06, 0.0), (0.06, -1.5)])
 def test_pack_that_is_not_positive_gives_nan(width: float, ratio: float) -> None:
     results = [
