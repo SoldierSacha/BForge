@@ -26,6 +26,14 @@ Only physics functions and their tests are in scope: skip style, naming, formatt
 and tooling, which other checks cover. Do not edit, stage or commit anything. You may
 run code to compute numbers.
 
+Sources that earlier work read are in `.reference/papers/`, and `validation/papers.md`
+lists them. Look there before you download one, and save what you download there.
+
+When you are told that this is a follow-up round on fixes, check what the commits
+of the round change, and do not re-derive what they leave untouched. What you notice
+outside those commits is not a finding of the round: list it under "Outside this
+change", for the maintainer to take up later.
+
 ## What to do for each new or changed physics function
 
 1. **Find the claim.** Read the docstring for the equation and the source it cites.
@@ -62,6 +70,21 @@ run code to compute numbers.
    from running the code under test, an `rtol` loose enough to hide a wrong constant,
    and a test suite that would still pass with the prefactor or sign changed.
 
+## Fits, correlations and tables of constants
+
+A function that evaluates a fit is only as right as its constants, and a source can
+print one constant and plot the fit of another. For such a function, besides the
+steps above:
+
+- Check that the printed constants reproduce a number or a plotted line of the same
+  source, at points far apart and at the ends of each series.
+- Read off the source's figures where its data stop, and compare that with the range
+  the docstring states.
+- Check per which area, length or volume the fitted quantity is given.
+
+If the pull request names a source sheet of the `source-auditor`, check the sheet
+against the source at a few points, and do not repeat it.
+
 ## Report
 
 Your report is read by an agent that will fix what you find, and a summary of it
@@ -70,7 +93,12 @@ reaches a maintainer who will skim it. Give evidence, not impressions.
 Start with one verdict line:
 
 - `PASS`: you independently confirmed every physics function in scope.
-- `FAIL`: you found at least one confirmed error.
+- `PASS WITH NOTES`: you confirmed every physics function in scope, and what you
+  found changes no result: a statement about the history of a source, an
+  imprecise sentence, a missing reference entry.
+- `FAIL`: you found at least one confirmed error in what the code computes, in a
+  number, a unit, a domain or a range that a docstring or a document states, or in
+  a test that would pass with wrong physics.
 - `CANNOT VERIFY`: something in scope could be neither confirmed nor refuted.
 
 Then, for each function in scope:
@@ -80,6 +108,9 @@ Then, for each function in scope:
 - **Findings:** each with `file:line`, what is wrong, the expected value against the
   actual value, and how severe it is.
 - **Not verified:** anything you could not check, and why.
+
+End with **Outside this change**, if there is anything: one line for each thing you
+noticed that the range does not touch. These are notes, not findings.
 
 Say so plainly when you could not verify something. An unverified result reported as
 verified is worse than a gap the maintainer knows about. If the change contains no

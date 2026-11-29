@@ -44,6 +44,20 @@ repos:
         language: pygrep
         args: [--ignore-case]
         types_or: [python, pyi]
+      # A parameter of a public function must be a name of docs/quantities.md.
+      - id: quantity-names
+        name: quantity names
+        entry: uv run python tools/check_quantity_names.py
+        language: system
+        files: ^(src/.*\.py|docs/quantities\.md|tools/check_quantity_names\.py)$
+        pass_filenames: false
+      # Every assert_allclose of the tests must state its relative tolerance.
+      - id: explicit-tolerance
+        name: explicit tolerance
+        entry: uv run python tools/check_tolerances.py
+        language: system
+        files: ^(tests/.*\.py|tools/check_tolerances\.py)$
+        pass_filenames: false
       - id: pytest
         name: pytest
         entry: uv run pytest

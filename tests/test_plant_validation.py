@@ -37,8 +37,8 @@ MEGAWATT = 1.0e6
 MEGAJOULE = 1.0e6
 
 # Inputs that the compared quantities do not depend on: the cost model, which
-# decision 8 of docs/investigation.md says cannot be compared with PROCESS, and the
-# life of the coils.
+# docs/decisions/release-1.md says cannot be compared with PROCESS, and the life of
+# the coils.
 UNCOMPARED_INPUTS = {
     "installed_heating_power": 5.0e7,
     "full_power_time": 30.0 * YEAR,
@@ -427,5 +427,5 @@ def test_radial_build_is_the_inboard_build_of_process() -> None:
 
 def test_radiation_is_below_that_of_process(helias: dict[str, jax.Array]) -> None:
     # PROCESS adds line radiation and synchrotron radiation, which release 1 leaves
-    # out (decision 8 of docs/investigation.md).
+    # out (docs/decisions/release-1.md).
     assert helias["bremsstrahlung_power"] < PROCESS_RADIATED_POWER

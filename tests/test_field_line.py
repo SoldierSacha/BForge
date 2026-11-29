@@ -190,9 +190,11 @@ def test_zero_steps_returns_the_start_and_zero_field_gives_nan() -> None:
     start_position = np.array([[1.0, 2.0, 3.0]])
     zero_field = partial(uniform_field, field_vector=(0.0, 0.0, 0.0))
 
-    assert_allclose(trace_field_line(zero_field, start_position, 0.1, 0), start_position[None])
+    assert_allclose(
+        trace_field_line(zero_field, start_position, 0.1, 0), start_position[None], rtol=1e-14
+    )
     traced = np.asarray(trace_field_line(zero_field, start_position, 0.1, 3))
-    assert_allclose(traced[0], start_position)
+    assert_allclose(traced[0], start_position, rtol=1e-14)
     assert np.all(np.isnan(traced[1:]))
 
 
@@ -295,7 +297,9 @@ def test_no_turns_returns_the_start() -> None:
     start_position = np.array([[0.7, 0.1, 0.2]])
     field_function = partial(wire_and_vertical_field, coil_current=2.0e3, vertical_field=1.0e-4)
 
-    assert_allclose(poincare_section(field_function, start_position, 0, 16), start_position[None])
+    assert_allclose(
+        poincare_section(field_function, start_position, 0, 16), start_position[None], rtol=1e-14
+    )
 
 
 def test_gradient_of_a_section_with_respect_to_the_current() -> None:
@@ -324,7 +328,7 @@ def test_gradient_of_a_traced_line_with_respect_to_its_start() -> None:
 
     jacobian = jax.jacfwd(end_point)(jnp.asarray([1.0, 2.0, 3.0]))
 
-    assert_allclose(jacobian, np.eye(3), atol=1e-13)
+    assert_allclose(jacobian, np.eye(3), rtol=0.0, atol=1e-13)
 
 
 def test_compiled_functions_match_the_interpreted_ones() -> None:

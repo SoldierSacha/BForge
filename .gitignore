@@ -34,3 +34,6 @@ htmlcov/
 
 # Generated output (see CLAUDE.md)
 output/
+
+# Reference codes and sources (see validation/README.md)
+.reference/

@@ -12,8 +12,8 @@ Feature request: $ARGUMENTS
 ## 1. Understand
 
 Work on a descriptively named branch off `main`. Create one even if the session
-starts on an auto-named worktree branch. Read the request and the code it
-touches. `src/bforge` is small, so read it directly and search it for helpers to
+starts on an auto-named worktree branch. Read the request, the code it touches
+and the decisions of the release it belongs to, in `docs/decisions/`. `src/bforge` is small, so read it directly and search it for helpers to
 reuse before planning new ones. Launch one `Explore` agent only if the answer
 needs a search across more files than you can read yourself.
 
@@ -34,12 +34,23 @@ For each physics function the feature adds or changes, write down before any cod
 If you cannot find a citable source for an equation, stop and say so. Do not
 derive one silently.
 
+A fit, a correlation or a table of constants is audited before it is planned. For
+each such source, launch the `source-auditor` agent with the citation and what the
+feature takes from it. It reads the source and returns a source sheet: where each
+constant is printed, whether the printed constants reproduce the source's own
+figures and examples, where its data stop and what the quantity is per. Take the
+constants, the range and the reference cases of the plan from the sheet. If the
+sheet says `INCONSISTENT` or `CANNOT OPEN`, put that to the maintainer as a question
+of the plan. An identity that follows from a law (Ampère's law, the Biot-Savart
+law) needs no audit.
+
 ## 3. Get the plan approved
 
 Present one plan, not alternatives:
 
 - the public names and signatures to add or change;
-- the physics specification from step 2;
+- the physics specification from step 2, with the source sheet of each audited
+  source;
 - the files to create or change, and the existing helpers to reuse;
 - any new dependency the feature needs;
 - any question only the maintainer can answer, each with your recommended answer.
@@ -60,7 +71,10 @@ then: no reviewer can.
 2. Implement until they pass. Never change an expected value to make a test pass:
    when the code and the reference disagree, the code is wrong until shown
    otherwise.
-3. Commit as "Before every commit" in CLAUDE.md requires.
+3. Add what the feature decided to the file of its release in `docs/decisions/`,
+   each entry dated: a choice the plan made, a limit of the model, what a
+   validation found.
+4. Commit as "Before every commit" in CLAUDE.md requires.
 
 ## 5. Review and hand over
 

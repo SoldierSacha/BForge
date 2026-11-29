@@ -386,10 +386,16 @@ def test_frame_and_field_are_finite_where_the_curve_is_straight() -> None:
     # centroid normal is +y, away from the centroid at the origin, and the tangent is
     # -x, so the binormal, tangent x normal, is -z.
     assert_allclose(
-        winding_pack_normal(STRAIGHT_POINT_CURVE, 8, 0.0)[2], [0.0, 1.0, 0.0], atol=1e-14
+        winding_pack_normal(STRAIGHT_POINT_CURVE, 8, 0.0)[2],
+        [0.0, 1.0, 0.0],
+        rtol=0.0,
+        atol=1e-14,
     )
     assert_allclose(
-        winding_pack_binormal(STRAIGHT_POINT_CURVE, 8, 0.0)[2], [0.0, 0.0, -1.0], atol=1e-14
+        winding_pack_binormal(STRAIGHT_POINT_CURVE, 8, 0.0)[2],
+        [0.0, 0.0, -1.0],
+        rtol=0.0,
+        atol=1e-14,
     )
 
     def field_at_the_straight_point(curve_coefficients: jax.Array) -> jax.Array:

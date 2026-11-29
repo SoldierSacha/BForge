@@ -531,7 +531,7 @@ def test_correction_of_rosa_follows_from_the_mean_distances(
     turn_count: int, printed: float
 ) -> None:
     # The sum of the definition against the printed values, which have four digits.
-    assert_allclose(mutual_correction_of_strips(turn_count), printed, atol=5e-5)
+    assert_allclose(mutual_correction_of_strips(turn_count), printed, rtol=0.0, atol=5e-5)
 
 
 def test_printed_correction_for_many_turns_is_near_the_sum_of_its_definition() -> None:
@@ -539,8 +539,8 @@ def test_printed_correction_for_many_turns_is_near_the_sum_of_its_definition() -
     # up to 0.0011 and not evenly: Table VIII has 0.3148 for 40 turns and 0.3257 for
     # 80, where the sum gives 0.3142 and 0.3246. The test of the solenoid uses the sum.
     # The difference is 2e-5 of the inductance of its solenoids.
-    assert_allclose(mutual_correction_of_strips(40), 0.3148, atol=1.5e-3)
-    assert_allclose(mutual_correction_of_strips(80), 0.3257, atol=1.5e-3)
+    assert_allclose(mutual_correction_of_strips(40), 0.3148, rtol=0.0, atol=1.5e-3)
+    assert_allclose(mutual_correction_of_strips(80), 0.3257, rtol=0.0, atol=1.5e-3)
 
 
 def test_solenoid_of_thin_tape_is_the_sum_of_the_closed_forms_of_its_turns() -> None:
