@@ -51,7 +51,7 @@ def profile_integral(exponent: Array, integrand: Callable[[Array], Array]) -> Ar
         * _QUADRATURE_WEIGHTS
         * 4.0
         * edge_coordinate**3
-        * edge_distance ** jnp.asarray(exponent)[..., None]
+        * edge_distance ** exponent[..., None]
         * integrand(edge_distance),
         axis=-1,
     )

@@ -297,7 +297,7 @@ def test_bremsstrahlung_reproduces_the_profile_factors_of_stott(
         * stott_relativistic_factor(core_temperature_in_kev, 2.0)
     )
 
-    assert abs(profile_factor - printed_profile_factor) <= 0.005
+    assert_allclose(profile_factor, printed_profile_factor, rtol=0.0, atol=0.005)
 
 
 def test_relativistic_factor_raises_the_bremsstrahlung_by_about_30_percent_at_70_kev() -> None:
@@ -309,7 +309,7 @@ def test_relativistic_factor_raises_the_bremsstrahlung_by_about_30_percent_at_70
 
     increase = power / (5.35e3 * 2.0 * np.sqrt(70.0) / 2.5) - 1.0
 
-    assert abs(increase - 0.30) <= 0.01
+    assert_allclose(increase, 0.30, rtol=0.0, atol=0.01)
 
 
 @pytest.mark.parametrize(
