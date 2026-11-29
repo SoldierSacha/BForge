@@ -1074,7 +1074,8 @@ What the audits found:
   Bottura and Bordini, the envelope of the datasets of several strands on which they
   tested the form, "each obtained for a different range", and neither source says over
   which range the constants of the reference strand were fitted: checked again in the
-  paper, and the docstring now says so. The division of the current of the strand by
+  paper. The docstring now gives the range as that of the datasets on which the form
+  was tested. The division of the current of the strand by
   its non-copper area is not printed, and PROCESS makes the same division. Checked
   again with PROCESS: its values are 1.207 times those of BForge at zero strain, 1.17
   to 1.20 times at -0.3% and 1.22 to 1.27 times at +0.4%, but 0.39 to 1.15 times at
