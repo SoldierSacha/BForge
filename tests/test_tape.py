@@ -60,6 +60,17 @@ ELLIPSE: FloatArray = np.array([[0.3, -0.2, 0.1], [0.0, 1.0, 0.0], [1.6, 0.0, 0.
 SADDLE: FloatArray = np.array(
     [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.2]]
 )
+# The curve (cos(phi), sin(phi) + sin(3 phi) / 9, 0), which is straight at phi = pi / 2.
+STRAIGHT_POINT_CURVE: FloatArray = np.array(
+    [
+        [0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.0, 1.0 / 9.0, 0.0],
+    ]
+)
 
 TAPE_WIDTH = 0.004
 
@@ -107,7 +118,7 @@ def outward_frenet_rotation(curve_coefficients: FloatArray, point_count: int) ->
     acceleration = curve_derivative_on_grid(curve_coefficients, point_count, 2)
     tangent = velocity / np.linalg.norm(velocity, axis=-1, keepdims=True)
     from_centroid = (
-        curve_derivative_on_grid(curve_coefficients, point_count, 0) - (curve_coefficients[0])
+        curve_derivative_on_grid(curve_coefficients, point_count, 0) - curve_coefficients[0]
     )
     across = from_centroid - np.sum(from_centroid * tangent, axis=-1, keepdims=True) * tangent
     centroid_normal = across / np.linalg.norm(across, axis=-1, keepdims=True)
@@ -368,18 +379,6 @@ def test_strains_of_a_reversed_coil_are_those_of_the_opposite_rotation(
         rtol=1e-12,
         atol=1e-12 * np.max(reference),
     )
-
-
-STRAIGHT_POINT_CURVE: FloatArray = np.array(
-    [
-        [0.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0],
-        [1.0, 0.0, 0.0],
-        [0.0, 0.0, 0.0],
-        [0.0, 0.0, 0.0],
-        [0.0, 1.0 / 9.0, 0.0],
-    ]
-)
 
 
 def test_strains_are_finite_where_the_curve_is_straight() -> None:
