@@ -102,6 +102,7 @@ from bforge.power import (
     net_electric_power,
     thermal_power,
 )
+from bforge.tape import tape_bending_strain, tape_strain, tape_torsional_strain
 from bforge.winding_pack import (
     winding_pack_binormal,
     winding_pack_magnetic_field,
@@ -188,6 +189,9 @@ __all__ = [
     "structure_volume",
     "sudo_density_limit",
     "superconductor_current_density",
+    "tape_bending_strain",
+    "tape_strain",
+    "tape_torsional_strain",
     "thermal_energy",
     "thermal_power",
     "torus_volume",
