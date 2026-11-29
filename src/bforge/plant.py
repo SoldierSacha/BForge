@@ -87,8 +87,8 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     coils by their protection against a quench. ``peak_winding_pack_stress``, the
     stress with which the force on a winding pack presses on its insulation, is an
     output too. A design limits it with a constraint such as
-    ``at_most("peak_winding_pack_stress", 1.0e8)``. Its model overstates how the
-    stress follows the width of the winding pack, as `peak_force_per_length` says.
+    ``at_most("peak_winding_pack_stress", 1.0e8)``. Section 7.4 of
+    ``docs/validation.md`` says where its model holds.
 
     Two quantities serve more than one model. ``neutron_wall_load`` includes
     ``wall_load_peaking``, and both the fluence at the coils and the replacement of

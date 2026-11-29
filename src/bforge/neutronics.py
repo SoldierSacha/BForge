@@ -113,25 +113,23 @@ def coil_neutron_fluence(
 
     Notes
     -----
-    This is a fit for thick steel shields, and it overestimates thin ones. Behind
-    the total thickness :math:`d` of the four layers, after the time :math:`t`,
+    Behind the total thickness :math:`d` of the four layers, after the time :math:`t`,
 
     .. math::
 
         \Phi = 4 \times 2.19 \times 10^{18}\; q\, t\, e^{-13.24\, d},
 
     in neutrons per m^2, with the wall load :math:`q` in MW/m^2, :math:`t` in s and
-    :math:`d` in m [1]_. The source describes it only as an exponential fit to ITER
-    data of 1990 for a stainless steel shield, with no further reference, and
-    applies it to the first wall and the blanket as if they were steel. The vacuum
-    vessel is not counted.
+    :math:`d` in m [1]_. The first wall and the blanket are counted as if they were
+    steel, and the vacuum vessel is not counted.
 
-    The fit holds only where it was made, behind most of a metre of shield. Without
-    any shield it gives 8.76e18 neutrons per m^2 and second for 1 MW/m^2, twenty
-    times the 4.4e17 neutrons of 14 MeV that carry that load. It is included
-    because the shield thickness of a design needs a lower limit: constrain this
-    fluence to at most what the superconductor tolerates, which is of the order of
-    1e22 neutrons per m^2 for Nb3Sn.
+    This is a fit for thick steel shields, which holds only where it was made, behind
+    most of a metre of shield, and overestimates the fluence behind thinner ones.
+    Section 9.6 of ``docs/validation.md`` says what the source says of the fit and
+    compares it with the neutrons that carry the wall load. It is included because the
+    shield thickness of a design needs a lower limit: constrain this fluence to at most
+    what the superconductor tolerates, which is of the order of 1e22 neutrons per m^2
+    for Nb3Sn.
 
     References
     ----------

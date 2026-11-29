@@ -137,8 +137,8 @@ def iss04_confinement_time(
     stellarators and heliotrons; a power plant lies far outside the fitted range in
     size and field strength.
 
-    Studies differ in the power they insert. This function takes the power lost by
-    transport, with core radiation counted separately, as in [2]_.
+    The power is that lost by transport, with core radiation counted separately, as
+    in [2]_. Section 9.2 of ``docs/validation.md`` says how the sources differ.
 
     References
     ----------
@@ -147,8 +147,7 @@ def iss04_confinement_time(
        Fusion 45, 1684 (2005), DOI 10.1088/0029-5515/45/12/024.
     .. [2] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
-       Eqs. (7) to (9). Its Eq. (9) prints the density exponent as 0.52; [1]_ and the
-       PROCESS code have 0.54.
+       Eqs. (7) to (9).
 
     Examples
     --------
@@ -221,9 +220,9 @@ def iss04_loss_power(
 
         P = \left( \frac{W}{C} \right)^{1 / 0.39},
 
-    with :math:`P` in MW and :math:`W` in MJ. The exponent makes the result
-    sensitive to the confinement enhancement: 10% more confinement lowers the loss
-    power by 22%.
+    with :math:`P` in MW and :math:`W` in MJ. It holds where the scaling of
+    `iss04_confinement_time` does. The exponent makes the result sensitive to the
+    confinement enhancement: 10% more confinement lowers the loss power by 22%.
 
     References
     ----------
@@ -293,17 +292,14 @@ def sudo_density_limit(
         \bar n_c = 0.25 \sqrt{\frac{P B}{R\, a^2}},
 
     in :math:`10^{20}` m^-3, with :math:`P` in MW, :math:`B` in T and :math:`R` and
-    :math:`a` in m. It is an empirical limit set by radiation from the plasma edge,
-    and it has been exceeded in W7-X and LHD [2]_.
+    :math:`a` in m. It is an empirical limit set by radiation from the plasma edge.
+    Section 9.2 of ``docs/validation.md`` says where it has been exceeded.
 
     References
     ----------
     .. [1] S. Sudo et al., "Scalings of energy confinement and density limit in
        stellarator/heliotron devices", Nucl. Fusion 30, 11 (1990),
        DOI 10.1088/0029-5515/30/1/002.
-    .. [2] J. Lion et al., "A general stellarator version of the systems code
-       PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
-       Eq. (20) and the text below it.
 
     Examples
     --------
@@ -433,8 +429,8 @@ def plasma_beta(
 
         \langle \beta \rangle = \frac{2 \mu_0 \langle p \rangle}{B^2}
 
-    [1]_. Studies differ in the field strength they insert; this function takes the
-    one it is given, and the value on the magnetic axis is the usual choice.
+    [1]_, with the field strength it is given, usually the value on the magnetic axis.
+    Section 9.2 of ``docs/validation.md`` says how studies differ in it.
 
     References
     ----------
@@ -509,20 +505,17 @@ def bremsstrahlung_power(
     integral over the volume is the value on axis times
     :math:`V / (1 + 2 \alpha_n + \alpha_T / 2)`.
 
-    The coefficient of [2]_, converted to these units, is 5.34e-3. This is the
-    non-relativistic expression. The code cfspopcon takes the same coefficient from
-    [1]_ and multiplies it by a relativistic correction, which is 8% for a hydrogen
-    plasma at 10 keV and is left out here. It is
-    also the only radiation loss computed so far: line radiation from impurities and
-    synchrotron radiation are not included.
+    This is the non-relativistic expression, which leaves out a relativistic
+    correction. It is also the only radiation loss computed so far: line radiation
+    from impurities and synchrotron radiation are not included. Section 9.2 of
+    ``docs/validation.md`` compares the coefficient with other sources and gives the
+    size of the correction.
 
     References
     ----------
     .. [1] P. E. Stott, "The feasibility of using D-3He and D-D fusion fuels", Plasma
        Phys. Control. Fusion 47, 1305 (2005), DOI 10.1088/0741-3335/47/8/011,
        Eq. (13).
-    .. [2] Naval Research Laboratory, NRL Plasma Formulary (2019), "Atomic physics and
-       radiation", Eq. (30).
 
     Examples
     --------
