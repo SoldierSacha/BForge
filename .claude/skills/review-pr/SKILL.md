@@ -107,6 +107,12 @@ The report has exactly these parts, in this order:
   left unfixed after the third round, a commit no round reviewed, any check
   exclusion added. A citation the maintainer accepted with the plan is not an
   item. Write "Nothing." if none.
+- For your decision: one sub-bullet per finding of a source audit that would change
+  a number of the code (a constant, a unit, a range, an input or a model choice),
+  with how much it changes the result. A source sheet lists them under "Would
+  change a number". Put each one here also when `docs/validation.md` records it: a
+  finding recorded only there is one the maintainer does not see. Leave this bullet
+  out if no audit ran.
 
 **What changed**
 - Two or three bullets in plain language.
