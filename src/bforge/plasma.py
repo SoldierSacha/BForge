@@ -429,8 +429,9 @@ def plasma_beta(
 
         \langle \beta \rangle = \frac{2 \mu_0 \langle p \rangle}{B^2}
 
-    [1]_, with the field strength it is given, usually the value on the magnetic axis.
-    Section 9.2 of ``docs/validation.md`` says how studies differ in it.
+    [1]_, with :math:`B` the field strength this function is given, usually the value
+    on the magnetic axis. Section 9.2 of ``docs/validation.md`` says how studies differ
+    in that choice.
 
     References
     ----------

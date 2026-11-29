@@ -28,21 +28,24 @@ OTHER_CURVE = (GENERAL_CURVE * np.array([0.8, 1.1, 0.9])) @ ROTATION.T
 OTHER_CURVE[0] += np.array([0.3, 0.2, 2.5])
 
 
+def simsopt_curve(curve_coefficients: np.ndarray, point_count: int) -> CurveXYZFourier:
+    """Return the curve of order 2 with these coefficients at ``point_count`` points."""
+    curve = CurveXYZFourier(np.arange(point_count) / point_count, 2)
+    curve.x = curve_coefficients.T.reshape(-1)
+    return curve
+
+
 def simsopt_inductance_matrix(
     coil_set_coefficients: list[np.ndarray], point_count: int, regularizations: list[float]
 ) -> np.ndarray:
     """Return SIMSOPT's inductance matrix, in H, of curves of order 2 with these coefficients."""
-    curves = []
-    for curve_coefficients in coil_set_coefficients:
-        curve = CurveXYZFourier(np.arange(point_count) / point_count, 2)
-        curve.x = curve_coefficients.T.reshape(-1)
-        curves.append(curve)
+    curves = [simsopt_curve(coefficients, point_count) for coefficients in coil_set_coefficients]
     return np.asarray(
         _coil_coil_inductances_pure(
             np.array([curve.gamma() for curve in curves]),
             np.array([curve.gammadash() for curve in curves]),
-            1,
-            np.asarray(regularizations),
+            downsample=1,
+            regularizations=np.asarray(regularizations),
         )
     )
 

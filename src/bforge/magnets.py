@@ -456,9 +456,9 @@ def peak_force_per_length(
                  \frac{B_\mathrm{max}}{\hat B_\mathrm{max}}.
 
     This is exact where the coil set is resized as a whole, with its winding packs,
-    and its currents change together; where the winding pack alone is resized, the
-    result is too large for a winding pack narrower than that of the reference point
-    and too small for a wider one. `winding_pack_set_force_per_length` gives the
+    and where its currents change together. Where the winding pack alone is resized,
+    the result is too large for a winding pack narrower than that of the reference
+    point and too small for a wider one. `winding_pack_set_force_per_length` gives the
     force on a coil set without this assumption. Sections 7.3 and 7.4 of
     ``docs/validation.md`` compare the expression with the one the PROCESS code
     evaluates and say why it holds where it does.
@@ -671,9 +671,9 @@ def rebco_critical_current_density(
 ) -> Array:
     r"""Critical current density of a tape of REBCO in a field perpendicular to it.
 
-    Beyond the measurements it was made to, which stop at 20 T at 4.2, 14 and 50 K, at
-    15 T at 22 and 33 K and at 14.4, 11.5 and 7.5 T at 65, 72 and 77 K (Fig. 5.9 of
-    [1]_), the fit is an extrapolation, and it is unverified above 20 T.
+    The fit was made to measurements that stop at 20 T at 4.2, 14 and 50 K, at 15 T at
+    22 and 33 K and at 14.4, 11.5 and 7.5 T at 65, 72 and 77 K (Fig. 5.9 of [1]_), and
+    beyond them it is an extrapolation, unverified above 20 T.
 
     Parameters
     ----------
@@ -710,9 +710,9 @@ def rebco_critical_current_density(
     :math:`q` = 1.7, :math:`\alpha` = 1.54121 and :math:`\beta` = 1.96679. The pinning
     force :math:`J_c B` is largest at :math:`b = p / (p + q)`.
 
-    In `superconductor_current_density` the ``superconductor_fraction`` of such a
-    conductor is the fraction of the winding pack that is REBCO, which is 9e-4 in the
-    coil of [1]_.
+    In `superconductor_current_density` the ``superconductor_fraction`` of a conductor
+    of these tapes is the fraction of the winding pack that is REBCO, which is 9e-4 in
+    the coil of [1]_.
 
     In a field that is not perpendicular to the tape the critical current differs, and
     is mostly higher at these temperatures [2]_. The strain of the tape does not enter:

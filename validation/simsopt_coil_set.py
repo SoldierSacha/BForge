@@ -34,41 +34,52 @@ CURRENTS = [3.0e5, -1.7e5, 2.2e5]
 POINT_COUNT = 64
 
 
-def simsopt_curve(curve_coefficients: np.ndarray) -> CurveXYZFourier:
-    """Return the curve of order 2 with these coefficients at ``POINT_COUNT`` points."""
-    curve = CurveXYZFourier(np.arange(POINT_COUNT) / POINT_COUNT, 2)
+def simsopt_curve(curve_coefficients: np.ndarray, point_count: int) -> CurveXYZFourier:
+    """Return the curve of order 2 with these coefficients at ``point_count`` points."""
+    curve = CurveXYZFourier(np.arange(point_count) / point_count, 2)
     curve.x = curve_coefficients.T.reshape(-1)
     return curve
+
+
+def simsopt_force_per_length(
+    curves: list[CurveXYZFourier], coil_index: int, regularization: float
+) -> np.ndarray:
+    """Return SIMSOPT's force per length, in N/m, on one coil in the field of all of them."""
+    curve = curves[coil_index]
+    self_field = np.asarray(
+        B_regularized_pure(
+            curve.gamma(),
+            curve.gammadash(),
+            curve.gammadashdash(),
+            curve.quadpoints,
+            CURRENTS[coil_index],
+            regularization,
+        )
+    )
+    other_coils = [
+        Coil(curves[j], Current(CURRENTS[j])) for j in range(len(curves)) if j != coil_index
+    ]
+    other_field = BiotSavart(other_coils).set_points(curve.gamma()).B()
+    tangent = curve.gammadash() / np.linalg.norm(curve.gammadash(), axis=1)[:, None]
+    return CURRENTS[coil_index] * np.cross(tangent, self_field + other_field)
 
 
 def main() -> None:
     """Print the force per length on each coil and the value of ``LpCurveForce``."""
     curves = [
-        simsopt_curve(coefficients) for coefficients in (GENERAL_CURVE, OTHER_CURVE, THIRD_CURVE)
+        simsopt_curve(coefficients, POINT_COUNT)
+        for coefficients in (GENERAL_CURVE, OTHER_CURVE, THIRD_CURVE)
     ]
+    round_conductor = regularization_circ(0.05)
+    rectangular_conductor = regularization_rect(0.06, 0.04)
     np.set_printoptions(precision=17, linewidth=100)
-    for regularization in (regularization_circ(0.05), regularization_rect(0.06, 0.04)):
-        for coil, curve in enumerate(curves):
-            self_field = np.asarray(
-                B_regularized_pure(
-                    curve.gamma(),
-                    curve.gammadash(),
-                    curve.gammadashdash(),
-                    curve.quadpoints,
-                    CURRENTS[coil],
-                    regularization,
-                )
-            )
-            others = [
-                Coil(curves[other], Current(CURRENTS[other])) for other in range(3) if other != coil
-            ]
-            other_field = BiotSavart(others).set_points(curve.gamma()).B()
-            tangent = curve.gammadash() / np.linalg.norm(curve.gammadash(), axis=1)[:, None]
-            force = CURRENTS[coil] * np.cross(tangent, self_field + other_field)
+    for regularization in (round_conductor, rectangular_conductor):
+        for coil_index in range(len(curves)):
+            force = simsopt_force_per_length(curves, coil_index, regularization)
             sys.stdout.write(repr(force[::8]) + "\n")
 
     coils = [
-        RegularizedCoil(curve, Current(current), regularization_circ(0.05))
+        RegularizedCoil(curve, Current(current), round_conductor)
         for curve, current in zip(curves, CURRENTS, strict=True)
     ]
     squared_force = float(LpCurveForce(coils[:2], coils, p=2.0, threshold=0.0).J())
