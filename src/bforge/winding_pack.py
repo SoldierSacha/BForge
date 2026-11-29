@@ -685,17 +685,65 @@ def _frame(
         If ``curve_coefficients`` does not have shape ``(M, 3)``.
     """
     coefficients = as_vectors(curve_coefficients, "curve_coefficients")
-    velocity = _curve_derivative(coefficients, point_count, 1)
-    tangent = velocity / _norm(velocity)[:, None]
+    return _frame_at_points(
+        _from_centroid(coefficients, point_count),
+        _curve_derivative(coefficients, point_count, 1),
+        jnp.asarray(winding_pack_rotation, dtype=jnp.float64),
+    )
+
+
+def _from_centroid(coefficients: Array, point_count: int) -> Array:
+    """Vector from the centroid of a curve to each of its points.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+
+    Returns
+    -------
+    Array
+        The vectors, in m, of shape ``(N, 3)``.
+    """
     # The centroid is the constant term of the series, and the origin if there is none.
     centroid = jnp.sum(coefficients[:1], axis=0)
-    from_centroid = _curve_derivative(coefficients, point_count, 0) - centroid
+    return _curve_derivative(coefficients, point_count, 0) - centroid
+
+
+def _frame_at_points(
+    from_centroid: Array, velocity: Array, rotation: Array
+) -> tuple[Array, Array, Array]:
+    """Tangent, normal and binormal of a winding pack at points of its centre line.
+
+    The frame is a function of the point alone, so that it can be differentiated along
+    the curve.
+
+    Parameters
+    ----------
+    from_centroid : Array
+        Vector from the centroid of the curve to each point, in m, of shape ``(N, 3)``.
+    velocity : Array
+        Derivative of the position with respect to the curve parameter at each point,
+        in m, of shape ``(N, 3)``.
+    rotation : Array
+        Angle of the winding pack from the centroid frame, in rad, a scalar or of
+        shape ``(N,)``.
+
+    Returns
+    -------
+    tuple[Array, Array, Array]
+        The tangent, the normal and the binormal, each dimensionless and of shape
+        ``(N, 3)``.
+    """
+    tangent = velocity / _norm(velocity)[:, None]
     across = from_centroid - jnp.sum(from_centroid * tangent, axis=-1, keepdims=True) * tangent
     centroid_normal = across / _norm(across)[:, None]
     centroid_binormal = jnp.cross(tangent, centroid_normal)
-    rotation = jnp.asarray(winding_pack_rotation, dtype=jnp.float64)[..., None]
-    normal = jnp.cos(rotation) * centroid_normal - jnp.sin(rotation) * centroid_binormal
-    binormal = jnp.sin(rotation) * centroid_normal + jnp.cos(rotation) * centroid_binormal
+    angle = rotation[..., None]
+    normal = jnp.cos(angle) * centroid_normal - jnp.sin(angle) * centroid_binormal
+    binormal = jnp.sin(angle) * centroid_normal + jnp.cos(angle) * centroid_binormal
     return tangent, normal, binormal
 
 

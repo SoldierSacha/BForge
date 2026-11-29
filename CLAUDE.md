@@ -134,6 +134,8 @@ opens or updates the PR with its report as the description.
 | Magnetic energy stored in the coils | `stored_magnetic_energy` | J |
 | Largest force per length on the coils of a coil set | `peak_force_per_length` | N/m |
 | Stress with which the force on a winding pack presses on its insulation, and its largest value in a coil set | `winding_pack_stress`, `peak_winding_pack_stress` | Pa |
+| Width of a superconducting tape | `tape_width` | m |
+| Strain at the edge of a wound tape from bending in its plane, from twisting, and their sum | `tape_bending_strain`, `tape_torsional_strain`, `tape_strain` | 1 |
 | Neutron power per area of first wall, and its peak over its average | `neutron_wall_load`, `wall_load_peaking` | W/m^2, 1 |
 | Fast-neutron fluence at the superconductor | `coil_neutron_fluence` | m^-2 |
 | Time at full power | `full_power_time` | s |

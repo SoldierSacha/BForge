@@ -1,9 +1,9 @@
 # Validation of the release-1 plant model and of the release-3 coil models
 
-Sections 1 to 3 are about the plant model of release 1. Sections 4 to 7 compare the
+Sections 1 to 3 are about the plant model of release 1. Sections 4 to 8 compare the
 coil models of release 3 with SIMSOPT, with a bundle of filaments and with a solenoid.
-The comparisons with SIMSOPT, in sections 4, 5.1, 6.1 and 7.1, are validations: their
-tolerances were written down before SIMSOPT was run. The comparison with a bundle of
+The comparisons with SIMSOPT, in sections 4, 5.1, 6.1, 7.1 and 8.1, are validations:
+their tolerances were written down before SIMSOPT was run. The comparison with a bundle of
 filaments, in section 5.2, is a consistency check: its tolerances were set after the
 results were known. So is the comparison with a solenoid, in section 6.2: the
 tolerance fixed for it in advance was not met, and the one it has now was set after
@@ -861,3 +861,69 @@ set do not make that assumption, so they say where it holds.
 The plant's stress is therefore too high for a winding pack narrower than that of the
 reference point and too low for a wider one, while `winding_pack_width` is a
 quantity that a design varies.
+
+## 8. The strain of a wound tape: SIMSOPT
+
+### 8.1 SIMSOPT on a twisting and on a planar coil: the validation of the strain
+
+**Reference.** SIMSOPT 1.11.1, as in section 4: `CoilStrain` of
+`simsopt.geo.strain_optimization` on a `FramedCurveCentroid`, whose rotation is a
+`FrameRotation`. It has the strain of a tape from bending in its plane and from
+twisting, by the expressions of Paz-Soldan (arXiv:2003.02154, Eqs. (1) and (2)) at the
+edge of the tape. It has no sum of the two.
+
+**Cases.** `GENERAL_CURVE` and `ELLIPSE` of `tests/test_tape.py`, the first a curve
+that does not lie in a plane and the second one that does, each with 64 points and a
+tape 4 mm wide. The winding pack is turned from the centroid frame by
+`0.6 + 0.3 sin(phi) + 0.2 cos(2 phi)` rad, so that the tape both bends in its plane and
+twists on either curve. The strains are compared at every eighth point.
+
+**Tolerances.** They were fixed in the plan of pull request 6 and written here before
+the script was run. Each is on the largest difference at a compared point over the
+largest value of that strain at those points.
+
+| Quantity | Tolerance | Where it comes from |
+|---|---|---|
+| `tape_bending_strain` against `binormal_curvature_strain`, on each curve | 1e-9 | Both codes take the part of the curvature vector along the binormal of the same frame at the same 64 points. They differ by rounding. |
+| `tape_torsional_strain` against `torsional_strain`, on each curve | 1e-9 | Both codes differentiate the same frame along the curve. SIMSOPT differentiates the series of the rotation, and BForge the trigonometric polynomial through its 64 samples, which for a series of order 2 is that series to rounding. SIMSOPT takes the centroid as the mean of the 64 points, which is the constant term of the curve to rounding. |
+
+**Script.**
+
+```python
+import numpy as np
+from simsopt.geo import CurveXYZFourier
+from simsopt.geo.framedcurve import FramedCurveCentroid, FrameRotation
+from simsopt.geo.strain_optimization import CoilStrain
+
+GENERAL_CURVE = np.array(
+    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
+)
+ELLIPSE = np.array([[0.3, -0.2, 0.1], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0]])
+tape_width = 0.004
+np.set_printoptions(precision=17, linewidth=100)
+for coefficients in (GENERAL_CURVE, ELLIPSE):
+    curve = CurveXYZFourier(np.arange(64) / 64, (coefficients.shape[0] - 1) // 2)
+    curve.x = coefficients.T.reshape(-1)
+    # The rotation 0.6 + 0.3 sin(phi) + 0.2 cos(2 phi), in the order constant, sine 1,
+    # cosine 1, sine 2, cosine 2.
+    rotation = FrameRotation(curve.quadpoints, 2)
+    rotation.x = np.array([0.6, 0.3, 0.0, 0.0, 0.2])
+    strain = CoilStrain(FramedCurveCentroid(curve, rotation), width=tape_width)
+    print(repr(np.asarray(strain.binormal_curvature_strain())[::8]))
+    print(repr(np.asarray(strain.torsional_strain())[::8]))
+```
+
+**Result.** Every quantity is within its tolerance. The test `test_strains_match_simsopt`
+of `tests/test_tape.py` asserts it on both curves.
+
+| Quantity | Curve | Largest relative difference | Tolerance |
+|---|---|---|---|
+| Strain from bending in the plane of the tape | `GENERAL_CURVE` | 1.4e-15 | 1e-9 |
+| Strain from twisting | `GENERAL_CURVE` | 1.0e-14 | 1e-9 |
+| Strain from bending in the plane of the tape | `ELLIPSE` | 1.9e-16 | 1e-9 |
+| Strain from twisting | `ELLIPSE` | 1.6e-14 | 1e-9 |
+
+The largest strain from twisting in these cases is 4e-7 and the largest from bending is
+2.3e-3, so the comparison of the first rests on small numbers. The tests of
+`tests/test_tape.py` check it where it is large too, against the closed form of a tape
+that turns along a circular coil.

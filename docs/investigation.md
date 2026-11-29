@@ -688,3 +688,22 @@ them is users of releases 1 to 3.
      review of pull request 5 found it. Decided 2026-11-28: the plant keeps the form
      of PROCESS for now, and the fidelity loop of pull request 10 corrects it from
      the results of a coil set.
+   - Added 2026-11-28, with pull request 6: the strain of a wound tape is that of
+     Paz-Soldan ([arXiv 2003.02154](https://arxiv.org/abs/2003.02154), Eqs. (1) to (3))
+     at the edge of the tape: from bending in the plane of the tape, from twisting, and
+     their sum, which that paper limits to 0.4%. The tape is wound flat on the winding
+     pack of pull request 3, its wide face perpendicular to the normal of the pack, as
+     a pancake on a bobbin, which is the convention of that paper and of SIMSOPT. A
+     tape stacked the other way has a quarter turn added to its rotation. The strain
+     from bending out of the plane of the tape is left out, as in that paper: it is
+     smaller by the ratio of the thickness of the tape to its width, and it depends on
+     where the superconducting layer sits in the tape, for which no source was found.
+   - Added 2026-11-28, with pull request 6: the twist of a tape needs the rate at which
+     the rotation of the winding pack changes along the coil. A rotation given at each
+     point is differentiated as the trigonometric polynomial through its samples, so
+     the functions of pull request 3 keep their argument, and the points must resolve
+     the rotation. The frame is differentiated along the curve by JAX, as SIMSOPT does.
+     On the circular coil of this list a tape at a constant angle to the centroid frame
+     does not twist and bends in its plane with the sine of that angle: a tape of 4 mm
+     on its side reaches 0.4% at a radius of 0.5 m. The comparison with SIMSOPT is
+     section 8.1 of `docs/validation.md`.
