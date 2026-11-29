@@ -205,9 +205,9 @@ def test_bremsstrahlung_at_unit_inputs_is_the_published_coefficient() -> None:
 
 
 def test_bremsstrahlung_agrees_with_the_nrl_formulary() -> None:
-    # NRL Plasma Formulary: P = 1.69e-32 N_e T_e**0.5 sum(Z**2 N_Z) W/cm^3, with T_e in
-    # eV and densities in cm^-3. For n_e = 2e20 m^-3 = 2e14 cm^-3, T_e = 12 keV and
-    # Z_eff = 1.5, sum(Z**2 N_Z) = Z_eff N_e, and 1 m^3 = 1e6 cm^3.
+    # 2023 NRL Plasma Formulary, Eq. (30), p. 58: P = 1.69e-32 N_e T_e**0.5 sum(Z**2 N_Z)
+    # W/cm^3, with T_e in eV and densities in cm^-3. For n_e = 2e20 m^-3 = 2e14 cm^-3,
+    # T_e = 12 keV and Z_eff = 1.5, sum(Z**2 N_Z) = Z_eff N_e, and 1 m^3 = 1e6 cm^3.
     expected = 1.69e-32 * 2.0e14 * np.sqrt(12.0e3) * 1.5 * 2.0e14 * 1.0e6
 
     power = bremsstrahlung_power(1.0, 2.0e20, 12.0 * KEV, 1.5, 0.0, 0.0)
