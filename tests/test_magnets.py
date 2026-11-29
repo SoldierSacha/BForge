@@ -754,8 +754,8 @@ def test_rebco_conductor_of_the_thesis() -> None:
     # Gade (2019), Tables 3.3 and 5.3: a conductor with 1.826e-6 m^2 of REBCO carries
     # 50 kA at 13.27 T and 4.5 K, at 0.7 of its critical current, with a current sharing
     # temperature of 16.4 K and a temperature margin of 11.9 K. The thesis estimates
-    # these from plots of other measurements (its Figs. 3.8 and 3.9), and not from its
-    # fit, and its Table 3.2 gives another area for the REBCO. The tolerance was set
+    # these from its Figs. 3.8 and 3.9, and not from its fit, and its Table 3.2 gives
+    # another area for the REBCO. The tolerance was set
     # after the result was known: section 8.3 of docs/validation.md. A current density
     # over the whole tape, and not over its layer of REBCO, would be out by the ratio of
     # the two, which is more than fifty.
@@ -771,15 +771,15 @@ def test_margin_of_the_conductor_of_the_thesis_with_the_printed_critical_tempera
     # docs/validation.md. For the conductor above, Eq. (5.18) solved by bisection gives a
     # current sharing temperature of 16.048 K with 90 K and of 16.405 K with 92 K, and so
     # margins of 11.548 K and 11.905 K from 4.5 K. The second pair is what the thesis
-    # estimates from a plot of other measurements, 16.4 K and 11.9 K. That is an
-    # observation, and not where the numbers of the thesis come from.
+    # estimates from its Fig. 3.9, 16.4 K and 11.9 K. The thesis does not take them
+    # from its fit, so that is an observation and no more.
     current_density = 50.0e3 / 1.826e-6
     printed = bracketed_sharing_temperature(13.27, current_density, REBCO_CRITICAL_TEMPERATURE)
     plotted = bracketed_sharing_temperature(13.27, current_density, 92.0)
 
-    assert_allclose(printed, 16.048, atol=0.002)
-    assert_allclose(plotted, 16.405, atol=0.002)
-    assert_allclose(rebco_temperature_margin(13.27, 4.5, current_density), 11.548, atol=0.002)
+    assert_allclose(printed, 16.048, rtol=1e-4)
+    assert_allclose(plotted, 16.405, rtol=1e-4)
+    assert_allclose(rebco_temperature_margin(13.27, 4.5, current_density), 11.548, rtol=1e-4)
 
 
 @pytest.mark.parametrize("peak_coil_field", [1.0e-30, 1.0e30])
