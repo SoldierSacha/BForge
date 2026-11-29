@@ -66,6 +66,8 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     - ``plasma_volume`` is `torus_volume`;
     - ``line_averaged_density`` is that of the electrons;
     - ``heating_power``, the power lost by transport, is `iss04_loss_power`;
+    - ``absorbed_power``, the power that the plasma absorbs, is that power plus
+      ``bremsstrahlung_power``, as in steady state, and `sudo_density_limit` takes it;
     - ``critical_current_density`` is `nb3sn_critical_current_density`;
     - ``coil_major_radius`` and ``coil_minor_radius`` are their reference values
       times ``major_radius / reference_major_radius``: the coils keep their shape
@@ -141,6 +143,7 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
         "plasma_beta": plasma_beta,
         "line_averaged_density": _electron_line_averaged_density,
         "heating_power": iss04_loss_power,
+        "absorbed_power": _absorbed_power,
         "sudo_density_limit": sudo_density_limit,
         "bremsstrahlung_power": bremsstrahlung_power,
         "required_heating_power": auxiliary_heating_power,
@@ -197,6 +200,26 @@ def _electron_line_averaged_density(
         The line-averaged electron density, in m^-3.
     """
     return line_averaged_density(core_electron_density, density_peaking)
+
+
+def _absorbed_power(heating_power: ArrayLike, bremsstrahlung_power: ArrayLike) -> Array:
+    """Heating power that the plasma absorbs in steady state.
+
+    Parameters
+    ----------
+    heating_power : ArrayLike
+        Power that the plasma loses by transport, in W.
+    bremsstrahlung_power : ArrayLike
+        Power that the plasma radiates, in W.
+
+    Returns
+    -------
+    Array
+        The absorbed power, the sum of the two, in W.
+    """
+    return jnp.asarray(heating_power, dtype=jnp.float64) + jnp.asarray(
+        bremsstrahlung_power, dtype=jnp.float64
+    )
 
 
 def _coil_major_radius(
