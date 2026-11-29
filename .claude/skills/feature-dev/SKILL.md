@@ -40,9 +40,9 @@ feature takes from it. It reads the source and returns a source sheet: where eac
 constant is printed, whether the printed constants reproduce the source's own
 figures and examples, where its data stop and what the quantity is per. Take the
 constants, the range and the reference cases of the plan from the sheet. If the
-sheet says `INCONSISTENT` or `CANNOT OPEN`, put that to the maintainer as a question
-of the plan. An identity that follows from a law (Ampère's law, the Biot-Savart
-law) needs no audit.
+sheet says `INCONSISTENT` or `CANNOT OPEN`, or lists a finding under "Would change a
+number", put that to the maintainer as a question of the plan. An identity that
+follows from a law (Ampère's law, the Biot-Savart law) needs no audit.
 
 ## 3. Get the plan approved
 

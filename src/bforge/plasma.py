@@ -5,7 +5,8 @@ from jax import Array
 from jax.scipy.special import betaln
 from numpy.typing import ArrayLike
 
-from bforge.constants import DT_ALPHA_ENERGY, DT_FUSION_ENERGY, KEV, MU_0
+from bforge._profile import profile_integral
+from bforge.constants import _ELECTRON_REST_ENERGY, DT_ALPHA_ENERGY, DT_FUSION_ENERGY, KEV, MU_0
 
 _MEGAWATT = 1.0e6
 
@@ -436,8 +437,8 @@ def plasma_beta(
 
     References
     ----------
-    .. [1] Naval Research Laboratory, NRL Plasma Formulary (2019), "Fundamental plasma
-       parameters": the thermal to magnetic energy ratio
+    .. [1] A. Beresnyak, 2023 NRL Plasma Formulary, Naval Research Laboratory (2023),
+       "Fundamental plasma parameters", p. 29: the thermal to magnetic energy ratio
        :math:`\beta = 8 \pi n k T / B^2` in Gaussian units, which is
        :math:`2 \mu_0 p / B^2` in SI.
 
@@ -479,7 +480,9 @@ def bremsstrahlung_power(
         negative value gives ``nan``.
     effective_charge : ArrayLike
         Effective ion charge :math:`Z_\mathrm{eff} = \sum_j Z_j^2 n_j / n_e`,
-        dimensionless. It is 1 for a pure hydrogen plasma.
+        dimensionless. It is 1 for a pure hydrogen plasma. Zero gives the part of
+        :math:`Z_\mathrm{eff} X_\mathrm{rel}` below that does not depend on it, not
+        zero, and a negative value gives a power with no meaning.
     density_peaking : ArrayLike
         Exponent :math:`\alpha_n` of the density profile, dimensionless. A negative
         value describes a density that is infinite at the plasma edge and gives ``nan``.
@@ -499,19 +502,37 @@ def bremsstrahlung_power(
 
     .. math::
 
-        p = 5.35 \times 10^{-3}\; Z_\mathrm{eff}\, n_e^2\, \sqrt{T_e},
+        p = 5.35 \times 10^{-3}\; Z_\mathrm{eff}\, n_e^2\, \sqrt{T_e}\; X_\mathrm{rel},
+        \qquad
+        X_\mathrm{rel} = (1 + 2 \tau) \left[ 1 + \frac{2}{Z_\mathrm{eff}}
+                         \left( 1 - \frac{1}{1 + \tau} \right) \right],
 
-    in MW/m^3, with :math:`n_e` in :math:`10^{20}` m^-3 and :math:`T_e` in keV. With
-    :math:`n_e = n_0 (1 - \rho^2)^{\alpha_n}`,
-    :math:`T_e = T_0 (1 - \rho^2)^{\alpha_T}` and :math:`dV = 2 V \rho\, d\rho`, its
-    integral over the volume is the value on axis times
-    :math:`V / (1 + 2 \alpha_n + \alpha_T / 2)`.
+    in MW/m^3, with :math:`n_e` in :math:`10^{20}` m^-3, :math:`T_e` in keV and
+    :math:`\tau = T_e / m_e c^2` the temperature over the rest energy of the electron.
+    :math:`X_\mathrm{rel}` is the relativistic factor of Eq. (14) of [1]_, which its
+    Eq. (13) integrates over the profiles at the local temperature, as here.
+    [1]_ states no range for it.
 
-    This is the non-relativistic expression: Eq. (13) of [1]_ also multiplies it by a
-    relativistic factor, its Eq. (14), which is left out here. It is also the only
-    radiation loss computed so far: line radiation from impurities and synchrotron
-    radiation are not included. Section 9.2 of ``docs/validation.md`` compares the
-    coefficient with other sources and gives the size of the correction.
+    With :math:`n_e = n_0 (1 - \rho^2)^{\alpha_n}`,
+    :math:`T_e = T_0 (1 - \rho^2)^{\alpha_T}`, :math:`dV = 2 V \rho\, d\rho` and
+    :math:`u = 1 - \rho^2`, the power is
+
+    .. math::
+
+        P = p_0 V \int_0^1 u^a \left[ Z_\mathrm{eff} + 2 \tau (Z_\mathrm{eff} + 2)
+            - \frac{2 \tau}{1 + \tau} \right] du,
+        \qquad a = 2 \alpha_n + \alpha_T / 2, \quad \tau = \tau_0 u^{\alpha_T},
+
+    where the bracket is :math:`Z_\mathrm{eff} X_\mathrm{rel}` and :math:`p_0` the
+    power density on the axis without the charge and the factor. The first two terms
+    are integrated in closed form, and the last with 64 Gauss-Legendre points after the
+    substitution :math:`u = s^4`, as in `fusion_power`. For peaking exponents between
+    0 and 3 the result agrees with an adaptive quadrature to 1e-9.
+
+    It is the only radiation loss computed so far: line radiation from impurities and
+    synchrotron radiation are not included. Sections 9.2 and 10 of
+    ``docs/validation.md`` compare the coefficient with other sources and say where
+    [1]_ takes the factor from.
 
     References
     ----------
@@ -525,25 +546,40 @@ def bremsstrahlung_power(
 
     >>> import bforge
     >>> float(bforge.bremsstrahlung_power(1.0, 1e20, bforge.KEV, 1.0, 0.0, 0.0))
-    5350.0
+    5391.92
     """
     density_exponent = jnp.asarray(density_peaking, dtype=jnp.float64)
     temperature_exponent = jnp.asarray(temperature_peaking, dtype=jnp.float64)
+    charge = jnp.asarray(effective_charge, dtype=jnp.float64)
+    core_temperature = jnp.asarray(core_electron_temperature, dtype=jnp.float64)
     scaled_density = (
         jnp.asarray(core_electron_density, dtype=jnp.float64) / _BREMSSTRAHLUNG_DENSITY_UNIT
     )
-    temperature_in_kev = jnp.asarray(core_electron_temperature, dtype=jnp.float64) / KEV
     core_power_density = (
         _BREMSSTRAHLUNG_COEFFICIENT
-        * jnp.asarray(effective_charge, dtype=jnp.float64)
         * scaled_density
         * scaled_density
-        * jnp.sqrt(temperature_in_kev)
+        * jnp.sqrt(core_temperature / KEV)
+    )
+    # Z_eff X_rel = Z_eff + 2 tau (Z_eff + 2) - 2 tau / (1 + tau), with
+    # tau = tau_0 u**alpha_T: the first two terms are powers of u.
+    core_temperature_ratio = core_temperature / _ELECTRON_REST_ENERGY
+    emission_exponent = 2.0 * density_exponent + 0.5 * temperature_exponent
+    relativistic_exponent = emission_exponent + temperature_exponent
+    saturating_term = profile_integral(
+        relativistic_exponent,
+        lambda shape: (
+            1.0
+            / (1.0 + core_temperature_ratio[..., None] * shape ** temperature_exponent[..., None])
+        ),
+    )
+    charge_weighted_factor = (
+        charge / (1.0 + emission_exponent)
+        + 2.0 * core_temperature_ratio * (charge + 2.0) / (1.0 + relativistic_exponent)
+        - 2.0 * core_temperature_ratio * saturating_term
     )
     power = (
-        core_power_density
-        * jnp.asarray(plasma_volume, dtype=jnp.float64)
-        / (1.0 + 2.0 * density_exponent + 0.5 * temperature_exponent)
+        core_power_density * jnp.asarray(plasma_volume, dtype=jnp.float64) * charge_weighted_factor
     )
     return _nan_outside_profile_domain(power, density_exponent, temperature_exponent)
 

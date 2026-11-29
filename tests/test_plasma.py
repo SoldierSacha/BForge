@@ -13,6 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.integrate import quad
 
 from bforge import (
     KEV,
@@ -197,53 +198,185 @@ def test_beta_is_the_ratio_of_plasma_pressure_to_magnetic_pressure() -> None:
     assert_allclose(beta, 0.0322, rtol=2e-3)
 
 
-def test_bremsstrahlung_at_unit_inputs_is_the_published_coefficient() -> None:
-    # 5.35e-3 MW/m^3 for Z_eff = 1, n_e = 1e20 m^-3 and T_e = 1 keV.
-    power = bremsstrahlung_power(1.0, 1.0e20, 1.0 * KEV, 1.0, 0.0, 0.0)
+# The rest energy of the electron, m_e c**2, in keV, from the CODATA 2022 mass of the
+# electron, 9.1093837139e-31 kg (Mohr et al., Rev. Mod. Phys. 97, 025002 (2025),
+# DOI 10.1103/RevModPhys.97.025002), and the exact speed of light and elementary charge:
+# 510.99895 keV, of which the 511 keV of Stott (2005), Eq. (14), is the rounding.
+ELECTRON_REST_ENERGY_IN_KEV = 9.1093837139e-31 * 299792458.0**2 / 1.602176634e-16
 
-    assert_allclose(power, 5.35e3, rtol=1e-14)
+
+def stott_relativistic_factor(temperature_in_kev: float, effective_charge: float) -> float:
+    """Stott (2005), Eq. (14): X_rel = (1 + 2 T / T_m)(1 + (2 / Z)(1 - 1 / (1 + T / T_m)))."""
+    ratio = temperature_in_kev / ELECTRON_REST_ENERGY_IN_KEV
+    return (1.0 + 2.0 * ratio) * (1.0 + (2.0 / effective_charge) * (1.0 - 1.0 / (1.0 + ratio)))
+
+
+def stott_bremsstrahlung_power(
+    plasma_volume: float,
+    core_electron_density: float,
+    core_temperature_in_kev: float,
+    effective_charge: float,
+    density_peaking: float,
+    temperature_peaking: float,
+) -> float:
+    """Stott (2005), Eqs. (13) and (14), integrated with scipy over the volume.
+
+    The local emission is 5.35e3 W/m^3 * Z_eff * (n_e / 1e20 m^-3)**2 * sqrt(T_e / keV)
+    * X_rel(T_e), with n_e = n_0 (1 - rho**2)**alpha_n, T_e = T_0 (1 - rho**2)**alpha_T
+    and dV = 2 V rho drho.
+    """
+
+    def emission(normalized_radius: float) -> float:
+        shape = 1.0 - normalized_radius**2
+        temperature = core_temperature_in_kev * shape**temperature_peaking
+        return float(
+            2.0
+            * normalized_radius
+            * shape ** (2.0 * density_peaking)
+            * np.sqrt(temperature)
+            * stott_relativistic_factor(temperature, effective_charge)
+        )
+
+    integral, _ = quad(emission, 0.0, 1.0, epsabs=0.0, epsrel=1e-13, limit=200)
+    return (
+        5.35e3 * effective_charge * (core_electron_density / 1.0e20) ** 2 * plasma_volume * integral
+    )
+
+
+def test_bremsstrahlung_of_a_uniform_plasma_is_the_relativistic_equation_of_stott() -> None:
+    # Stott (2005), Eqs. (13) and (14), at 1 keV with Z_eff = 1 and at 12 keV with
+    # Z_eff = 1.5: 5.35e-3 MW/m^3 at 1e20 m^-3, times sqrt(T_e) and X_rel(T_e).
+    unit_power = bremsstrahlung_power(1.0, 1.0e20, 1.0 * KEV, 1.0, 0.0, 0.0)
+    hot_power = bremsstrahlung_power(1.0, 2.0e20, 12.0 * KEV, 1.5, 0.0, 0.0)
+
+    assert_allclose(unit_power, 5.35e3 * stott_relativistic_factor(1.0, 1.0), rtol=1e-13)
+    assert_allclose(
+        hot_power,
+        5.35e3 * 1.5 * 4.0 * np.sqrt(12.0) * stott_relativistic_factor(12.0, 1.5),
+        rtol=1e-13,
+    )
+
+
+def test_bremsstrahlung_at_a_low_temperature_is_the_non_relativistic_coefficient() -> None:
+    # At 10 eV the relativistic factor of Stott (2005), Eq. (14), is 1 + 8e-5 with
+    # Z_eff = 1, so the result is 5.35e-3 MW/m^3 times sqrt(0.01 keV) within 1e-4.
+    power = bremsstrahlung_power(1.0, 1.0e20, 0.01 * KEV, 1.0, 0.0, 0.0)
+
+    assert_allclose(power, 5.35e3 * np.sqrt(0.01), rtol=1e-4)
 
 
 def test_bremsstrahlung_agrees_with_the_nrl_formulary() -> None:
-    # NRL Plasma Formulary: P = 1.69e-32 N_e T_e**0.5 sum(Z**2 N_Z) W/cm^3, with T_e in
-    # eV and densities in cm^-3. For n_e = 2e20 m^-3 = 2e14 cm^-3, T_e = 12 keV and
-    # Z_eff = 1.5, sum(Z**2 N_Z) = Z_eff N_e, and 1 m^3 = 1e6 cm^3.
+    # 2023 NRL Plasma Formulary, Eq. (30), p. 58: P = 1.69e-32 N_e T_e**0.5 sum(Z**2 N_Z)
+    # W/cm^3, with T_e in eV and densities in cm^-3. For n_e = 2e20 m^-3 = 2e14 cm^-3,
+    # T_e = 12 keV and Z_eff = 1.5, sum(Z**2 N_Z) = Z_eff N_e, and 1 m^3 = 1e6 cm^3. The
+    # formulary has no relativistic factor, so the result is divided by that of Stott
+    # (2005), Eq. (14), before the comparison.
     expected = 1.69e-32 * 2.0e14 * np.sqrt(12.0e3) * 1.5 * 2.0e14 * 1.0e6
 
     power = bremsstrahlung_power(1.0, 2.0e20, 12.0 * KEV, 1.5, 0.0, 0.0)
 
-    assert_allclose(power, expected, rtol=3e-3)
+    assert_allclose(power / stott_relativistic_factor(12.0, 1.5), expected, rtol=3e-3)
 
 
-def test_bremsstrahlung_of_peaked_profiles_matches_numerical_integration() -> None:
-    # The emission is proportional to n_e**2 sqrt(T_e), whose profile is
-    # (1 - rho**2)**(2 alpha_n + alpha_T / 2).
-    density_peaking, temperature_peaking = 0.35, 1.2
-    flat_power = float(bremsstrahlung_power(425.0, 2.0e20, 12.0 * KEV, 1.5, 0.0, 0.0))
+@pytest.mark.parametrize(
+    ("core_temperature_in_kev", "printed_profile_factor"), [(70.0, 0.37), (100.0, 0.36)]
+)
+def test_bremsstrahlung_reproduces_the_profile_factors_of_stott(
+    core_temperature_in_kev: float, printed_profile_factor: float
+) -> None:
+    # Stott (2005), Table 1, p. 1310: K_b = 0.37 and 0.36 at central temperatures of 70
+    # and 100 keV, for Z_eff = 2, n = n_0 (1 - rho**2)**0.5 and T = T_0 (1 - rho**2). In
+    # his Eq. (13) the volume average is 5.35e-3 Z_eff n_0**2 sqrt(T_0) K_b X_rel(T_0),
+    # so K_b is the result over that product with K_b = 1. The table prints two figures.
+    power = float(bremsstrahlung_power(1.0, 1.0e20, core_temperature_in_kev * KEV, 2.0, 0.5, 1.0))
 
+    profile_factor = power / (
+        5.35e3
+        * 2.0
+        * np.sqrt(core_temperature_in_kev)
+        * stott_relativistic_factor(core_temperature_in_kev, 2.0)
+    )
+
+    assert_allclose(profile_factor, printed_profile_factor, rtol=0.0, atol=0.005)
+
+
+def test_relativistic_factor_raises_the_bremsstrahlung_by_about_30_percent_at_70_kev() -> None:
+    # Stott (2005), p. 1313: the factor "increases the volume-average bremsstrahlung
+    # loss by about 30% for T_e = 70 keV (typically for Z_eff = 2)", with the profiles
+    # of his Table 1. Without the factor the volume average is the central value over
+    # 1 + 2 alpha_n + alpha_T / 2 = 2.5. "About" is taken as within one point.
+    power = float(bremsstrahlung_power(1.0, 1.0e20, 70.0 * KEV, 2.0, 0.5, 1.0))
+
+    increase = power / (5.35e3 * 2.0 * np.sqrt(70.0) / 2.5) - 1.0
+
+    assert_allclose(increase, 0.30, rtol=0.0, atol=0.01)
+
+
+@pytest.mark.parametrize(
+    ("density_peaking", "temperature_peaking"),
+    [(0.35, 1.2), (0.0, 3.0), (3.0, 0.5), (1.5, 2.0), (0.0, 0.0)],
+)
+def test_bremsstrahlung_of_peaked_profiles_matches_numerical_integration(
+    density_peaking: float, temperature_peaking: float
+) -> None:
+    # Eqs. (13) and (14) of Stott (2005) with the relativistic factor at the local
+    # temperature, integrated by scipy over the volume, at 15 keV on the axis.
     power = bremsstrahlung_power(
-        425.0, 2.0e20, 12.0 * KEV, 1.5, density_peaking, temperature_peaking
+        425.0, 2.0e20, 15.0 * KEV, 1.5, density_peaking, temperature_peaking
     )
 
-    assert_allclose(
-        power,
-        flat_power * profile_average(2.0 * density_peaking + 0.5 * temperature_peaking),
-        rtol=1e-8,
+    expected = stott_bremsstrahlung_power(
+        425.0, 2.0e20, 15.0, 1.5, density_peaking, temperature_peaking
     )
 
+    assert_allclose(power, expected, rtol=1e-9)
 
-def test_bremsstrahlung_scales_with_volume_charge_and_density() -> None:
+
+def test_bremsstrahlung_with_a_flat_temperature_falls_with_the_density_profile() -> None:
+    # With alpha_T = 0 the relativistic factor is the same everywhere, so the profile
+    # enters only as the volume average of n_e**2, 1 / (1 + 2 alpha_n).
+    flat = float(bremsstrahlung_power(425.0, 2.0e20, 15.0 * KEV, 1.5, 0.0, 0.0))
+
+    peaked = bremsstrahlung_power(425.0, 2.0e20, 15.0 * KEV, 1.5, 0.35, 0.0)
+
+    assert_allclose(peaked, flat / 1.7, rtol=1e-12)
+
+
+def test_bremsstrahlung_scales_with_volume_and_density() -> None:
     reference = float(bremsstrahlung_power(425.0, 2.0e20, 12.0 * KEV, 1.5, 0.35, 1.2))
 
     assert_allclose(
         bremsstrahlung_power(850.0, 2.0e20, 12.0 * KEV, 1.5, 0.35, 1.2), 2.0 * reference, rtol=1e-13
     )
     assert_allclose(
-        bremsstrahlung_power(425.0, 2.0e20, 12.0 * KEV, 3.0, 0.35, 1.2), 2.0 * reference, rtol=1e-13
-    )
-    assert_allclose(
         bremsstrahlung_power(425.0, 6.0e20, 12.0 * KEV, 1.5, 0.35, 1.2), 9.0 * reference, rtol=1e-13
     )
+
+
+def test_bremsstrahlung_is_affine_in_the_effective_charge() -> None:
+    # Z_eff X_rel = (1 + 2 tau)(Z_eff + 2 tau / (1 + tau)) with tau = T_e / (m_e c**2)
+    # (Stott (2005), Eq. (14)), so equal steps in the charge give equal steps in the
+    # power, and a zero charge leaves the part 2 tau (1 + 2 tau) / (1 + tau).
+    powers = [
+        float(bremsstrahlung_power(1.0, 1.0e20, 12.0 * KEV, charge, 0.0, 0.0))
+        for charge in (0.0, 1.0, 2.0)
+    ]
+    ratio = 12.0 / ELECTRON_REST_ENERGY_IN_KEV
+
+    assert_allclose(powers[2] - powers[1], powers[1] - powers[0], rtol=1e-12)
+    assert_allclose(
+        powers[0],
+        5.35e3 * np.sqrt(12.0) * 2.0 * ratio * (1.0 + 2.0 * ratio) / (1.0 + ratio),
+        rtol=1e-12,
+    )
+
+
+def test_bremsstrahlung_has_finite_derivatives() -> None:
+    gradient = jax.grad(bremsstrahlung_power, argnums=(2, 3, 4, 5))(
+        425.0, 2.0e20, 15.0 * KEV, 0.0, 0.35, 1.2
+    )
+
+    assert np.all(np.isfinite(np.asarray(gradient)))
 
 
 @pytest.mark.parametrize(("density_peaking", "temperature_peaking"), [(-0.1, 1.2), (0.35, -0.1)])
@@ -283,7 +416,7 @@ def test_extreme_inputs_do_not_overflow() -> None:
     )
     assert_allclose(
         bremsstrahlung_power(1.0e-30, 1.0e30, KEV, 1.0, 0.0, 0.0),
-        5.35e3 * 1.0e20 * 1.0e-30,
+        5.35e3 * stott_relativistic_factor(1.0, 1.0) * 1.0e20 * 1.0e-30,
         rtol=1e-12,
     )
     assert_allclose(plasma_beta(1.0e-30, 1.0e30, 1.0e-30), 4.0 * MU_0 / 3.0, rtol=1e-12)
