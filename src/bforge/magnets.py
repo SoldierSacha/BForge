@@ -692,9 +692,10 @@ def rebco_critical_current_density(
 ) -> Array:
     r"""Critical current density of a tape of REBCO in a field perpendicular to it.
 
-    This is a fit to a tape made in 2011. Above 15 T it is an extrapolation at 22 and
-    33 K, and above 20 T at every temperature, which is where the coils of a reactor
-    work. It understates the tapes made since: see the notes.
+    This is a fit to a tape of 2011 or earlier. Beyond its measurements it is an
+    extrapolation: they stop at 15 T at 22 and 33 K and nowhere go above 20 T, and
+    the coils of the Stellaris design are at 24.9 T. It understates the tapes made
+    since: see the notes.
 
     Parameters
     ----------
@@ -744,15 +745,15 @@ def rebco_critical_current_density(
     conductor is the fraction of the winding pack that is REBCO, which is 9e-4 in the
     coil of [1]_.
 
-    **Range.** The fit was made to measurements of a tape of SuperPower of 2011, in a
-    field along the c axis of the REBCO, which is perpendicular to the tape [1]_, [3]_.
-    The measurements stop at 15 T at 22 and 33 K and at 20 T at 4.2, 14 and 50 K
+    **Range.** The fit was made to measurements of a tape of SuperPower that were
+    presented in 2011, in a field along the c axis of the REBCO, which is
+    perpendicular to the tape [1]_, [3]_. The measurements stop at 20 T at 4.2, 14 and
+    50 K, at 15 T at 22 and 33 K, and at 14.4, 11.5 and 7.5 T at 65, 72 and 77 K
     (Fig. 5.9 of [1]_), and PROCESS takes the fit to hold from 4.2 to 72 K, up to 15 T
-    below 65 K and up to 11.5 T from there on [2]_. Above 15 T this function
-    extrapolates the fit at 22 and 33 K, and above 20 T at every temperature. That is
-    where the coils of a reactor wound with such a tape work: those of the Stellaris
-    design are at 24.9 T [4]_. A result there is an estimate without a measurement
-    behind it.
+    below 65 K and up to 11.5 T from there on [2]_. Beyond the measurements this
+    function extrapolates the fit: above 15 T at 22 and 33 K, and above 20 T at every
+    temperature. That is where the coils of the Stellaris design work, at 24.9 T
+    [4]_. A result there is an estimate without a measurement behind it.
 
     **The critical temperature.** Table 5.2 of [1]_ prints 90 K, which is used here,
     as in PROCESS. The lines of the fit that Fig. 5.9 of [1]_ plots are not those of
@@ -832,10 +833,11 @@ def rebco_temperature_margin(
 ) -> Array:
     r"""Temperature rise that brings a tape of REBCO to its critical current.
 
-    The margin is that of the fit of `rebco_critical_current_density`, of a tape made
-    in 2011. Above 15 T it rests on an extrapolation at 22 and 33 K, and above 20 T
-    at every temperature, which is where the coils of a reactor work. It understates
-    the tapes made since: see the notes.
+    The margin is that of the fit of `rebco_critical_current_density`, of a tape of
+    2011 or earlier. Beyond the measurements of that fit it rests on an
+    extrapolation: they stop at 15 T at 22 and 33 K and nowhere go above 20 T, and
+    the coils of the Stellaris design are at 24.9 T. It understates the tapes made
+    since: see the notes.
 
     Parameters
     ----------
@@ -889,11 +891,11 @@ def rebco_temperature_margin(
     a smooth function that a design can constrain. The estimate of [1]_, Eq. (5.12),
     takes the critical current to fall linearly with the temperature, and is not used.
 
-    **Range.** The fit is of a tape of 2011, and PROCESS takes it to hold from 4.2 to
-    72 K and up to 15 T [2]_. Its measurements stop at 15 T at 22 and 33 K and at
-    20 T at 4.2, 14 and 50 K. Beyond them, where the coils of a reactor work, as
-    those of the Stellaris design do at 24.9 T [3]_, the margin rests on an
-    extrapolation of the fit. A tape made since carries more current and has a
+    **Range.** The fit is of a tape of 2011 or earlier, and PROCESS takes it to hold
+    from 4.2 to 72 K and up to 15 T [2]_. Its measurements stop at 20 T at 4.2, 14
+    and 50 K, at 15 T at 22 and 33 K, and at lower fields from 65 K on. Beyond them,
+    where the coils of the Stellaris design work, at 24.9 T [3]_, the margin rests on
+    an extrapolation of the fit. A tape made since carries more current and has a
     larger margin: `rebco_critical_current_density` gives the numbers.
 
     The margin is also that of the critical temperature that [1]_ prints, 90 K. The

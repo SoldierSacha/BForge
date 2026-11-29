@@ -942,7 +942,7 @@ model `CROCO_REBCO`, 90 K and 132.5 T. It evaluates the expression of
 `rebco_critical_current_density` with the same seven constants, for which it names no
 source. They are those of Table 5.2 of P. V. Gade's thesis (KIT, 2019,
 DOI 10.5445/IR/1000098163), which fits its Eq. (5.18) to measurements of a tape of
-SuperPower of 2011. PROCESS is an independent evaluation of that expression, not an
+SuperPower presented in 2011. PROCESS is an independent evaluation of that expression, not an
 independent source of it.
 
 **Case.** Eight points inside the range that PROCESS gives for the fit, 4.2 to 72 K
@@ -1065,9 +1065,10 @@ asserts the numbers of the fit with either temperature.
 
 ### 8.4 What the fit of REBCO does not show
 
-- *It is not validated above 15 T at 22 and 33 K, nor above 20 T at any temperature.* The
-  measurements behind the fit stop at 15 T at 22 and 33 K and at 20 T at 4.2, 14 and
-  50 K (Figure 5.9 of the thesis). PROCESS takes the fit to hold from 4.2 to 72 K, up
+- *It is not validated beyond its measurements, which stop at 15 T at 22 and 33 K and
+  nowhere go above 20 T.* The measurements behind the fit stop at 20 T at 4.2, 14 and
+  50 K, at 15 T at 22 and 33 K, and at 14.4, 11.5 and 7.5 T at 65, 72 and 77 K
+  (Figure 5.9 of the thesis). PROCESS takes the fit to hold from 4.2 to 72 K, up
   to 15 T below 65 K and up to 11.5 T from there on. Beyond the measurements
   `rebco_critical_current_density` and `rebco_temperature_margin` extrapolate it.
 - *Its critical temperature is in doubt by 2 K.* Section 8.3 has the evidence and
@@ -1076,7 +1077,7 @@ asserts the numbers of the fit with either temperature.
   the fit gives 1.4e10 A/m² at 20 K and 2.5e10 A/m² at 4.2 K with no measurement
   behind either number. Section 2.2 still stands: the coils of Stellaris are not
   checked.
-- *It is of a tape of 2011, and understates the tapes made since.* Senatore, Bonura
+- *It is of a tape of 2011 or earlier, and understates the tapes made since.* Senatore, Bonura
   and Bagni (Supercond. Sci. Technol. 37, 115013 (2024), DOI 10.1088/1361-6668/ad7f95)
   measured tapes of 2019 to 2021 at 19 T in a field perpendicular to the tape: 960 to
   1220 A per cm of width at 4.2 K and 360 to 590 A per cm at 20 K, in layers of 2.5 to
