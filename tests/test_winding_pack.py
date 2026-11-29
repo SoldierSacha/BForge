@@ -1356,6 +1356,85 @@ def test_field_outside_the_conductor_is_nan_point_by_point() -> None:
     assert np.all(np.isfinite(field[[0, 2]]))
 
 
+# Places on the surface whose offsets are computed from the sides, each in a way that
+# rounds the offset over half its side to 1 + 2.2e-16: half the side along the binormal
+# from the width and the ratio, the same from the two sides, and the corner between the
+# face of the first and a face along the normal.
+SURFACE_PLACES = [
+    (0.06, 7.0, 0.0, 0.06 / (2.0 * 7.0)),
+    (0.249, 0.249 / 0.314, 0.0, 0.314 / 2.0),
+    (0.06, 7.0, 0.03, 0.06 / (2.0 * 7.0)),
+]
+
+
+@pytest.mark.parametrize(("width", "ratio", "normal_offset", "binormal_offset"), SURFACE_PLACES)
+def test_field_on_the_surface_survives_the_rounding_of_its_offset(
+    width: float, ratio: float, normal_offset: float, binormal_offset: float
+) -> None:
+    # The field is continuous up to the surface, so a place moved inside by 4 units of
+    # rounding has the same field to far better than the tolerance.
+    def field_at(scale: float) -> FloatArray:
+        return np.asarray(
+            winding_pack_magnetic_field(
+                GENERAL_CURVE,
+                8,
+                COIL_CURRENT,
+                width,
+                ratio,
+                PACK_ROTATION,
+                normal_offset * scale,
+                binormal_offset * scale,
+            )
+        )
+
+    assert 2.0 * binormal_offset * ratio / width > 1.0
+    assert_allclose(field_at(1.0), field_at(1.0 - 4.0 * np.finfo(np.float64).eps), rtol=1.0e-12)
+
+
+def test_field_just_outside_the_surface_is_still_nan() -> None:
+    width, ratio, normal_offset, binormal_offset = SURFACE_PLACES[0]
+    field = winding_pack_magnetic_field(
+        GENERAL_CURVE,
+        8,
+        COIL_CURRENT,
+        width,
+        ratio,
+        PACK_ROTATION,
+        normal_offset,
+        binormal_offset * (1.0 + 1.0e-9),
+    )
+    assert np.all(np.isnan(field))
+
+
+# A width that is a power of two, with a ratio of 1, so that an offset of half the width
+# times 1 + k eps gives an offset over half its side of exactly 1 + k eps.
+EDGE_WIDTH = 0.0625
+
+
+@pytest.mark.parametrize("on_normal_face", [True, False])
+@pytest.mark.parametrize(("epsilon_count", "inside"), [(4, True), (5, False)])
+def test_surface_margin_ends_at_four_machine_epsilons(
+    on_normal_face: bool, epsilon_count: int, inside: bool
+) -> None:
+    offset = 0.5 * EDGE_WIDTH * (1.0 + epsilon_count * np.finfo(np.float64).eps)
+    normal_offset, binormal_offset = (offset, 0.0) if on_normal_face else (0.0, offset)
+    assert 2.0 * offset / EDGE_WIDTH == 1.0 + epsilon_count * np.finfo(np.float64).eps
+    field = winding_pack_magnetic_field(
+        GENERAL_CURVE,
+        8,
+        COIL_CURRENT,
+        EDGE_WIDTH,
+        1.0,
+        PACK_ROTATION,
+        normal_offset,
+        binormal_offset,
+    )
+    if inside:
+        assert np.all(np.isfinite(field))
+    else:
+        assert np.all(np.isnan(field))
+
+
 @pytest.mark.parametrize(("width", "ratio"), [(0.0, 1.5), (-0.06, 1.5), (0.06, 0.0), (0.06, -1.5)])
 def test_pack_that_is_not_positive_gives_nan(width: float, ratio: float) -> None:
     results = [
