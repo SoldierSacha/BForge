@@ -130,6 +130,7 @@ opens or updates the PR with its report as the description.
 | Current density in the superconductor, and its critical value | `superconductor_current_density`, `critical_current_density` | A/m^2 |
 | Temperature of a conductor, in kelvin and not as an energy | `conductor_temperature` | K |
 | Intrinsic strain of a superconductor | `conductor_strain` | 1 |
+| Rise of the conductor temperature that brings a superconductor to its critical current | `temperature_margin` | K |
 | Inductance of a coil set whose coils carry the same current: the sum of its inductance matrix | `coil_set_inductance` | H |
 | Magnetic energy stored in the coils | `stored_magnetic_energy` | J |
 | Largest force per length on the coils of a coil set | `peak_force_per_length` | N/m |

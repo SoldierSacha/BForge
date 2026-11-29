@@ -81,6 +81,8 @@ def test_public_names_are_exported() -> None:
         "plasma_beta",
         "plasma_surface_area",
         "poincare_section",
+        "rebco_critical_current_density",
+        "rebco_temperature_margin",
         "required_coil_distance",
         "shield_volume",
         "stellarator_plant",

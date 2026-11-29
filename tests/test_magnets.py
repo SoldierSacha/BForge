@@ -8,6 +8,10 @@ of the Biot-Savart law with size, by the field and the inductance of an ideal to
 and by the published form of the critical surface. The largest force per length is
 linear in the coil current at a given peak field, and quadratic in it where the peak
 field follows the current.
+
+The comparison of the critical current of REBCO with PROCESS is a validation, at a
+tolerance fixed in advance, and the one with the conductor of the thesis that the fit
+comes from is a consistency check: sections 8.2 and 8.3 of ``docs/validation.md``.
 """
 
 import jax
@@ -15,6 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from numpy.typing import NDArray
 
 from bforge import (
     MU_0,
@@ -25,9 +30,12 @@ from bforge import (
     peak_coil_field,
     peak_force_per_length,
     peak_winding_pack_stress,
+    rebco_critical_current_density,
+    rebco_temperature_margin,
     stored_magnetic_energy,
     superconductor_current_density,
 )
+from bforge.magnets import _REBCO_NEWTON_STEPS, _rebco_newton_logit
 
 # The HELIAS configuration that PROCESS distributes as
 # tests/regression/input_files/stellarator_helias.stella_conf.json: 50 coils of
@@ -373,3 +381,353 @@ def test_magnet_quantities_are_float64_jax_arrays_and_broadcast() -> None:
         assert isinstance(quantity, jax.Array)
         assert quantity.dtype == jnp.float64
         assert quantity.shape == (2,)
+
+
+# The fit of the critical surface of a tape of REBCO: P. V. Gade, "Conceptual design of
+# high temperature superconducting toroidal field coils for future fusion power plants",
+# dissertation, Karlsruhe Institute of Technology (2019), DOI 10.5445/IR/1000098163,
+# Eq. (5.18) and Table 5.2.
+REBCO_SCALING_CONSTANT = 1.82962e8
+REBCO_IRREVERSIBILITY_FIELD = 132.5
+REBCO_CRITICAL_TEMPERATURE = 90.0
+REBCO_LOW_FIELD_EXPONENT = 0.5875
+REBCO_HIGH_FIELD_EXPONENT = 1.7
+REBCO_TEMPERATURE_EXPONENT = 1.54121
+REBCO_FIELD_EXPONENT = 1.96679
+
+FloatArray = NDArray[np.float64]
+
+
+def rebco_irreversibility_field(conductor_temperature: FloatArray | float) -> FloatArray:
+    """Field at which the fit vanishes, in T: the second line of Eq. (5.18)."""
+    field: FloatArray = np.asarray(
+        REBCO_IRREVERSIBILITY_FIELD
+        * (1.0 - np.asarray(conductor_temperature) / REBCO_CRITICAL_TEMPERATURE)
+        ** REBCO_TEMPERATURE_EXPONENT
+    )
+    return field
+
+
+def rebco_fit(
+    peak_coil_field: FloatArray | float, conductor_temperature: FloatArray | float
+) -> FloatArray:
+    """Eq. (5.18) as the thesis prints it, in A/m^2, inside the critical surface."""
+    irreversibility_field = rebco_irreversibility_field(conductor_temperature)
+    reduced_field = np.asarray(peak_coil_field) / irreversibility_field
+    critical_current_density: FloatArray = np.asarray(
+        REBCO_SCALING_CONSTANT
+        / np.asarray(peak_coil_field)
+        * irreversibility_field**REBCO_FIELD_EXPONENT
+        * reduced_field**REBCO_LOW_FIELD_EXPONENT
+        * (1.0 - reduced_field) ** REBCO_HIGH_FIELD_EXPONENT
+    )
+    return critical_current_density
+
+
+def rebco_critical_temperature(peak_coil_field: float) -> float:
+    """Temperature at which the fit vanishes at a field, in K: Eq. (5.18) inverted."""
+    return float(
+        REBCO_CRITICAL_TEMPERATURE
+        * (
+            1.0
+            - (peak_coil_field / REBCO_IRREVERSIBILITY_FIELD) ** (1.0 / REBCO_TEMPERATURE_EXPONENT)
+        )
+    )
+
+
+def rebco_grid() -> tuple[FloatArray, FloatArray]:
+    """Fields and temperatures inside the critical surface, over the range of the fit.
+
+    The grid spans 0.05 to 15 T and 4.2 to 72 K, the range that PROCESS gives for the
+    fit, less the points at which the tape is no longer superconducting.
+    """
+    peak_coil_field, conductor_temperature = np.meshgrid(
+        np.linspace(0.05, 15.0, 60), np.linspace(4.2, 72.0, 70)
+    )
+    is_superconducting = peak_coil_field < 0.999 * rebco_irreversibility_field(
+        conductor_temperature
+    )
+    return peak_coil_field[is_superconducting], conductor_temperature[is_superconducting]
+
+
+def test_rebco_critical_current_at_the_operating_point_of_the_thesis() -> None:
+    # Eq. (5.18) with the constants of Table 5.2, evaluated by hand at 13.27 T and 4.5 K:
+    #   B_irr = 132.5 (1 - 4.5 / 90)**1.54121 = 122.4287 T,  b = 13.27 / B_irr = 0.1083896
+    #   B_irr**1.96679 = 12776.97,  b**0.5875 = 0.2710536,  (1 - b)**1.7 = 0.8228065
+    #   J_c = (1.82962e8 / 13.27) * 12776.97 * 0.2710536 * 0.8228065 = 3.92890e10 A/m^2
+    assert_allclose(rebco_critical_current_density(13.27, 4.5), 3.92890e10, rtol=1e-6)
+
+
+def test_rebco_critical_current_is_the_fit_of_the_thesis() -> None:
+    peak_coil_field, conductor_temperature = rebco_grid()
+
+    assert peak_coil_field.size > 3000
+    assert_allclose(
+        rebco_critical_current_density(peak_coil_field, conductor_temperature),
+        rebco_fit(peak_coil_field, conductor_temperature),
+        rtol=1e-11,
+    )
+
+
+def test_rebco_pinning_force_peaks_at_the_reduced_field_set_by_its_exponents() -> None:
+    # The pinning force J_c B goes as b**p (1 - b)**q at a given temperature, which is
+    # largest at b = p / (p + q) = 0.5875 / 2.2875.
+    irreversibility_field = float(rebco_irreversibility_field(20.0))
+    peak_reduced_field = REBCO_LOW_FIELD_EXPONENT / (
+        REBCO_LOW_FIELD_EXPONENT + REBCO_HIGH_FIELD_EXPONENT
+    )
+
+    def pinning_force(reduced_field: float) -> float:
+        field_strength = reduced_field * irreversibility_field
+        return float(rebco_critical_current_density(field_strength, 20.0)) * field_strength
+
+    assert pinning_force(peak_reduced_field) > pinning_force(0.98 * peak_reduced_field)
+    assert pinning_force(peak_reduced_field) > pinning_force(1.02 * peak_reduced_field)
+    slope = jax.grad(lambda field: rebco_critical_current_density(field, 20.0) * field)(
+        jnp.asarray(peak_reduced_field * irreversibility_field)
+    )
+    assert_allclose(slope, 0.0, atol=1e-10 * pinning_force(peak_reduced_field))
+
+
+def test_rebco_critical_current_at_one_reduced_field_follows_the_field_of_the_fit() -> None:
+    # At the same reduced field b, Eq. (5.18) is A B_irr**(beta - 1) b**(p - 1)
+    # (1 - b)**q, so between two temperatures it changes as B_irr**(beta - 1). A fit
+    # with beta = 1, as for a pinning force that follows the field alone, would fail.
+    cold_field = float(rebco_irreversibility_field(4.2))
+    warm_field = float(rebco_irreversibility_field(50.0))
+    cold = rebco_critical_current_density(0.2 * cold_field, 4.2)
+    warm = rebco_critical_current_density(0.2 * warm_field, 50.0)
+
+    assert_allclose(
+        cold / warm, (cold_field / warm_field) ** (REBCO_FIELD_EXPONENT - 1.0), rtol=1e-12
+    )
+
+
+def test_rebco_critical_current_vanishes_on_the_critical_surface() -> None:
+    # Eq. (5.18): at the field B the fit vanishes at 90 (1 - (B / 132.5)**(1 / 1.54121))
+    # K, which is 71.06 K at 12 T. Just below it some current is carried, and at it or
+    # above it none.
+    critical_temperature = rebco_critical_temperature(12.0)
+
+    assert_allclose(critical_temperature, 71.06, rtol=1e-4)
+    assert float(rebco_critical_current_density(12.0, 0.999 * critical_temperature)) > 0.0
+    assert_allclose(
+        rebco_critical_current_density(12.0, 1.001 * critical_temperature), 0.0, atol=0.0
+    )
+    assert_allclose(rebco_critical_current_density(140.0, 4.2), 0.0, atol=0.0)
+    assert_allclose(rebco_critical_current_density(5.0, 90.0), 0.0, atol=0.0)
+    assert_allclose(rebco_critical_current_density(5.0, 95.0), 0.0, atol=0.0)
+
+
+@pytest.mark.parametrize(("peak_coil_field", "conductor_temperature"), [(140.0, 4.2), (5.0, 95.0)])
+def test_rebco_critical_current_has_a_zero_gradient_beyond_the_critical_surface(
+    peak_coil_field: float, conductor_temperature: float
+) -> None:
+    gradient = jax.grad(rebco_critical_current_density, argnums=(0, 1))(
+        jnp.asarray(peak_coil_field), jnp.asarray(conductor_temperature)
+    )
+
+    assert_allclose(np.asarray(gradient), 0.0, atol=0.0)
+
+
+def test_rebco_critical_current_falls_with_the_field_and_the_temperature() -> None:
+    peak_coil_field, conductor_temperature = rebco_grid()
+    field_slope, temperature_slope = jax.vmap(
+        jax.grad(rebco_critical_current_density, argnums=(0, 1))
+    )(jnp.asarray(peak_coil_field), jnp.asarray(conductor_temperature))
+
+    assert np.all(np.asarray(field_slope) < 0.0)
+    assert np.all(np.asarray(temperature_slope) < 0.0)
+
+
+def test_rebco_critical_current_outside_the_domain_of_the_fit() -> None:
+    # The fit diverges at zero field as B**(0.5875 - 1). A negative field has no
+    # meaning. A negative temperature continues the fit.
+    assert np.isposinf(float(rebco_critical_current_density(0.0, 4.2)))
+    assert np.isnan(float(rebco_critical_current_density(-1.0, 4.2)))
+    assert_allclose(rebco_critical_current_density(5.0, -10.0), rebco_fit(5.0, -10.0), rtol=1e-12)
+
+
+@pytest.mark.parametrize("field_strength", [1.0e-30, 1.0e30])
+def test_rebco_critical_current_at_extreme_fields_is_finite(field_strength: float) -> None:
+    critical_current_density = float(rebco_critical_current_density(field_strength, 4.2))
+
+    assert np.isfinite(critical_current_density)
+    assert critical_current_density >= 0.0
+
+
+# PROCESS at the commit of section 1 of docs/validation.md: `jcrit_rebco` with 90 K and
+# 132.5 T. The values are copied from the output of the script in section 8.2, where the
+# tolerance was fixed before the script was run. Each row is the temperature in K, the
+# field in T and the critical current density in A/m^2.
+PROCESS_REBCO: FloatArray = np.array(
+    [
+        [4.2, 0.5, 184739969501.28757],
+        [4.2, 5.0, 67057895779.63054],
+        [4.2, 15.0, 36670031740.181435],
+        [20.0, 5.0, 42359034260.49186],
+        [20.0, 15.0, 21760436532.31571],
+        [50.0, 10.0, 6348512466.717993],
+        [65.0, 5.0, 3051494706.909802],
+        [72.0, 10.0, 37912843.044364914],
+    ]
+)
+
+
+def test_rebco_critical_current_matches_process() -> None:
+    critical_current_density = rebco_critical_current_density(
+        PROCESS_REBCO[:, 1], PROCESS_REBCO[:, 0]
+    )
+
+    assert_allclose(critical_current_density, PROCESS_REBCO[:, 2], rtol=1e-12)
+
+
+def test_rebco_temperature_margin_inverts_the_fit_over_its_range() -> None:
+    # The margin is the rise of the temperature that brings the tape to its critical
+    # current. Each point of the grid is taken as the temperature at which that happens:
+    # with the critical current density of the fit there, the margin from 4.2 K must
+    # lead back to it.
+    peak_coil_field, current_sharing_temperature = rebco_grid()
+    current_density = rebco_fit(peak_coil_field, current_sharing_temperature)
+    margin = rebco_temperature_margin(peak_coil_field, 4.2, current_density)
+
+    assert_allclose(4.2 + np.asarray(margin), current_sharing_temperature, rtol=1e-11)
+
+
+def test_rebco_newton_iteration_has_steps_to_spare_over_the_range_of_the_fit() -> None:
+    # The margin solves x**(p - beta) (1 - x)**q = J B**(1 - beta) / A for the reduced
+    # field x by a fixed number of Newton steps. Over the range of the fit half of them
+    # reach the same root.
+    peak_coil_field, current_sharing_temperature = rebco_grid()
+    log_ratio = jnp.asarray(
+        np.log(rebco_fit(peak_coil_field, current_sharing_temperature))
+        + (1.0 - REBCO_FIELD_EXPONENT) * np.log(peak_coil_field)
+        - np.log(REBCO_SCALING_CONSTANT)
+    )
+    root = np.asarray(_rebco_newton_logit(log_ratio, _REBCO_NEWTON_STEPS))
+    reduced_field = 1.0 / (1.0 + np.exp(-root))
+
+    assert _REBCO_NEWTON_STEPS >= 8
+    assert_allclose(
+        _rebco_newton_logit(log_ratio, _REBCO_NEWTON_STEPS // 2), root, rtol=1e-12, atol=1e-12
+    )
+    assert_allclose(
+        reduced_field,
+        peak_coil_field / rebco_irreversibility_field(current_sharing_temperature),
+        rtol=1e-11,
+    )
+
+
+def test_rebco_temperature_margin_is_zero_at_the_critical_current_and_negative_beyond() -> None:
+    critical_current_density = float(rebco_fit(12.0, 20.0))
+
+    assert_allclose(rebco_temperature_margin(12.0, 20.0, critical_current_density), 0.0, atol=1e-10)
+    assert float(rebco_temperature_margin(12.0, 20.0, 0.5 * critical_current_density)) > 0.0
+    assert float(rebco_temperature_margin(12.0, 20.0, 2.0 * critical_current_density)) < 0.0
+    # A current density above the fit at zero temperature is carried at no temperature:
+    # the margin is then below minus the temperature.
+    assert float(rebco_temperature_margin(12.0, 20.0, 2.0 * float(rebco_fit(12.0, 0.0)))) < -20.0
+
+
+def test_rebco_temperature_margin_without_current_or_without_field() -> None:
+    # With no current the tape carries its current up to the temperature at which the
+    # fit vanishes at its field, and with no field up to the critical temperature, 90 K.
+    without_current = rebco_critical_temperature(12.0) - 20.0
+
+    assert_allclose(rebco_temperature_margin(12.0, 20.0, 0.0), without_current, rtol=1e-13)
+    assert_allclose(rebco_temperature_margin(12.0, 20.0, 1.0e-30), without_current, rtol=1e-12)
+    assert_allclose(rebco_temperature_margin(0.0, 20.0, 3.0e10), 70.0, rtol=1e-13)
+    assert_allclose(rebco_temperature_margin(1.0e-30, 20.0, 3.0e10), 70.0, rtol=1e-6)
+    assert_allclose(rebco_temperature_margin(0.0, 20.0, 0.0), 70.0, rtol=1e-13)
+
+
+def test_rebco_temperature_margin_of_a_current_or_field_that_is_negative_is_nan() -> None:
+    assert np.isnan(float(rebco_temperature_margin(-12.0, 20.0, 3.0e10)))
+    assert np.isnan(float(rebco_temperature_margin(12.0, 20.0, -3.0e10)))
+
+
+@pytest.mark.parametrize(
+    ("peak_coil_field", "conductor_temperature", "current_density"),
+    [(13.27, 4.5, 2.7e10), (5.0, 50.0, 1.0e10), (20.0, 20.0, 2.5e10), (2.0, 70.0, 1.0e9)],
+)
+def test_rebco_temperature_margin_has_the_derivatives_of_the_implicit_function(
+    peak_coil_field: float, conductor_temperature: float, current_density: float
+) -> None:
+    # The margin M satisfies J_c(B, T + M) = J. Differentiating that identity gives
+    # dM/dJ = 1 / (dJ_c/dT), dM/dB = -(dJ_c/dB) / (dJ_c/dT) and dM/dT = -1, with the
+    # derivatives of the fit taken at the temperature T + M, and once more
+    # d2M/dJ2 = -(d2J_c/dT2) / (dJ_c/dT)**3.
+    arguments = (
+        jnp.asarray(peak_coil_field),
+        jnp.asarray(conductor_temperature),
+        jnp.asarray(current_density),
+    )
+    margin = rebco_temperature_margin(*arguments)
+    sharing_point = (arguments[0], arguments[1] + margin)
+    field_slope, temperature_slope = jax.grad(rebco_critical_current_density, argnums=(0, 1))(
+        *sharing_point
+    )
+    temperature_curvature = jax.grad(
+        jax.grad(rebco_critical_current_density, argnums=1), argnums=1
+    )(*sharing_point)
+    gradient = jax.grad(rebco_temperature_margin, argnums=(0, 1, 2))(*arguments)
+
+    assert_allclose(gradient[0], -field_slope / temperature_slope, rtol=1e-9)
+    assert_allclose(gradient[1], -1.0, rtol=1e-14)
+    assert_allclose(gradient[2], 1.0 / temperature_slope, rtol=1e-9)
+    assert_allclose(
+        jax.jacfwd(rebco_temperature_margin, argnums=2)(*arguments), gradient[2], rtol=1e-12
+    )
+    assert_allclose(
+        jax.grad(jax.grad(rebco_temperature_margin, argnums=2), argnums=2)(*arguments),
+        -temperature_curvature / temperature_slope**3,
+        rtol=1e-8,
+    )
+
+
+def test_rebco_conductor_of_the_thesis() -> None:
+    # Gade (2019), Tables 3.3 and 5.3: a conductor with 1.826e-6 m^2 of REBCO carries
+    # 50 kA at 13.27 T and 4.5 K, at 0.7 of its critical current, with a current sharing
+    # temperature of 16.4 K and a temperature margin of 11.9 K. The thesis reads these
+    # from a plot of the measurements to which the fit was made, and not from the fit.
+    # The tolerance was set after the result was known: section 8.3 of
+    # docs/validation.md. A current density over the whole tape, and not over its layer
+    # of REBCO, would be out by the ratio of the two.
+    current_density = 50.0e3 / 1.826e-6
+
+    assert_allclose(current_density / rebco_critical_current_density(13.27, 4.5), 0.7, rtol=5e-2)
+    assert_allclose(rebco_temperature_margin(13.27, 4.5, current_density), 11.9, rtol=5e-2)
+
+
+@pytest.mark.parametrize("peak_coil_field", [1.0e-30, 1.0e30])
+@pytest.mark.parametrize("current_density", [1.0e-30, 1.0e30])
+def test_rebco_temperature_margin_at_extreme_values_is_finite(
+    peak_coil_field: float, current_density: float
+) -> None:
+    assert np.isfinite(float(rebco_temperature_margin(peak_coil_field, 4.2, current_density)))
+
+
+def test_rebco_quantities_are_float64_jax_arrays_broadcast_and_compile() -> None:
+    peak_fields = np.array([5.0, 12.0])
+    critical_current_densities = rebco_critical_current_density(peak_fields, 20)
+    margins = rebco_temperature_margin(peak_fields, 20, 1.0e10)
+
+    for quantity in (critical_current_densities, margins):
+        assert isinstance(quantity, jax.Array)
+        assert quantity.dtype == jnp.float64
+        assert quantity.shape == (2,)
+    assert rebco_critical_current_density(5, 20).dtype == jnp.float64
+    assert rebco_temperature_margin(5, 20, 10_000_000_000).dtype == jnp.float64
+    assert_allclose(
+        jax.jit(rebco_temperature_margin)(peak_fields, 20.0, 1.0e10), margins, rtol=1e-13
+    )
+    assert_allclose(
+        jax.vmap(jax.grad(rebco_temperature_margin, argnums=2), in_axes=(0, None, None))(
+            jnp.asarray(peak_fields), 20.0, 1.0e10
+        ),
+        [
+            jax.grad(rebco_temperature_margin, argnums=2)(field, 20.0, 1.0e10)
+            for field in peak_fields
+        ],
+        rtol=1e-13,
+    )

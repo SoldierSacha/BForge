@@ -10,6 +10,11 @@ tolerance fixed for it in advance was not met, and the one it has now was set af
 the result was known. Section 7.2 compares a stack of turns with a thin solenoid at
 tolerances fixed in advance, and says what that does and does not put at risk. The
 comparison of the plant's stress with PROCESS, in section 7.3, is a consistency check.
+Section 8 is about a high-temperature superconductor. The comparison of the critical
+current of REBCO with PROCESS, in section 8.2, is a validation of the arithmetic and
+not of the fit, the comparison with the conductor of the thesis that the fit comes
+from, in section 8.3, is a consistency check, and section 8.4 says what the fit does
+not show: it cannot validate the coils of Stellaris.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -862,7 +867,7 @@ The plant's stress is therefore too high for a winding pack narrower than that o
 reference point and too low for a wider one, while `winding_pack_width` is a
 quantity that a design varies.
 
-## 8. The strain of a wound tape: SIMSOPT
+## 8. A high-temperature superconductor: the strain of a wound tape and the critical current of REBCO
 
 ### 8.1 SIMSOPT on a twisting and on a planar coil: the validation of the strain
 
@@ -927,3 +932,123 @@ The largest strain from twisting in these cases is 4e-7 and the largest from ben
 2.3e-3, so the comparison of the first rests on small numbers. The tests of
 `tests/test_tape.py` check it where it is large too, against the closed form of a tape
 that turns along a circular coil.
+
+### 8.2 PROCESS on eight points: the validation of the critical current of REBCO
+
+**Reference.** PROCESS at the commit of section 1, function `jcrit_rebco` of
+`process/models/superconductors.py`, with the critical temperature and the field of its
+model `CROCO_REBCO`, 90 K and 132.5 T. It evaluates the expression of
+`rebco_critical_current_density` with the same seven constants, for which it names no
+source. They are those of Table 5.2 of P. V. Gade's thesis (KIT, 2019,
+DOI 10.5445/IR/1000098163), which fits its Eq. (5.18) to measurements of a tape of
+SuperPower of 2011. PROCESS is an independent evaluation of that expression, not an
+independent source of it.
+
+**Case.** Eight points inside the range that PROCESS gives for the fit, 4.2 to 72 K
+with at most 15 T below 65 K and 11.5 T from there on: 0.5, 5 and 15 T at 4.2 K, 5 and
+15 T at 20 K, 10 T at 50 K, 5 T at 65 K and 10 T at 72 K. The last is at nine tenths of
+the field at which the fit vanishes at that temperature.
+
+**Tolerance.** 1e-12 of the value at each point. It was fixed in the plan of pull
+request 6 and written here before the script was run. Both codes evaluate one closed
+form in double precision. BForge groups its powers differently, which changes the
+rounding alone.
+
+**Script.**
+
+```python
+from process.models.superconductors import SuperconductorModel, jcrit_rebco
+
+model = SuperconductorModel.CROCO_REBCO
+points = [
+    (4.2, 0.5),
+    (4.2, 5.0),
+    (4.2, 15.0),
+    (20.0, 5.0),
+    (20.0, 15.0),
+    (50.0, 10.0),
+    (65.0, 5.0),
+    (72.0, 10.0),
+]
+for conductor_temperature, peak_coil_field in points:
+    critical_current_density, is_in_range, _, _ = jcrit_rebco(
+        conductor_temperature,
+        peak_coil_field,
+        model.temp_crit_zero_field_strain,
+        model.b_crit_zero_field_strain,
+    )
+    print(
+        conductor_temperature, peak_coil_field, repr(float(critical_current_density)), is_in_range
+    )
+```
+
+**Result.** Every point is within the tolerance: the largest difference is 6.7e-16 of
+the value. The test `test_rebco_critical_current_matches_process` of
+`tests/test_magnets.py` asserts it.
+
+| Temperature | Field | PROCESS | Difference | Tolerance |
+|---|---|---|---|---|
+| 4.2 K | 0.5 T | 1.8474e11 A/m² | below 1e-15 | 1e-12 |
+| 4.2 K | 5 T | 6.7058e10 A/m² | below 1e-15 | 1e-12 |
+| 4.2 K | 15 T | 3.6670e10 A/m² | below 1e-15 | 1e-12 |
+| 20 K | 5 T | 4.2359e10 A/m² | below 1e-15 | 1e-12 |
+| 20 K | 15 T | 2.1760e10 A/m² | below 1e-15 | 1e-12 |
+| 50 K | 10 T | 6.3485e9 A/m² | below 1e-15 | 1e-12 |
+| 65 K | 5 T | 3.0515e9 A/m² | below 1e-15 | 1e-12 |
+| 72 K | 10 T | 3.7913e7 A/m² | below 1e-15 | 1e-12 |
+
+This shows that BForge evaluates the fit as PROCESS does. It says nothing about how
+well the fit describes a tape.
+
+### 8.3 The conductor of the thesis: a consistency check
+
+**Reference.** Gade's thesis sizes a conductor for a toroidal field coil of EU DEMO
+with 1.826e-6 m² of REBCO, which carries 50 kA at 13.27 T and 4.5 K (its Tables 3.3
+and 5.3). It gives the ratio of the operating to the critical current as 0.7, the
+current sharing temperature as 16.4 K and the temperature margin as 11.9 K. It reads
+them from plots of the measurements to which the fit was made (its Figures 3.8 and
+3.9), and not from the fit.
+
+| Quantity | BForge | Thesis | Difference | Tolerance |
+|---|---|---|---|---|
+| Operating over critical current | 0.697 | 0.7 | -0.4% | 5% |
+| Current sharing temperature | 16.05 K | 16.4 K | -2.1% | reported only |
+| Temperature margin, `rebco_temperature_margin` | 11.55 K | 11.9 K | -3.0% | 5% |
+
+**Standing.** The tolerance was set after the result was known: the three numbers
+were computed by hand from the fit while the plan of pull request 6 was written, to
+find which area the current density of the fit is over. The thesis does not say. The
+comparison settles that it is the layer of REBCO: the conductor has fifty times as
+much Hastelloy as REBCO (Table 5.3), so over the whole tape the first row would be
+out by more than that factor. It also shows that the fit
+follows the measurements it was made to within 3% near 13 T between 4.5 and 16 K. The
+test `test_rebco_conductor_of_the_thesis` of `tests/test_magnets.py` asserts the first
+and the third row.
+
+### 8.4 What the fit of REBCO does not show
+
+- *It is not validated above 15 T.* The thesis gives no range for its fit. PROCESS
+  takes it to hold from 4.2 to 72 K, up to 15 T below 65 K and up to 11.5 T from there
+  on. Above 15 T `rebco_critical_current_density` and `rebco_temperature_margin`
+  extrapolate it.
+- *It cannot validate the coils of Stellaris.* They are at 24.9 T (section 2.2), where
+  the fit gives 1.4e10 A/m² at 20 K and 2.5e10 A/m² at 4.2 K with no measurement
+  behind either number. Section 2.2 still stands: the coils of Stellaris are not
+  checked.
+- *It is of a tape of 2011, and understates the tapes made since.* Senatore, Bonura
+  and Bagni (Supercond. Sci. Technol. 37, 115013 (2024), DOI 10.1088/1361-6668/ad7f95)
+  measured tapes of 2019 to 2021 at 19 T in a field perpendicular to the tape: 960 to
+  1220 A per cm of width at 4.2 K and 360 to 590 A per cm at 20 K, in layers of 2.5 to
+  3.1 µm. That is 3.2e10 to 4.9e10 A/m² and 1.2e10 to 2.2e10 A/m² in the layer, where
+  the fit gives 3.1e10 and 1.8e10 A/m². The current density of the fit is at the low
+  end of those tapes at 4.2 K and within their spread at 20 K. Most of what they gain
+  is in the thickness of the layer, which enters a design through
+  `superconductor_fraction` and not through this fit.
+- *No fit with tabulated parameters that is measured above 20 T at the temperature of
+  such coils was found.* The nearest is the scaling law of Succi, Ballarino, Hopkins
+  and Yang (IEEE Trans. Appl. Supercond. 35, 5 (2025), DOI 10.1109/TASC.2025.3543797).
+  Their own measurements reach 15 T at 4.2 K and 10 T above it, and a seminar of the
+  first author (CERN, 18 April 2024, <https://indico.cern.ch/event/1271361/>)
+  compares the law at 4.2 K with measurements of others up to 31 T. The paper and
+  the thesis behind it could not be read for this pull request, so the law is not
+  implemented. Decided 2026-11-28: the fit of Gade.

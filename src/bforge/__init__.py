@@ -71,6 +71,8 @@ from bforge.magnets import (
     peak_coil_field,
     peak_force_per_length,
     peak_winding_pack_stress,
+    rebco_critical_current_density,
+    rebco_temperature_margin,
     stored_magnetic_energy,
     superconductor_current_density,
 )
@@ -182,6 +184,8 @@ __all__ = [
     "plasma_beta",
     "plasma_surface_area",
     "poincare_section",
+    "rebco_critical_current_density",
+    "rebco_temperature_margin",
     "required_coil_distance",
     "shield_volume",
     "stellarator_plant",
