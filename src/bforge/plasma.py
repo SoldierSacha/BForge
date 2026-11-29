@@ -482,7 +482,7 @@ def bremsstrahlung_power(
         Effective ion charge :math:`Z_\mathrm{eff} = \sum_j Z_j^2 n_j / n_e`,
         dimensionless. It is 1 for a pure hydrogen plasma. Zero gives the part of
         :math:`Z_\mathrm{eff} X_\mathrm{rel}` below that does not depend on it, not
-        zero.
+        zero, and a negative value gives a power with no meaning.
     density_peaking : ArrayLike
         Exponent :math:`\alpha_n` of the density profile, dimensionless. A negative
         value describes a density that is infinite at the plasma edge and gives ``nan``.
@@ -511,8 +511,7 @@ def bremsstrahlung_power(
     :math:`\tau = T_e / m_e c^2` the temperature over the rest energy of the electron.
     :math:`X_\mathrm{rel}` is the relativistic factor of Eq. (14) of [1]_, which its
     Eq. (13) integrates over the profiles at the local temperature, as here.
-    [1]_ states no range for it, and applies it at central temperatures of 50 to
-    150 keV (its Fig. 3).
+    [1]_ states no range for it.
 
     With :math:`n_e = n_0 (1 - \rho^2)^{\alpha_n}`,
     :math:`T_e = T_0 (1 - \rho^2)^{\alpha_T}`, :math:`dV = 2 V \rho\, d\rho` and
@@ -539,7 +538,7 @@ def bremsstrahlung_power(
     ----------
     .. [1] P. E. Stott, "The feasibility of using D-3He and D-D fusion fuels", Plasma
        Phys. Control. Fusion 47, 1305 (2005), DOI 10.1088/0741-3335/47/8/011,
-       Eqs. (13) and (14) and Fig. 3.
+       Eqs. (13) and (14).
 
     Examples
     --------
