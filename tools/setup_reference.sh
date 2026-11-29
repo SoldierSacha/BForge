@@ -2,7 +2,8 @@
 # Install the reference codes that docs/validation.md compares BForge with.
 #
 # They are not dependencies of BForge. Everything goes into .reference/, which git
-# ignores. Running the script again keeps what is already there.
+# ignores. Running the script again installs only what is missing or is not at the
+# version pinned here.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -13,23 +14,45 @@ SIMSOPT_VERSION=1.11.1
 PROCESS_COMMIT=ab6f6ab7b19be51f7f8fab00b3c012729aa360c2
 PYTHON_VERSION=3.12
 REFERENCE=.reference
+SIMSOPT_PYTHON=$REFERENCE/simsopt_env/bin/python
+PROCESS_PYTHON=$REFERENCE/process_env/bin/python
+# The commit of PROCESS that is installed, written once its installation has succeeded.
+PROCESS_STAMP=$REFERENCE/process_env/installed_commit
 
 mkdir -p "$REFERENCE/papers"
 
-if [ ! -x "$REFERENCE/simsopt_env/bin/python" ]; then
-    uv venv --python "$PYTHON_VERSION" "$REFERENCE/simsopt_env"
-    uv pip install --python "$REFERENCE/simsopt_env/bin/python" "simsopt==$SIMSOPT_VERSION"
+# An interpreter can be there without its package, after an installation that failed,
+# or with another version than the one pinned here. A package is therefore installed
+# unless it imports at its pin, and not only where its interpreter is missing.
+installed_simsopt_version() {
+    "$SIMSOPT_PYTHON" -c "import simsopt; print(simsopt.__version__)" 2>/dev/null || true
+}
+
+if [ "$(installed_simsopt_version)" != "$SIMSOPT_VERSION" ]; then
+    [ -x "$SIMSOPT_PYTHON" ] || uv venv --python "$PYTHON_VERSION" "$REFERENCE/simsopt_env"
+    uv pip install --python "$SIMSOPT_PYTHON" "simsopt==$SIMSOPT_VERSION"
 fi
 
 if [ ! -d "$REFERENCE/PROCESS/.git" ]; then
     git clone https://github.com/ukaea/PROCESS "$REFERENCE/PROCESS"
 fi
+if ! git -C "$REFERENCE/PROCESS" cat-file -e "$PROCESS_COMMIT^{commit}" 2>/dev/null; then
+    git -C "$REFERENCE/PROCESS" fetch --quiet origin
+fi
 git -C "$REFERENCE/PROCESS" checkout --quiet "$PROCESS_COMMIT"
 
-if [ ! -x "$REFERENCE/process_env/bin/python" ]; then
-    uv venv --python "$PYTHON_VERSION" "$REFERENCE/process_env"
-    uv pip install --python "$REFERENCE/process_env/bin/python" "$REFERENCE/PROCESS"
+installed_process_commit() {
+    if "$PROCESS_PYTHON" -c "import process" 2>/dev/null; then
+        cat "$PROCESS_STAMP" 2>/dev/null || true
+    fi
+}
+
+if [ "$(installed_process_commit)" != "$PROCESS_COMMIT" ]; then
+    [ -x "$PROCESS_PYTHON" ] || uv venv --python "$PYTHON_VERSION" "$REFERENCE/process_env"
+    rm -f "$PROCESS_STAMP"
+    uv pip install --python "$PROCESS_PYTHON" --reinstall-package process "$REFERENCE/PROCESS"
+    echo "$PROCESS_COMMIT" > "$PROCESS_STAMP"
 fi
 
-echo "SIMSOPT $SIMSOPT_VERSION: $REFERENCE/simsopt_env/bin/python"
-echo "PROCESS $PROCESS_COMMIT: $REFERENCE/process_env/bin/python"
+echo "SIMSOPT $SIMSOPT_VERSION: $SIMSOPT_PYTHON"
+echo "PROCESS $PROCESS_COMMIT: $PROCESS_PYTHON"
