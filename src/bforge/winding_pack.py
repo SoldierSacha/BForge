@@ -1,8 +1,7 @@
 """Winding packs with a rectangular cross-section: their frame, field and self-force."""
 
-import sys
-
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 from numpy.typing import ArrayLike
 
@@ -14,7 +13,7 @@ from bforge.curve import _curve_derivative, _norm
 # Largest offset over half its side that is on the surface of the conductor. An offset
 # computed from the sides, such as half the width over the ratio, can round to one unit
 # above 1; the margin of four units also takes the rounding of the caller's arithmetic.
-_SURFACE_FRACTION = 1.0 + 4.0 * sys.float_info.epsilon
+_SURFACE_FRACTION = 1.0 + 4.0 * float(np.finfo(np.float64).eps)
 
 
 def winding_pack_normal(
