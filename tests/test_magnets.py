@@ -753,29 +753,33 @@ def test_rebco_temperature_margin_is_that_of_a_bracketed_root(
 def test_rebco_conductor_of_the_thesis() -> None:
     # Gade (2019), Tables 3.3 and 5.3: a conductor with 1.826e-6 m^2 of REBCO carries
     # 50 kA at 13.27 T and 4.5 K, at 0.7 of its critical current, with a current sharing
-    # temperature of 16.4 K and a temperature margin of 11.9 K. The tolerance was set
+    # temperature of 16.4 K and a temperature margin of 11.9 K. The thesis estimates
+    # these from plots of other measurements (its Figs. 3.8 and 3.9), and not from its
+    # fit, and its Table 3.2 gives another area for the REBCO. The tolerance was set
     # after the result was known: section 8.3 of docs/validation.md. A current density
     # over the whole tape, and not over its layer of REBCO, would be out by the ratio of
-    # the two.
+    # the two, which is more than fifty.
     current_density = 50.0e3 / 1.826e-6
 
     assert_allclose(current_density / rebco_critical_current_density(13.27, 4.5), 0.7, rtol=5e-2)
     assert_allclose(rebco_temperature_margin(13.27, 4.5, current_density), 11.9, rtol=5e-2)
 
 
-def test_conductor_of_the_thesis_tells_the_plotted_critical_temperature_from_the_printed() -> None:
+def test_margin_of_the_conductor_of_the_thesis_with_the_printed_critical_temperature() -> None:
     # Table 5.2 of the thesis prints a critical temperature of 90 K, which the function
-    # has, as PROCESS has. The fit that its Fig. 5.9 plots is that of 92 K, and so are
-    # the 16.4 K and the 11.9 K that it states for its conductor: with 92 K the fit gives
-    # them to the digits printed, and with 90 K it gives 16.05 K and 11.55 K.
+    # has, as PROCESS has, and its Fig. 5.9 plots the fit of 92 K: section 8.3 of
+    # docs/validation.md. For the conductor above, Eq. (5.18) solved by bisection gives a
+    # current sharing temperature of 16.048 K with 90 K and of 16.405 K with 92 K, and so
+    # margins of 11.548 K and 11.905 K from 4.5 K. The second pair is what the thesis
+    # estimates from a plot of other measurements, 16.4 K and 11.9 K. That is an
+    # observation, and not where the numbers of the thesis come from.
     current_density = 50.0e3 / 1.826e-6
-    plotted = bracketed_sharing_temperature(13.27, current_density, 92.0)
     printed = bracketed_sharing_temperature(13.27, current_density, REBCO_CRITICAL_TEMPERATURE)
+    plotted = bracketed_sharing_temperature(13.27, current_density, 92.0)
 
-    assert_allclose(plotted, 16.4, atol=0.05)
-    assert_allclose(plotted - 4.5, 11.9, atol=0.05)
-    assert_allclose(printed, 16.05, atol=0.005)
-    assert_allclose(rebco_temperature_margin(13.27, 4.5, current_density), 11.55, atol=0.005)
+    assert_allclose(printed, 16.048, atol=0.002)
+    assert_allclose(plotted, 16.405, atol=0.002)
+    assert_allclose(rebco_temperature_margin(13.27, 4.5, current_density), 11.548, atol=0.002)
 
 
 @pytest.mark.parametrize("peak_coil_field", [1.0e-30, 1.0e30])

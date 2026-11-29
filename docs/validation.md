@@ -13,9 +13,9 @@ comparison of the plant's stress with PROCESS, in section 7.3, is a consistency 
 Section 8 is about a high-temperature superconductor. The comparison of the critical
 current of REBCO with PROCESS, in section 8.2, is a validation of the arithmetic and
 not of the fit, the comparison with the conductor of the thesis that the fit comes
-from, in section 8.3, is a consistency check, which also shows that the thesis plots
-its fit with another critical temperature than it prints, and section 8.4 says what
-the fit does not show: it cannot validate the coils of Stellaris.
+from, in section 8.3, is a consistency check. That section also reports that the
+thesis plots its fit with another critical temperature than it prints. Section 8.4
+says what the fit does not show: it cannot validate the coils of Stellaris.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -1006,42 +1006,43 @@ well the fit describes a tape.
 **Reference.** Gade's thesis sizes a conductor for a toroidal field coil of EU DEMO
 that carries 50 kA at 13.27 T and 4.5 K. Its Table 3.3 gives the ratio of the operating
 to the critical current as 0.7, the current sharing temperature as 16.4 K and the
-temperature margin as 11.9 K. For the REBCO in that conductor the thesis has two areas:
-1.46 mm² in its Table 3.2, and 1.826 mm² in its Table 5.3 and in the summary of its
-last chapter. The comparison takes the second.
+temperature margin as 11.9 K. It estimates them from plots of measurements that it
+takes from a talk of Hazelton of 2010 (its Section 3.2.6 and Figures 3.8 and 3.9),
+and not from its fit, which it makes to those of a talk of Hazelton of 2011 (its
+Section 5.3.5). For the REBCO in the conductor it has two
+areas: 1.46 mm² in its Table 3.2, for which it says the operating point was calculated,
+and 1.826 mm² in its Tables 5.3 and 6.1.
 
-| Quantity | BForge | Thesis | Difference | Tolerance |
+| Quantity | BForge with 1.826 mm² | BForge with 1.46 mm² | Thesis | Tolerance |
 |---|---|---|---|---|
-| Operating over critical current | 0.697 | 0.7 | -0.4% | 5% |
-| Current sharing temperature | 16.05 K | 16.4 K | -2.1% | reported only |
-| Temperature margin, `rebco_temperature_margin` | 11.55 K | 11.9 K | -3.0% | 5% |
+| Operating over critical current | 0.697 | 0.872 | 0.7 | 5%, with 1.826 mm² |
+| Current sharing temperature | 16.05 K | 9.14 K | 16.4 K | reported only |
+| Temperature margin, `rebco_temperature_margin` | 11.55 K | 4.64 K | 11.9 K | 5%, with 1.826 mm² |
 
-**Standing.** The tolerance was set after the result was known: the three numbers
-were computed by hand from the fit while the plan of pull request 6 was written, to
-find which area the current density of the fit is over. The thesis does not say. The
-comparison settles that it is the layer of REBCO: the conductor has fifty times as
-much Hastelloy as REBCO (Table 5.3), so over the whole tape the first row would be out
-by more than that factor. With the 1.46 mm² of Table 3.2 the conductor would be at
-0.87 of the critical current of the fit, with a margin of 4.6 K (reported only), so
-the first row also says which of the two areas the 0.7 of the thesis belongs to. The
-test `test_rebco_conductor_of_the_thesis` of `tests/test_magnets.py` asserts the first
-and the third row.
+**Standing.** The tolerance was set after the result was known: the numbers with
+1.826 mm² were computed by hand from the fit while the plan of pull request 6 was
+written, to find which area the current density of the fit is over. The thesis does not
+say. The comparison settles that it is the layer of REBCO: with either area the
+conductor is at a fraction of its critical current of the order of the 0.7 of the
+thesis, and the conductor has fifty times as much Hastelloy as REBCO (Table 5.3), so
+over the whole tape it would be at less than a fiftieth of that. The comparison shows
+no more than this. The numbers of the thesis come from other measurements than those
+of the fit, and its two areas give different answers: the numbers with 1.46 mm² are
+reported only. The test `test_rebco_conductor_of_the_thesis` of
+`tests/test_magnets.py` asserts the first and the third row with 1.826 mm².
 
-**The critical temperature of the fit.** The gaps in the second and the third row are
-not those of a plot read by eye. Table 5.2 of the thesis prints a critical temperature
-of 90 K, and the fit that its Figure 5.9 plots is that of 92 K. The review of pull
-request 6 found this by reading the eight plotted lines off the figure, about 5000
-points (reported only, the script is not in this repository):
+**The critical temperature of the fit.** Table 5.2 of the thesis prints a critical
+temperature of 90 K, and the fit that its Figure 5.9 plots is that of 92 K. The review
+of pull request 6 found this by reading the eight plotted lines off the figure, twice
+and independently, each time at more than 5000 points (reported only: the scripts are
+not in this repository).
 
-- With the critical temperature alone left free, the plotted lines give 92.00 K, at
-  0.6% from the lines. With the scaling constant and the field left free as well,
-  those two come back as printed, 1.826e8 and 132.4 T.
-- With 90 K the lines at 72 and 77 K would end at 11.1 and 6.7 T. The plotted lines run
-  on to 11.3 and 7.3 T, as far as their measurements.
-- With 92 K the fit gives the conductor above a current sharing temperature of
-  16.40 K and a margin of 11.90 K, which are the numbers of the thesis. The test
-  `test_conductor_of_the_thesis_tells_the_plotted_critical_temperature_from_the_printed`
-  asserts this, and the 16.05 K and 11.55 K of 90 K.
+- With the critical temperature alone left free, the plotted lines give 92.00 K both
+  times, with a root mean square distance from the lines of 0.6% or less. With the
+  scaling constant and the field left free as well, those two come back within 0.3%
+  of the printed 1.82962e8 and 132.5 T.
+- With 90 K the lines at 72 and 77 K would end at 11.1 and 6.7 T. The plotted lines
+  run on to their last measurements, at 11.5 and 7.5 T.
 
 PROCESS has 90 K too, and so returns a negative critical current density at 72 K and
 11.5 T, a point inside the range it gives for the fit. BForge has the printed 90 K,
@@ -1050,6 +1051,13 @@ which is the lower of the two: against 92 K its critical current density is lowe
 8% at 50 K and 10 T, and it vanishes at 72 K above 11.1 T where the plotted fit
 vanishes above 12.6 T. The docstrings of both functions say so. Which of the two
 values the function should have is not decided.
+
+One more observation, which is not evidence. With 92 K and 1.826 mm² the fit gives
+the conductor above a current sharing temperature of 16.40 K and a margin of 11.90 K,
+the numbers that the thesis estimates from its Figure 3.9, where 90 K gives 16.05 K
+and 11.55 K. That figure is of other measurements, so the agreement may be chance. The
+test `test_margin_of_the_conductor_of_the_thesis_with_the_printed_critical_temperature`
+asserts the numbers of the fit with either temperature.
 
 ### 8.4 What the fit of REBCO does not show
 
