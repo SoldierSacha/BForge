@@ -355,7 +355,7 @@ def test_stellaris_is_ignited_to_within_a_tenth_of_its_alpha_heating(
     # Table 5: no auxiliary power at the operation point. The required heating power
     # is the difference of terms of about 500 MW, so it is compared with a tenth of
     # the alpha heating, 0.95 * 2700 MW * 3.56 / 17.59 = 52 MW. It comes out
-    # negative, at -26 MW, largely because the model radiates 119 MW of
+    # negative, at -17 MW, largely because the model radiates 128 MW of
     # bremsstrahlung where the paper's balance needs 0.95 * 540 - 504.65 / 1.46 =
     # 167 MW of radiation of all kinds.
     alpha_heating = 0.95 * 2700.0 * MEGAWATT * DT_ALPHA_ENERGY / DT_FUSION_ENERGY

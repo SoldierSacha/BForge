@@ -1,10 +1,10 @@
 """Fusion reactivity and fusion power of a deuterium-tritium plasma."""
 
 import jax.numpy as jnp
-import numpy as np
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._profile import profile_integral
 from bforge.constants import DT_FUSION_ENERGY, KEV
 
 # Bosch and Hale, Table VII, deuterium-tritium column. Temperatures are in keV and
@@ -26,10 +26,6 @@ _CUBIC_CENTIMETRE = 1.0e-6
 # float64, and is returned as exactly zero without being evaluated. Evaluated there,
 # the inverse powers of the temperature in the fit and in its derivatives overflow.
 _UNDERFLOW_TEMPERATURE = 1.0e-6
-
-# Gauss-Legendre points for the volume integral in `fusion_power`.
-_QUADRATURE_ORDER = 64
-_QUADRATURE_NODES, _QUADRATURE_WEIGHTS = np.polynomial.legendre.leggauss(_QUADRATURE_ORDER)
 
 
 def deuterium_tritium_reactivity(ion_temperature: ArrayLike) -> Array:
@@ -193,27 +189,18 @@ def fusion_power(
     temperature_exponent = jnp.asarray(temperature_peaking, dtype=jnp.float64)
     core_temperature = jnp.asarray(core_ion_temperature, dtype=jnp.float64)
 
-    # u = s**4 with s between 0 and 1, so du = 4 s**3 ds.
-    edge_coordinate = 0.5 * (_QUADRATURE_NODES + 1.0)
-    edge_distance = edge_coordinate**4
-    reactivity = deuterium_tritium_reactivity(
-        core_temperature[..., None] * edge_distance ** temperature_exponent[..., None]
-    )
-    profile_integral = jnp.sum(
-        0.5
-        * _QUADRATURE_WEIGHTS
-        * 4.0
-        * edge_coordinate**3
-        * edge_distance ** density_exponent[..., None]
-        * reactivity,
-        axis=-1,
+    reaction_rate_integral = profile_integral(
+        density_exponent,
+        lambda shape: deuterium_tritium_reactivity(
+            core_temperature[..., None] * shape ** temperature_exponent[..., None]
+        ),
     )
     power = (
         DT_FUSION_ENERGY
         * jnp.asarray(plasma_volume, dtype=jnp.float64)
         * jnp.asarray(core_deuterium_density, dtype=jnp.float64)
         * jnp.asarray(core_tritium_density, dtype=jnp.float64)
-        * profile_integral
+        * reaction_rate_integral
     )
     # A negative exponent is a profile that is infinite at the plasma edge. The fixed
     # points never reach the edge, so the sum above would be finite and meaningless.

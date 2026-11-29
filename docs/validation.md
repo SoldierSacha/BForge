@@ -177,12 +177,14 @@ coolant pumps.
   superconductor.
 - *Neutron fluence at the coils.* Not compared, because PROCESS does not print it for
   `helias_5b`. The plant gives 1.09e20 m⁻² after 30 years at full power.
-- *Radiation.* The plant computes bremsstrahlung only, 128.7 MW. PROCESS radiates
-  553.8 MW in all, with line and synchrotron radiation, of which it counts 132.9 MW
-  in the power balance of the core. The test asserts only that the plant radiates
-  less than PROCESS does in all. Reported only: with its 128.7 MW the plant needs
-  −6.5 MW of heating, which is ignition to within about 1% of the alpha heating, as in
-  PROCESS, where the plasma is ignited.
+- *Radiation.* The plant computes bremsstrahlung only, 138.3 MW with the relativistic
+  factor of Stott (section 9.2). PROCESS radiates 553.8 MW in all, with line and
+  synchrotron radiation, of which it counts 132.9 MW in the power balance of the core.
+  The test asserts only that the plant radiates less than PROCESS does in all. Reported
+  only: with its 138.3 MW the plant needs 3.0 MW of heating, 0.5% of the alpha heating,
+  where PROCESS finds the plasma ignited. Before the relativistic factor was added, on
+  2026-11-29, it radiated 128.7 MW and needed −6.5 MW. Decided 2026-11-29: the plant
+  keeps the factor and the 3.0 MW.
 - *Cost.* Not compared. The cost model is that of Sheffield and Spong and the cost
   model of PROCESS for stellarators rests on unpublished sources
   (`docs/decisions/release-1.md`).
@@ -207,17 +209,18 @@ the axis and the 0.98 at the edge.
 | Fusion power | 2711.6 MW | 2700 MW | +0.43% | 2% |
 | Confinement time | 1.53 s | 1.46 s | +4.6% | 5% |
 | Thermal power | 3144.1 MW | about 3150 MW | −0.19% | 1% |
-| Heating power the plasma needs | −26.2 MW | 0 (ignited) | | within 52 MW |
+| Heating power the plasma needs | −17.4 MW | 0 (ignited) | | within 52 MW |
 | Thermal energy | 574.6 MJ | 504.65 MJ | +13.9% | see section 2.1 |
 
-**The −26 MW of required heating.** The plant finds the plasma heated by 26 MW more
+**The −17 MW of required heating.** The plant finds the plasma heated by 17 MW more
 than it loses. This is largely radiation that the model does not have. The published
 balance, with 95% of 540 MW of alpha power and 504.65 MJ confined for 1.46 s, needs
-0.95 × 540 − 345.6 = 167 MW of radiation of all kinds. The plant computes 119 MW of
-bremsstrahlung and no line or synchrotron radiation, so it is short of about 48 MW of
-loss. Against that, it loses 376 MW by transport where the paper has 346 MW, because
-of the thermal energy discussed next. The 52 MW of the tolerance are a tenth of the
-alpha heating.
+0.95 × 540 − 345.6 = 167 MW of radiation of all kinds. The plant computes 128 MW of
+bremsstrahlung, with the relativistic factor of Stott, and no line or synchrotron
+radiation, so it is short of about 39 MW of loss. Against that, it loses 376 MW by
+transport where the paper has 346 MW, because of the thermal energy discussed next. The
+52 MW of the tolerance are a tenth of the alpha heating. Before the relativistic factor
+was added, on 2026-11-29, the plant radiated 119 MW and needed −26.2 MW.
 
 ### 2.1 The thermal energy: 575 MJ against 504.65 MJ
 
@@ -983,13 +986,15 @@ for the alpha particle is 3.5 MeV, where `DT_ALPHA_ENERGY` is 3.56 MeV.
   dividing by the field on the axis, where PROCESS divides by the total field, makes of
   the beta of `helias_5b`.
 - *Bremsstrahlung.* `bremsstrahlung_power` takes its coefficient from P. E. Stott,
-  Plasma Phys. Control. Fusion 47, 1305 (2005), DOI 10.1088/0741-3335/47/8/011,
-  Eq. (13): 5.35e3 W/m³ at an electron density of 1e20 m⁻³, an electron temperature of
-  1 keV and an effective charge of 1. The coefficient of the NRL Plasma Formulary (2023), p. 58,
-  "Atomic physics and radiation", Eq. (30), converted to these units, is 5.34e3 W/m³.
-  Stott multiplies the expression by a relativistic factor, his Eq. (14), which is 8%
-  for a hydrogen plasma at 10 keV and which `bremsstrahlung_power` leaves out. The code
-  cfspopcon takes both from Stott.
+  Plasma Phys. Control. Fusion 47, 1305 (2005), DOI 10.1088/0741-3335/47/8/011, Eq.
+  (13): 5.35e3 W/m³ at an electron density of 1e20 m⁻³, an electron temperature of 1 keV
+  and an effective charge of 1. The coefficient of the NRL Plasma Formulary (2023), p.
+  58, "Atomic physics and radiation", Eq. (30), converted to these units, is 5.34e3
+  W/m³. Stott multiplies the expression by a relativistic factor, his Eq. (14), which is
+  8% for a hydrogen plasma at 10 keV and which `bremsstrahlung_power` takes at the local
+  temperature since 2026-11-29. The code cfspopcon takes both from Stott. Over the
+  profiles of the HELIAS 5-B input the factor raises the radiation by 4.7%, 7.1% and
+  9.5% at central temperatures of 10, 15 and 20 keV.
 
 ### 9.3 Where the model of Sheffield and Spong comes from
 
@@ -1090,7 +1095,7 @@ them on 2026-11-29, outside the audit.
 | PROCESS at the commit of section 1, and Lion et al. (2021) | `coil_neutron_fluence`, `peak_coil_field`, `cryogenic_electric_power`, the preset "Helias 5b" | inconsistent | Table 2 and Eq. (39) of Lion et al., and the preset itself |
 | Bosch and Hale (1992), Eqs. (12) to (14) and Table VII | `deuterium_tritium_reactivity` | consistent | Table VIII of their erratum (1993), 27 rows |
 | Yamada et al. (2005), Eq. (5); Sudo et al. (1990), Eq. (17) | `iss04_confinement_time`, `sudo_density_limit` | printed as BForge has them | no number of the sources was evaluated |
-| Stott (2005), Eqs. (13) and (14); NRL Plasma Formulary (2023), Eq. (30) | `bremsstrahlung_power` | consistent | each other, within 0.1% |
+| Stott (2005), Eqs. (13) and (14) and Table 1; NRL Plasma Formulary (2023), Eq. (30) | `bremsstrahlung_power` | consistent | each other, within 0.1%; Table 1 of Stott, four profile factors |
 | CODATA 2022 | `bforge.constants` | consistent | `scipy.constants` of SciPy 1.18.1, checked again outside the audit |
 
 What the audits found:
@@ -1171,11 +1176,25 @@ What the audits found:
   for, and not the form that it solves for `P`.
 - *Bremsstrahlung.* Stott prints Eq. (13) (p. 1313) as `P_b = 5.35e-3 Z_eff n_e^2
   T_e^0.5 K_b X_rel`, with temperatures in keV, densities in 1e20 m⁻³ and powers in MW
-  (p. 1310), so his coefficient is BForge's 5.35e3 W/m³. `K_b` is a profile factor,
-  which `bremsstrahlung_power` integrates for its own profiles, and `X_rel` the
-  relativistic factor of his Eq. (14), which it leaves out: 1.079 at 10 keV and 1.58 at
-  70 keV with an effective charge of 1. cfspopcon v9.0.2 takes both from Stott. The NRL
-  Plasma Formulary of 2023 prints, in its Eq. (30), 1.69e-32 W/cm³ for densities in cm⁻³
-  and temperatures in eV, which is 5.344e3 W/m³ in BForge's units, 0.1% below Stott. Its
-  edition of 2019, which section 9.2 cited, was not read, and section 9.2 now cites that
-  of 2023.
+  (p. 1310), so his coefficient is BForge's 5.35e3 W/m³. `X_rel` is the relativistic
+  factor of his Eq. (14): 1.079 at 10 keV and 1.58 at 70 keV with an effective charge of
+  1. `bremsstrahlung_power` left it out until 2026-11-29, when a second audit of Stott
+  found how Eq. (13) combines the two: `X_rel` is taken at the central temperature and
+  `K_b` is the volume average of `n_e^2 T_e^0.5 X_rel` at the local temperature over its
+  central value, so that the factor is counted once. That reading reproduces the four
+  `K_b` of his Table 1 (p. 1310) to their two figures, 0.3651 and 0.3552 for his
+  parabolic profile at 70 and 100 keV against the printed 0.37 and 0.36 (checked again),
+  his "about 30%" at 70 keV, +30.3%, and his `F_b` of about 0.35, 0.349.
+  `bremsstrahlung_power` now takes the factor at the local temperature. Stott takes it
+  from his ref. [15], Bespoludennov, Khripunov and Pistunovich, in New Ideas in Tokamak
+  Confinement, ed. M. N. Rosenbluth (AIP, 1994), p. 431, which could not be opened, and
+  he states no range or accuracy for it. His 511 keV is the rest energy of the electron
+  rounded, where BForge has the CODATA 2022 value, 510.99895 keV, which changes the
+  result by less than 1e-6. His factor of 1.5, which brings his model in line with
+  ITER-98, is not taken. Rows of his Table 1 that BForge does not take disagree with his
+  printed profiles: the average density, and the average temperature and beta of his
+  advanced tokamak profile. cfspopcon v9.0.2 takes the coefficient and the factor from
+  Stott. The NRL Plasma Formulary of 2023 prints, in its Eq. (30), 1.69e-32 W/cm³ for
+  densities in cm⁻³ and temperatures in eV, which is 5.344e3 W/m³ in BForge's units,
+  0.1% below Stott. Its edition of 2019, which section 9.2 cited, was not read, and
+  section 9.2 now cites that of 2023.
