@@ -1,5 +1,8 @@
 """Coil current, peak field, superconductor limit, stored energy and stress of a stellarator."""
 
+import math
+
+import jax
 import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
@@ -26,6 +29,23 @@ _NB3SN_STRAND_COPPER_FRACTION = 0.5
 _NB3SN_STRAND_SUPERCONDUCTOR_AREA = (
     jnp.pi * (0.5 * _NB3SN_STRAND_DIAMETER) ** 2 * (1.0 - _NB3SN_STRAND_COPPER_FRACTION)
 )
+
+# Fit of the critical surface of a tape of REBCO in a field perpendicular to it, by
+# P. V. Gade (2019), Table 5.2: scaling constant in A T^(1 - beta) / m^2 of REBCO, field
+# at which the fit vanishes at zero temperature in T, critical temperature in K, the two
+# exponents of the pinning force, and the exponents of the temperature and of the field.
+_REBCO_SCALING_CONSTANT = 1.82962e8
+_REBCO_IRREVERSIBILITY_FIELD = 132.5
+_REBCO_CRITICAL_TEMPERATURE = 90.0
+_REBCO_LOW_FIELD_EXPONENT = 0.5875
+_REBCO_HIGH_FIELD_EXPONENT = 1.7
+_REBCO_TEMPERATURE_EXPONENT = 1.54121
+_REBCO_FIELD_EXPONENT = 1.96679
+
+# Newton steps that find the temperature at which a tape reaches its critical current.
+# Over the range of the fit four of them bring the root to rounding, as a test checks,
+# so eight leave room.
+_REBCO_NEWTON_STEPS = 8
 
 
 def coil_current(
@@ -667,6 +687,242 @@ def nb3sn_critical_current_density(
     return jnp.where(is_normal, 0.0, strand_current / _NB3SN_STRAND_SUPERCONDUCTOR_AREA)
 
 
+def rebco_critical_current_density(
+    peak_coil_field: ArrayLike, conductor_temperature: ArrayLike
+) -> Array:
+    r"""Critical current density of a tape of REBCO in a field perpendicular to it.
+
+    This is a fit to a tape made in 2011, measured up to about 15 T. Above 15 T it is an
+    extrapolation, and it understates the tapes made since: see the notes.
+
+    Parameters
+    ----------
+    peak_coil_field : ArrayLike
+        Magnetic field strength at the superconductor, in T, taken to be perpendicular
+        to the tape. Zero gives ``inf``, because the fit diverges there. A negative
+        value gives ``nan`` below the critical temperature.
+    conductor_temperature : ArrayLike
+        Temperature of the superconductor, in K. Unlike a plasma temperature it is not
+        given as an energy. A negative value continues the fit. Adding a margin to the
+        operating temperature gives the critical current density with that margin.
+
+    Returns
+    -------
+    Array
+        The critical current density in the layer of REBCO itself, without the
+        substrate, the silver and the copper of the tape, in A/m^2, with the broadcast
+        shape of the arguments. It is zero at and beyond the critical surface, where
+        the temperature reaches the critical temperature or the field strength the
+        field at which the fit vanishes.
+
+    Notes
+    -----
+    With the reduced field :math:`b = B / B_\mathrm{irr}(T)`, the fit is [1]_
+
+    .. math::
+
+        J_c = \frac{A}{B}\, B_\mathrm{irr}(T)^\beta\, b^p\, (1 - b)^q, \qquad
+        B_\mathrm{irr}(T) = B_\mathrm{irr,0} \left( 1 - \frac{T}{T_{c0}}
+                            \right)^\alpha,
+
+    with :math:`A` = 1.82962e8 for a field in T and a current density in A/m^2,
+    :math:`B_\mathrm{irr,0}` = 132.5 T, :math:`T_{c0}` = 90 K, :math:`p` = 0.5875,
+    :math:`q` = 1.7, :math:`\alpha` = 1.54121 and :math:`\beta` = 1.96679. The pinning
+    force :math:`J_c B` is largest at :math:`b = p / (p + q)`. The PROCESS code
+    evaluates the same expression with the same constants [2]_.
+
+    The current density is that in the layer of REBCO: with it the conductor of [1]_,
+    which carries 50 kA in 1.826e-6 m^2 of REBCO at 13.27 T and 4.5 K, is at 0.70 of
+    its critical current, as [1]_ states. In `superconductor_current_density` the
+    ``superconductor_fraction`` of such a conductor is the fraction of the winding
+    pack that is REBCO, of the order of a hundredth.
+
+    **Range.** The fit was made to measurements of a tape of SuperPower of 2011, in a
+    field along the c axis of the REBCO, which is perpendicular to the tape [1]_, [3]_.
+    The source gives no range for it. PROCESS takes it to hold from 4.2 to 72 K, up to
+    15 T below 65 K and up to 11.5 T from there on [2]_. Above 15 T this function
+    extrapolates the fit, and that is where the coils of a reactor wound with such a
+    tape work: those of the Stellaris design are at 24.9 T [4]_. A result there is an
+    estimate without a measurement behind it.
+
+    The fit also understates the tapes made since, mostly because their layers of
+    REBCO are thicker. At 19 T, tapes of 2019 to 2021 with layers of 2.5 to 3.1 µm
+    carry 960 to 1220 A per cm of width at 4.2 K and 360 to 590 A per cm at 20 K
+    [5]_. In those layers that is 3.2e10 to 4.9e10 A/m^2 and 1.2e10 to 2.2e10 A/m^2,
+    where this fit gives 3.1e10 and 1.8e10 A/m^2.
+
+    In a field that is not perpendicular to the tape the critical current differs, and
+    is mostly higher at these temperatures [5]_. The strain of the tape does not enter:
+    a design limits it, as `tape_strain` describes.
+
+    References
+    ----------
+    .. [1] P. V. Gade, "Conceptual design of high temperature superconducting toroidal
+       field coils for future fusion power plants", dissertation, Karlsruhe Institute
+       of Technology (2019), DOI 10.5445/IR/1000098163, Eq. (5.18), Table 5.2 and
+       Tables 3.3 and 5.3.
+    .. [2] UKAEA, PROCESS systems code, ``jcrit_rebco`` in
+       ``process/models/superconductors.py``, https://github.com/ukaea/PROCESS.
+    .. [3] D. W. Hazelton, "Application of SuperPower 2G HTS wire to high field
+       devices", 22nd International Conference on Magnet Technology, Marseille (2011).
+    .. [4] J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator for a
+       prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
+       DOI 10.1016/j.fusengdes.2025.114868.
+    .. [5] C. Senatore, M. Bonura and T. Bagni, "REBCO tapes for applications in
+       ultra-high fields: critical current surface and scaling relations", Supercond.
+       Sci. Technol. 37, 115013 (2024), DOI 10.1088/1361-6668/ad7f95, Table 1 and
+       Sec. 4.1.
+
+    Examples
+    --------
+    At 13.27 T and 4.5 K:
+
+    >>> import bforge
+    >>> float(bforge.rebco_critical_current_density(13.27, 4.5))
+    3.9289e+10
+    """
+    field_strength = jnp.asarray(peak_coil_field, dtype=jnp.float64)
+    temperature_factor = (
+        1.0 - jnp.asarray(conductor_temperature, dtype=jnp.float64) / _REBCO_CRITICAL_TEMPERATURE
+    )
+    # Beyond the critical surface the expression below has no meaning. It is evaluated
+    # there with stand-ins for the temperature factor and for the field at which the fit
+    # vanishes, so that neither the value nor its derivatives are nan, and then replaced
+    # by zero.
+    is_above_critical_temperature = temperature_factor <= 0.0
+    irreversibility_field = (
+        _REBCO_IRREVERSIBILITY_FIELD
+        * jnp.where(is_above_critical_temperature, 1.0, temperature_factor)
+        ** _REBCO_TEMPERATURE_EXPONENT
+    )
+    is_normal = is_above_critical_temperature | (field_strength >= irreversibility_field)
+    finite_field = jnp.where(is_normal, 2.0 * field_strength + 1.0, irreversibility_field)
+    # A / B * b**p is written as B**(p - 1) / B_irr**p, which is infinite at zero field
+    # as the fit is, where the product would be infinity times zero.
+    critical_current_density = (
+        _REBCO_SCALING_CONSTANT
+        * field_strength ** (_REBCO_LOW_FIELD_EXPONENT - 1.0)
+        * finite_field ** (_REBCO_FIELD_EXPONENT - _REBCO_LOW_FIELD_EXPONENT)
+        * (1.0 - field_strength / finite_field) ** _REBCO_HIGH_FIELD_EXPONENT
+    )
+    return jnp.where(is_normal, 0.0, critical_current_density)
+
+
+def rebco_temperature_margin(
+    peak_coil_field: ArrayLike,
+    conductor_temperature: ArrayLike,
+    superconductor_current_density: ArrayLike,
+) -> Array:
+    r"""Temperature rise that brings a tape of REBCO to its critical current.
+
+    The margin is that of the fit of `rebco_critical_current_density`: of a tape made
+    in 2011, measured up to about 15 T. Above 15 T it rests on an extrapolation, and
+    it understates the tapes made since: see the notes.
+
+    Parameters
+    ----------
+    peak_coil_field : ArrayLike
+        Magnetic field strength at the superconductor, in T, taken to be perpendicular
+        to the tape. Zero gives the margin to the critical temperature, 90 K. A
+        negative value gives ``nan``.
+    conductor_temperature : ArrayLike
+        Temperature of the superconductor, in K.
+    superconductor_current_density : ArrayLike
+        Current density in the layer of REBCO, in A/m^2. Zero gives the margin to the
+        temperature at which the fit vanishes at the field. A negative value gives
+        ``nan``.
+
+    Returns
+    -------
+    Array
+        The current sharing temperature less the conductor temperature, in K, with the
+        broadcast shape of the arguments. It is zero where the current density is the
+        critical one and negative where it is above it.
+
+    Notes
+    -----
+    The current sharing temperature :math:`T_{cs}` is that at which the critical
+    current density has fallen to the current density :math:`J` of the tape, and above
+    which the current moves into the copper [1]_:
+
+    .. math::
+
+        J_c(B, T_{cs}) = J, \qquad \Delta T = T_{cs} - T.
+
+    With the fit of `rebco_critical_current_density` and the reduced field
+    :math:`x = B / B_\mathrm{irr}(T_{cs})`, that equation is
+
+    .. math::
+
+        x^{p - \beta}\, (1 - x)^q = \frac{J\, B^{1 - \beta}}{A}, \qquad
+        T_{cs} = T_{c0} \left[ 1 - \left( \frac{B}{x\, B_\mathrm{irr,0}}
+                 \right)^{1 / \alpha} \right].
+
+    It has one root for every positive :math:`J` and :math:`B`, because the fit falls
+    with the temperature. The root is found by Newton's method in
+    :math:`\ln(x / (1 - x))`, in which the logarithm of the left side is concave with a
+    slope between :math:`-q` and :math:`-(\beta - p)`, so that the method converges
+    from any start. Eight steps are taken, where four reach the root to rounding over
+    the range of the fit. The derivatives of the margin are those of the root, by the
+    implicit function theorem, and not those of the steps.
+
+    Where the current density is above what the fit gives at zero temperature, the root
+    is at a negative temperature: the fit is continued there, so that the margin stays
+    a smooth function that a design can constrain. The estimate of [1]_, Eq. (5.12),
+    takes the critical current to fall linearly with the temperature, and is not used.
+
+    **Range.** The fit holds from 4.2 to 72 K and up to 15 T [2]_, for a tape of 2011.
+    Above 15 T, where the coils of a reactor work, as those of the Stellaris design do
+    at 24.9 T [3]_, the margin rests on an extrapolation of the fit. A tape made since
+    carries more current and has a larger margin: `rebco_critical_current_density`
+    gives the numbers.
+
+    References
+    ----------
+    .. [1] P. V. Gade, "Conceptual design of high temperature superconducting toroidal
+       field coils for future fusion power plants", dissertation, Karlsruhe Institute
+       of Technology (2019), DOI 10.5445/IR/1000098163, Sec. 5.3.4.1, Eq. (5.18) and
+       Table 5.2.
+    .. [2] UKAEA, PROCESS systems code, ``jcrit_rebco`` in
+       ``process/models/superconductors.py``, https://github.com/ukaea/PROCESS.
+    .. [3] J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator for a
+       prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
+       DOI 10.1016/j.fusengdes.2025.114868.
+
+    Examples
+    --------
+    A conductor with 2.74e10 A/m^2 in its REBCO at 13.27 T and 4.5 K:
+
+    >>> import bforge
+    >>> float(bforge.rebco_temperature_margin(13.27, 4.5, 2.74e10))
+    11.529
+    """
+    field_strength = jnp.asarray(peak_coil_field, dtype=jnp.float64)
+    current_density = jnp.asarray(superconductor_current_density, dtype=jnp.float64)
+    # At zero field and at zero current density the root is at an end of its interval.
+    # The equation is solved there with stand-ins, and the result replaced by its limit.
+    has_no_field = field_strength == 0.0
+    has_no_current = current_density == 0.0
+    log_field = jnp.log(jnp.where(has_no_field, 1.0, field_strength))
+    log_ratio = (
+        jnp.log(jnp.where(has_no_current, 1.0, current_density))
+        + (1.0 - _REBCO_FIELD_EXPONENT) * log_field
+        - math.log(_REBCO_SCALING_CONSTANT)
+    )
+    # ln(x) = -softplus(-y) for x = 1 / (1 + exp(-y)), and x = 1 without a current.
+    log_reduced_field = jnp.where(
+        has_no_current, 0.0, -jax.nn.softplus(-_rebco_reduced_field_logit(log_ratio))
+    )
+    field_ratio = jnp.exp(
+        (log_field - log_reduced_field - math.log(_REBCO_IRREVERSIBILITY_FIELD))
+        / _REBCO_TEMPERATURE_EXPONENT
+    )
+    current_sharing_temperature = _REBCO_CRITICAL_TEMPERATURE * (
+        1.0 - jnp.where(has_no_field, 0.0, field_ratio)
+    )
+    return current_sharing_temperature - jnp.asarray(conductor_temperature, dtype=jnp.float64)
+
+
 def _nb3sn_strain_factor(strain: Array) -> Array:
     """Compute the strain function of the ITER-2008 parameterization of Nb3Sn.
 
@@ -692,3 +948,104 @@ def _nb3sn_strain_factor(strain: Array) -> Array:
         _NB3SN_STRAIN_CONSTANT_1 * (unstrained_term - strained_term)
         - _NB3SN_STRAIN_CONSTANT_2 * strain
     ) / (1.0 - _NB3SN_STRAIN_CONSTANT_1 * _NB3SN_RESIDUAL_STRAIN)
+
+
+def _rebco_residual_slope(logit: Array) -> Array:
+    """Slope of the equation for the reduced field of REBCO at its current sharing point.
+
+    Parameters
+    ----------
+    logit : Array
+        The logarithm ``y = ln(x / (1 - x))`` of the reduced field ``x`` over its
+        complement, dimensionless.
+
+    Returns
+    -------
+    Array
+        The derivative with respect to ``y`` of ``(p - beta) ln(x) + q ln(1 - x)``,
+        dimensionless. It lies between ``-q`` and ``-(beta - p)``.
+    """
+    reduced_field = jax.nn.sigmoid(logit)
+    return (
+        -(_REBCO_FIELD_EXPONENT - _REBCO_LOW_FIELD_EXPONENT) * (1.0 - reduced_field)
+        - _REBCO_HIGH_FIELD_EXPONENT * reduced_field
+    )
+
+
+def _rebco_newton_logit(log_ratio: Array, step_count: int) -> Array:
+    """Solve for the reduced field of REBCO at its current sharing point by Newton's method.
+
+    Parameters
+    ----------
+    log_ratio : Array
+        The logarithm of ``J B**(1 - beta) / A``, with ``J`` the current density in
+        A/m^2, ``B`` the field strength in T and ``A`` and ``beta`` the constants of
+        the fit, dimensionless.
+    step_count : int
+        Number of Newton steps.
+
+    Returns
+    -------
+    Array
+        The value of ``y = ln(x / (1 - x))`` at which
+        ``(p - beta) ln(x) + q ln(1 - x)`` equals ``log_ratio``, dimensionless, with
+        the shape of ``log_ratio``.
+    """
+    # The start is the root where the reduced field is close to 1.
+    logit = -log_ratio / _REBCO_HIGH_FIELD_EXPONENT
+    for _ in range(step_count):
+        residual = (
+            (_REBCO_FIELD_EXPONENT - _REBCO_LOW_FIELD_EXPONENT) * jax.nn.softplus(-logit)
+            - _REBCO_HIGH_FIELD_EXPONENT * jax.nn.softplus(logit)
+            - log_ratio
+        )
+        logit = logit - residual / _rebco_residual_slope(logit)
+    return logit
+
+
+@jax.custom_jvp
+def _rebco_reduced_field_logit(log_ratio: Array) -> Array:
+    """Reduced field of REBCO at its current sharing point, as a logarithm.
+
+    The derivative of this function is that of the root of its equation, by the
+    implicit function theorem, and not that of the Newton steps that find it.
+
+    Parameters
+    ----------
+    log_ratio : Array
+        The logarithm of ``J B**(1 - beta) / A``, as for `_rebco_newton_logit`,
+        dimensionless.
+
+    Returns
+    -------
+    Array
+        The root ``y = ln(x / (1 - x))``, dimensionless, with the shape of
+        ``log_ratio``.
+    """
+    return _rebco_newton_logit(log_ratio, _REBCO_NEWTON_STEPS)
+
+
+@_rebco_reduced_field_logit.defjvp
+def _rebco_reduced_field_logit_jvp(
+    primals: tuple[Array], tangents: tuple[Array]
+) -> tuple[Array, Array]:
+    """Differentiate the root of the equation for the reduced field of REBCO.
+
+    Parameters
+    ----------
+    primals : tuple[Array]
+        The argument ``log_ratio`` of `_rebco_reduced_field_logit`.
+    tangents : tuple[Array]
+        The rate at which ``log_ratio`` changes.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The root and the rate at which it changes. The equation is
+        ``g(y) = log_ratio``, so the rate is that of ``log_ratio`` over the slope of
+        ``g`` at the root.
+    """
+    (log_ratio,) = primals
+    (log_ratio_rate,) = tangents
+    logit = _rebco_reduced_field_logit(log_ratio)
+    return logit, log_ratio_rate / _rebco_residual_slope(logit)

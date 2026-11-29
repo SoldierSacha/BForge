@@ -707,3 +707,34 @@ them is users of releases 1 to 3.
      does not twist and bends in its plane with the sine of that angle: a tape of 4 mm
      on its side reaches 0.4% at a radius of 0.5 m. The comparison with SIMSOPT is
      section 8.1 of `docs/validation.md`.
+   - Added 2026-11-28, with pull request 6: the critical current of a
+     high-temperature superconductor is the fit of P. V. Gade's thesis (KIT, 2019,
+     DOI 10.5445/IR/1000098163, Eq. (5.18) and Table 5.2) to a tape of REBCO of
+     SuperPower of 2011, in a field perpendicular to the tape. Its seven constants are
+     those of `jcrit_rebco` of PROCESS, which names no source for them. The current
+     density is that in the layer of REBCO, which the thesis does not say and its own
+     conductor shows: section 8.3 of `docs/validation.md`. The fit holds up to 15 T.
+     Above that, where the coils of a reactor with such a tape work, it is an
+     extrapolation, and it cannot validate the coils of Stellaris at 24.9 T. It also
+     understates the tapes made since, mostly because their layers are thicker.
+     Section 8.4 has the numbers.
+   - Added 2026-11-28, with pull request 6: the other fits were set aside for these
+     reasons. Senatore et al. (2016 and 2024) give their parameters in figures and in
+     tables for single fields. The two other fits of REBCO in PROCESS have constants
+     that PROCESS chose or fitted itself. The scaling law of Succi et al. (2025) is of
+     tapes of today and was compared with measurements up to 31 T at 4.2 K, but its
+     own measurements stop at 15 T, and neither the paper nor the thesis could be read:
+     their repositories turn automated readers away. It is the fit to take up if a
+     later release needs the tapes of today.
+   - Added 2026-11-28, with pull request 6: the temperature margin is the current
+     sharing temperature less the conductor temperature, with the current sharing
+     temperature that at which the fit has fallen to the current density of the tape.
+     The fit has no closed inverse, so the root is found by eight Newton steps in the
+     logarithm of the reduced field over its complement, where the equation is concave
+     and four steps suffice over the range of the fit. The derivatives are those of the
+     root, by the implicit function theorem through `jax.custom_jvp`, and not those of
+     the steps. Beyond the critical current the margin is negative, so that a
+     constraint on it has a gradient there.
+   - Added 2026-11-28, with pull request 6: the plant keeps Nb3Sn. The two functions
+     of REBCO take the plant's names, so a design passes them as `extra_models`, with
+     `superconductor_fraction` the fraction of the winding pack that is REBCO.
