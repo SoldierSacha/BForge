@@ -1,7 +1,8 @@
 import numpy as np
 from numpy.testing import assert_allclose
 
-from bforge import MEGAWATT_HOUR, MU_0, YEAR
+from bforge import KEV, MEGAWATT_HOUR, MU_0, YEAR
+from bforge.constants import _ELECTRON_REST_ENERGY
 
 
 def test_mu_0_is_the_codata_2022_value() -> None:
@@ -25,3 +26,10 @@ def test_year_is_the_8760_hours_of_the_cost_model() -> None:
     # Sheffield and Spong, Fusion Sci. Technol. 70, 36 (2016), Eq. (A.20), divides the
     # yearly costs by the power times 8760 hours.
     assert YEAR == 8760.0 * 3600.0
+
+
+def test_electron_rest_energy_is_the_codata_2022_value() -> None:
+    # CODATA 2022: m_e c**2 = 0.510 998 950 69(16) MeV (Mohr et al., Rev. Mod. Phys. 97,
+    # 025002 (2025), DOI 10.1103/RevModPhys.97.025002). The constant is the CODATA mass
+    # times c**2, so it agrees with the printed energy to the 11 figures printed.
+    assert_allclose(_ELECTRON_REST_ENERGY / KEV, 510.99895069, rtol=1e-11)

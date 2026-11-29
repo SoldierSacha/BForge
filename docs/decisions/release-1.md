@@ -58,3 +58,9 @@ decisions that hold for every release.
   that a steady plasma needs. A design constrains the second to be at most the
   first. Clipping the required power at zero inside the plant would put a kink in
   the gradients at ignition.
+- Added 2026-11-29: `bremsstrahlung_power` takes the relativistic factor of Stott, Eq.
+  (14), at the local temperature, as his Eq. (13) does. Over the profiles of the HELIAS
+  5-B input it raises the radiation by 4.7% to 9.5% at central temperatures of 10 to 20
+  keV. At the HELIAS 5-B point the plant then needs 3.0 MW of heating, where PROCESS
+  finds the plasma ignited, and this is accepted. Stott's factor of 1.5 for ITER-98 is
+  not taken: it calibrates his model to one design.
