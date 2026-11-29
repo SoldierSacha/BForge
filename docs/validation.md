@@ -1198,7 +1198,7 @@ What the audits found:
   c². Stott's factor is 3.7% above it at 15 keV with the effective charge of the HELIAS
   5-B input, and it raises the radiation over the profiles of the HELIAS 5-B input by
   4.6% where Stott's raises it by 7.4%, 3.7 MW of the 138.3 MW of the plant at that
-  point, which would bring its required heating from 3.0 MW to −0.6 MW (checked again).
+  point, which would bring its required heating from 3.0 MW to −0.65 MW (checked again).
   Svensson's paper itself was not read. Rows of Stott's Table 1 that BForge does not
   take disagree with his printed profiles: the average density, and the average
   temperature and beta of his advanced tokamak profile. cfspopcon v9.0.2 takes the
