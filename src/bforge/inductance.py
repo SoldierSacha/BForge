@@ -107,14 +107,12 @@ def curve_inductance_matrix(
     the self-inductance after the subtraction has a corner at
     :math:`\tilde\varphi = \varphi`, rounded over the width of the peak. Until the
     grid resolves that width the error of the sum falls as :math:`N^{-2}`, and
-    geometrically after that. With :math:`a / |\mathbf{r}'|` near 0.03 it is about
-    1e-4 of the self-inductance with 64 points and about 1e-5 with 128.
+    geometrically after that.
 
     The sum for a mutual inductance converges geometrically, at a rate set by the
-    smallest distance between the two coils. With points whose spacing along the
-    coils equals that distance its error is of the order of 1e-3 of the mutual
-    inductance, and of 1e-6 with half that spacing. Coils that are close, as the
-    turns of a solenoid are, therefore need more points than the same coils apart.
+    smallest distance between the two coils. Coils that are close, as the turns of a
+    solenoid are, therefore need more points than the same coils apart. Section 9.7 of
+    ``docs/validation.md`` gives the size of the error of both sums.
 
     A coil is one conductor here. For a coil wound of :math:`n` turns in series, the
     matrix relates the flux through the coil to the current summed over its turns.

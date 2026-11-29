@@ -48,18 +48,14 @@ def thermal_power(
             + \frac{E_\alpha}{E}\, P_\mathrm{fusion} + P_\mathrm{aux}.
 
     Every neutron is taken to be stopped in the blanket and every watt to be
-    recovered at a temperature that the power conversion can use. The PROCESS code
-    sums the same terms [2]_ but does not multiply the neutron power that reaches the
-    divertor and the shield, so its thermal power is a few percent lower.
+    recovered at a temperature that the power conversion can use. Section 1 of
+    ``docs/validation.md`` compares it with PROCESS.
 
     References
     ----------
     .. [1] J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator for a
        prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
        DOI 10.1016/j.fusengdes.2025.114868, Sections 2.1 and 2.8.
-    .. [2] UKAEA, PROCESS systems code, ``component_thermal_powers`` in
-       ``process/models/power.py`` and ``st_fwbs`` in
-       ``process/models/stellarator/stellarator.py``, https://github.com/ukaea/PROCESS.
 
     Examples
     --------
@@ -108,17 +104,13 @@ def coolant_pumping_power(thermal_power: ArrayLike, coolant_pumping_fraction: Ar
 
         P_\mathrm{pump} = f_\mathrm{pump}\, P_\mathrm{thermal}.
 
-    The PROCESS code applies one such fraction to each of the first wall, the
-    blanket, the shield and the divertor [2]_; this function applies one to all of
-    the heat.
+    Section 1 of ``docs/validation.md`` compares it with PROCESS.
 
     References
     ----------
     .. [1] M. Kovari et al., "PROCESS: a systems code for fusion power plants -
        Part 2: Engineering", Fusion Eng. Des. 104, 9 (2016),
        DOI 10.1016/j.fusengdes.2016.01.007, Section 7.1.
-    .. [2] UKAEA, PROCESS systems code, ``st_fwbs`` in
-       ``process/models/stellarator/stellarator.py``, https://github.com/ukaea/PROCESS.
 
     Examples
     --------

@@ -69,12 +69,12 @@ def winding_pack_normal(
     This function returns :math:`\mathbf{p}` and `winding_pack_binormal` returns
     :math:`\mathbf{q}`, so that :math:`\mathbf{t}, \mathbf{p}, \mathbf{q}` is
     right-handed. The centroid is the average of the position over the curve
-    parameter, which is the constant term of the Fourier series, as in [2]_ and in
-    SIMSOPT [3]_.
+    parameter, which is the constant term of the Fourier series, as in [2]_.
 
     The frame does not use the curvature of the centre line. Unlike the Frenet
     frame, whose normal is undefined where the centre line is straight and turns
-    abruptly near such a point, it is defined and differentiable there.
+    abruptly near such a point, it is defined and differentiable there. Section 5.1
+    of ``docs/validation.md`` compares the frame with that of SIMSOPT.
 
     References
     ----------
@@ -84,10 +84,6 @@ def winding_pack_normal(
     .. [2] N. McGreivy, S. R. Hudson and C. Zhu, "Optimized finite-build stellarator
        coils using automatic differentiation", arXiv:2009.00196 (2020), Eqs. (9)
        and (11).
-    .. [3] M. Landreman et al., "SIMSOPT: A flexible framework for stellarator
-       optimization", J. Open Source Softw. 6, 3525 (2021), DOI 10.21105/joss.03525,
-       function ``rotated_centroid_frame`` in ``src/simsopt/geo/framedcurve.py``,
-       https://github.com/hiddenSymmetries/simsopt.
 
     Examples
     --------
@@ -252,7 +248,7 @@ def winding_pack_self_magnetic_field(
     integral, in its limit for a small conductor, added back. It is the expression
     of `curve_self_magnetic_field` with :math:`\delta a b` in the place of
     :math:`a^2 / \sqrt{e}`, and what is said there of the sum over the uniform grid
-    and of its accuracy holds here.
+    holds here.
 
     The field does not depend on the orientation of the rectangle about the
     tangent, and is the same when the two sides are exchanged. On a circle of
@@ -568,7 +564,9 @@ def winding_pack_peak_field(
         curve parameter.
     winding_pack_width : ArrayLike
         Length of the side of the cross-section along `winding_pack_normal`, in m,
-        a scalar. Zero or a negative value gives ``nan``.
+        a scalar. The model holds where both sides are small compared with the
+        radius of curvature of the centre line. Zero or a negative value gives
+        ``nan``.
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero or a negative value
