@@ -217,9 +217,9 @@ def _absorbed_power(heating_power: ArrayLike, bremsstrahlung_power: ArrayLike) -
     Array
         The absorbed power, the sum of the two, in W.
     """
-    return jnp.asarray(heating_power, dtype=jnp.float64) + jnp.asarray(
-        bremsstrahlung_power, dtype=jnp.float64
-    )
+    transport_loss = jnp.asarray(heating_power, dtype=jnp.float64)
+    radiated_power = jnp.asarray(bremsstrahlung_power, dtype=jnp.float64)
+    return transport_loss + radiated_power
 
 
 def _coil_major_radius(
