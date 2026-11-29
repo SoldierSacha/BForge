@@ -731,6 +731,14 @@ them is users of releases 1 to 3.
      own measurements stop at 15 T, and neither the paper nor the thesis could be read:
      their repositories turn automated readers away. It is the fit to take up if a
      later release needs the tapes of today.
+   - Added 2026-11-28, with the review of pull request 6: a task to follow, in a
+     pull request of its own, is to check the fit against measurements of
+     SuperPower above 20 T. A talk of SuperPower at MT-21 of October 2009 plots the
+     series of the thesis and carries the one at 4.2 K on to about 31 T. The review
+     reads the function as 24 to 42% high against the points at 50 K between 24 and
+     33 T, which would make a margin of REBCO optimistic there. That reading has not
+     been reproduced. Until the check is made the fit is unverified above 20 T, as
+     the docstrings of the two functions say.
    - Added 2026-11-28, with pull request 6: the temperature margin is the current
      sharing temperature less the conductor temperature, with the current sharing
      temperature that at which the fit has fallen to the current density of the tape.

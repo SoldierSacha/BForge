@@ -941,8 +941,9 @@ that turns along a circular coil.
 model `CROCO_REBCO`, 90 K and 132.5 T. It evaluates the expression of
 `rebco_critical_current_density` with the same seven constants, for which it names no
 source. They are those of Table 5.2 of P. V. Gade's thesis (KIT, 2019,
-DOI 10.5445/IR/1000098163), which fits its Eq. (5.18) to measurements of a tape of
-SuperPower presented in 2011. PROCESS is an independent evaluation of that expression, not an
+DOI 10.5445/IR/1000098163), which fits its Eq. (5.18) to measurements of SuperPower
+tape, which the thesis attributes to a talk of 2011. PROCESS is an independent
+evaluation of that expression, not an
 independent source of it.
 
 **Case.** Eight points inside the range that PROCESS gives for the fit, 4.2 to 72 K
