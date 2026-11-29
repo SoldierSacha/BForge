@@ -1109,7 +1109,7 @@ them on 2026-11-29, outside the audit.
 
 | Source | Used by | Verdict | What the source was checked against |
 |---|---|---|---|
-| Bottura and Bordini (2009); Kovari et al. (2016), Table 1 | `nb3sn_critical_current_density` | consistent | Fig. 3 of Kovari et al., 45 points within 0.18 A |
+| Bottura and Bordini (2009); Kovari et al. (2016), Table 1 | `nb3sn_critical_current_density` | consistent | Fig. 3 of Kovari et al.: 45 points within 0.18 A in the preprint, 40 points within 0.42 A, one pixel, in the journal version |
 | Gade (2019), Eq. (5.18) and Table 5.2 | `rebco_critical_current_density`, `rebco_temperature_margin` | inconsistent | Fig. 5.9 of the thesis, which is drawn with 92 K, not the printed 90 K |
 | Sheffield and Spong (2016), Appendix A and Table X | `bforge.cost`, the volumes of `bforge.geometry` | consistent | Table IX and Sec. IV.A, within 0.15% with 24 coils |
 | PROCESS at the commit of section 1, and Lion et al. (2021) | `coil_neutron_fluence`, `peak_coil_field`, `cryogenic_electric_power`, the preset "Helias 5b" | inconsistent | Table 2 and Eq. (39) of Lion et al., and the preset itself |
@@ -1131,8 +1131,20 @@ What the audits found:
   again with PROCESS: its values are 1.207 times those of BForge at zero strain, 1.17
   to 1.20 times at -0.3% and 1.22 to 1.27 times at +0.4%, but 0.39 to 1.15 times at
   -0.8%, between 4.2 and 6 K and 5 and 16 T. The
-  journal version of Kovari et al. could not be opened, and the audit read the arXiv
-  preprint.
+  audit read the arXiv preprint of Kovari et al., because the journal version could not
+  be opened. The maintainer saved the journal version afterwards, and a second audit
+  read it on 2026-11-29: it prints Eqs. (10) to (17), Table 1 and Fig. 3 under the same
+  numbers and with the same constants as the preprint. Its Fig. 3 is an image, where the
+  preprint's is drawn in vectors, and the printed equation lands on it at 40 points
+  within 0.42 A, one pixel of the image.
+- *Kovari et al., Sec. 7.1 and Table 3.* The second audit also read the pumping
+  fractions and the efficiencies that the docstrings of `coolant_pumping_power` and
+  `gross_electric_power` quote, which no code uses. Sec. 7.1 applies a pumping fraction
+  to each of the first wall, the breeder zone, the divertor and the shield. Table 3
+  gives 41.1% for a plant cooled by helium only where the heat of the divertor is
+  discarded, and `0.411 - 0.339 f`, with `f` the fraction of the heat that goes to the
+  divertor, where that heat is used. The docstrings now say both: checked again in the
+  paper.
 - *REBCO.* Table 5.2 prints 90 K and Fig. 5.9 is drawn with 92 K, as section 8.3 says.
   The audit, fitting the critical temperature, the field and its exponent together to
   the eight plotted lines, finds 91.98 K, 132.37 T and 1.5398. Against the measured
