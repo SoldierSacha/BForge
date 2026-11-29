@@ -211,10 +211,10 @@ def iss04_loss_power(
 
     Notes
     -----
-    In steady state the plasma loses by transport the power :math:`P = W / \tau_E`,
-    and the ISS04 confinement time itself depends on that power as
+    In steady state the plasma loses by transport the power :math:`P = W / \tau_E`
+    [1]_, and the ISS04 confinement time itself depends on that power as
     :math:`\tau_E = C P^{-0.61}`, where :math:`C` collects the other factors of the
-    scaling (see `iss04_confinement_time`). Eliminating :math:`\tau_E` gives [1]_
+    scaling (see `iss04_confinement_time`). Eliminating :math:`\tau_E` gives
 
     .. math::
 

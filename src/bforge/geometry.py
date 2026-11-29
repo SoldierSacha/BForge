@@ -493,8 +493,9 @@ def fusion_island_volume(
 
     Notes
     -----
-    The cylinder reaches the middle of the outer leg of the coils, at the radius
-    :math:`R_c + a_c + w / 2`, and that far above and below the midplane [1]_:
+    The cylinder reaches the outer side of the winding packs of the outer legs of the
+    coils, at the radius :math:`R_c + a_c + w / 2`, and that far above and below the
+    midplane [1]_:
 
     .. math::
 
