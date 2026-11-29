@@ -64,12 +64,13 @@ opposite momenta. With total energy ``M c**2`` equal to the rest energies of the
 products plus ``Q``, the kinetic energy of the product of mass ``m_1``, the other
 having mass ``m_2``, is ``Q (Q + 2 m_2 c**2) / (2 M c**2)`` (two-body decay; Particle
 Data Group, Review of Particle Physics, "Kinematics", Phys. Rev. D 110, 030001 (2024),
-DOI 10.1103/PhysRevD.110.030001). Section 9.1 of
-``docs/validation.md`` compares it with the value usually quoted.
+DOI 10.1103/PhysRevD.110.030001). Section 9.1 of ``docs/validation.md`` compares it
+with the value usually quoted.
 """
 
 DT_ALPHA_ENERGY: Final = DT_FUSION_ENERGY - DT_NEUTRON_ENERGY
 """Kinetic energy of the alpha particle from one deuterium-tritium reaction, in J (3.56 MeV).
 
 The remainder of `DT_FUSION_ENERGY` after `DT_NEUTRON_ENERGY`. Section 9.1 of
-``docs/validation.md`` compares it with the value usually quoted. """
+``docs/validation.md`` compares it with the value usually quoted.
+"""

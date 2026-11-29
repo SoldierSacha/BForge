@@ -124,12 +124,12 @@ def coil_neutron_fluence(
     steel, and the vacuum vessel is not counted.
 
     This is a fit for thick steel shields, which holds only where it was made, behind
-    most of a metre of shield, and overestimates the fluence behind thinner ones.
-    Section 9.6 of ``docs/validation.md`` says what the source says of the fit and
-    compares it with the neutrons that carry the wall load. It is included because the
-    shield thickness of a design needs a lower limit: constrain this fluence to at most
-    what the superconductor tolerates, which is of the order of 1e22 neutrons per m^2
-    for Nb3Sn.
+    most of a metre of shield, and overestimates the fluence behind thinner ones. It is
+    included because the shield thickness of a design needs a lower limit: constrain
+    this fluence to at most what the superconductor tolerates, which is of the order of
+    1e22 neutrons per m^2 for Nb3Sn. Section 9.6 of ``docs/validation.md`` says what
+    the source says of the fit and compares it with the neutrons that carry the wall
+    load.
 
     References
     ----------

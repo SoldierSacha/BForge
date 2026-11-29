@@ -239,7 +239,7 @@ def tape_strain(
 
     the sum of `tape_bending_strain` and `tape_torsional_strain`. The sum takes the
     two strains to lie along the same direction, which overestimates the strain of a
-    tape [1]_: section 9.8 of ``docs/validation.md`` says by how much.
+    tape [1]_. Section 9.8 of ``docs/validation.md`` says by how much.
 
     A tape of a rare-earth barium copper oxide loses critical current, and its layers
     may come apart, above a strain of about 0.4% [1]_. A design states its limit as a
