@@ -27,6 +27,10 @@ believe is correct: a reviewer that is handed your conclusion returns it confirm
 - `physics-reviewer`: whenever the range touches `src/` or `tests/`.
 - `code-reviewer`: always.
 
+A verdict of `PASS WITH NOTES` from the physics-reviewer means that it confirmed the
+physics. Its notes are findings like any other and get one of the outcomes of
+step 3.
+
 ## 3. Check every finding yourself
 
 A reviewer's report is a claim, not a result. For each finding, reproduce it: run
@@ -55,10 +59,29 @@ of four outcomes:
 - **Minor:** it reproduces, it is not by design, and none of the must-fix
   conditions holds. Do not fix it. Keep it for the report.
 
-If you fixed anything, run a follow-up round, since a fix is unreviewed code:
-repeat step 2 on only the commits added since the previous round. Tell each
-reviewer that this is a follow-up round on fixes: it checks what those commits
-change and does not re-derive what they leave untouched.
+A statement about a source is fixed by saying less. Where a reviewer shows that a
+sentence is wrong about where a source's numbers come from, when or by whom
+something was measured, or how one source relates to another, delete the sentence
+or attribute it ("the thesis says"). Do not put another account in its place,
+unless you have read that account in the source yourself, and then cite the page
+or the figure. Say a thing once: where the same statement stands in a docstring
+and in a document, keep it in the document.
+
+If you fixed anything, the fix is unreviewed. Which follow-up round it gets depends
+on what the commits added since the previous round change:
+
+- code under `src/`, or an expected value or a tolerance in `tests/`: repeat step 2
+  on those commits. Tell each reviewer that this is a follow-up round on fixes: it
+  checks what those commits change and does not re-derive what they leave
+  untouched.
+- prose alone (docstrings, comments, documents, test names): launch the
+  `fix-checker` on those commits, and no other reviewer.
+- nothing but deleted text and attributions: no round. Name the commit under
+  "Review rounds" as one that only deletes.
+
+What a reviewer reports outside the commits of its round is not a finding of that
+round. Do not fix it in this pull request: list it under "Needs your attention" as
+work to follow.
 
 Run at most three rounds. After the third, fix no further finding: a must-fix
 finding from that round stays unfixed and the verdict is `Not ready`.
@@ -139,3 +162,8 @@ instructions require one. If it has one, replace the description with
 Draft status follows the verdict. A `Not ready` PR is a draft (`--draft` on create,
 `gh pr ready --undo` on an open PR); with any other verdict it is not
 (`gh pr ready`).
+
+Do not wait for CI, and do not make the draft status depend on it: a run takes
+about ten minutes, and the checks of the pull request decide whether it can merge.
+Read the state of CI once after the push and report it as it is: passed, failed or
+still running.

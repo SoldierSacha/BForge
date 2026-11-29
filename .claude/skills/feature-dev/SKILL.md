@@ -34,12 +34,23 @@ For each physics function the feature adds or changes, write down before any cod
 If you cannot find a citable source for an equation, stop and say so. Do not
 derive one silently.
 
+A fit, a correlation or a table of constants is audited before it is planned. For
+each such source, launch the `source-auditor` agent with the citation and what the
+feature takes from it. It reads the source and returns a source sheet: where each
+constant is printed, whether the printed constants reproduce the source's own
+figures and examples, where its data stop and what the quantity is per. Take the
+constants, the range and the reference cases of the plan from the sheet. If the
+sheet says `INCONSISTENT` or `CANNOT OPEN`, put that to the maintainer as a question
+of the plan. An identity that follows from a law (Ampère's law, the Biot-Savart
+law) needs no audit.
+
 ## 3. Get the plan approved
 
 Present one plan, not alternatives:
 
 - the public names and signatures to add or change;
-- the physics specification from step 2;
+- the physics specification from step 2, with the source sheet of each audited
+  source;
 - the files to create or change, and the existing helpers to reuse;
 - any new dependency the feature needs;
 - any question only the maintainer can answer, each with your recommended answer.
