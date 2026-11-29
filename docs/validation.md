@@ -99,7 +99,7 @@ to rounding wherever the coil current does.
   volume of the HELIAS configuration. The thermal energy follows the volume.
 - *Thermal power, gross and net electric power.* The plant multiplies the energy of
   every neutron in the blanket. PROCESS multiplies only the neutrons that the blanket
-  absorbs (decision 8 of `docs/investigation.md`). The net electric power is the
+  absorbs (`docs/decisions/release-1.md`). The net electric power is the
   difference of the gross power and loads that are inputs here, so the same 47 MW
   are a larger fraction of it.
 - *Neutron wall load.* The plant divides the neutron power by the area of the first
@@ -161,7 +161,8 @@ coolant pumps.
   −6.5 MW of heating, which is ignition to within about 1% of the alpha heating, as in
   PROCESS, where the plasma is ignited.
 - *Cost.* Not compared. The cost model is that of Sheffield and Spong and the cost
-  model of PROCESS for stellarators rests on unpublished sources (decision 8).
+  model of PROCESS for stellarators rests on unpublished sources
+  (`docs/decisions/release-1.md`).
 
 ## 2. Stellaris design point A: a consistency check
 
@@ -256,7 +257,8 @@ reported and not asserted.
   value. It was left out of release 1 deliberately: it is a new model, and it makes
   the helium density depend on the confinement time, which depends on the thermal
   energy, so the plant would have a loop to be closed by a constraint.
-- **Line and synchrotron radiation**, which need atomic data (decision 8).
+- **Line and synchrotron radiation**, which need atomic data
+  (`docs/decisions/release-1.md`).
 - **The fidelity of the coils.** `examples/net_electric_power_sensitivities.ipynb`
   shows that at the HELIAS 5-B point the room between the plasma and the coils is
   among the requirements that cost the most net electric power. Release 3 computes
@@ -893,31 +895,9 @@ largest value of that strain at those points.
 | `tape_bending_strain` against `binormal_curvature_strain`, on each curve | 1e-9 | Both codes take the part of the curvature vector along the binormal of the same frame at the same 64 points. They differ by rounding. |
 | `tape_torsional_strain` against `torsional_strain`, on each curve | 1e-9 | Both codes differentiate the same frame along the curve. SIMSOPT differentiates the series of the rotation, and BForge the trigonometric polynomial through its 64 samples, which for a series of order 2 is that series to rounding. SIMSOPT takes the centroid as the mean of the 64 points, which is the constant term of the curve to rounding. |
 
-**Script.**
-
-```python
-import numpy as np
-from simsopt.geo import CurveXYZFourier
-from simsopt.geo.framedcurve import FramedCurveCentroid, FrameRotation
-from simsopt.geo.strain_optimization import CoilStrain
-
-GENERAL_CURVE = np.array(
-    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
-)
-ELLIPSE = np.array([[0.3, -0.2, 0.1], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0]])
-tape_width = 0.004
-np.set_printoptions(precision=17, linewidth=100)
-for coefficients in (GENERAL_CURVE, ELLIPSE):
-    curve = CurveXYZFourier(np.arange(64) / 64, (coefficients.shape[0] - 1) // 2)
-    curve.x = coefficients.T.reshape(-1)
-    # The rotation 0.6 + 0.3 sin(phi) + 0.2 cos(2 phi), in the order constant, sine 1,
-    # cosine 1, sine 2, cosine 2.
-    rotation = FrameRotation(curve.quadpoints, 2)
-    rotation.x = np.array([0.6, 0.3, 0.0, 0.0, 0.2])
-    strain = CoilStrain(FramedCurveCentroid(curve, rotation), width=tape_width)
-    print(repr(np.asarray(strain.binormal_curvature_strain())[::8]))
-    print(repr(np.asarray(strain.torsional_strain())[::8]))
-```
+**Script.** `validation/simsopt_tape_strain.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`. It prints, for each curve, the strain from bending and
+then the strain from twisting at every eighth point.
 
 **Result.** Every quantity is within its tolerance. The test `test_strains_match_simsopt`
 of `tests/test_tape.py` asserts it on both curves.
@@ -956,33 +936,9 @@ request 6 and written here before the script was run. Both codes evaluate one cl
 form in double precision. BForge groups its powers differently, which changes the
 rounding alone.
 
-**Script.**
-
-```python
-from process.models.superconductors import SuperconductorModel, jcrit_rebco
-
-model = SuperconductorModel.CROCO_REBCO
-points = [
-    (4.2, 0.5),
-    (4.2, 5.0),
-    (4.2, 15.0),
-    (20.0, 5.0),
-    (20.0, 15.0),
-    (50.0, 10.0),
-    (65.0, 5.0),
-    (72.0, 10.0),
-]
-for conductor_temperature, peak_coil_field in points:
-    critical_current_density, is_in_range, _, _ = jcrit_rebco(
-        conductor_temperature,
-        peak_coil_field,
-        model.temp_crit_zero_field_strain,
-        model.b_crit_zero_field_strain,
-    )
-    print(
-        conductor_temperature, peak_coil_field, repr(float(critical_current_density)), is_in_range
-    )
-```
+**Script.** `validation/process_rebco.py`, run with the PROCESS of
+`tools/setup_reference.sh`. It prints the critical current density that
+`jcrit_rebco` gives at each point.
 
 **Result.** Every point is within the tolerance: the largest difference is 6.7e-16 of
 the value. The test `test_rebco_critical_current_matches_process` of

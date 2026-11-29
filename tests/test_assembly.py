@@ -44,10 +44,10 @@ def test_models_are_evaluated_in_a_valid_order_whatever_order_they_are_given_in(
 
     assert box.outputs == ("area", "volume", "mass")
     assert set(box.inputs) == set(BOX_INPUTS)
-    assert_allclose(values["area"], 6.0)
-    assert_allclose(values["volume"], 24.0)
-    assert_allclose(values["mass"], 240.0)
-    assert_allclose(values["width"], 2.0)
+    assert_allclose(values["area"], 6.0, rtol=1e-14)
+    assert_allclose(values["volume"], 24.0, rtol=1e-14)
+    assert_allclose(values["mass"], 240.0, rtol=1e-14)
+    assert_allclose(values["width"], 2.0, rtol=1e-14)
 
 
 def test_inputs_are_listed_in_the_order_they_are_first_needed() -> None:
@@ -63,7 +63,7 @@ def test_values_are_float64_jax_arrays_and_broadcast() -> None:
 
     assert all(isinstance(value, jax.Array) for value in values.values())
     assert all(value.dtype == jnp.float64 for value in values.values())
-    assert_allclose(values["volume"], [12.0, 24.0])
+    assert_allclose(values["volume"], [12.0, 24.0], rtol=1e-14)
 
 
 def test_a_parameter_with_a_default_is_not_a_quantity() -> None:
@@ -73,7 +73,7 @@ def test_a_parameter_with_a_default_is_not_a_quantity() -> None:
     box = assemble({"area": scaled_area, "volume": partial(volume, depth=jnp.asarray(5.0))})
 
     assert box.inputs == ("width", "height")
-    assert_allclose(box.evaluate({"width": 2.0, "height": 3.0})["volume"], 60.0)
+    assert_allclose(box.evaluate({"width": 2.0, "height": 3.0})["volume"], 60.0, rtol=1e-14)
 
 
 def test_a_loop_between_models_is_refused_and_named() -> None:
