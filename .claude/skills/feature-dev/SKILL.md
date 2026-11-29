@@ -12,8 +12,8 @@ Feature request: $ARGUMENTS
 ## 1. Understand
 
 Work on a descriptively named branch off `main`. Create one even if the session
-starts on an auto-named worktree branch. Read the request and the code it
-touches. `src/bforge` is small, so read it directly and search it for helpers to
+starts on an auto-named worktree branch. Read the request, the code it touches
+and the decisions of the release it belongs to, in `docs/decisions/`. `src/bforge` is small, so read it directly and search it for helpers to
 reuse before planning new ones. Launch one `Explore` agent only if the answer
 needs a search across more files than you can read yourself.
 
@@ -71,7 +71,10 @@ then: no reviewer can.
 2. Implement until they pass. Never change an expected value to make a test pass:
    when the code and the reference disagree, the code is wrong until shown
    otherwise.
-3. Commit as "Before every commit" in CLAUDE.md requires.
+3. Add what the feature decided to the file of its release in `docs/decisions/`,
+   each entry dated: a choice the plan made, a limit of the model, what a
+   validation found.
+4. Commit as "Before every commit" in CLAUDE.md requires.
 
 ## 5. Review and hand over
 
