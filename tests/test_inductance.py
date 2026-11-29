@@ -803,12 +803,12 @@ def test_wrong_shapes_raise(wrong_shape: tuple[int, ...]) -> None:
         winding_pack_inductance_matrix(wrong, 4, 0.1, 1.0)
 
 
-# Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of the
-# script in section 6 of docs/validation.md, where the tolerances were fixed before the
-# script was run: the mutual inductance of GENERAL_CURVE and OTHER_CURVE summed over 64
-# points of each, and the self-inductance of GENERAL_CURVE, summed by SIMSOPT over 4096
-# points, with a round conductor of radius 0.05 m and with a rectangular one of 0.06 m
-# by 0.04 m.
+# Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of
+# validation/simsopt_inductance.py, the script of section 6.1 of docs/validation.md,
+# where the tolerances were fixed before the script was run: the mutual inductance of
+# GENERAL_CURVE and OTHER_CURVE summed over 64 points of each, and the self-inductance of
+# GENERAL_CURVE, summed by SIMSOPT over 4096 points, with a round conductor of radius
+# 0.05 m and with a rectangular one of 0.06 m by 0.04 m.
 
 SIMSOPT_MUTUAL_INDUCTANCE = 1.1794252206908533e-07
 SIMSOPT_ROUND_SELF_INDUCTANCE = 6.226854293229241e-06

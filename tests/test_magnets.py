@@ -557,9 +557,9 @@ def test_rebco_critical_current_at_extreme_fields_is_finite(field_strength: floa
 
 
 # PROCESS at the commit of section 1 of docs/validation.md: `jcrit_rebco` with 90 K and
-# 132.5 T. The values are copied from the output of the script in section 8.2, where the
-# tolerance was fixed before the script was run. Each row is the temperature in K, the
-# field in T and the critical current density in A/m^2.
+# 132.5 T. The values are copied from the output of validation/process_rebco.py, the
+# script of section 8.2, where the tolerance was fixed before the script was run. Each
+# row is the temperature in K, the field in T and the critical current density in A/m^2.
 PROCESS_REBCO: FloatArray = np.array(
     [
         [4.2, 0.5, 184739969501.28757],

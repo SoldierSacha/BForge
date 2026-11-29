@@ -1255,13 +1255,13 @@ def test_wrong_shapes_of_the_currents_raise(wrong_shape: tuple[int, ...]) -> Non
             function()
 
 
-# Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of the
-# script in section 7.1 of docs/validation.md, where the tolerances were fixed before the
-# script was run: the force per length on each of THREE_COILS at every eighth of 64
-# points, with round conductors of radius 0.05 m and with rectangular ones of 0.06 m by
-# 0.04 m, and the objective `LpCurveForce` of SIMSOPT with p = 2 and no threshold on the
-# first two coils, which is half the sum over them of the integral along the coil of the
-# squared force per length in MN/m.
+# Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of
+# validation/simsopt_coil_set.py, the script of section 7.1 of docs/validation.md, where
+# the tolerances were fixed before the script was run: the force per length on each of
+# THREE_COILS at every eighth of 64 points, with round conductors of radius 0.05 m and
+# with rectangular ones of 0.06 m by 0.04 m, and the objective `LpCurveForce` of SIMSOPT
+# with p = 2 and no threshold on the first two coils, which is half the sum over them of
+# the integral along the coil of the squared force per length in MN/m.
 
 SIMSOPT_ROUND_FORCE: FloatArray = np.array(
     [
