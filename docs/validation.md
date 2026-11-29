@@ -99,7 +99,7 @@ to rounding wherever the coil current does.
   volume of the HELIAS configuration. The thermal energy follows the volume.
 - *Thermal power, gross and net electric power.* The plant multiplies the energy of
   every neutron in the blanket. PROCESS multiplies only the neutrons that the blanket
-  absorbs (decision 8 of `docs/investigation.md`). The net electric power is the
+  absorbs (`docs/decisions/release-1.md`). The net electric power is the
   difference of the gross power and loads that are inputs here, so the same 47 MW
   are a larger fraction of it.
 - *Neutron wall load.* The plant divides the neutron power by the area of the first
@@ -161,7 +161,8 @@ coolant pumps.
   −6.5 MW of heating, which is ignition to within about 1% of the alpha heating, as in
   PROCESS, where the plasma is ignited.
 - *Cost.* Not compared. The cost model is that of Sheffield and Spong and the cost
-  model of PROCESS for stellarators rests on unpublished sources (decision 8).
+  model of PROCESS for stellarators rests on unpublished sources
+  (`docs/decisions/release-1.md`).
 
 ## 2. Stellaris design point A: a consistency check
 
@@ -256,7 +257,8 @@ reported and not asserted.
   value. It was left out of release 1 deliberately: it is a new model, and it makes
   the helium density depend on the confinement time, which depends on the thermal
   energy, so the plant would have a loop to be closed by a constraint.
-- **Line and synchrotron radiation**, which need atomic data (decision 8).
+- **Line and synchrotron radiation**, which need atomic data
+  (`docs/decisions/release-1.md`).
 - **The fidelity of the coils.** `examples/net_electric_power_sensitivities.ipynb`
   shows that at the HELIAS 5-B point the room between the plasma and the coils is
   among the requirements that cost the most net electric power. Release 3 computes
