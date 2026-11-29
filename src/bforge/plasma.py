@@ -133,9 +133,9 @@ def iss04_confinement_time(
                  B^{0.84}\, \iota_{2/3}^{0.41},
 
     in s, with :math:`a` and :math:`R` in m, :math:`P` in MW, :math:`\bar n` in
-    :math:`10^{19}` m^-3 and :math:`B` in T. It is a fit to small and medium-sized
-    stellarators and heliotrons; a power plant lies far outside the fitted range in
-    size and field strength.
+    :math:`10^{19}` m^-3 and :math:`B` in T. It is a fit to stellarators and heliotrons
+    with major radii of 0.94 to 3.82 m, minor radii of 0.09 to 0.63 m and fields of 0.44
+    to 2.56 T [1]_; a power plant lies far outside that range in size and field strength.
 
     The power is that lost by transport, with core radiation counted separately, as
     in [2]_. Section 9.2 of ``docs/validation.md`` says how the sources differ.
@@ -144,7 +144,8 @@ def iss04_confinement_time(
     ----------
     .. [1] H. Yamada et al., "Characterization of energy confinement in net-current
        free plasmas using the extended International Stellarator Database", Nucl.
-       Fusion 45, 1684 (2005), DOI 10.1088/0029-5515/45/12/024.
+       Fusion 45, 1684 (2005), DOI 10.1088/0029-5515/45/12/024, Eq. (5) and Tables 1
+       and 2.
     .. [2] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eqs. (7) to (9).
@@ -506,17 +507,17 @@ def bremsstrahlung_power(
     integral over the volume is the value on axis times
     :math:`V / (1 + 2 \alpha_n + \alpha_T / 2)`.
 
-    This is the non-relativistic expression, which leaves out a relativistic
-    correction. It is also the only radiation loss computed so far: line radiation
-    from impurities and synchrotron radiation are not included. Section 9.2 of
-    ``docs/validation.md`` compares the coefficient with other sources and gives the
-    size of the correction.
+    This is the non-relativistic expression: Eq. (13) of [1]_ also multiplies it by a
+    relativistic factor, its Eq. (14), which is left out here. It is also the only
+    radiation loss computed so far: line radiation from impurities and synchrotron
+    radiation are not included. Section 9.2 of ``docs/validation.md`` compares the
+    coefficient with other sources and gives the size of the correction.
 
     References
     ----------
     .. [1] P. E. Stott, "The feasibility of using D-3He and D-D fusion fuels", Plasma
        Phys. Control. Fusion 47, 1305 (2005), DOI 10.1088/0741-3335/47/8/011,
-       Eq. (13).
+       Eqs. (13) and (14).
 
     Examples
     --------

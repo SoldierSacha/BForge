@@ -707,6 +707,14 @@ Its stress, `calculate_maximum_stress` in the same file, is the expression of
 `peak_winding_pack_stress`. The preset also has a largest force per length of 98 MN/m,
 which is not that product and which the stress of PROCESS does not use.
 
+**The preset disagrees with itself.** Its own fit of the peak field, `peak_coil_field`
+with its `a_1` = 0.688 and `a_2` = 0.025, gives 10.54 T at its reference point, 7.8%
+below the 11.44 T that it stores as the peak field there. PROCESS scales the force per
+length by the ratio of the peak field to the stored 11.44 T, and so does the plant, so
+both take 10.54 / 11.44 = 0.92 of the stored force at the reference point itself. The
+comparison of this section is not affected, since both codes do the same. The numbers of
+the preset are kept as PROCESS has them.
+
 | Quantity | BForge | PROCESS | Difference | Tolerance |
 |---|---|---|---|---|
 | Largest force per length, PROCESS's force per volume times its winding pack area | 62.760 MN/m | 62.760 MN/m | 0.00% | 0.1% |
@@ -955,12 +963,16 @@ for the alpha particle is 3.5 MeV, where `DT_ALPHA_ENERGY` is 3.56 MeV.
 ### 9.2 The models of the plasma: how their sources differ
 
 - *The ISS04 scaling.* Studies differ in the power they insert into the scaling of
-  H. Yamada et al., Nucl. Fusion 45, 1684 (2005), DOI 10.1088/0029-5515/45/12/024.
+  H. Yamada et al., Nucl. Fusion 45, 1684 (2005), DOI 10.1088/0029-5515/45/12/024,
+  Eq. (5). Yamada et al. take the absorbed heating power (p. 1685).
   `iss04_confinement_time` takes the power lost by transport, with core radiation
   counted separately, as J. Lion et al., Nucl. Fusion 61, 126021 (2021),
   DOI 10.1088/1741-4326/ac2dbf, Eqs. (7) to (9), do. Eq. (9) of Lion et al. prints the
   density exponent as 0.52. Yamada et al. and the PROCESS code have 0.54, which
-  `iss04_confinement_time` uses.
+  `iss04_confinement_time` uses. Yamada et al. define the rotational transform
+  `iota_2/3` at r/a = 2/3 (p. 1685), where `iss04_confinement_time` and section 2 take
+  it. Lion et al. take it at s = 2/3, with s a flux surface coordinate, which is another
+  surface.
 - *The Sudo density limit.* The limit of S. Sudo et al., Nucl. Fusion 30, 11 (1990),
   DOI 10.1088/0029-5515/30/1/002, has been exceeded in W7-X and LHD (Lion et al.
   (2021), Eq. (20) and the text below it).
@@ -971,11 +983,11 @@ for the alpha particle is 3.5 MeV, where `DT_ALPHA_ENERGY` is 3.56 MeV.
 - *Bremsstrahlung.* `bremsstrahlung_power` takes its coefficient from P. E. Stott,
   Plasma Phys. Control. Fusion 47, 1305 (2005), DOI 10.1088/0741-3335/47/8/011,
   Eq. (13): 5.35e3 W/m³ at an electron density of 1e20 m⁻³, an electron temperature of
-  1 keV and an effective charge of 1. The coefficient of the NRL Plasma Formulary
-  (2019), "Atomic physics and radiation", Eq. (30), converted to these units, is
-  5.34e3 W/m³. The code cfspopcon takes the same coefficient from Stott and multiplies
-  it by a relativistic correction, which is 8% for a hydrogen plasma at 10 keV and which
-  `bremsstrahlung_power` leaves out.
+  1 keV and an effective charge of 1. The coefficient of the NRL Plasma Formulary (2023),
+  "Atomic physics and radiation", Eq. (30), converted to these units, is 5.34e3 W/m³.
+  Stott multiplies the expression by a relativistic factor, his Eq. (14), which is 8%
+  for a hydrogen plasma at 10 keV and which `bremsstrahlung_power` leaves out. The code
+  cfspopcon takes both from Stott.
 
 ### 9.3 Where the model of Sheffield and Spong comes from
 
@@ -1011,6 +1023,13 @@ further reference, and applies it to the first wall and the blanket as if they w
 steel. Without any shield the fit gives 8.76e18 neutrons per m² and second for a wall
 load of 1 MW/m², twenty times the 4.4e17 neutrons of 14 MeV per m² and second that carry
 that load.
+
+**The plant takes the peaked wall load.** It gives `coil_neutron_fluence` the
+`neutron_wall_load`, which includes `wall_load_peaking`. PROCESS gives its fit the
+average wall load and only prints its peaking factor. The fluence of the plant is
+therefore that peaking, 1.6 in the presets of PROCESS, times the fluence of PROCESS for
+the same layers. Decided 2026-11-29: the plant keeps the peaked load, which is
+deliberately conservative (`docs/decisions/release-1.md`).
 
 ### 9.7 The error of the sums over the uniform grid of a coil
 
@@ -1056,15 +1075,20 @@ the sheet of its audit, unless it says that it was checked again: then it was re
 outside the audit, in the source, with `bforge` or with the reference code. No number of
 the code or of a test was changed.
 
+Five sources that the audit could not open were saved afterwards by the maintainer:
+Bosch and Hale (1992), Stott (2005), Sudo et al. (1990), Yamada et al. (2005) and the
+NRL Plasma Formulary, in its edition of 2023. What this section says of them was read in
+them on 2026-11-29, outside the audit.
+
 | Source | Used by | Verdict | What the source was checked against |
 |---|---|---|---|
 | Bottura and Bordini (2009); Kovari et al. (2016), Table 1 | `nb3sn_critical_current_density` | consistent | Fig. 3 of Kovari et al., 45 points within 0.18 A |
 | Gade (2019), Eq. (5.18) and Table 5.2 | `rebco_critical_current_density`, `rebco_temperature_margin` | inconsistent | Fig. 5.9 of the thesis, which is drawn with 92 K, not the printed 90 K |
 | Sheffield and Spong (2016), Appendix A and Table X | `bforge.cost`, the volumes of `bforge.geometry` | consistent | Table IX and Sec. IV.A, within 0.15% with 24 coils |
 | PROCESS at the commit of section 1, and Lion et al. (2021) | `coil_neutron_fluence`, `peak_coil_field`, `cryogenic_electric_power`, the preset "Helias 5b" | inconsistent | Table 2 and Eq. (39) of Lion et al., and the preset itself |
-| Bosch and Hale (1992), Table VII | `deuterium_tritium_reactivity` | cannot open | Table VIII of their erratum (1993), 27 rows |
-| Yamada et al. (2005); Sudo et al. (1990) | `iss04_confinement_time`, `sudo_density_limit` | cannot open | their abstracts only |
-| Stott (2005), Eq. (13); NRL Plasma Formulary (2019) | `bremsstrahlung_power` | cannot open | cfspopcon v9.0.2 only |
+| Bosch and Hale (1992), Eqs. (12) to (14) and Table VII | `deuterium_tritium_reactivity` | consistent | Table VIII of the paper and of its erratum (1993), 27 rows |
+| Yamada et al. (2005), Eq. (5); Sudo et al. (1990), Eq. (17) | `iss04_confinement_time`, `sudo_density_limit` | printed as BForge has them | no number of the sources was evaluated |
+| Stott (2005), Eqs. (13) and (14); NRL Plasma Formulary (2023), Eq. (30) | `bremsstrahlung_power` | consistent | each other, within 0.1% |
 | CODATA 2022 | `bforge.constants` | consistent | `scipy.constants` of SciPy 1.18.1, checked again outside the audit |
 
 What the audits found:
@@ -1113,24 +1137,42 @@ What the audits found:
     its peaking factor: checked again in its code. The plant gives
     `coil_neutron_fluence` the `neutron_wall_load`, which includes
     `wall_load_peaking`, so its fluence is that peaking times the fluence of PROCESS
-    for the same layers.
-- *Bosch and Hale.* The paper could not be opened. Their erratum, Nucl. Fusion 33,
-  1919 (1993), reprints Table VIII, and `deuterium_tritium_reactivity` reproduces its
-  27 rows of deuterium and tritium, from 0.2 to 50 keV, to the four printed figures:
-  checked again with `bforge`. The docstring's range of 0.2 to 100 keV is in the paper
-  and was not read, and nothing read checks the fit above 50 keV.
-- *ISS04 and Sudo.* The papers could not be opened. Their abstracts print the
-  constants and exponents that BForge has, and Lion et al. (2021) print 0.52 for the
-  density exponent of ISS04, as section 9.2 says. The abstract of Sudo et al. takes the
-  absorbed power, and the plant gives `sudo_density_limit` its `heating_power`, the
-  power lost by transport, as PROCESS does. Lion et al. (2021) take the rotational
-  transform at `s = 2/3`, a label of the flux surfaces, where the docstring of
-  `iss04_confinement_time` and section 2 take it at two thirds of the minor radius;
-  the definition of Yamada et al. was not read. Lion et al. (2025) print
-  `P = W / tau_E`, which `iss04_loss_power` now cites them for, and not the form that
-  it solves for `P`.
-- *Bremsstrahlung.* Neither source could be opened, so neither coefficient was read in
-  it. cfspopcon has the coefficient 5.35e-3 and the relativistic correction of section
-  9.2, 7.9% at 10 keV with an effective charge of 1, and cites Eq. (13) of Stott for
-  the whole expression, the correction included. Whether Eq. (13) prints that
-  correction is open.
+    for the same layers. Decided 2026-11-29: the plant keeps the peaked load, as section
+    9.6 says.
+- *Bosch and Hale.* The paper prints the form of its Eqs. (12) to (14) and the constants
+  of the deuterium and tritium column of Table VII (p. 625) as BForge has them. It gives
+  the fit as valid for 0.2 to 100 keV, with a largest deviation of 0.25% from the
+  reactivities that it was fitted to (Table VII), and an uncertainty of 3% for those
+  reactivities (p. 626). Its Table VIII stops at 50 keV, so the paper prints no value
+  above 50 keV to check the fit against: there the fit rests on that statement of its
+  range. The erratum, Nucl. Fusion 33, 1919 (1993), reprints Table VIII with the rows of
+  1.3 and 1.8 keV corrected, and `deuterium_tritium_reactivity` reproduces its 27 rows
+  of deuterium and tritium, from 0.2 to 50 keV, to the four printed figures: checked
+  again with `bforge`.
+- *ISS04 and Sudo.* Yamada et al. print ISS04 as their Eq. (5) (p. 1689), with the
+  constants and exponents that BForge has. P is the absorbed heating power in MW, the
+  density the line average in 1e19 m⁻³ and `iota_2/3` the rotational transform at
+  r/a = 2/3 (p. 1685), where `iss04_confinement_time` and section 2 take it. Lion et al.
+  (2021) take it at s = 2/3, with s a flux surface coordinate (their Eq. (9)), and print
+  0.52 for the density exponent, as section 9.2 says. The database of ISS04 spans major
+  radii of 0.94 to 3.82 m, minor radii of 0.09 to 0.63 m, fields of 0.44 to 2.56 T,
+  densities of 0.22e19 to 34e19 m⁻³ and powers of 0.04 to 6.5 MW (Tables 1 and 2), and
+  its largest device is LHD: the docstring, which called it a fit to small and
+  medium-sized devices, now gives that range. Sudo et al. print the density limit as
+  their Eq. (17) (p. 16), with P the absorbed power in MW, the power deposited less that
+  lost by fast particles of the neutral beams (p. 12), from four devices with major
+  radii of 0.9 to 2.2 m and minor radii of 0.07 to 0.2 m (Table I). Both papers take the
+  absorbed power, where the plant gives `iss04_confinement_time` and
+  `sudo_density_limit` the power lost by transport, as Lion et al. (2021) and PROCESS
+  do. Lion et al. (2025) print `P = W / tau_E`, which `iss04_loss_power` now cites them
+  for, and not the form that it solves for `P`.
+- *Bremsstrahlung.* Stott prints Eq. (13) as `P_b = 5.35e-3 Z_eff n_e^2 T_e^0.5 K_b
+  X_rel`, with temperatures in keV, densities in 1e20 m⁻³ and powers in MW (p. 1310), so
+  his coefficient is BForge's 5.35e3 W/m³. `K_b` is a profile factor, which
+  `bremsstrahlung_power` integrates for its own profiles, and `X_rel` the relativistic
+  factor of his Eq. (14), which it leaves out: 1.079 at 10 keV and 1.58 at 70 keV with
+  an effective charge of 1. cfspopcon v9.0.2 takes both from Stott. The NRL Plasma
+  Formulary of 2023 prints, in its Eq. (30), 1.69e-32 W/cm³ for densities in cm⁻³ and
+  temperatures in eV, which is 5.344e3 W/m³ in BForge's units, 0.1% below Stott. Its
+  edition of 2019, which section 9.2 cited, was not read, and section 9.2 now cites that
+  of 2023.
