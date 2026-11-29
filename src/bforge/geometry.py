@@ -371,8 +371,7 @@ def coil_volume(
     The winding packs have the area :math:`A = N w^2 / r` in all. The structure that
     holds each against its own forces is costed with it and takes the volume of the
     winding pack times :math:`(B_\mathrm{max} / 12\,\mathrm{T})^{1.5}`. A modular
-    coil is longer than the circle of its average radius, by a factor taken as 1.6
-    from the ARIES-CS design [1]_:
+    coil is longer than the circle of its average radius, by a factor of 1.6 [1]_:
 
     .. math::
 
@@ -380,7 +379,8 @@ def coil_volume(
             + \left( \frac{B_\mathrm{max}}{12} \right)^{1.5} \right) 2 \pi a_c.
 
     The source sizes the winding pack from a current density that it assumes. Here
-    the winding pack is that of the design.
+    the winding pack is that of the design. Section 9.3 of
+    ``docs/validation.md`` says where the source takes the factor 1.6 from.
 
     References
     ----------
@@ -493,8 +493,9 @@ def fusion_island_volume(
 
     Notes
     -----
-    The cylinder reaches the middle of the outer leg of the coils, at the radius
-    :math:`R_c + a_c + w / 2`, and that far above and below the midplane [1]_:
+    The cylinder reaches the outer side of the winding packs of the outer legs of the
+    coils, at the radius :math:`R_c + a_c + w / 2`, and that far above and below the
+    midplane [1]_:
 
     .. math::
 

@@ -32,8 +32,9 @@ The versions are at the top of the script and in sections 1 and 4 of
 
 | Script | Reference code | Section of `docs/validation.md` |
 |---|---|---|
+| `simsopt_coil_force.py` | SIMSOPT | 4 |
+| `simsopt_winding_pack.py` | SIMSOPT | 5.1 |
+| `simsopt_inductance.py` | SIMSOPT | 6.1 |
+| `simsopt_coil_set.py` | SIMSOPT | 7.1 |
 | `simsopt_tape_strain.py` | SIMSOPT | 8.1 |
 | `process_rebco.py` | PROCESS | 8.2 |
-
-The scripts of sections 4 to 7 are still printed inside `docs/validation.md`, as they
-were run. Move one here when its comparison is next run.

@@ -682,10 +682,11 @@ def test_wrong_shapes_raise(wrong_shape: tuple[int, ...]) -> None:
         curve_force_per_length(GENERAL_CURVE, 4, 1.0, wrong)
 
 
-# Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of the
-# script in section 4 of docs/validation.md, where the tolerances were fixed before
-# the script was run. They are at points 0, 8, ..., 56 of 64 on GENERAL_CURVE, with
-# 300 kA in a conductor of radius 0.05 m, and OTHER_CURVE carries -170 kA.
+# Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of
+# validation/simsopt_coil_force.py, the script of section 4 of docs/validation.md, where
+# the tolerances were fixed before the script was run. They are at points 0, 8, ..., 56
+# of 64 on GENERAL_CURVE, with 300 kA in a conductor of radius 0.05 m, and OTHER_CURVE
+# carries -170 kA.
 
 SIMSOPT_SELF_FIELD: FloatArray = np.array(
     [

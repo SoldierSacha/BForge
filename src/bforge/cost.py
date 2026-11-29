@@ -99,8 +99,8 @@ def fusion_island_cost(
     ducts and the two factors 1.1 for spares.
 
     The coils are costed by volume, whatever their superconductor. The source applies
-    its model to a plant that burns deuterium only and takes it from an earlier
-    paper on the generic reactor, which could not be consulted.
+    its model to a plant that burns deuterium only. Section 9.3 of
+    ``docs/validation.md`` says where the source takes the model from.
 
     References
     ----------

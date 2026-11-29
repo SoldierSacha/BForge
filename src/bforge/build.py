@@ -33,8 +33,8 @@ def coil_plasma_distance(
         Derivative of the distance with respect to the minor radius at a fixed major
         radius, dimensionless. It is -1 where the plasma edge moves out by what the
         average minor radius grows, and below -1 where the plasma bulges towards the
-        coil. PROCESS stores this number plus one as
-        ``derivative_min_LCFS_coils_dist``.
+        coil. Section 1 of ``docs/validation.md`` relates it to the parameter of
+        PROCESS.
 
     Returns
     -------
@@ -58,10 +58,6 @@ def coil_plasma_distance(
 
     The distance is measured at the one place where the coils come closest, so it
     says nothing about the room elsewhere around the plasma.
-
-    The PROCESS code writes the same expression as
-    :math:`(R / \hat R)(\hat d + \hat a) - a + f_P\,(a - \hat a R / \hat R)`, so its
-    parameter is :math:`f_P = f + 1`.
 
     References
     ----------
