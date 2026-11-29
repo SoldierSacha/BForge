@@ -158,7 +158,8 @@ def peak_coil_field(
     Notes
     -----
     With the coil radii :math:`R_c` and :math:`a_c` scaled from their reference values
-    by :math:`R / \hat R`, and the radial width :math:`w` of the winding pack,
+    by :math:`R / \hat R`, and the radial width :math:`w` of the winding pack, the
+    PROCESS code evaluates [2]_
 
     .. math::
 
@@ -169,12 +170,8 @@ def peak_coil_field(
     coils, by Ampère's law. The two parameters are fitted, for one configuration and
     one ratio of the sides of the winding pack, to the peak field computed from the
     coil shapes for several winding pack sizes: a narrower winding pack carries the
-    same current closer to its own surface [1]_.
-
-    Eq. (39) of [1]_ prints the expression without the :math:`2 \pi` and with the
-    square root of the winding pack area in place of :math:`w`. The form here is the
-    one the PROCESS code evaluates [2]_, for which the parameters distributed with
-    that code are fitted.
+    same current closer to its own surface [1]_. Section 9.4 of
+    ``docs/validation.md`` compares this form with Eq. (39) of [1]_.
 
     References
     ----------
@@ -325,19 +322,14 @@ def coil_set_inductance(
     turns hold a field that goes as :math:`1 / R` over a cross-section that goes as
     :math:`a_c^2`. Where the coils keep their shape, so that :math:`a_c` goes as
     :math:`R`, the inductance grows as the size, as that of any coil set does.
-
-    Eq. (51) of [1]_ is this expression. The PROCESS code multiplies it by the
-    square of the ratio of the number of coils to that of the reference [2]_, which
-    is left out here: PROCESS sets that ratio to one.
+    Section 1 of ``docs/validation.md`` compares the expression with the one the
+    PROCESS code evaluates.
 
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eq. (51).
-    .. [2] UKAEA, PROCESS systems code, ``calculate_inductance`` in
-       ``process/models/stellarator/coils/calculate.py``,
-       https://github.com/ukaea/PROCESS.
 
     Examples
     --------
@@ -382,27 +374,27 @@ def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLi
     -----
     With the same current :math:`I` in every coil, the energy
     :math:`\tfrac{1}{2} \sum_i \sum_j L_{ij} I_i I_j` of a coil set with the
-    inductance matrix :math:`L_{ij}` is
+    inductance matrix :math:`L_{ij}` is [1]_
 
     .. math::
 
         W = \frac{1}{2} L I^2, \qquad L = \sum_i \sum_j L_{ij}.
 
-    Eq. (50) of [1]_ has this energy divided by the number of coils, as the energy of
-    one coil, and the PROCESS code evaluates the expression above [2]_. For currents
-    that differ from coil to coil the energy is `coil_set_magnetic_energy`.
+    For currents that differ from coil to coil the energy is
+    `coil_set_magnetic_energy`. Section 1 of ``docs/validation.md`` compares the
+    expression with Eq. (50) of [2]_.
 
     The energy has to be removed from the coils when one of them quenches, which is
     what limits the current density of a large coil.
 
     References
     ----------
-    .. [1] J. Lion et al., "A general stellarator version of the systems code
-       PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
-       Eq. (50).
-    .. [2] UKAEA, PROCESS systems code, ``calculate_stored_magnetic_energy`` in
+    .. [1] UKAEA, PROCESS systems code, ``calculate_stored_magnetic_energy`` in
        ``process/models/stellarator/coils/calculate.py``,
        https://github.com/ukaea/PROCESS.
+    .. [2] J. Lion et al., "A general stellarator version of the systems code
+       PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
+       Eq. (50).
 
     Examples
     --------
@@ -464,29 +456,18 @@ def peak_force_per_length(
                  \frac{B_\mathrm{max}}{\hat B_\mathrm{max}}.
 
     This is exact where the coil set is resized as a whole, with its winding packs,
-    and where its currents change together: every field of the set then follows the
-    current over the size. It does not hold where the winding pack alone is resized.
-    The peak field of a narrower winding pack is higher, about as the inverse of its
-    width, while the average of the field over its cross-section changes only by a
-    term in the logarithm of its size, that of the force of the coil on itself. For a
-    winding pack narrower than that of the reference point the result is therefore
-    too large, and for a wider one too small. `winding_pack_set_force_per_length`
-    gives the force on a coil set without this assumption.
-
-    The PROCESS code stores the force per volume of winding pack and the area of the
-    winding pack at the reference point, and uses them only as their product, which
-    is :math:`\hat{\bar f}` [2]_. It also divides the ratio of the currents by the
-    ratio of the number of coils to that of the reference point, which it sets to
-    one.
+    and where its currents change together. Where the winding pack alone is resized,
+    the result is too large for a winding pack narrower than that of the reference
+    point and too small for a wider one. `winding_pack_set_force_per_length` gives the
+    force on a coil set without this assumption. Sections 7.3 and 7.4 of
+    ``docs/validation.md`` compare the expression with the one the PROCESS code
+    evaluates and say why it holds where it does.
 
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eq. (42).
-    .. [2] UKAEA, PROCESS systems code, ``calculate_max_force_density`` in
-       ``process/models/stellarator/coils/forces.py``,
-       https://github.com/ukaea/PROCESS.
 
     Examples
     --------
@@ -544,10 +525,11 @@ def peak_winding_pack_stress(
         \sigma = \frac{\bar f}{A}\, w = \frac{\bar f\, r}{w},
 
     the force per length over the toroidal width. It is `winding_pack_set_stress` of
-    a coil set at the place where the force per length is largest. The PROCESS code
-    evaluates the same expression [2]_. With the force of `peak_force_per_length` it
-    carries the assumption of that model, and is too large for a winding pack
-    narrower than that of the reference point and too small for a wider one.
+    a coil set at the place where the force per length is largest. With the force of
+    `peak_force_per_length` it carries the assumption of that model, and is too large
+    for a winding pack narrower than that of the reference point and too small for a
+    wider one. Section 7.3 of ``docs/validation.md`` compares it with the PROCESS
+    code.
 
     The ground insulation withstands a stress of the order of 100 MPa [1]_. A design
     states its limit as a constraint: nothing here enforces it. The stress in the
@@ -558,9 +540,6 @@ def peak_winding_pack_stress(
     .. [1] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eqs. (41), (44) and (45).
-    .. [2] UKAEA, PROCESS systems code, ``calculate_maximum_stress`` in
-       ``process/models/stellarator/coils/forces.py``,
-       https://github.com/ukaea/PROCESS.
 
     Examples
     --------
@@ -635,12 +614,12 @@ def nb3sn_critical_current_density(
     That strand is 0.82 mm in diameter and half copper, and the current density is
     the strand current over the other half of its cross-section.
 
-    The fit was made to measurements between 2.35 and 16 K, 0.5 and 19 T and
-    intrinsic strains of -1.5% to 0.4%, and its strain function holds down to about
-    -0.8% [1]_. A strain far outside that range, for which :math:`s` is negative,
-    gives ``nan``. The PROCESS code now evaluates the same expression with the
-    parameters of another strand (:math:`C` = 19922 A T, :math:`C_{a1}` = 44.48,
-    :math:`C_{a2}` = 0), so its values are about a fifth higher.
+    The form was tested on measurements of several strands that together span 2.35
+    to 16 K, 0.5 to 19 T and intrinsic strains of -1.5% to 0.4%, and its strain
+    function holds down to about -0.8% [1]_. A strain far outside that range, for
+    which :math:`s` is negative, gives ``nan``. Sections 9.5 and 10 of
+    ``docs/validation.md`` compare the parameters with those the PROCESS code
+    evaluates.
 
     References
     ----------
@@ -692,10 +671,9 @@ def rebco_critical_current_density(
 ) -> Array:
     r"""Critical current density of a tape of REBCO in a field perpendicular to it.
 
-    This is a fit to a tape of 2011 or earlier. Beyond its measurements it is an
-    extrapolation: they stop at 15 T at 22 and 33 K and nowhere go above 20 T, and
-    the coils of the Stellaris design are at 24.9 T. The fit is unverified above
-    20 T. It understates the tapes made since: see the notes.
+    The fit was made to measurements that stop at 20 T at 4.2, 14 and 50 K, at 15 T at
+    22 and 33 K and at 14.4, 11.5 and 7.5 T at 65, 72 and 77 K (Fig. 5.9 of [1]_), and
+    beyond them it is an extrapolation, unverified above 20 T.
 
     Parameters
     ----------
@@ -730,63 +708,28 @@ def rebco_critical_current_density(
     with :math:`A` = 1.82962e8 for a field in T and a current density in A/m^2,
     :math:`B_\mathrm{irr,0}` = 132.5 T, :math:`T_{c0}` = 90 K, :math:`p` = 0.5875,
     :math:`q` = 1.7, :math:`\alpha` = 1.54121 and :math:`\beta` = 1.96679. The pinning
-    force :math:`J_c B` is largest at :math:`b = p / (p + q)`. The PROCESS code
-    evaluates the same expression with the same constants [2]_.
+    force :math:`J_c B` is largest at :math:`b = p / (p + q)`.
 
-    The current density is that in the layer of REBCO, which [1]_ does not say. Its
-    conductor carries 50 kA at 13.27 T and 4.5 K. That is 0.70 of the critical current
-    of this fit in the 1.826e-6 m^2 of REBCO of its Table 5.3, and 0.87 in the
-    1.46e-6 m^2 of its Table 3.2, where [1]_ gives 0.7, from a plot and not from its
-    fit. Were
-    the current density that of the whole tape, whose substrate alone has some fifty
-    times the area of its REBCO, the conductor would be at less than a fiftieth of
-    that. In
-    `superconductor_current_density` the ``superconductor_fraction`` of such a
-    conductor is the fraction of the winding pack that is REBCO, which is 9e-4 in the
-    coil of [1]_.
-
-    **Range.** The fit was made to measurements of SuperPower tape, which the thesis
-    [1]_ attributes to a talk of 2011 [3]_, in a field along the c axis of the REBCO,
-    which is perpendicular to the tape. The measurements stop at 20 T at 4.2, 14 and
-    50 K, at 15 T at 22 and 33 K, and at 14.4, 11.5 and 7.5 T at 65, 72 and 77 K
-    (Fig. 5.9 of [1]_), and PROCESS takes the fit to hold from 4.2 to 72 K, up to 15 T
-    below 65 K and up to 11.5 T from there on [2]_. Beyond the measurements this
-    function extrapolates the fit. That is where the coils of the Stellaris design
-    work, at 24.9 T [4]_. A result there is an estimate without a measurement behind
-    it.
-
-    **The critical temperature.** Table 5.2 of [1]_ prints 90 K, which is used here,
-    as in PROCESS. The lines of the fit that Fig. 5.9 of [1]_ plots are not those of
-    90 K. They are those of 92 K: at 77 K the plotted line runs to its last
-    measurement, at 7.5 T, where this function vanishes above 6.7 T. With 90 K the
-    critical current density is lower than with 92 K by 0.3% at 4.2 K and 15 T, by
-    1.6% at 20 K and 15 T, by 1.9% at 20 K and 24.9 T and by 8% at 50 K and 10 T, and
-    by far more near the critical surface above 65 K.
-
-    The fit also understates the tapes made since, mostly because their layers of
-    REBCO are thicker. At 19 T, tapes of 2019 to 2021 with layers of 2.5 to 3.1 µm
-    carry 960 to 1220 A per cm of width at 4.2 K and 360 to 590 A per cm at 20 K
-    [5]_. In those layers that is 3.2e10 to 4.9e10 A/m^2 and 1.2e10 to 2.2e10 A/m^2,
-    where this fit gives 3.1e10 and 1.8e10 A/m^2.
+    In `superconductor_current_density` the ``superconductor_fraction`` of a conductor
+    of these tapes is the fraction of the winding pack that is REBCO, which is 9e-4 in
+    the coil of [1]_.
 
     In a field that is not perpendicular to the tape the critical current differs, and
-    is mostly higher at these temperatures [5]_. The strain of the tape does not enter:
+    is mostly higher at these temperatures [2]_. The strain of the tape does not enter:
     a design limits it, as `tape_strain` describes.
+
+    Sections 8.2 to 8.4 of ``docs/validation.md`` say where the fit comes from, which
+    area its current density is over, how it compares with the PROCESS code, with the
+    conductor of [1]_ and with tapes made since, and what the critical temperature of
+    the lines that [1]_ plots is.
 
     References
     ----------
     .. [1] P. V. Gade, "Conceptual design of high temperature superconducting toroidal
        field coils for future fusion power plants", dissertation, Karlsruhe Institute
        of Technology (2019), DOI 10.5445/IR/1000098163, Eq. (5.18), Fig. 5.9 and
-       Tables 3.2, 3.3, 5.2 and 5.3.
-    .. [2] UKAEA, PROCESS systems code, ``jcrit_rebco`` in
-       ``process/models/superconductors.py``, https://github.com/ukaea/PROCESS.
-    .. [3] D. W. Hazelton, "Application of SuperPower 2G HTS wire to high field
-       devices", 22nd International Conference on Magnet Technology, Marseille (2011).
-    .. [4] J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator for a
-       prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
-       DOI 10.1016/j.fusengdes.2025.114868.
-    .. [5] C. Senatore, M. Bonura and T. Bagni, "REBCO tapes for applications in
+       Tables 3.3, 5.2 and 5.3.
+    .. [2] C. Senatore, M. Bonura and T. Bagni, "REBCO tapes for applications in
        ultra-high fields: critical current surface and scaling relations", Supercond.
        Sci. Technol. 37, 115013 (2024), DOI 10.1088/1361-6668/ad7f95, Table 1 and
        Sec. 4.1.
@@ -833,11 +776,9 @@ def rebco_temperature_margin(
 ) -> Array:
     r"""Temperature rise that brings a tape of REBCO to its critical current.
 
-    The margin is that of the fit of `rebco_critical_current_density`, of a tape of
-    2011 or earlier. Beyond the measurements of that fit it rests on an
-    extrapolation: they stop at 15 T at 22 and 33 K and nowhere go above 20 T, and
-    the coils of the Stellaris design are at 24.9 T. The fit is unverified above
-    20 T, and so is this margin. It understates the tapes made since: see the notes.
+    The margin is that of the fit of `rebco_critical_current_density`: beyond the
+    measurements of that fit, which stop at 15 T at 22 and 33 K and nowhere go above
+    20 T, it rests on an extrapolation, and it is unverified above 20 T.
 
     Parameters
     ----------
@@ -888,32 +829,18 @@ def rebco_temperature_margin(
 
     Where the current density is above what the fit gives at zero temperature, the root
     is at a negative temperature: the fit is continued there, so that the margin stays
-    a smooth function that a design can constrain. The estimate of [1]_, Eq. (5.12),
-    takes the critical current to fall linearly with the temperature, and is not used.
+    a smooth function that a design can constrain.
 
-    **Range.** The fit is of a tape of 2011 or earlier, and PROCESS takes it to hold
-    from 4.2 to 72 K and up to 15 T [2]_. Its measurements stop at 20 T at 4.2, 14
-    and 50 K, at 15 T at 22 and 33 K, and at lower fields from 65 K on. Beyond them,
-    where the coils of the Stellaris design work, at 24.9 T [3]_, the margin rests on
-    an extrapolation of the fit. A tape made since carries more current and has a
-    larger margin: `rebco_critical_current_density` gives the numbers.
-
-    The margin is also that of the critical temperature that [1]_ prints, 90 K. The
-    fit that [1]_ plots is that of 92 K, as `rebco_critical_current_density` says,
-    and with it the margin is larger: by 0.4 K in the example below, and by 0.6 K at
-    24.9 T and 20 K with 1e10 A/m^2.
+    Sections 8.3 and 8.4 of ``docs/validation.md`` compare the margin with the
+    estimates of [1]_ and with tapes made since, and say what the critical
+    temperature of the lines that [1]_ plots does to it.
 
     References
     ----------
     .. [1] P. V. Gade, "Conceptual design of high temperature superconducting toroidal
        field coils for future fusion power plants", dissertation, Karlsruhe Institute
-       of Technology (2019), DOI 10.5445/IR/1000098163, Sec. 5.3.4.1, Eqs. (5.12) and
-       (5.18), Fig. 5.9 and Table 5.2.
-    .. [2] UKAEA, PROCESS systems code, ``jcrit_rebco`` in
-       ``process/models/superconductors.py``, https://github.com/ukaea/PROCESS.
-    .. [3] J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator for a
-       prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
-       DOI 10.1016/j.fusengdes.2025.114868.
+       of Technology (2019), DOI 10.5445/IR/1000098163, Sec. 5.3.4.1, Eq. (5.18) and
+       Table 5.2.
 
     Examples
     --------

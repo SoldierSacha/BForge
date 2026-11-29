@@ -15,7 +15,11 @@ current of REBCO with PROCESS, in section 8.2, is a validation of the arithmetic
 not of the fit, the comparison with the conductor of the thesis that the fit comes
 from, in section 8.3, is a consistency check. That section also reports that the
 thesis plots its fit with another critical temperature than it prints. Section 8.4
-says what the fit does not show: it cannot validate the coils of Stellaris.
+says what the fit does not show: it cannot validate the coils of Stellaris. Section 9
+holds what the docstrings point to and sections 1 to 8 do not say: where a source takes
+its numbers from, how it compares with other sources and codes, and the size of an error
+that a docstring used to state. Section 10 reports an audit of the sources of the fits
+and tables of constants.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -91,7 +95,14 @@ fixed in the plan of that pull request, before the output of that run was read.
 PROCESS scales the inductance of its preset, 1655.76 µH, by the expression of
 `coil_set_inductance`, and takes the energy as half of it times the square of the
 current of one coil, as `stored_magnetic_energy` does. The two codes therefore agree
-to rounding wherever the coil current does.
+to rounding wherever the coil current does. Eq. (51) of J. Lion et al., Nucl. Fusion 61,
+126021 (2021), DOI 10.1088/1741-4326/ac2dbf, is the expression of `coil_set_inductance`.
+PROCESS (`calculate_inductance` in `process/models/stellarator/coils/calculate.py`)
+multiplies it by the square of the ratio of the number of coils to that of the
+reference, which `coil_set_inductance` leaves out: PROCESS sets that ratio to one.
+Eq. (50) of Lion et al. has the stored energy divided by the number of coils, as the
+energy of one coil, where PROCESS (`calculate_stored_magnetic_energy` in the same file)
+and `stored_magnetic_energy` take the energy of the whole set.
 
 **Where the differences come from.**
 
@@ -99,9 +110,11 @@ to rounding wherever the coil current does.
   volume of the HELIAS configuration. The thermal energy follows the volume.
 - *Thermal power, gross and net electric power.* The plant multiplies the energy of
   every neutron in the blanket. PROCESS multiplies only the neutrons that the blanket
-  absorbs (`docs/decisions/release-1.md`). The net electric power is the
-  difference of the gross power and loads that are inputs here, so the same 47 MW
-  are a larger fraction of it.
+  absorbs (`docs/decisions/release-1.md`). Otherwise it sums the same terms as
+  `thermal_power` (`component_thermal_powers` in `process/models/power.py` and `st_fwbs`
+  in `process/models/stellarator/stellarator.py`). The net electric power is the
+  difference of the gross power and loads that are inputs here, so the same 47 MW are a
+  larger fraction of it.
 - *Neutron wall load.* The plant divides the neutron power by the area of the first
   wall. PROCESS, in the mode this input selects, divides 92% of it by the area of the
   plasma surface.
@@ -137,6 +150,16 @@ converted with other values that PROCESS prints:
 scrape-off layer, the blanket and the shield. The plant has one of each. The table
 uses the average of the two, at which PROCESS places its first wall, except for the
 two rows of the radial build, which use the inboard thicknesses as PROCESS does.
+
+**One pumping fraction.** PROCESS applies a coolant pumping fraction to each of the
+first wall, the blanket, the shield and the divertor (`st_fwbs` in
+`process/models/stellarator/stellarator.py`). `coolant_pumping_power` applies one to all
+of the heat.
+
+**The slope of the distance to the coils.** PROCESS writes the distance of
+`coil_plasma_distance` as `(R / R_ref)(d_ref + a_ref) - a + f_P (a - a_ref R / R_ref)`,
+so its parameter `f_P` is `coil_plasma_distance_slope` plus one. It stores it as
+`derivative_min_LCFS_coils_dist`.
 
 **Four values formed from what PROCESS prints.** PROCESS does not print its plasma
 surface area. It computes its neutron wall load as 92% of the neutron power over that
@@ -269,7 +292,7 @@ reported and not asserted.
 **Reference.** SIMSOPT 1.11.1 from PyPI (`pip install simsopt==1.11.1`), in an
 environment of its own. SIMSOPT is not a dependency of BForge, and its output is not
 in this repository: the numbers are copied into `tests/test_coil_force.py` from the
-output of the script below.
+output of the script of this section.
 
 **Case.** Two non-planar coils that do not touch, `GENERAL_CURVE` and `OTHER_CURVE`
 of `tests/test_coil_force.py`, with currents of 300 kA and -170 kA and a conductor
@@ -300,53 +323,12 @@ tolerance of 1e-5 could not meet, and 1.9e-6 with the 2000 segments that are use
 The tolerance of 1e-5 is five times that, because the estimate is of the leading
 order and not a bound.
 
-**Script.**
-
-```python
-import numpy as np
-from simsopt.field import BiotSavart, Coil, Current
-from simsopt.field.selffield import B_regularized_pure, regularization_circ
-from simsopt.geo import CurveXYZFourier
-
-ROTATION = np.array(
-    [[1.0, 0.0, 0.0], [0.0, np.cos(1.1), -np.sin(1.1)], [0.0, np.sin(1.1), np.cos(1.1)]]
-) @ np.array([[np.cos(0.7), -np.sin(0.7), 0.0], [np.sin(0.7), np.cos(0.7), 0.0], [0.0, 0.0, 1.0]])
-GENERAL_CURVE = np.array(
-    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
-)
-OTHER_CURVE = (GENERAL_CURVE * np.array([0.8, 1.1, 0.9])) @ ROTATION.T
-OTHER_CURVE[0] += np.array([0.3, 0.2, 2.5])
-
-
-def simsopt_curve(curve_coefficients, point_count):
-    curve = CurveXYZFourier(np.arange(point_count) / point_count, 2)
-    curve.x = curve_coefficients.T.reshape(-1)
-    return curve
-
-
-coil_current, other_current, conductor_radius = 3.0e5, -1.7e5, 0.05
-curve = simsopt_curve(GENERAL_CURVE, 64)
-self_field = np.asarray(
-    B_regularized_pure(
-        curve.gamma(),
-        curve.gammadash(),
-        curve.gammadashdash(),
-        curve.quadpoints,
-        coil_current,
-        regularization_circ(conductor_radius),
-    )
-)
-tangent = curve.gammadash() / np.linalg.norm(curve.gammadash(), axis=1)[:, None]
-other_coil = Coil(simsopt_curve(OTHER_CURVE, 400), Current(other_current))
-other_field = BiotSavart([other_coil]).set_points(curve.gamma()).B()
-np.set_printoptions(precision=17, linewidth=100)
-for values in (
-    self_field,
-    coil_current * np.cross(tangent, self_field),
-    coil_current * np.cross(tangent, other_field),
-):
-    print(repr(values[::8]))
-```
+**Script.** `validation/simsopt_coil_force.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`. It prints, at every eighth of the 64 points, the self-field
+of the first coil, the force per length it exerts on itself and the force per length
+that the second coil, summed over 400 points, exerts on it. It was moved out of this
+document and run again on 2026-11-29, with SIMSOPT 1.11.1, SciPy 1.18.1 and NumPy 2.5.5,
+and prints the values of `tests/test_coil_force.py` bit for bit.
 
 **Result.** Every quantity is within its tolerance. The three tests named
 `..._matches_simsopt` in `tests/test_coil_force.py` assert it.
@@ -385,42 +367,13 @@ the quantity at those points.
 | Self-force per length, `winding_pack_self_force_per_length` | 1e-8 | The cross product of the tangent with the field above. |
 | `winding_pack_normal` and `winding_pack_binormal` against `rotated_centroid_frame` | 1e-10 | The same expression of the same points. SIMSOPT takes the centroid as the mean of the 64 points, which for a Fourier series of order 2 is its constant term to rounding. |
 
-**Script.**
+**Script.** `validation/simsopt_winding_pack.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`. It prints, at every eighth of the 64 points, the self-field,
+the self-force per length, and the normal and the binormal of the winding pack. It was
+moved out of this document and run again on 2026-11-29, with SIMSOPT 1.11.1, SciPy
+1.18.1 and NumPy 2.5.5, and prints the values of `tests/test_winding_pack.py` bit for
+bit.
 
-```python
-import numpy as np
-from simsopt.field.selffield import B_regularized_pure, regularization_rect
-from simsopt.geo import CurveXYZFourier
-from simsopt.geo.framedcurve import rotated_centroid_frame
-
-GENERAL_CURVE = np.array(
-    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
-)
-coil_current, winding_pack_width, winding_pack_ratio, winding_pack_rotation = 3.0e5, 0.06, 1.5, 0.6
-curve = CurveXYZFourier(np.arange(64) / 64, 2)
-curve.x = GENERAL_CURVE.T.reshape(-1)
-self_field = np.asarray(
-    B_regularized_pure(
-        curve.gamma(),
-        curve.gammadash(),
-        curve.gammadashdash(),
-        curve.quadpoints,
-        coil_current,
-        regularization_rect(winding_pack_width, winding_pack_width / winding_pack_ratio),
-    )
-)
-tangent, normal, binormal = rotated_centroid_frame(
-    curve.gamma(), curve.gammadash(), np.full(64, winding_pack_rotation)
-)
-np.set_printoptions(precision=17, linewidth=100)
-for values in (
-    self_field,
-    coil_current * np.cross(np.asarray(tangent), self_field),
-    np.asarray(normal),
-    np.asarray(binormal),
-):
-    print(repr(values[::8]))
-```
 **Result.** Every quantity is within its tolerance. The two tests named
 `..._match_simsopt` and `..._matches_simsopt` in `tests/test_winding_pack.py` assert
 it.
@@ -533,48 +486,11 @@ run. Each is on the relative difference between the two codes.
 The plan gave 5.5e-10 for the difference in `mu_0 / (4 pi)`. That is the difference
 from the CODATA 2018 value. BForge has that of 2022, and the difference is 1.3e-10.
 
-**Script.**
-
-```python
-import numpy as np
-from simsopt.field.force import _coil_coil_inductances_pure
-from simsopt.field.selffield import regularization_circ, regularization_rect
-from simsopt.geo import CurveXYZFourier
-
-ROTATION = np.array(
-    [[1.0, 0.0, 0.0], [0.0, np.cos(1.1), -np.sin(1.1)], [0.0, np.sin(1.1), np.cos(1.1)]]
-) @ np.array([[np.cos(0.7), -np.sin(0.7), 0.0], [np.sin(0.7), np.cos(0.7), 0.0], [0.0, 0.0, 1.0]])
-GENERAL_CURVE = np.array(
-    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
-)
-OTHER_CURVE = (GENERAL_CURVE * np.array([0.8, 1.1, 0.9])) @ ROTATION.T
-OTHER_CURVE[0] += np.array([0.3, 0.2, 2.5])
-
-
-def simsopt_inductance_matrix(coil_set_coefficients, point_count, regularizations):
-    curves = []
-    for curve_coefficients in coil_set_coefficients:
-        curve = CurveXYZFourier(np.arange(point_count) / point_count, 2)
-        curve.x = curve_coefficients.T.reshape(-1)
-        curves.append(curve)
-    return np.asarray(
-        _coil_coil_inductances_pure(
-            np.array([curve.gamma() for curve in curves]),
-            np.array([curve.gammadash() for curve in curves]),
-            1,
-            np.asarray(regularizations),
-        )
-    )
-
-
-round_conductor = regularization_circ(0.05)
-rectangular_conductor = regularization_rect(0.06, 0.04)
-print(
-    repr(simsopt_inductance_matrix([GENERAL_CURVE, OTHER_CURVE], 64, [round_conductor] * 2)[0, 1])
-)
-for regularization in (round_conductor, rectangular_conductor):
-    print(repr(simsopt_inductance_matrix([GENERAL_CURVE], 4096, [regularization])[0, 0]))
-```
+**Script.** `validation/simsopt_inductance.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`. It prints the mutual inductance and then the two
+self-inductances, in H. It was moved out of this document and run again on 2026-11-29,
+with SIMSOPT 1.11.1, SciPy 1.18.1 and NumPy 2.5.5, and prints the values of
+`tests/test_inductance.py` bit for bit.
 
 **Result.** Every quantity is within its tolerance. The three tests named
 `..._matches_simsopt` in `tests/test_inductance.py` assert it.
@@ -694,62 +610,12 @@ The documentation of `LpCurveForce` divides the integral over each coil by the l
 of the coil. Its code, `lp_force_pure`, does not, and the comparison is with what the
 code computes. This was read in the source before the script was run.
 
-**Script.**
-
-```python
-import numpy as np
-from simsopt.field import BiotSavart, Coil, Current, RegularizedCoil
-from simsopt.field.force import LpCurveForce
-from simsopt.field.selffield import B_regularized_pure, regularization_circ, regularization_rect
-from simsopt.geo import CurveXYZFourier
-
-ROTATION = np.array(
-    [[1.0, 0.0, 0.0], [0.0, np.cos(1.1), -np.sin(1.1)], [0.0, np.sin(1.1), np.cos(1.1)]]
-) @ np.array([[np.cos(0.7), -np.sin(0.7), 0.0], [np.sin(0.7), np.cos(0.7), 0.0], [0.0, 0.0, 1.0]])
-GENERAL_CURVE = np.array(
-    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
-)
-OTHER_CURVE = (GENERAL_CURVE * np.array([0.8, 1.1, 0.9])) @ ROTATION.T
-OTHER_CURVE[0] += np.array([0.3, 0.2, 2.5])
-THIRD_CURVE = (GENERAL_CURVE * np.array([0.9, 1.2, 1.1])) @ ROTATION
-THIRD_CURVE[0] += np.array([-0.5, 0.4, -2.4])
-CURRENTS = [3.0e5, -1.7e5, 2.2e5]
-POINT_COUNT = 64
-
-
-def simsopt_curve(curve_coefficients):
-    curve = CurveXYZFourier(np.arange(POINT_COUNT) / POINT_COUNT, 2)
-    curve.x = curve_coefficients.T.reshape(-1)
-    return curve
-
-
-curves = [simsopt_curve(coefficients) for coefficients in (GENERAL_CURVE, OTHER_CURVE, THIRD_CURVE)]
-np.set_printoptions(precision=17, linewidth=100)
-for regularization in (regularization_circ(0.05), regularization_rect(0.06, 0.04)):
-    for coil, curve in enumerate(curves):
-        self_field = np.asarray(
-            B_regularized_pure(
-                curve.gamma(),
-                curve.gammadash(),
-                curve.gammadashdash(),
-                curve.quadpoints,
-                CURRENTS[coil],
-                regularization,
-            )
-        )
-        others = [
-            Coil(curves[other], Current(CURRENTS[other])) for other in range(3) if other != coil
-        ]
-        other_field = BiotSavart(others).set_points(curve.gamma()).B()
-        tangent = curve.gammadash() / np.linalg.norm(curve.gammadash(), axis=1)[:, None]
-        print(repr((CURRENTS[coil] * np.cross(tangent, self_field + other_field))[::8]))
-
-coils = [
-    RegularizedCoil(curve, Current(current), regularization_circ(0.05))
-    for curve, current in zip(curves, CURRENTS)
-]
-print(repr(float(LpCurveForce(coils[:2], coils, p=2.0, threshold=0.0).J())))
-```
+**Script.** `validation/simsopt_coil_set.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`. It prints the force per length on each coil at every eighth
+point, with round and then with rectangular conductors, and then the value of
+`LpCurveForce`. It was moved out of this document and run again on 2026-11-29, with
+SIMSOPT 1.11.1, SciPy 1.18.1 and NumPy 2.5.5, and prints the values of
+`tests/test_coil_set.py` bit for bit.
 
 **Result.** Every quantity is within its tolerance. The three tests named
 `..._matches_simsopt` in `tests/test_coil_set.py` assert it.
@@ -834,8 +700,22 @@ winding pack, 282.76 MN/m³, and its "maximal stress (approx.)", 145.93 MPa.
 field at its reference point, 11.44 T, and the largest force per length there. PROCESS
 stores a force per volume, 120 MN/m³, and the area of the winding pack it belongs to,
 0.8 m by 0.6 m, and uses the two only as their product, 57.6 MN/m, which is what
-`peak_force_per_length` takes. The preset also has a largest force per length of
-98 MN/m, which is not that product and which the stress of PROCESS does not use.
+`peak_force_per_length` takes. PROCESS (`calculate_max_force_density` in
+`process/models/stellarator/coils/forces.py`) also divides the ratio of the currents by
+the ratio of the number of coils to that of the reference point, which it sets to one.
+Its stress, `calculate_maximum_stress` in the same file, is the expression of
+`peak_winding_pack_stress`. The preset also has a largest force per length of 98 MN/m,
+which is not that product and which the stress of PROCESS does not use.
+
+**The preset disagrees with itself.** Its own fit of the peak field, `peak_coil_field`
+with its `a_1` = 0.688 and `a_2` = 0.025, gives 10.54 T at its reference point, 7.8%
+below the 11.44 T that it stores as the peak field there. That is with the winding pack
+of the preset, of 0.48 m² and a ratio of its sides of 1.2, which is
+`sqrt(0.48 m² × 1.2)` = 0.759 m wide along the radius. PROCESS scales the force per
+length by the ratio of the peak field to the stored 11.44 T, and so does the plant, so
+both take 10.54 / 11.44 = 0.92 of the stored force at the reference point itself. The
+comparison of this section is not affected, since both codes do the same. The numbers of
+the preset are kept as PROCESS has them.
 
 | Quantity | BForge | PROCESS | Difference | Tolerance |
 |---|---|---|---|---|
@@ -856,15 +736,17 @@ set do not make that assumption, so they say where it holds.
 
 - *A coil set resized as a whole.* The scaling is exact. A test asserts it at 1e-10
   for three coils at 1.7 times their size, winding packs included, with 0.6 of their
-  currents.
-- *A winding pack resized alone.* The scaling fails. Reported only: 16 circular
-  coils of radius 2 m around a major radius of 6 m, with 5 MA each in square winding
-  packs. From a side of 0.4 m to one of 0.2 m the peak field rises from 6.55 T to
-  11.00 T, by 68%, and the largest force per length from 9.84 MN/m to 10.71 MN/m, by
-  9%. The stress on the insulation rises 2.2 times, where the scaling by the peak
-  field gives 3.4 times. The 0.87 MN/m by which the force rises is
-  `mu_0 I^2 ln(2) / (4 pi R)`, the change of the hoop force of each coil, which a
-  test asserts for two coaxial coils.
+  currents. Every field of the set then follows the current over the size.
+- *A winding pack resized alone.* The scaling fails. The peak field of a narrower
+  winding pack is higher, about as the inverse of its width, while the average of the
+  field over its cross-section changes only by a term in the logarithm of its size, that
+  of the force of the coil on itself. Reported only: 16 circular coils of radius 2 m
+  around a major radius of 6 m, with 5 MA each in square winding packs. From a side of
+  0.4 m to one of 0.2 m the peak field rises from 6.55 T to 11.00 T, by 68%, and the
+  largest force per length from 9.84 MN/m to 10.71 MN/m, by 9%. The stress on the
+  insulation rises 2.2 times, where the scaling by the peak field gives 3.4 times. The
+  0.87 MN/m by which the force rises is `mu_0 I^2 ln(2) / (4 pi R)`, the change of the
+  hoop force of each coil, which a test asserts for two coaxial coils.
 
 The plant's stress is therefore too high for a winding pack narrower than that of the
 reference point and too low for a wider one, while `winding_pack_width` is a
@@ -878,7 +760,13 @@ quantity that a design varies.
 `simsopt.geo.strain_optimization` on a `FramedCurveCentroid`, whose rotation is a
 `FrameRotation`. It has the strain of a tape from bending in its plane and from
 twisting, by the expressions of Paz-Soldan (arXiv:2003.02154, Eqs. (1) and (2)) at the
-edge of the tape. It has no sum of the two.
+edge of the tape. It has no sum of the two. `tape_bending_strain` is the binormal
+curvature strain of SIMSOPT, and the rate of twist of `tape_torsional_strain` is the
+torsion of its frame: the class `CoilStrain` of `src/simsopt/geo/strain_optimization.py`
+and the functions `binormal_curvature_pure_centroid` and `torsion_pure_centroid` of
+`src/simsopt/geo/framedcurve.py` (M. Landreman et al., "SIMSOPT: A flexible framework
+for stellarator optimization", J. Open Source Softw. 6, 3525 (2021),
+DOI 10.21105/joss.03525).
 
 **Cases.** `GENERAL_CURVE` and `ELLIPSE` of `tests/test_tape.py`, the first a curve
 that does not lie in a plane and the second one that does, each with 64 points and a
@@ -922,8 +810,10 @@ model `CROCO_REBCO`, 90 K and 132.5 T. It evaluates the expression of
 `rebco_critical_current_density` with the same seven constants, for which it names no
 source. They are those of Table 5.2 of P. V. Gade's thesis (KIT, 2019,
 DOI 10.5445/IR/1000098163), which fits its Eq. (5.18) to measurements of SuperPower
-tape, which the thesis attributes to a talk of 2011. PROCESS is an independent
-evaluation of that expression, not an
+tape in a field along the c axis of the REBCO, which is perpendicular to the tape, and
+attributes them to a talk of 2011 (D. W. Hazelton, "Application of SuperPower 2G HTS
+wire to high field devices", 22nd International Conference on Magnet Technology,
+Marseille (2011)). PROCESS is an independent evaluation of that expression, not an
 independent source of it.
 
 **Case.** Eight points inside the range that PROCESS gives for the fit, 4.2 to 72 K
@@ -1008,9 +898,14 @@ PROCESS has 90 K too, and so returns a negative critical current density at 72 K
 11.5 T, a point inside the range it gives for the fit. BForge has the printed 90 K,
 which is the lower of the two: against 92 K its critical current density is lower by
 0.3% at 4.2 K and 15 T, by 1.6% at 20 K and 15 T, by 1.9% at 20 K and 24.9 T and by
-8% at 50 K and 10 T, and it vanishes at 72 K above 11.1 T where the plotted fit
-vanishes above 12.6 T. The docstrings of both functions say so. Decided 2026-11-28:
-the function keeps the printed 90 K.
+8% at 50 K and 10 T, by far more near the critical surface above 65 K, and it vanishes
+at 72 K above 11.1 T where the plotted fit vanishes above 12.6 T. The docstrings of both
+functions point here. Decided 2026-11-28: the function keeps the printed 90 K.
+
+With 92 K the margin of `rebco_temperature_margin` is larger: by 0.4 K at 13.27 T and
+4.5 K with 2.74e10 A/m² in the REBCO, and by 0.6 K at 24.9 T and 20 K with 1e10 A/m².
+The thesis estimates a margin with its Eq. (5.12), which takes the critical current to
+fall linearly with the temperature. `rebco_temperature_margin` does not use it.
 
 One more observation, which is not evidence. With 92 K and 1.826 mm² the fit gives
 the conductor above a current sharing temperature of 16.40 K and a margin of 11.90 K,
@@ -1042,7 +937,8 @@ asserts the numbers of the fit with either temperature.
   the fit gives 3.1e10 and 1.8e10 A/m². The current density of the fit is at the low
   end of those tapes at 4.2 K and within their spread at 20 K. Most of what they gain
   is in the thickness of the layer, which enters a design through
-  `superconductor_fraction` and not through this fit.
+  `superconductor_fraction` and not through this fit. A tape made since carries more
+  current and has a larger temperature margin than `rebco_temperature_margin` gives.
 - *No fit with tabulated parameters that is measured above 20 T at the temperature of
   such coils was found.* The nearest is the scaling law of Succi, Ballarino, Hopkins
   and Yang (IEEE Trans. Appl. Supercond. 35, 5 (2025), DOI 10.1109/TASC.2025.3543797).
@@ -1051,3 +947,235 @@ asserts the numbers of the fit with either temperature.
   compares the law at 4.2 K with measurements of others up to 31 T. The paper and
   the thesis behind it could not be read for this pull request, so the law is not
   implemented. Decided 2026-11-28: the fit of Gade.
+
+## 9. Where the sources of the models come from, and how they compare
+
+The docstrings say what each function computes, from which source and where that
+source holds. They point here for what sections 1 to 8 do not already say: where a
+source takes its numbers from, how it compares with other sources and codes, and the
+size of an error that a docstring used to state.
+
+### 9.1 The energies of the deuterium-tritium reaction
+
+The value usually quoted for the kinetic energy of the neutron, 14.1 MeV, divides a
+rounded reaction energy in the ratio of the mass numbers. `DT_NEUTRON_ENERGY`, 14.03 MeV,
+is that of two-body kinematics with the CODATA 2022 masses. The value usually quoted
+for the alpha particle is 3.5 MeV, where `DT_ALPHA_ENERGY` is 3.56 MeV.
+
+### 9.2 The models of the plasma: how their sources differ
+
+- *The ISS04 scaling.* Studies differ in the power they insert into the scaling of
+  H. Yamada et al., Nucl. Fusion 45, 1684 (2005), DOI 10.1088/0029-5515/45/12/024,
+  Eq. (5). Yamada et al. take the absorbed heating power (p. 1685).
+  `iss04_confinement_time` takes the power lost by transport, with core radiation
+  counted separately, as J. Lion et al., Nucl. Fusion 61, 126021 (2021),
+  DOI 10.1088/1741-4326/ac2dbf, Eqs. (7) to (9), do. Eq. (9) of Lion et al. prints the
+  density exponent as 0.52. Yamada et al. and the PROCESS code have 0.54, which
+  `iss04_confinement_time` uses. Yamada et al. define the rotational transform
+  `iota_2/3` at r/a = 2/3 (p. 1685), where `iss04_confinement_time` and section 2 take
+  it. Lion et al. take it at s = 2/3, with s a flux surface coordinate, which is another
+  surface.
+- *The Sudo density limit.* The limit of S. Sudo et al., Nucl. Fusion 30, 11 (1990),
+  DOI 10.1088/0029-5515/30/1/002, has been exceeded in W7-X and LHD (Lion et al.
+  (2021), Eq. (20) and the text below it).
+- *The beta.* Studies differ in the field strength they insert into the
+  volume-averaged beta. `plasma_beta` takes the one it is given. Section 1 says what
+  dividing by the field on the axis, where PROCESS divides by the total field, makes of
+  the beta of `helias_5b`.
+- *Bremsstrahlung.* `bremsstrahlung_power` takes its coefficient from P. E. Stott,
+  Plasma Phys. Control. Fusion 47, 1305 (2005), DOI 10.1088/0741-3335/47/8/011,
+  Eq. (13): 5.35e3 W/m³ at an electron density of 1e20 m⁻³, an electron temperature of
+  1 keV and an effective charge of 1. The coefficient of the NRL Plasma Formulary (2023),
+  "Atomic physics and radiation", Eq. (30), converted to these units, is 5.34e3 W/m³.
+  Stott multiplies the expression by a relativistic factor, his Eq. (14), which is 8%
+  for a hydrogen plasma at 10 keV and which `bremsstrahlung_power` leaves out. The code
+  cfspopcon takes both from Stott.
+
+### 9.3 Where the model of Sheffield and Spong comes from
+
+J. Sheffield and D. A. Spong, "Catalyzed D-D stellarator reactor", Fusion Sci. Technol.
+70, 36 (2016), DOI 10.13182/FST15-161, take the cost model of `bforge.cost` from an
+earlier paper on the generic reactor, which could not be consulted. They take the factor
+1.6 by which a modular coil is longer than the circle of its average radius, which
+`coil_volume` uses, from the ARIES-CS design (their Section III.B.1).
+
+### 9.4 The peak field on the coils: the form of PROCESS and Eq. (39) of Lion et al.
+
+Eq. (39) of Lion et al. (2021) prints the expression of `peak_coil_field` without the
+factor `2 pi` and with the square root of the winding pack area in place of the radial
+width `w` of the winding pack. The form of `peak_coil_field` is the one the PROCESS code
+evaluates (`bmax_from_awp` in `process/models/stellarator/coils/coils.py`), for which
+the parameters distributed with that code are fitted.
+
+### 9.5 The critical current density of Nb3Sn: the strand of PROCESS
+
+`nb3sn_critical_current_density` has the parameters of the ITER reference strand for
+toroidal field conductors (M. Kovari et al., Fusion Eng. Des. 104, 9 (2016),
+DOI 10.1016/j.fusengdes.2016.01.007, Table 1). The PROCESS code now evaluates the same
+expression with the parameters of another strand (`C` = 19922 A T, `C_a1` = 44.48,
+`C_a2` = 0), so its values are about a fifth higher. Section 10 says at which
+strains.
+
+### 9.6 The neutron fluence at the coils: the fit of PROCESS
+
+`coil_neutron_fluence` is the fit of `sc_tf_coil_nuclear_heating_iter90` in
+`process/models/stellarator/stellarator.py` of the PROCESS code. PROCESS describes it
+only as an exponential fit to ITER data of 1990 for a stainless steel shield, with no
+further reference, and applies it to the first wall and the blanket as if they were
+steel. Without any shield the fit gives 8.76e18 neutrons per m² and second for a wall
+load of 1 MW/m², twenty times the 4.4e17 neutrons of 14 MeV per m² and second that carry
+that load.
+
+**The plant takes the peaked wall load.** It gives `coil_neutron_fluence` the
+`neutron_wall_load`, which includes `wall_load_peaking`. PROCESS gives its fit the
+average wall load and only prints its peaking factor. The fluence of the plant is
+therefore that peaking, 1.6 in the presets of PROCESS, times the fluence of PROCESS for
+the same layers. Decided 2026-11-29: the plant keeps the peaked load, which is
+deliberately conservative (`docs/decisions/release-1.md`).
+
+### 9.7 The error of the sums over the uniform grid of a coil
+
+Every integral along a coil is a sum over the uniform grid of its curve parameter. The
+docstrings say how the error of each sum falls with the number of points. This section
+gives its size, as the docstrings gave it until they were brought in line with the rule
+of `CLAUDE.md`. They did not say how these sizes were found, and no test asserts them.
+
+- *The field of a coil on itself.* With `a / |r'|` near 0.01 the error of the sum of
+  `curve_self_magnetic_field` is about 1e-3 of the field with 32 points and a few times
+  1e-5 with 128. For one coil at that ratio, S. Hurwitz, M. Landreman and
+  T. M. Antonsen (arXiv:2310.09313) report 1% with 12 points of Gauss-Legendre
+  quadrature, and with slightly more points on a uniform grid. The same holds for
+  `winding_pack_self_magnetic_field`.
+- *The field of the other coils.* For coils that are side by side, as the turns of a
+  solenoid are, with points whose spacing along the coils equals the distance between
+  them, the error of the sum of `curve_set_force_per_length` is of the order of 1e-2
+  of the field of the other coil, and of a few times 1e-5 with half that spacing.
+  Where a coil lies in the plane of another and outside it the error is larger, by up
+  to ten times at a distance of 0.4 of the radius of the other.
+- *The inductances.* With `a / |r'|` near 0.03 the error of the sum of
+  `curve_inductance_matrix` for a self-inductance is about 1e-4 of it with 64 points
+  and about 1e-5 with 128. For a mutual inductance, with points whose spacing along the
+  coils equals the smallest distance between them, it is of the order of 1e-3 of the
+  mutual inductance, and of 1e-6 with half that spacing.
+
+### 9.8 The strain of a tape: the sum of its two parts
+
+`tape_strain` adds the strain from bending and the strain from twisting, which takes
+the two strains to lie along the same direction. That overestimates the strain of a
+tape by 15 to 20% (C. Paz-Soldan, J. Plasma Phys. 86, 815860501 (2020),
+arXiv:2003.02154, Eq. (3) and Sec. II A).
+
+## 10. An audit of the sources of the fits and tables of constants
+
+On 2026-11-29 the source of every fit and table of constants in `src/` was read again by
+the `source-auditor` agent, one source at a time, after the code existed. Each audit
+compares what BForge takes with what the source prints, evaluates the printed equation
+with the printed constants against a number or a curve of the same source, and says
+where its data stop. The source sheets are in `.reference/audits/`, which git ignores,
+and the files read are listed in `validation/papers.md`. Each statement below rests on
+the sheet of its audit, unless it says that it was checked again: then it was reproduced
+outside the audit, in the source, with `bforge` or with the reference code. No number of
+the code or of a test was changed.
+
+Five sources that the audit could not open were saved afterwards by the maintainer:
+Bosch and Hale (1992), Stott (2005), Sudo et al. (1990), Yamada et al. (2005) and the
+NRL Plasma Formulary, in its edition of 2023. What this section says of them was read in
+them on 2026-11-29, outside the audit.
+
+| Source | Used by | Verdict | What the source was checked against |
+|---|---|---|---|
+| Bottura and Bordini (2009); Kovari et al. (2016), Table 1 | `nb3sn_critical_current_density` | consistent | Fig. 3 of Kovari et al., 45 points within 0.18 A |
+| Gade (2019), Eq. (5.18) and Table 5.2 | `rebco_critical_current_density`, `rebco_temperature_margin` | inconsistent | Fig. 5.9 of the thesis, which is drawn with 92 K, not the printed 90 K |
+| Sheffield and Spong (2016), Appendix A and Table X | `bforge.cost`, the volumes of `bforge.geometry` | consistent | Table IX and Sec. IV.A, within 0.15% with 24 coils |
+| PROCESS at the commit of section 1, and Lion et al. (2021) | `coil_neutron_fluence`, `peak_coil_field`, `cryogenic_electric_power`, the preset "Helias 5b" | inconsistent | Table 2 and Eq. (39) of Lion et al., and the preset itself |
+| Bosch and Hale (1992), Eqs. (12) to (14) and Table VII | `deuterium_tritium_reactivity` | consistent | Table VIII of their erratum (1993), 27 rows |
+| Yamada et al. (2005), Eq. (5); Sudo et al. (1990), Eq. (17) | `iss04_confinement_time`, `sudo_density_limit` | printed as BForge has them | no number of the sources was evaluated |
+| Stott (2005), Eqs. (13) and (14); NRL Plasma Formulary (2023), Eq. (30) | `bremsstrahlung_power` | consistent | each other, within 0.1% |
+| CODATA 2022 | `bforge.constants` | consistent | `scipy.constants` of SciPy 1.18.1, checked again outside the audit |
+
+What the audits found:
+
+- *Nb3Sn.* The form and the eight constants of the reference strand are printed as
+  BForge has them. The ranges of 2.35 to 16 K, 0.5 to 19 T and -1.5% to 0.4% are, in
+  Bottura and Bordini, the envelope of the datasets of several strands on which they
+  tested the form, "each obtained for a different range", and neither source says over
+  which range the constants of the reference strand were fitted: checked again in the
+  paper. The docstring now gives the range as that of the datasets on which the form
+  was tested. The division of the current of the strand by
+  its non-copper area is not printed, and PROCESS makes the same division. Checked
+  again with PROCESS: its values are 1.207 times those of BForge at zero strain, 1.17
+  to 1.20 times at -0.3% and 1.22 to 1.27 times at +0.4%, but 0.39 to 1.15 times at
+  -0.8%, between 4.2 and 6 K and 5 and 16 T. The
+  journal version of Kovari et al. could not be opened, and the audit read the arXiv
+  preprint.
+- *REBCO.* Table 5.2 prints 90 K and Fig. 5.9 is drawn with 92 K, as section 8.3 says.
+  The audit, fitting the critical temperature, the field and its exponent together to
+  the eight plotted lines, finds 91.98 K, 132.37 T and 1.5398. Against the measured
+  points the fit with 92 K is closer overall, and the one with 90 K closer at the last
+  points of 50 and 65 K. Table 5.2 gives the field of the fit as "parallel to c plane"
+  and Fig. 5.9 as "parallel to c-axis". Eq. (5.12) of the thesis gives a current
+  sharing temperature of 24.3 K for its conductor, not the 16.4 K of its Table 3.3.
+- *Sheffield and Spong.* Appendix A and Table X are printed as BForge has them, and
+  reproduce the source's own volumes and costs. The restatements in Sec. IV.A and
+  Table IX disagree with Appendix A in five places, among them the fusion island cost
+  of Sec. IV.A.1 and the "C_FI" of Table IX, and Appendix A is the form that gives the
+  source's numbers. The radius `R_c + a_c + w / 2` of the fusion island is the outer
+  side of the winding pack, since Eq. (25) measures `a_c` to the centre of the coil:
+  checked again in the paper, and the docstring of `fusion_island_volume` now says so.
+  Without the costs that `operating_cost` leaves out, the cost of electricity of the
+  source's reference plant is 6.2% below its 117.7 mill/kWh.
+- *The fits and the preset of PROCESS.* BForge copies each as PROCESS evaluates it.
+  The disagreements are inside the sources:
+  - Eq. (39) of Lion et al., as printed, gives 69.5 T at the reference point of the
+    preset and 99.8 T for the Helias 5 of their Table 2, which prints 14.5 T. The form
+    of the code gives 14.52 T there.
+  - The peaking factor of 1.6 of the presets is not in Lion et al. Their Table 2 gives
+    ratios of the largest to the average wall load of 1.53, 1.59 and 1.56.
+  - The preset "Helias 5b" disagrees with itself. Its fit gives 10.54 T at its own
+    reference point, with its winding pack of 0.48 m² and a ratio of its sides of 1.2,
+    0.759 m wide along the radius: 7.8% below the 11.44 T that it stores as the peak
+    field there, checked again with `peak_coil_field`. Its 98 MN/m is not its 120 MN/m³ times its
+    0.48 m², as section 7.3 says.
+  - PROCESS takes the fluence at the coils with the average wall load, and only prints
+    its peaking factor: checked again in its code. The plant gives
+    `coil_neutron_fluence` the `neutron_wall_load`, which includes
+    `wall_load_peaking`, so its fluence is that peaking times the fluence of PROCESS
+    for the same layers. Decided 2026-11-29: the plant keeps the peaked load, as section
+    9.6 says.
+- *Bosch and Hale.* The paper prints the form of its Eqs. (12) to (14) and the constants
+  of the deuterium and tritium column of Table VII (p. 625) as BForge has them. It gives
+  the fit as valid for 0.2 to 100 keV, with a largest deviation of 0.25% from the
+  reactivities that it was fitted to (Table VII), and an uncertainty of 3% for those
+  reactivities (p. 626). Its Table VIII stops at 50 keV, so the paper prints no value
+  above 50 keV to check the fit against: there the fit rests on that statement of its
+  range. The erratum, Nucl. Fusion 33, 1919 (1993), reprints Table VIII with the rows of
+  1.3 and 1.8 keV corrected, and `deuterium_tritium_reactivity` reproduces its 27 rows
+  of deuterium and tritium, from 0.2 to 50 keV, to the four printed figures: checked
+  again with `bforge`.
+- *ISS04 and Sudo.* Yamada et al. print ISS04 as their Eq. (5) (p. 1689), with the
+  constants and exponents that BForge has. P is the absorbed heating power in MW, the
+  density the line average in 1e19 m⁻³ and `iota_2/3` the rotational transform at
+  r/a = 2/3 (p. 1685), where `iss04_confinement_time` and section 2 take it. Lion et al.
+  (2021) take it at s = 2/3, with s a flux surface coordinate (their Eq. (9)), and print
+  0.52 for the density exponent, as section 9.2 says. The database of ISS04 spans major
+  radii of 0.94 to 3.82 m, minor radii of 0.09 to 0.63 m, fields of 0.44 to 2.56 T,
+  densities of 0.22e19 to 34e19 m⁻³ and powers of 0.04 to 6.5 MW (Tables 1 and 2), and
+  its largest device is LHD: the docstring, which called it a fit to small and
+  medium-sized devices, now gives that range. Sudo et al. print the density limit as
+  their Eq. (17) (p. 16), with P the absorbed power in MW, the power deposited less that
+  lost by fast particles of the neutral beams (p. 12), from four devices with major
+  radii of 0.9 to 2.2 m and minor radii of 0.07 to 0.2 m (Table I). Both papers take the
+  absorbed power, where the plant gives `iss04_confinement_time` and
+  `sudo_density_limit` the power lost by transport, as Lion et al. (2021) and PROCESS
+  do. Lion et al. (2025) print `P = W / tau_E`, which `iss04_loss_power` now cites them
+  for, and not the form that it solves for `P`.
+- *Bremsstrahlung.* Stott prints Eq. (13) (p. 1313) as `P_b = 5.35e-3 Z_eff n_e^2
+  T_e^0.5 K_b X_rel`, with temperatures in keV, densities in 1e20 m⁻³ and powers in MW
+  (p. 1310), so his coefficient is BForge's 5.35e3 W/m³. `K_b` is a profile factor,
+  which `bremsstrahlung_power` integrates for its own profiles, and `X_rel` the
+  relativistic factor of his Eq. (14), which it leaves out: 1.079 at 10 keV and 1.58 at
+  70 keV with an effective charge of 1. cfspopcon v9.0.2 takes both from Stott. The NRL
+  Plasma Formulary of 2023 prints, in its Eq. (30), 1.69e-32 W/cm³ for densities in cm⁻³
+  and temperatures in eV, which is 5.344e3 W/m³ in BForge's units, 0.1% below Stott. Its
+  edition of 2019, which section 9.2 cited, was not read, and section 9.2 now cites that
+  of 2023.

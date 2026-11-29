@@ -1492,10 +1492,11 @@ def test_wrong_shapes_raise(wrong_shape: tuple[int, ...]) -> None:
         winding_pack_peak_field(GENERAL_CURVE, 4, 1.0, 0.1, 1.0, 0.0, 3, wrong)
 
 
-# Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of the
-# script in section 5.1 of docs/validation.md, where the tolerances were fixed before
-# the script was run. They are at points 0, 8, ..., 56 of 64 on GENERAL_CURVE, with
-# 300 kA in a winding pack of 0.06 m by 0.04 m turned by 0.6 rad.
+# Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of
+# validation/simsopt_winding_pack.py, the script of section 5.1 of docs/validation.md,
+# where the tolerances were fixed before the script was run. They are at points 0, 8,
+# ..., 56 of 64 on GENERAL_CURVE, with 300 kA in a winding pack of 0.06 m by 0.04 m
+# turned by 0.6 rad.
 
 SIMSOPT_SELF_FIELD: FloatArray = np.array(
     [

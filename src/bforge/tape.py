@@ -66,14 +66,15 @@ def tape_bending_strain(
             \left| \frac{d\mathbf{t}}{ds} \cdot \mathbf{q} \right|,
 
     where :math:`\mathbf{t}` is the tangent of the centre line, :math:`s` its arc
-    length and :math:`\mathbf{q}` the binormal of the winding pack. This is the
-    binormal curvature strain of SIMSOPT [2]_. The part of the curvature along the
-    normal of the winding pack bends the tape out of its plane. That strain is
-    smaller by the ratio of the thickness of the tape to its width, about 1 to 40,
-    and is left out, as in [1]_.
+    length and :math:`\mathbf{q}` the binormal of the winding pack. The part of the
+    curvature along the normal of the winding pack bends the tape out of its plane.
+    That strain is smaller by the ratio of the thickness of the tape to its width,
+    about 1 to 40, and is left out, as in [1]_.
 
     The strain is not differentiable where it is zero: its derivative there is
     returned as zero.
+
+    Section 8.1 of ``docs/validation.md`` compares it with SIMSOPT.
 
     References
     ----------
@@ -81,11 +82,6 @@ def tape_bending_strain(
        compatibility with non-insulated high-temperature superconducting magnets",
        J. Plasma Phys. 86, 815860501 (2020), DOI 10.1017/S0022377820001208,
        arXiv:2003.02154, Eq. (1).
-    .. [2] M. Landreman et al., "SIMSOPT: A flexible framework for stellarator
-       optimization", J. Open Source Softw. 6, 3525 (2021), DOI 10.21105/joss.03525,
-       class ``CoilStrain`` in ``src/simsopt/geo/strain_optimization.py`` and function
-       ``binormal_curvature_pure_centroid`` in ``src/simsopt/geo/framedcurve.py``,
-       https://github.com/hiddenSymmetries/simsopt.
 
     Examples
     --------
@@ -157,15 +153,16 @@ def tape_torsional_strain(
 
     with :math:`\mathbf{p}` and :math:`\mathbf{q}` the normal and the binormal of the
     winding pack and :math:`s` the arc length of the centre line. The rate
-    :math:`\omega` is the torsion of the frame of SIMSOPT [3]_. It is that of the
-    centroid frame less the rate at which the rotation grows along the curve. For a
-    winding pack that follows the Frenet frame it is the torsion of the centre line,
-    `curve_torsion`.
+    :math:`\omega` is the torsion of the centroid frame less the rate at which the
+    rotation grows along the curve. For a winding pack that follows the Frenet frame
+    it is the torsion of the centre line, `curve_torsion`.
 
     A rotation given at each point is differentiated as the trigonometric polynomial
     through its ``N`` samples, which leaves out the harmonic of order ``N / 2`` of an
-    even ``N`` [4]_. That is exact for a rotation that is a Fourier series of an
+    even ``N`` [3]_. That is exact for a rotation that is a Fourier series of an
     order below ``N / 2``.
+
+    Section 8.1 of ``docs/validation.md`` compares it with SIMSOPT.
 
     References
     ----------
@@ -176,12 +173,7 @@ def tape_torsional_strain(
     .. [2] M. Takayasu, J. V. Minervini and L. Bromberg, "Torsion strain effects on
        critical currents of HTS superconducting tapes", AIP Conf. Proc. 1219, 337
        (2010), DOI 10.1063/1.3402320.
-    .. [3] M. Landreman et al., "SIMSOPT: A flexible framework for stellarator
-       optimization", J. Open Source Softw. 6, 3525 (2021), DOI 10.21105/joss.03525,
-       class ``CoilStrain`` in ``src/simsopt/geo/strain_optimization.py`` and function
-       ``torsion_pure_centroid`` in ``src/simsopt/geo/framedcurve.py``,
-       https://github.com/hiddenSymmetries/simsopt.
-    .. [4] S. G. Johnson, "Notes on FFT-based differentiation", MIT Applied
+    .. [3] S. G. Johnson, "Notes on FFT-based differentiation", MIT Applied
        Mathematics (2011), Algorithm 1, https://math.mit.edu/~stevenj/fft-deriv.pdf.
 
     Examples
@@ -247,7 +239,7 @@ def tape_strain(
 
     the sum of `tape_bending_strain` and `tape_torsional_strain`. The sum takes the
     two strains to lie along the same direction, which overestimates the strain of a
-    tape by 15 to 20% [1]_.
+    tape [1]_. Section 9.8 of ``docs/validation.md`` says by how much.
 
     A tape of a rare-earth barium copper oxide loses critical current, and its layers
     may come apart, above a strain of about 0.4% [1]_. A design states its limit as a

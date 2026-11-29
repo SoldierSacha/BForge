@@ -98,15 +98,10 @@ def curve_set_force_per_length(
     the conductor over that distance. Both are left out.
 
     The integral is summed over the uniform grid of the other coil. The sum converges
-    geometrically, at a rate set by the distance between the two coils. For coils
-    that are side by side, as the turns of a solenoid are, with points whose spacing
-    along the coils equals that distance its error is of the order of 1e-2 of the
-    field of the other coil, and of a few times 1e-5 with half that spacing. Where a
-    coil lies in the plane of another and outside it the error is larger, by up to
-    ten times at a distance of 0.4 of the radius of the other. Coils that are close
-    therefore need more points than the same coils apart. What
-    `curve_self_magnetic_field` says of the sum for the field of the coil itself
-    holds here.
+    geometrically, at a rate set by the distance between the two coils, so coils that
+    are close need more points than the same coils apart. Section 9.7 of
+    ``docs/validation.md`` gives the size of its error. What `curve_self_magnetic_field`
+    says of the sum for the field of the coil itself holds here.
 
     The forces that the coils exert on each other add up to zero, and the net force
     on a coil is the gradient of `coil_set_magnetic_energy` of the matrix of
@@ -262,7 +257,9 @@ def winding_pack_set_peak_field(
         of increasing curve parameter of its coil where it is positive.
     winding_pack_width : ArrayLike
         Length of the side of every cross-section along `winding_pack_normal`, in m,
-        a scalar. Zero or a negative value gives ``nan``.
+        a scalar. The model holds where both sides are small compared with the radius
+        of curvature of the centre lines and with the distance between two coils.
+        Zero or a negative value gives ``nan``.
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero or a negative value
@@ -432,7 +429,9 @@ def winding_pack_set_stress(
         of increasing curve parameter of its coil where it is positive.
     winding_pack_width : ArrayLike
         Length of the side of every cross-section along `winding_pack_normal`, in m,
-        a scalar. Zero or a negative value gives ``nan``.
+        a scalar. The model holds where both sides are small compared with the radius
+        of curvature of the centre lines and with the distance between two coils.
+        Zero or a negative value gives ``nan``.
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero or a negative value

@@ -494,10 +494,11 @@ def test_results_are_float64(function: StrainFunction) -> None:
     assert function(integer_circle, 4, [0, 1, 0, 1], 1).dtype == jnp.float64
 
 
-# Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of the
-# script in section 8.1 of docs/validation.md, where the tolerances were fixed before
-# the script was run. They are at points 0, 8, ..., 56 of 64, for a tape of 4 mm in a
-# winding pack turned by 0.6 + 0.3 sin(phi) + 0.2 cos(2 phi) rad.
+# Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of
+# validation/simsopt_tape_strain.py, the script of section 8.1 of docs/validation.md,
+# where the tolerances were fixed before the script was run. They are at points 0, 8,
+# ..., 56 of 64, for a tape of 4 mm in a winding pack turned by 0.6 + 0.3 sin(phi) + 0.2
+# cos(2 phi) rad.
 
 SIMSOPT_POINT_COUNT = 64
 SIMSOPT_STRAINS: dict[str, tuple[FloatArray, FloatArray, FloatArray]] = {
