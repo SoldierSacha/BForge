@@ -291,7 +291,7 @@ reported and not asserted.
 **Reference.** SIMSOPT 1.11.1 from PyPI (`pip install simsopt==1.11.1`), in an
 environment of its own. SIMSOPT is not a dependency of BForge, and its output is not
 in this repository: the numbers are copied into `tests/test_coil_force.py` from the
-output of the script below.
+output of the script of this section.
 
 **Case.** Two non-planar coils that do not touch, `GENERAL_CURVE` and `OTHER_CURVE`
 of `tests/test_coil_force.py`, with currents of 300 kA and -170 kA and a conductor
@@ -322,53 +322,12 @@ tolerance of 1e-5 could not meet, and 1.9e-6 with the 2000 segments that are use
 The tolerance of 1e-5 is five times that, because the estimate is of the leading
 order and not a bound.
 
-**Script.**
-
-```python
-import numpy as np
-from simsopt.field import BiotSavart, Coil, Current
-from simsopt.field.selffield import B_regularized_pure, regularization_circ
-from simsopt.geo import CurveXYZFourier
-
-ROTATION = np.array(
-    [[1.0, 0.0, 0.0], [0.0, np.cos(1.1), -np.sin(1.1)], [0.0, np.sin(1.1), np.cos(1.1)]]
-) @ np.array([[np.cos(0.7), -np.sin(0.7), 0.0], [np.sin(0.7), np.cos(0.7), 0.0], [0.0, 0.0, 1.0]])
-GENERAL_CURVE = np.array(
-    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
-)
-OTHER_CURVE = (GENERAL_CURVE * np.array([0.8, 1.1, 0.9])) @ ROTATION.T
-OTHER_CURVE[0] += np.array([0.3, 0.2, 2.5])
-
-
-def simsopt_curve(curve_coefficients, point_count):
-    curve = CurveXYZFourier(np.arange(point_count) / point_count, 2)
-    curve.x = curve_coefficients.T.reshape(-1)
-    return curve
-
-
-coil_current, other_current, conductor_radius = 3.0e5, -1.7e5, 0.05
-curve = simsopt_curve(GENERAL_CURVE, 64)
-self_field = np.asarray(
-    B_regularized_pure(
-        curve.gamma(),
-        curve.gammadash(),
-        curve.gammadashdash(),
-        curve.quadpoints,
-        coil_current,
-        regularization_circ(conductor_radius),
-    )
-)
-tangent = curve.gammadash() / np.linalg.norm(curve.gammadash(), axis=1)[:, None]
-other_coil = Coil(simsopt_curve(OTHER_CURVE, 400), Current(other_current))
-other_field = BiotSavart([other_coil]).set_points(curve.gamma()).B()
-np.set_printoptions(precision=17, linewidth=100)
-for values in (
-    self_field,
-    coil_current * np.cross(tangent, self_field),
-    coil_current * np.cross(tangent, other_field),
-):
-    print(repr(values[::8]))
-```
+**Script.** `validation/simsopt_coil_force.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`. It prints, at every eighth of the 64 points, the self-field
+of the first coil, the force per length it exerts on itself and the force per length
+that the second coil, summed over 400 points, exerts on it. It was moved out of this
+document and run again on 2026-11-29, with SIMSOPT 1.11.1, SciPy 1.18.1 and NumPy 2.5.5,
+and prints the values of `tests/test_coil_force.py` bit for bit.
 
 **Result.** Every quantity is within its tolerance. The three tests named
 `..._matches_simsopt` in `tests/test_coil_force.py` assert it.
@@ -407,42 +366,13 @@ the quantity at those points.
 | Self-force per length, `winding_pack_self_force_per_length` | 1e-8 | The cross product of the tangent with the field above. |
 | `winding_pack_normal` and `winding_pack_binormal` against `rotated_centroid_frame` | 1e-10 | The same expression of the same points. SIMSOPT takes the centroid as the mean of the 64 points, which for a Fourier series of order 2 is its constant term to rounding. |
 
-**Script.**
+**Script.** `validation/simsopt_winding_pack.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`. It prints, at every eighth of the 64 points, the self-field,
+the self-force per length, and the normal and the binormal of the winding pack. It was
+moved out of this document and run again on 2026-11-29, with SIMSOPT 1.11.1, SciPy
+1.18.1 and NumPy 2.5.5, and prints the values of `tests/test_winding_pack.py` bit for
+bit.
 
-```python
-import numpy as np
-from simsopt.field.selffield import B_regularized_pure, regularization_rect
-from simsopt.geo import CurveXYZFourier
-from simsopt.geo.framedcurve import rotated_centroid_frame
-
-GENERAL_CURVE = np.array(
-    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
-)
-coil_current, winding_pack_width, winding_pack_ratio, winding_pack_rotation = 3.0e5, 0.06, 1.5, 0.6
-curve = CurveXYZFourier(np.arange(64) / 64, 2)
-curve.x = GENERAL_CURVE.T.reshape(-1)
-self_field = np.asarray(
-    B_regularized_pure(
-        curve.gamma(),
-        curve.gammadash(),
-        curve.gammadashdash(),
-        curve.quadpoints,
-        coil_current,
-        regularization_rect(winding_pack_width, winding_pack_width / winding_pack_ratio),
-    )
-)
-tangent, normal, binormal = rotated_centroid_frame(
-    curve.gamma(), curve.gammadash(), np.full(64, winding_pack_rotation)
-)
-np.set_printoptions(precision=17, linewidth=100)
-for values in (
-    self_field,
-    coil_current * np.cross(np.asarray(tangent), self_field),
-    np.asarray(normal),
-    np.asarray(binormal),
-):
-    print(repr(values[::8]))
-```
 **Result.** Every quantity is within its tolerance. The two tests named
 `..._match_simsopt` and `..._matches_simsopt` in `tests/test_winding_pack.py` assert
 it.
@@ -555,48 +485,11 @@ run. Each is on the relative difference between the two codes.
 The plan gave 5.5e-10 for the difference in `mu_0 / (4 pi)`. That is the difference
 from the CODATA 2018 value. BForge has that of 2022, and the difference is 1.3e-10.
 
-**Script.**
-
-```python
-import numpy as np
-from simsopt.field.force import _coil_coil_inductances_pure
-from simsopt.field.selffield import regularization_circ, regularization_rect
-from simsopt.geo import CurveXYZFourier
-
-ROTATION = np.array(
-    [[1.0, 0.0, 0.0], [0.0, np.cos(1.1), -np.sin(1.1)], [0.0, np.sin(1.1), np.cos(1.1)]]
-) @ np.array([[np.cos(0.7), -np.sin(0.7), 0.0], [np.sin(0.7), np.cos(0.7), 0.0], [0.0, 0.0, 1.0]])
-GENERAL_CURVE = np.array(
-    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
-)
-OTHER_CURVE = (GENERAL_CURVE * np.array([0.8, 1.1, 0.9])) @ ROTATION.T
-OTHER_CURVE[0] += np.array([0.3, 0.2, 2.5])
-
-
-def simsopt_inductance_matrix(coil_set_coefficients, point_count, regularizations):
-    curves = []
-    for curve_coefficients in coil_set_coefficients:
-        curve = CurveXYZFourier(np.arange(point_count) / point_count, 2)
-        curve.x = curve_coefficients.T.reshape(-1)
-        curves.append(curve)
-    return np.asarray(
-        _coil_coil_inductances_pure(
-            np.array([curve.gamma() for curve in curves]),
-            np.array([curve.gammadash() for curve in curves]),
-            1,
-            np.asarray(regularizations),
-        )
-    )
-
-
-round_conductor = regularization_circ(0.05)
-rectangular_conductor = regularization_rect(0.06, 0.04)
-print(
-    repr(simsopt_inductance_matrix([GENERAL_CURVE, OTHER_CURVE], 64, [round_conductor] * 2)[0, 1])
-)
-for regularization in (round_conductor, rectangular_conductor):
-    print(repr(simsopt_inductance_matrix([GENERAL_CURVE], 4096, [regularization])[0, 0]))
-```
+**Script.** `validation/simsopt_inductance.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`. It prints the mutual inductance and then the two
+self-inductances, in H. It was moved out of this document and run again on 2026-11-29,
+with SIMSOPT 1.11.1, SciPy 1.18.1 and NumPy 2.5.5, and prints the values of
+`tests/test_inductance.py` bit for bit.
 
 **Result.** Every quantity is within its tolerance. The three tests named
 `..._matches_simsopt` in `tests/test_inductance.py` assert it.
@@ -716,62 +609,12 @@ The documentation of `LpCurveForce` divides the integral over each coil by the l
 of the coil. Its code, `lp_force_pure`, does not, and the comparison is with what the
 code computes. This was read in the source before the script was run.
 
-**Script.**
-
-```python
-import numpy as np
-from simsopt.field import BiotSavart, Coil, Current, RegularizedCoil
-from simsopt.field.force import LpCurveForce
-from simsopt.field.selffield import B_regularized_pure, regularization_circ, regularization_rect
-from simsopt.geo import CurveXYZFourier
-
-ROTATION = np.array(
-    [[1.0, 0.0, 0.0], [0.0, np.cos(1.1), -np.sin(1.1)], [0.0, np.sin(1.1), np.cos(1.1)]]
-) @ np.array([[np.cos(0.7), -np.sin(0.7), 0.0], [np.sin(0.7), np.cos(0.7), 0.0], [0.0, 0.0, 1.0]])
-GENERAL_CURVE = np.array(
-    [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.6, 0.0, 0.0], [0.1, 0.0, 0.25], [0.0, 0.05, 0.3]]
-)
-OTHER_CURVE = (GENERAL_CURVE * np.array([0.8, 1.1, 0.9])) @ ROTATION.T
-OTHER_CURVE[0] += np.array([0.3, 0.2, 2.5])
-THIRD_CURVE = (GENERAL_CURVE * np.array([0.9, 1.2, 1.1])) @ ROTATION
-THIRD_CURVE[0] += np.array([-0.5, 0.4, -2.4])
-CURRENTS = [3.0e5, -1.7e5, 2.2e5]
-POINT_COUNT = 64
-
-
-def simsopt_curve(curve_coefficients):
-    curve = CurveXYZFourier(np.arange(POINT_COUNT) / POINT_COUNT, 2)
-    curve.x = curve_coefficients.T.reshape(-1)
-    return curve
-
-
-curves = [simsopt_curve(coefficients) for coefficients in (GENERAL_CURVE, OTHER_CURVE, THIRD_CURVE)]
-np.set_printoptions(precision=17, linewidth=100)
-for regularization in (regularization_circ(0.05), regularization_rect(0.06, 0.04)):
-    for coil, curve in enumerate(curves):
-        self_field = np.asarray(
-            B_regularized_pure(
-                curve.gamma(),
-                curve.gammadash(),
-                curve.gammadashdash(),
-                curve.quadpoints,
-                CURRENTS[coil],
-                regularization,
-            )
-        )
-        others = [
-            Coil(curves[other], Current(CURRENTS[other])) for other in range(3) if other != coil
-        ]
-        other_field = BiotSavart(others).set_points(curve.gamma()).B()
-        tangent = curve.gammadash() / np.linalg.norm(curve.gammadash(), axis=1)[:, None]
-        print(repr((CURRENTS[coil] * np.cross(tangent, self_field + other_field))[::8]))
-
-coils = [
-    RegularizedCoil(curve, Current(current), regularization_circ(0.05))
-    for curve, current in zip(curves, CURRENTS)
-]
-print(repr(float(LpCurveForce(coils[:2], coils, p=2.0, threshold=0.0).J())))
-```
+**Script.** `validation/simsopt_coil_set.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`. It prints the force per length on each coil at every eighth
+point, with round and then with rectangular conductors, and then the value of
+`LpCurveForce`. It was moved out of this document and run again on 2026-11-29, with
+SIMSOPT 1.11.1, SciPy 1.18.1 and NumPy 2.5.5, and prints the values of
+`tests/test_coil_set.py` bit for bit.
 
 **Result.** Every quantity is within its tolerance. The three tests named
 `..._matches_simsopt` in `tests/test_coil_set.py` assert it.
