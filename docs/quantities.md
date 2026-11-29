@@ -47,7 +47,8 @@ them.
 | Magnetic field strength on the magnetic axis | `magnetic_field_strength` | T |
 | Rotational transform at two thirds of the minor radius | `rotational_transform` | 1 |
 | Factor applied to a confinement scaling | `confinement_enhancement` | 1 |
-| Power lost by transport, or absorbed heating power | `heating_power` | W |
+| Power lost by transport | `heating_power` | W |
+| Heating power absorbed by the plasma, in steady state what it loses by transport and by radiation | `absorbed_power` | W |
 | Power that the plasma radiates as bremsstrahlung | `bremsstrahlung_power` | W |
 | Thermal energy of the plasma | `thermal_energy` | J |
 | Ratio of the average plasma pressure to the magnetic pressure | `plasma_beta` | 1 |

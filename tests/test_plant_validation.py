@@ -141,6 +141,11 @@ PROCESS_RADIATED_POWER = 553.8400891815 * MEGAWATT
 PROCESS_FIRST_WALL_AREA = 2125.142724503
 PROCESS_DIVERTOR_AREA = 42.16083828145
 PROCESS_SUDO_DENSITY_LIMIT = 1.354160466745e20
+# The total heating power given to the plasma and the power lost by transport that
+# PROCESS prints, p_plasma_heating_total_mw and p_plasma_loss_mw. The first is the
+# second plus the core radiation, 132.9246 MW.
+PROCESS_HEATING_POWER = 607.9039062128 * MEGAWATT
+PROCESS_LOSS_POWER = 474.9793160056 * MEGAWATT
 PROCESS_NEUTRON_POWER = 2530.491293685 * MEGAWATT
 PROCESS_NEUTRON_WALL_LOAD = 1.209148935656 * MEGAWATT
 # The preset "Helias 5b" stores the largest force per volume of winding pack, in a
@@ -401,19 +406,25 @@ def test_first_wall_area_is_that_of_process_before_it_removes_the_divertor(
     assert_allclose(helias["first_wall_area"], process_whole_wall_area, rtol=1e-2)
 
 
-def test_density_limit_is_that_of_process_for_the_line_average(
+def test_density_limit_is_that_of_process_for_the_line_average_and_the_absorbed_power(
     helias: dict[str, jax.Array],
 ) -> None:
-    # PROCESS evaluates the same scaling and then multiplies it by its ratio of
-    # volume-averaged to line-averaged density, to print a limit on the volume
-    # average. `sudo_density_limit` is the limit on the line average, so the printed
-    # value is converted back with the two densities that PROCESS prints, and
-    # compared at the tolerance fixed for the density limit.
-    process_line_average_limit = (
-        PROCESS_SUDO_DENSITY_LIMIT * PROCESS_LINE_AVERAGED_DENSITY / PROCESS_ELECTRON_DENSITY
+    # PROCESS evaluates the same scaling with its power lost by transport, and then
+    # multiplies it by its ratio of volume-averaged to line-averaged density, to print a
+    # limit on the volume average. `sudo_density_limit` is the limit on the line average,
+    # with the absorbed power, so the printed value is converted back with the two
+    # densities that PROCESS prints, and to the absorbed power with the square root of
+    # the two powers that it prints. The second conversion was chosen after the result
+    # was known (docs/validation.md, section 1). The comparison is at the tolerance fixed
+    # for the density limit.
+    process_absorbed_power_limit = (
+        PROCESS_SUDO_DENSITY_LIMIT
+        * PROCESS_LINE_AVERAGED_DENSITY
+        / PROCESS_ELECTRON_DENSITY
+        * np.sqrt(PROCESS_HEATING_POWER / PROCESS_LOSS_POWER)
     )
 
-    assert_allclose(helias["sudo_density_limit"], process_line_average_limit, rtol=6e-2)
+    assert_allclose(helias["sudo_density_limit"], process_absorbed_power_limit, rtol=6e-2)
 
 
 def test_radial_build_is_the_inboard_build_of_process() -> None:

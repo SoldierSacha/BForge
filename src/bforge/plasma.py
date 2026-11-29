@@ -258,7 +258,7 @@ def iss04_loss_power(
 
 
 def sudo_density_limit(
-    heating_power: ArrayLike,
+    absorbed_power: ArrayLike,
     magnetic_field_strength: ArrayLike,
     major_radius: ArrayLike,
     minor_radius: ArrayLike,
@@ -267,8 +267,9 @@ def sudo_density_limit(
 
     Parameters
     ----------
-    heating_power : ArrayLike
-        Power absorbed by the plasma, in W.
+    absorbed_power : ArrayLike
+        Heating power absorbed by the plasma, in W. In steady state it is the power that
+        the plasma loses by transport and by radiation.
     magnetic_field_strength : ArrayLike
         Magnetic field strength on the magnetic axis, in T.
     major_radius : ArrayLike
@@ -293,15 +294,19 @@ def sudo_density_limit(
 
         \bar n_c = 0.25 \sqrt{\frac{P B}{R\, a^2}},
 
-    in :math:`10^{20}` m^-3, with :math:`P` in MW, :math:`B` in T and :math:`R` and
-    :math:`a` in m. It is an empirical limit set by radiation from the plasma edge.
-    Section 9.2 of ``docs/validation.md`` says where it has been exceeded.
+    in :math:`10^{20}` m^-3, with :math:`B` in T, :math:`R` and :math:`a` in m and
+    :math:`P` the absorbed power in MW, the power deposited in the plasma less that
+    lost by fast particles of the neutral beams [1]_. It is an empirical limit, which
+    [1]_ relates to radiation that balances the absorbed power. Its data come from four
+    devices with major radii of 0.9 to 2.2 m, minor radii of 0.07 to 0.2 m and fields of
+    0.5 to 3.5 T, and [1]_ takes it as the practical limit where :math:`P / R` is above
+    0.51 MW/m. Section 9.2 of ``docs/validation.md`` says where it has been exceeded.
 
     References
     ----------
     .. [1] S. Sudo et al., "Scalings of energy confinement and density limit in
        stellarator/heliotron devices", Nucl. Fusion 30, 11 (1990),
-       DOI 10.1088/0029-5515/30/1/002.
+       DOI 10.1088/0029-5515/30/1/002, Eq. (17), Table I and pp. 12, 16 and 17.
 
     Examples
     --------
@@ -311,7 +316,7 @@ def sudo_density_limit(
     >>> float(bforge.sudo_density_limit(1e6, 1.0, 1.0, 1.0))
     2.5e+19
     """
-    power_in_megawatts = jnp.asarray(heating_power, dtype=jnp.float64) / _MEGAWATT
+    power_in_megawatts = jnp.asarray(absorbed_power, dtype=jnp.float64) / _MEGAWATT
     field_strength = jnp.asarray(magnetic_field_strength, dtype=jnp.float64)
     plasma_major_radius = jnp.asarray(major_radius, dtype=jnp.float64)
     plasma_minor_radius = jnp.asarray(minor_radius, dtype=jnp.float64)

@@ -64,3 +64,11 @@ decisions that hold for every release.
   keV. At the HELIAS 5-B point the plant then needs 3.0 MW of heating, where PROCESS
   finds the plasma ignited, and this is accepted. Stott's factor of 1.5 for ITER-98 is
   not taken: it calibrates his model to one design.
+- Added 2026-11-29: the Sudo density limit takes the absorbed power, as Sudo et al.
+  (1990) define its P (p. 12). In the plant it is the absorbed power of a steady state,
+  the power lost by transport plus the bremsstrahlung, so it is too low where line or
+  synchrotron radiation matters. ISS04 keeps the power lost by transport, the convention
+  that release 1 adopted after Lion et al. (2021), although Yamada et al. (2005) define
+  its P as the absorbed heating power. Section 1 of `docs/validation.md` compares the
+  limit with that of PROCESS converted to the absorbed power, a conversion chosen after
+  the result was known.

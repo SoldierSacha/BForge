@@ -79,7 +79,7 @@ prints.
 | Thermal energy | 1089.7 MJ | 1091.8 MJ | −0.20% | 3% |
 | Thermal beta | 4.366% | 4.343% | +0.53% | 3% |
 | Neutron wall load, average | 1.163 MW/m² | 1.209 MW/m² | −3.85% | 5% |
-| Sudo density limit, line average | 1.5229e20 m⁻³ | 1.5268e20 m⁻³ | −0.25% | 6% |
+| Sudo density limit, line average, on the absorbed power | 1.7315e20 m⁻³ | 1.7273e20 m⁻³ | +0.24% | 6% |
 | Thermal power | 3614.3 MW | 3503.2 MW | +3.17% | 8% |
 | Gross electric power | 1528.2 MW | 1481.3 MW | +3.17% | 8% |
 | Power lost by transport | 472.6 MW | 475.0 MW | −0.51% | 10% |
@@ -127,24 +127,36 @@ and `stored_magnetic_energy` take the energy of the whole set.
 
 **Two quantities missed their tolerance as printed.** Compared with the value that
 PROCESS prints, the first wall area was 2.0% above against a tolerance of 1%, and the
-Sudo density limit 12.5% above against a tolerance of 6%. In each case the cause was
-then looked for and found to be a difference of definition. The conversion was
-identified after the miss was seen, not before, so these two rows do not have the
-standing of the others: the tolerance was fixed in advance, and the quantity it is
-applied to was not. The tolerances were not widened. Each printed value was
-converted with other values that PROCESS prints:
+Sudo density limit 12.5% above against a tolerance of 6% (27.9% since the plant gives it
+the absorbed power, below). In each case the cause was then looked for and found to be a
+difference of definition. The conversion was identified after the miss was seen, not
+before, so these two rows do not have the standing of the others: the tolerance was
+fixed in advance, and the quantity it is applied to was not. The tolerances were not
+widened. Each printed value was converted with other values that PROCESS prints:
 
 - *First wall area.* PROCESS prints 2125.1 m², which is the wall less the fraction
   that its divertor covers, 42.16 m² out of 2125.1 m². `first_wall_area` documents
   that it does not subtract openings. The comparison is with the PROCESS area before
   the subtraction, 2125.1 / (1 − 42.16 / 2125.1) = 2168.2 m². The plant gives
   2168.2 m²: +2.0% as printed, 0.00% after the conversion.
-- *Sudo density limit.* PROCESS evaluates the same scaling and multiplies the result
-  by its ratio of volume-averaged to line-averaged density, to print a limit on the
-  volume average, 1.3542e20 m⁻³. `sudo_density_limit` is the limit on the line
-  average. The printed value is converted back with the two densities PROCESS prints,
-  to 1.5268e20 m⁻³. The plant gives 1.5229e20 m⁻³: +12.5% as printed, −0.25% after
-  the conversion.
+- *Sudo density limit.* PROCESS evaluates the same scaling with its power lost by
+  transport, 475.0 MW, and multiplies the result by its ratio of volume-averaged to
+  line-averaged density, to print a limit on the volume average, 1.3542e20 m⁻³.
+  `sudo_density_limit` is the limit on the line average, and since 2026-11-29 the plant
+  gives it the absorbed power, as Sudo et al. define P (section 9.2), which in the plant
+  is the power lost by transport plus the bremsstrahlung, 610.9 MW. The printed value is
+  converted back with the two densities PROCESS prints, to 1.5268e20 m⁻³, and then to
+  the absorbed power with the square root of the ratio of two powers that PROCESS
+  prints, its total heating power given to the plasma, 607.9 MW, over its power lost by
+  transport: ×1.1313, to 1.7273e20 m⁻³. The plant gives 1.7315e20 m⁻³: +27.9% as
+  printed, +0.24% after the two conversions. The second conversion was chosen after the
+  result was known. PROCESS's 607.9 MW is its transport loss plus 132.9 MW that its own
+  radiation model, with tungsten among the radiators, counts inside a normalised radius
+  of 0.6, where the plant's 610.9 MW holds 138.3 MW of bremsstrahlung alone, over the
+  whole volume. That the two radiations are within 4% is partly chance, so this row
+  checks the formula and the plant's wiring at this point, and not its radiation. On the
+  power lost by transport the plant gave 1.5229e20 m⁻³, −0.25% from the first conversion
+  alone.
 
 **One thickness per layer.** PROCESS has an inboard and an outboard thickness of the
 scrape-off layer, the blanket and the shield. The plant has one of each. The table
@@ -184,7 +196,10 @@ coolant pumps.
   only: with its 138.3 MW the plant needs 3.0 MW of heating, 0.5% of the alpha heating,
   where PROCESS finds the plasma ignited. Before the relativistic factor was added, on
   2026-11-29, it radiated 128.7 MW and needed −6.5 MW. Decided 2026-11-29: the plant
-  keeps the factor and the 3.0 MW.
+  keeps the factor and the 3.0 MW. The required heating at this point, +3.0 MW with the
+  relativistic factor of Stott and −0.65 MW with that of Svensson (section 10), is
+  within the spread of the models of bremsstrahlung and of the line radiation that the
+  plant does not model, so its sign is not a result.
 - *Cost.* Not compared. The cost model is that of Sheffield and Spong and the cost
   model of PROCESS for stellarators rests on unpublished sources
   (`docs/decisions/release-1.md`).
@@ -967,20 +982,25 @@ for the alpha particle is 3.5 MeV, where `DT_ALPHA_ENERGY` is 3.56 MeV.
 
 ### 9.2 The models of the plasma: how their sources differ
 
-- *The ISS04 scaling.* Studies differ in the power they insert into the scaling of
-  H. Yamada et al., Nucl. Fusion 45, 1684 (2005), DOI 10.1088/0029-5515/45/12/024,
-  Eq. (5). Yamada et al. take the absorbed heating power (p. 1685).
-  `iss04_confinement_time` takes the power lost by transport, with core radiation
-  counted separately, as J. Lion et al., Nucl. Fusion 61, 126021 (2021),
-  DOI 10.1088/1741-4326/ac2dbf, Eqs. (7) to (9), do. Eq. (9) of Lion et al. prints the
-  density exponent as 0.52. Yamada et al. and the PROCESS code have 0.54, which
-  `iss04_confinement_time` uses. Yamada et al. define the rotational transform
-  `iota_2/3` at r/a = 2/3 (p. 1685), where `iss04_confinement_time` and section 2 take
-  it. Lion et al. take it at s = 2/3, with s a flux surface coordinate, which is another
-  surface.
-- *The Sudo density limit.* The limit of S. Sudo et al., Nucl. Fusion 30, 11 (1990),
-  DOI 10.1088/0029-5515/30/1/002, has been exceeded in W7-X and LHD (Lion et al.
-  (2021), Eq. (20) and the text below it).
+- *The ISS04 scaling.* Studies differ in the power they insert into the scaling of H.
+  Yamada et al., Nucl. Fusion 45, 1684 (2005), DOI 10.1088/0029-5515/45/12/024, Eq. (5).
+  Yamada et al. take the absorbed heating power (p. 1685). `iss04_confinement_time`
+  takes the power lost by transport, with core radiation counted separately, as J. Lion
+  et al., Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf, Eqs. (7) to (9),
+  do. Eq. (9) of Lion et al. prints the density exponent as 0.52. Yamada et al. and the
+  PROCESS code have 0.54, which `iss04_confinement_time` uses. Yamada et al. define the
+  rotational transform `iota_2/3` at r/a = 2/3 (p. 1685), where `iss04_confinement_time`
+  and section 2 take it. Lion et al. take it at s = 2/3, with s a flux surface
+  coordinate, which is another surface. The plant keeps that convention of release 1 for
+  ISS04, although its Sudo limit now takes the absorbed power
+  (`docs/decisions/release-1.md`).
+- *The Sudo density limit.* The limit of S. Sudo et al., Nucl. Fusion 30, 11 (1990), DOI
+  10.1088/0029-5515/30/1/002, has been exceeded in W7-X and LHD (Lion et al. (2021), Eq.
+  (20) and the text below it). Sudo et al. take the absorbed power, the power deposited
+  less that lost by fast particles of the neutral beams (p. 12). Since 2026-11-29 the
+  plant gives `sudo_density_limit` the absorbed power of a steady state, the power lost
+  by transport plus the bremsstrahlung, where PROCESS gives it the power lost by
+  transport (`st_sudo_density_limit`, called with `p_plasma_loss_mw`).
 - *The beta.* Studies differ in the field strength they insert into the
   volume-averaged beta. `plasma_beta` takes the one it is given. Section 1 says what
   dividing by the field on the axis, where PROCESS divides by the total field, makes of
@@ -1159,8 +1179,8 @@ What the audits found:
   again with `bforge`.
 - *ISS04 and Sudo.* Yamada et al. print ISS04 as their Eq. (5) (p. 1689), with the
   constants and exponents that BForge has. P is the absorbed heating power in MW, the
-  density the line average in 1e19 m⁻³ and `iota_2/3` the rotational transform at
-  r/a = 2/3 (p. 1685), where `iss04_confinement_time` and section 2 take it. Lion et al.
+  density the line average in 1e19 m⁻³ and `iota_2/3` the rotational transform at r/a =
+  2/3 (p. 1685), where `iss04_confinement_time` and section 2 take it. Lion et al.
   (2021) take it at s = 2/3, with s a flux surface coordinate (their Eq. (9)), and print
   0.52 for the density exponent, as section 9.2 says. The database of ISS04 spans major
   radii of 0.94 to 3.82 m, minor radii of 0.09 to 0.63 m, fields of 0.44 to 2.56 T,
@@ -1170,10 +1190,10 @@ What the audits found:
   their Eq. (17) (p. 16), with P the absorbed power in MW, the power deposited less that
   lost by fast particles of the neutral beams (p. 12), from four devices with major
   radii of 0.9 to 2.2 m and minor radii of 0.07 to 0.2 m (Table I). Both papers take the
-  absorbed power, where the plant gives `iss04_confinement_time` and
-  `sudo_density_limit` the power lost by transport, as Lion et al. (2021) and PROCESS
-  do. Lion et al. (2025) print `P = W / tau_E`, which `iss04_loss_power` now cites them
-  for, and not the form that it solves for `P`.
+  absorbed power. Since 2026-11-29 the plant gives `sudo_density_limit` the absorbed
+  power, and `iss04_confinement_time` keeps the power lost by transport, as Lion et al.
+  (2021) and PROCESS do. Lion et al. (2025) print `P = W / tau_E`, which
+  `iss04_loss_power` now cites them for, and not the form that it solves for `P`.
 - *Bremsstrahlung.* Stott prints Eq. (13) (p. 1313) as `P_b = 5.35e-3 Z_eff n_e^2
   T_e^0.5 K_b X_rel`, with temperatures in keV, densities in 1e20 m⁻³ and powers in MW
   (p. 1310), so his coefficient is BForge's 5.35e3 W/m³. `X_rel` is the relativistic
