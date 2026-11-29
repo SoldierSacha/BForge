@@ -124,6 +124,18 @@ opens or updates the PR with its report as the description.
   instead. The `explicit-tolerance` hook rejects a comparison that does neither.
 - Docstring examples run as doctests, so keep them correct.
 
+# Reference codes and sources
+
+- SIMSOPT and PROCESS are references, not dependencies. `tools/setup_reference.sh`
+  installs them at their pinned versions into `.reference/`, which git ignores.
+- A source that was read is kept in `.reference/papers/`, and `validation/papers.md`
+  lists it with where it came from. Look there before fetching a source, and add a
+  row for a new one.
+- A script that runs a reference code is committed under `validation/`, and
+  `docs/validation.md` names it. Write the tolerance of a comparison into
+  `docs/validation.md` before the script is run: `validation/README.md` has the
+  steps.
+
 # Git
 
 - Work on a branch and open a PR. Never commit to `main`.
