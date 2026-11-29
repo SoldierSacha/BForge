@@ -339,3 +339,34 @@ def test_an_extra_model_replaces_the_model_of_its_name() -> None:
         bforge.thermal_energy(1400.0, 2.8e20, 2.5e20, 15.0 * KEV, 14.0 * KEV, 0.35, 1.2),
         rtol=1e-14,
     )
+
+
+def test_rebco_models_replace_the_critical_current_and_add_the_temperature_margin(
+    plant_values: dict[str, jax.Array],
+) -> None:
+    # The two functions of REBCO take the plant's names, so they enter as models: the
+    # strain of the Nb3Sn strand is then no longer an input.
+    plant = stellarator_plant(
+        {
+            "critical_current_density": bforge.rebco_critical_current_density,
+            "temperature_margin": bforge.rebco_temperature_margin,
+        }
+    )
+    inputs = {name: value for name, value in PLANT_INPUTS.items() if name != "conductor_strain"}
+    values = plant.evaluate({**inputs, "conductor_temperature": 20.0})
+
+    assert set(plant.inputs) == set(inputs)
+    assert_allclose(values["peak_coil_field"], plant_values["peak_coil_field"], rtol=1e-14)
+    assert_allclose(
+        values["critical_current_density"],
+        bforge.rebco_critical_current_density(values["peak_coil_field"], 20.0),
+        rtol=1e-14,
+    )
+    assert_allclose(
+        values["temperature_margin"],
+        bforge.rebco_temperature_margin(
+            values["peak_coil_field"], 20.0, values["superconductor_current_density"]
+        ),
+        rtol=1e-14,
+    )
+    assert float(values["temperature_margin"]) > 0.0

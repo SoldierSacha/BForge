@@ -71,6 +71,8 @@ from bforge.magnets import (
     peak_coil_field,
     peak_force_per_length,
     peak_winding_pack_stress,
+    rebco_critical_current_density,
+    rebco_temperature_margin,
     stored_magnetic_energy,
     superconductor_current_density,
 )
@@ -102,6 +104,7 @@ from bforge.power import (
     net_electric_power,
     thermal_power,
 )
+from bforge.tape import tape_bending_strain, tape_strain, tape_torsional_strain
 from bforge.winding_pack import (
     winding_pack_binormal,
     winding_pack_magnetic_field,
@@ -181,6 +184,8 @@ __all__ = [
     "plasma_beta",
     "plasma_surface_area",
     "poincare_section",
+    "rebco_critical_current_density",
+    "rebco_temperature_margin",
     "required_coil_distance",
     "shield_volume",
     "stellarator_plant",
@@ -188,6 +193,9 @@ __all__ = [
     "structure_volume",
     "sudo_density_limit",
     "superconductor_current_density",
+    "tape_bending_strain",
+    "tape_strain",
+    "tape_torsional_strain",
     "thermal_energy",
     "thermal_power",
     "torus_volume",

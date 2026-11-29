@@ -688,3 +688,66 @@ them is users of releases 1 to 3.
      review of pull request 5 found it. Decided 2026-11-28: the plant keeps the form
      of PROCESS for now, and the fidelity loop of pull request 10 corrects it from
      the results of a coil set.
+   - Added 2026-11-28, with pull request 6: the strain of a wound tape is that of
+     Paz-Soldan ([arXiv 2003.02154](https://arxiv.org/abs/2003.02154), Eqs. (1) to (3))
+     at the edge of the tape: from bending in the plane of the tape, from twisting, and
+     their sum, which that paper limits to 0.4%. The tape is wound flat on the winding
+     pack of pull request 3, its wide face perpendicular to the normal of the pack, as
+     a pancake on a bobbin, which is the convention of that paper and of SIMSOPT. A
+     tape stacked the other way has a quarter turn added to its rotation. The strain
+     from bending out of the plane of the tape is left out, as in that paper: it is
+     smaller by the ratio of the thickness of the tape to its width, and it depends on
+     where the superconducting layer sits in the tape, for which no source was found.
+   - Added 2026-11-28, with pull request 6: the twist of a tape needs the rate at which
+     the rotation of the winding pack changes along the coil. A rotation given at each
+     point is differentiated as the trigonometric polynomial through its samples, so
+     the functions of pull request 3 keep their argument, and the points must resolve
+     the rotation. The frame is differentiated along the curve by JAX, as SIMSOPT does.
+     On the circular coil of this list a tape at a constant angle to the centroid frame
+     does not twist and bends in its plane with the sine of that angle: a tape of 4 mm
+     on its side reaches 0.4% at a radius of 0.5 m. The comparison with SIMSOPT is
+     section 8.1 of `docs/validation.md`.
+   - Added 2026-11-28, with pull request 6: the critical current of a
+     high-temperature superconductor is the fit of P. V. Gade's thesis (KIT, 2019,
+     DOI 10.5445/IR/1000098163, Eq. (5.18) and Table 5.2) to a tape of REBCO of
+     SuperPower of 2011 or earlier, in a field perpendicular to the tape. Its seven constants are
+     those of `jcrit_rebco` of PROCESS, which names no source for them. The current
+     density is that in the layer of REBCO, which the thesis does not say and its own
+     conductor shows: section 8.3 of `docs/validation.md`. The measurements behind
+     the fit stop at 20 T at 4.2, 14 and 50 K, at 15 T at 22 and 33 K and at lower
+     fields from 65 K on. Beyond them it is an extrapolation, and it cannot validate
+     the coils of Stellaris, which are at 24.9 T. It also understates the tapes
+     made since, mostly because their layers are thicker. Section 8.4 has the numbers.
+   - Added 2026-11-28, with the review of pull request 6: the thesis prints a
+     critical temperature of 90 K for its fit and plots the fit of 92 K. PROCESS has
+     the printed 90 K. So has the function, which is then lower by 1.6% at 20 K and
+     15 T and by 8% at 50 K and 10 T: section 8.3 of `docs/validation.md`. Decided
+     2026-11-28: the function keeps the printed 90 K.
+   - Added 2026-11-28, with pull request 6: the other fits were set aside for these
+     reasons. Senatore et al. (2016 and 2024) give their parameters in figures and in
+     tables for single fields. The two other fits of REBCO in PROCESS have constants
+     that PROCESS chose or fitted itself. The scaling law of Succi et al. (2025) is of
+     tapes of today and was compared with measurements up to 31 T at 4.2 K, but its
+     own measurements stop at 15 T, and neither the paper nor the thesis could be read:
+     their repositories turn automated readers away. It is the fit to take up if a
+     later release needs the tapes of today.
+   - Added 2026-11-28, with the review of pull request 6: a task to follow, in a
+     pull request of its own, is to check the fit against measurements of
+     SuperPower above 20 T. A talk of SuperPower at MT-21 of October 2009 plots the
+     series of the thesis and carries the one at 4.2 K on to about 31 T. The review
+     reads the function as 24 to 42% high against the points at 50 K between 24 and
+     33 T, which would make a margin of REBCO optimistic there. That reading has not
+     been reproduced. Until the check is made the fit is unverified above 20 T, as
+     the docstrings of the two functions say.
+   - Added 2026-11-28, with pull request 6: the temperature margin is the current
+     sharing temperature less the conductor temperature, with the current sharing
+     temperature that at which the fit has fallen to the current density of the tape.
+     The fit has no closed inverse, so the root is found by eight Newton steps in the
+     logarithm of the reduced field over its complement, where the equation is concave
+     and four steps suffice over the range of the fit. The derivatives are those of the
+     root, by the implicit function theorem through `jax.custom_jvp`, and not those of
+     the steps. Beyond the critical current the margin is negative, so that a
+     constraint on it has a gradient there.
+   - Added 2026-11-28, with pull request 6: the plant keeps Nb3Sn. The two functions
+     of REBCO take the plant's names, so a design passes them as `extra_models`, with
+     `superconductor_fraction` the fraction of the winding pack that is REBCO.
