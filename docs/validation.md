@@ -1191,10 +1191,18 @@ What the audits found:
   he states no range or accuracy for it. His 511 keV is the rest energy of the electron
   rounded, where BForge has the CODATA 2022 value, 510.99895 keV, which changes the
   result by less than 1e-6. His factor of 1.5, which brings his model in line with
-  ITER-98, is not taken. Rows of his Table 1 that BForge does not take disagree with his
-  printed profiles: the average density, and the average temperature and beta of his
-  advanced tokamak profile. cfspopcon v9.0.2 takes the coefficient and the factor from
-  Stott. The NRL Plasma Formulary of 2023 prints, in its Eq. (30), 1.69e-32 W/cm³ for
-  densities in cm⁻³ and temperatures in eV, which is 5.344e3 W/m³ in BForge's units,
-  0.1% below Stott. Its edition of 2019, which section 9.2 cited, was not read, and
-  section 9.2 now cites that of 2023.
+  ITER-98, is not taken. A second source of the relativistic correction gives less: the
+  fit of R. Svensson, Astrophys. J. 258, 335 (1982), as V. R. Munirov and N. J. Fisch
+  print it in their Eq. (2) (arXiv:2304.01476v2 (2023), accepted by Phys. Rev. E, p. 2),
+  `Z_eff (1 + 1.78 θ^1.34) + 2.12 θ (1 + 1.1 θ + θ² − 1.25 θ^2.5)` with θ = T_e / m_e
+  c². Stott's factor is 3.7% above it at 15 keV with the effective charge of the HELIAS
+  5-B input, and it raises the radiation over the profiles of the HELIAS 5-B input by
+  4.6% where Stott's raises it by 7.4%, 3.7 MW of the 138.3 MW of the plant at that
+  point, which would bring its required heating from 3.0 MW to −0.6 MW (checked again).
+  Svensson's paper itself was not read. Rows of Stott's Table 1 that BForge does not
+  take disagree with his printed profiles: the average density, and the average
+  temperature and beta of his advanced tokamak profile. cfspopcon v9.0.2 takes the
+  coefficient and the factor from Stott. The NRL Plasma Formulary of 2023 prints, in its
+  Eq. (30), 1.69e-32 W/cm³ for densities in cm⁻³ and temperatures in eV, which is
+  5.344e3 W/m³ in BForge's units, 0.1% below Stott. Its edition of 2019, which section
+  9.2 cited, was not read, and section 9.2 now cites that of 2023.
