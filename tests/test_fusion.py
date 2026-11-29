@@ -48,7 +48,8 @@ CFSPOPCON_REACTIVITIES = [
 ]
 
 # (ion temperature in keV, reactivity in m^3/s) from the table of D-T reaction rates in
-# the NRL Plasma Formulary, which lists them in cm^3/s to two significant figures.
+# the 2023 NRL Plasma Formulary, p. 45, which lists them in cm^3/s to two significant
+# figures.
 NRL_FORMULARY_REACTIVITIES = [(10.0, 1.1e-22), (20.0, 4.2e-22), (50.0, 8.7e-22), (100.0, 8.5e-22)]
 
 

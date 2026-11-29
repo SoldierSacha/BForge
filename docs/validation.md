@@ -985,7 +985,7 @@ for the alpha particle is 3.5 MeV, where `DT_ALPHA_ENERGY` is 3.56 MeV.
 - *Bremsstrahlung.* `bremsstrahlung_power` takes its coefficient from P. E. Stott,
   Plasma Phys. Control. Fusion 47, 1305 (2005), DOI 10.1088/0741-3335/47/8/011,
   Eq. (13): 5.35e3 W/m³ at an electron density of 1e20 m⁻³, an electron temperature of
-  1 keV and an effective charge of 1. The coefficient of the NRL Plasma Formulary (2023),
+  1 keV and an effective charge of 1. The coefficient of the NRL Plasma Formulary (2023), p. 58,
   "Atomic physics and radiation", Eq. (30), converted to these units, is 5.34e3 W/m³.
   Stott multiplies the expression by a relativistic factor, his Eq. (14), which is 8%
   for a hydrogen plasma at 10 keV and which `bremsstrahlung_power` leaves out. The code

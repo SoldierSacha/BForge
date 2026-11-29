@@ -436,8 +436,8 @@ def plasma_beta(
 
     References
     ----------
-    .. [1] Naval Research Laboratory, NRL Plasma Formulary (2019), "Fundamental plasma
-       parameters": the thermal to magnetic energy ratio
+    .. [1] A. Beresnyak, 2023 NRL Plasma Formulary, Naval Research Laboratory (2023),
+       "Fundamental plasma parameters", p. 29: the thermal to magnetic energy ratio
        :math:`\beta = 8 \pi n k T / B^2` in Gaussian units, which is
        :math:`2 \mu_0 p / B^2` in SI.
 
