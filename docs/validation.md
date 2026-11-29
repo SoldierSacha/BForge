@@ -143,19 +143,20 @@ widened. Each printed value was converted with other values that PROCESS prints:
   transport, 475.0 MW, and multiplies the result by its ratio of volume-averaged to
   line-averaged density, to print a limit on the volume average, 1.3542e20 m⁻³.
   `sudo_density_limit` is the limit on the line average, and since 2026-11-29 the plant
-  gives it the absorbed power, 610.9 MW, the power lost by transport plus the
-  bremsstrahlung, as Sudo et al. define P (section 9.2). The printed value is converted
-  back with the two densities PROCESS prints, to 1.5268e20 m⁻³, and then to the absorbed
-  power with the square root of the ratio of two powers that PROCESS prints, its total
-  heating power given to the plasma, 607.9 MW, over its power lost by transport:
-  ×1.1313, to 1.7273e20 m⁻³. The plant gives 1.7315e20 m⁻³: +27.9% as printed, +0.24%
-  after the two conversions. The second conversion was chosen after the result was
-  known. PROCESS's 607.9 MW is its transport loss plus 132.9 MW of core radiation of all
-  kinds, line radiation of tungsten, hydrogen and helium included, where the plant's
-  610.9 MW holds 138.3 MW of bremsstrahlung alone. That the two radiations are within 4%
-  is partly chance, so this row checks the formula and the plant's wiring at this point,
-  and not its radiation. On the power lost by transport the plant gave 1.5229e20 m⁻³,
-  −0.25% from the first conversion alone.
+  gives it the absorbed power, as Sudo et al. define P (section 9.2), which in the plant
+  is the power lost by transport plus the bremsstrahlung, 610.9 MW. The printed value is
+  converted back with the two densities PROCESS prints, to 1.5268e20 m⁻³, and then to
+  the absorbed power with the square root of the ratio of two powers that PROCESS
+  prints, its total heating power given to the plasma, 607.9 MW, over its power lost by
+  transport: ×1.1313, to 1.7273e20 m⁻³. The plant gives 1.7315e20 m⁻³: +27.9% as
+  printed, +0.24% after the two conversions. The second conversion was chosen after the
+  result was known. PROCESS's 607.9 MW is its transport loss plus 132.9 MW that its own
+  radiation model, with tungsten among the radiators, counts inside a normalised radius
+  of 0.6, where the plant's 610.9 MW holds 138.3 MW of bremsstrahlung alone, over the
+  whole volume. That the two radiations are within 4% is partly chance, so this row
+  checks the formula and the plant's wiring at this point, and not its radiation. On the
+  power lost by transport the plant gave 1.5229e20 m⁻³, −0.25% from the first conversion
+  alone.
 
 **One thickness per layer.** PROCESS has an inboard and an outboard thickness of the
 scrape-off layer, the blanket and the shield. The plant has one of each. The table
@@ -998,8 +999,8 @@ for the alpha particle is 3.5 MeV, where `DT_ALPHA_ENERGY` is 3.56 MeV.
   (20) and the text below it). Sudo et al. take the absorbed power, the power deposited
   less that lost by fast particles of the neutral beams (p. 12). Since 2026-11-29 the
   plant gives `sudo_density_limit` the absorbed power of a steady state, the power lost
-  by transport plus the bremsstrahlung, where Lion et al. (2021) and PROCESS give it the
-  power lost by transport.
+  by transport plus the bremsstrahlung, where PROCESS gives it the power lost by
+  transport (`st_sudo_density_limit`, called with `p_plasma_loss_mw`).
 - *The beta.* Studies differ in the field strength they insert into the
   volume-averaged beta. `plasma_beta` takes the one it is given. Section 1 says what
   dividing by the field on the axis, where PROCESS divides by the total field, makes of

@@ -67,7 +67,9 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     - ``line_averaged_density`` is that of the electrons;
     - ``heating_power``, the power lost by transport, is `iss04_loss_power`;
     - ``absorbed_power``, the power that the plasma absorbs, is that power plus
-      ``bremsstrahlung_power``, as in steady state, and `sudo_density_limit` takes it;
+      ``bremsstrahlung_power``, as in steady state, and `sudo_density_limit` takes it.
+      Bremsstrahlung is the only radiation computed, so the absorbed power and the
+      density limit are too low where line or synchrotron radiation matters;
     - ``critical_current_density`` is `nb3sn_critical_current_density`;
     - ``coil_major_radius`` and ``coil_minor_radius`` are their reference values
       times ``major_radius / reference_major_radius``: the coils keep their shape
@@ -216,6 +218,17 @@ def _absorbed_power(heating_power: ArrayLike, bremsstrahlung_power: ArrayLike) -
     -------
     Array
         The absorbed power, the sum of the two, in W.
+
+    Notes
+    -----
+    In steady state the plasma absorbs what it loses, by transport and by radiation
+    [1]_.
+
+    References
+    ----------
+    .. [1] J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator for a
+       prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
+       DOI 10.1016/j.fusengdes.2025.114868, Eq. (A.2).
     """
     transport_loss = jnp.asarray(heating_power, dtype=jnp.float64)
     radiated_power = jnp.asarray(bremsstrahlung_power, dtype=jnp.float64)
