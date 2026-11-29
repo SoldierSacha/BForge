@@ -710,13 +710,13 @@ them is users of releases 1 to 3.
    - Added 2026-11-28, with pull request 6: the critical current of a
      high-temperature superconductor is the fit of P. V. Gade's thesis (KIT, 2019,
      DOI 10.5445/IR/1000098163, Eq. (5.18) and Table 5.2) to a tape of REBCO of
-     SuperPower of 2011, in a field perpendicular to the tape. Its seven constants are
+     SuperPower of 2011 or earlier, in a field perpendicular to the tape. Its seven constants are
      those of `jcrit_rebco` of PROCESS, which names no source for them. The current
      density is that in the layer of REBCO, which the thesis does not say and its own
      conductor shows: section 8.3 of `docs/validation.md`. The measurements behind
-     the fit stop at 15 T at 22 and 33 K and at 20 T at 4.2, 14 and 50 K. Above them, where
-     the coils of a reactor with such a tape work, it is an extrapolation, and it
-     cannot validate the coils of Stellaris at 24.9 T. It also understates the tapes
+     the fit stop at 20 T at 4.2, 14 and 50 K, at 15 T at 22 and 33 K and at lower
+     fields from 65 K on. Beyond them it is an extrapolation, and it cannot validate
+     the coils of Stellaris, which are at 24.9 T. It also understates the tapes
      made since, mostly because their layers are thicker. Section 8.4 has the numbers.
    - Added 2026-11-28, with the review of pull request 6: the thesis prints a
      critical temperature of 90 K for its fit and plots the fit of 92 K. PROCESS has
