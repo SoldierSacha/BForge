@@ -709,7 +709,9 @@ which is not that product and which the stress of PROCESS does not use.
 
 **The preset disagrees with itself.** Its own fit of the peak field, `peak_coil_field`
 with its `a_1` = 0.688 and `a_2` = 0.025, gives 10.54 T at its reference point, 7.8%
-below the 11.44 T that it stores as the peak field there. PROCESS scales the force per
+below the 11.44 T that it stores as the peak field there. That is with the winding pack
+of the preset, of 0.48 m² and a ratio of its sides of 1.2, which is
+`sqrt(0.48 m² × 1.2)` = 0.759 m wide along the radius. PROCESS scales the force per
 length by the ratio of the peak field to the stored 11.44 T, and so does the plant, so
 both take 10.54 / 11.44 = 0.92 of the stored force at the reference point itself. The
 comparison of this section is not affected, since both codes do the same. The numbers of
@@ -1086,7 +1088,7 @@ them on 2026-11-29, outside the audit.
 | Gade (2019), Eq. (5.18) and Table 5.2 | `rebco_critical_current_density`, `rebco_temperature_margin` | inconsistent | Fig. 5.9 of the thesis, which is drawn with 92 K, not the printed 90 K |
 | Sheffield and Spong (2016), Appendix A and Table X | `bforge.cost`, the volumes of `bforge.geometry` | consistent | Table IX and Sec. IV.A, within 0.15% with 24 coils |
 | PROCESS at the commit of section 1, and Lion et al. (2021) | `coil_neutron_fluence`, `peak_coil_field`, `cryogenic_electric_power`, the preset "Helias 5b" | inconsistent | Table 2 and Eq. (39) of Lion et al., and the preset itself |
-| Bosch and Hale (1992), Eqs. (12) to (14) and Table VII | `deuterium_tritium_reactivity` | consistent | Table VIII of the paper and of its erratum (1993), 27 rows |
+| Bosch and Hale (1992), Eqs. (12) to (14) and Table VII | `deuterium_tritium_reactivity` | consistent | Table VIII of their erratum (1993), 27 rows |
 | Yamada et al. (2005), Eq. (5); Sudo et al. (1990), Eq. (17) | `iss04_confinement_time`, `sudo_density_limit` | printed as BForge has them | no number of the sources was evaluated |
 | Stott (2005), Eqs. (13) and (14); NRL Plasma Formulary (2023), Eq. (30) | `bremsstrahlung_power` | consistent | each other, within 0.1% |
 | CODATA 2022 | `bforge.constants` | consistent | `scipy.constants` of SciPy 1.18.1, checked again outside the audit |
@@ -1130,8 +1132,9 @@ What the audits found:
   - The peaking factor of 1.6 of the presets is not in Lion et al. Their Table 2 gives
     ratios of the largest to the average wall load of 1.53, 1.59 and 1.56.
   - The preset "Helias 5b" disagrees with itself. Its fit gives 10.54 T at its own
-    reference point, 7.8% below the 11.44 T that it stores as the peak field there:
-    checked again with `peak_coil_field`. Its 98 MN/m is not its 120 MN/m³ times its
+    reference point, with its winding pack of 0.48 m² and a ratio of its sides of 1.2,
+    0.759 m wide along the radius: 7.8% below the 11.44 T that it stores as the peak
+    field there, checked again with `peak_coil_field`. Its 98 MN/m is not its 120 MN/m³ times its
     0.48 m², as section 7.3 says.
   - PROCESS takes the fluence at the coils with the average wall load, and only prints
     its peaking factor: checked again in its code. The plant gives
@@ -1166,13 +1169,13 @@ What the audits found:
   `sudo_density_limit` the power lost by transport, as Lion et al. (2021) and PROCESS
   do. Lion et al. (2025) print `P = W / tau_E`, which `iss04_loss_power` now cites them
   for, and not the form that it solves for `P`.
-- *Bremsstrahlung.* Stott prints Eq. (13) as `P_b = 5.35e-3 Z_eff n_e^2 T_e^0.5 K_b
-  X_rel`, with temperatures in keV, densities in 1e20 m⁻³ and powers in MW (p. 1310), so
-  his coefficient is BForge's 5.35e3 W/m³. `K_b` is a profile factor, which
-  `bremsstrahlung_power` integrates for its own profiles, and `X_rel` the relativistic
-  factor of his Eq. (14), which it leaves out: 1.079 at 10 keV and 1.58 at 70 keV with
-  an effective charge of 1. cfspopcon v9.0.2 takes both from Stott. The NRL Plasma
-  Formulary of 2023 prints, in its Eq. (30), 1.69e-32 W/cm³ for densities in cm⁻³ and
-  temperatures in eV, which is 5.344e3 W/m³ in BForge's units, 0.1% below Stott. Its
+- *Bremsstrahlung.* Stott prints Eq. (13) (p. 1313) as `P_b = 5.35e-3 Z_eff n_e^2
+  T_e^0.5 K_b X_rel`, with temperatures in keV, densities in 1e20 m⁻³ and powers in MW
+  (p. 1310), so his coefficient is BForge's 5.35e3 W/m³. `K_b` is a profile factor,
+  which `bremsstrahlung_power` integrates for its own profiles, and `X_rel` the
+  relativistic factor of his Eq. (14), which it leaves out: 1.079 at 10 keV and 1.58 at
+  70 keV with an effective charge of 1. cfspopcon v9.0.2 takes both from Stott. The NRL
+  Plasma Formulary of 2023 prints, in its Eq. (30), 1.69e-32 W/cm³ for densities in cm⁻³
+  and temperatures in eV, which is 5.344e3 W/m³ in BForge's units, 0.1% below Stott. Its
   edition of 2019, which section 9.2 cited, was not read, and section 9.2 now cites that
   of 2023.
