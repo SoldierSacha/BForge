@@ -62,6 +62,12 @@ one verdict line:
 
 Then:
 
+- **Would change a number:** each finding that, acted on, would change a number that
+  BForge computes or that the plan would take: a constant, a unit, a range, an input
+  or a model choice that differs from what the source prints or defines. Say what it
+  is and, where you can compute it, how much it changes the result. Write "None." if
+  there is none. The maintainer decides from this list, so put every such finding
+  here, also when it belongs in another part or in `docs/validation.md`.
 - **Read:** the file, with its SHA-256, and the pages you read.
 - **Taken:** each equation and constant as printed, with where it is printed.
 - **Checked against the source itself:** one line for each point: where, what the
