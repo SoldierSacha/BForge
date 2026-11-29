@@ -57,6 +57,13 @@ opens or updates the PR with its report as the description.
 - Small, single-purpose functions. Prefer vectorized array operations over Python
   loops.
 - No dead code, commented-out code, debug prints, or TODOs in commits.
+- A docstring says what the function computes: the equation and its source, each
+  argument and return with its unit, what a value outside the domain gives, and in
+  one sentence the range in which the source holds. How a source came by its
+  numbers, how it compares with other sources and what a validation found are said
+  once, in `docs/validation.md`, and the docstring points there. This holds for a
+  docstring that is new or changed. An older one is brought in line when it is next
+  changed.
 
 # Physics conventions
 
