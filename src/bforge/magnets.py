@@ -692,8 +692,9 @@ def rebco_critical_current_density(
 ) -> Array:
     r"""Critical current density of a tape of REBCO in a field perpendicular to it.
 
-    This is a fit to a tape made in 2011, measured up to about 15 T. Above 15 T it is an
-    extrapolation, and it understates the tapes made since: see the notes.
+    This is a fit to a tape made in 2011. Above 15 T it is an extrapolation at the
+    temperatures at which the coils of a reactor work, and it understates the tapes
+    made since: see the notes.
 
     Parameters
     ----------
@@ -731,19 +732,31 @@ def rebco_critical_current_density(
     force :math:`J_c B` is largest at :math:`b = p / (p + q)`. The PROCESS code
     evaluates the same expression with the same constants [2]_.
 
-    The current density is that in the layer of REBCO: with it the conductor of [1]_,
-    which carries 50 kA in 1.826e-6 m^2 of REBCO at 13.27 T and 4.5 K, is at 0.70 of
-    its critical current, as [1]_ states. In `superconductor_current_density` the
+    The current density is that in the layer of REBCO, which [1]_ does not say. Its
+    conductor carries 50 kA at 13.27 T and 4.5 K, and with the 1.826e-6 m^2 of REBCO
+    of its Table 5.3 it is at 0.70 of the critical current of this fit, as its
+    Table 3.3 states. In `superconductor_current_density` the
     ``superconductor_fraction`` of such a conductor is the fraction of the winding
-    pack that is REBCO, of the order of a hundredth.
+    pack that is REBCO, which is 9e-4 in the coil of [1]_.
 
     **Range.** The fit was made to measurements of a tape of SuperPower of 2011, in a
     field along the c axis of the REBCO, which is perpendicular to the tape [1]_, [3]_.
-    The source gives no range for it. PROCESS takes it to hold from 4.2 to 72 K, up to
-    15 T below 65 K and up to 11.5 T from there on [2]_. Above 15 T this function
-    extrapolates the fit, and that is where the coils of a reactor wound with such a
-    tape work: those of the Stellaris design are at 24.9 T [4]_. A result there is an
-    estimate without a measurement behind it.
+    The measurements stop at 15 T at 22 and 33 K and at 20 T at 4.2, 14 and 50 K
+    (Fig. 5.9 of [1]_), and PROCESS takes the fit to hold from 4.2 to 72 K, up to 15 T
+    below 65 K and up to 11.5 T from there on [2]_. Above 15 T this function
+    extrapolates the fit at the temperatures of 20 K and more at which the coils of a
+    reactor wound with such a tape work, and those coils are above 15 T: those of the
+    Stellaris design are at 24.9 T [4]_. A result there is an estimate without a
+    measurement behind it.
+
+    **The critical temperature.** Table 5.2 of [1]_ prints 90 K, which is used here,
+    as in PROCESS. The lines of the fit that Fig. 5.9 of [1]_ plots are not those of
+    90 K. They are those of 92 K: at 77 K the plotted line runs to 7.3 T, where this
+    function vanishes above 6.7 T. With 92 K the conductor of [1]_ also has the
+    current sharing temperature that [1]_ states, 16.4 K, where this function gives
+    16.0 K. With 90 K the critical current density is lower than with 92 K by 0.3% at
+    4.2 K, by 2% at 20 K and by 8% at 50 K and 10 T, and by far more near the critical
+    surface above 65 K.
 
     The fit also understates the tapes made since, mostly because their layers of
     REBCO are thicker. At 19 T, tapes of 2019 to 2021 with layers of 2.5 to 3.1 µm
@@ -815,9 +828,9 @@ def rebco_temperature_margin(
 ) -> Array:
     r"""Temperature rise that brings a tape of REBCO to its critical current.
 
-    The margin is that of the fit of `rebco_critical_current_density`: of a tape made
-    in 2011, measured up to about 15 T. Above 15 T it rests on an extrapolation, and
-    it understates the tapes made since: see the notes.
+    The margin is that of the fit of `rebco_critical_current_density`, of a tape made
+    in 2011. Above 15 T it rests on an extrapolation at the temperatures at which the
+    coils of a reactor work, and it understates the tapes made since: see the notes.
 
     Parameters
     ----------
@@ -871,11 +884,17 @@ def rebco_temperature_margin(
     a smooth function that a design can constrain. The estimate of [1]_, Eq. (5.12),
     takes the critical current to fall linearly with the temperature, and is not used.
 
-    **Range.** The fit holds from 4.2 to 72 K and up to 15 T [2]_, for a tape of 2011.
-    Above 15 T, where the coils of a reactor work, as those of the Stellaris design do
-    at 24.9 T [3]_, the margin rests on an extrapolation of the fit. A tape made since
+    **Range.** The fit is of a tape of 2011, and PROCESS takes it to hold from 4.2 to
+    72 K and up to 15 T [2]_. Its measurements stop at 15 T at 22 and 33 K. Above
+    15 T, where the coils of a reactor work, as those of the Stellaris design do at
+    24.9 T [3]_, the margin rests on an extrapolation of the fit. A tape made since
     carries more current and has a larger margin: `rebco_critical_current_density`
     gives the numbers.
+
+    The margin is also that of the critical temperature that [1]_ prints, 90 K. The
+    fit that [1]_ plots is that of 92 K, as `rebco_critical_current_density` says,
+    and with it the margin is larger: 11.9 K for the conductor of [1]_, which is
+    what [1]_ states, where this function gives 11.5 K.
 
     References
     ----------

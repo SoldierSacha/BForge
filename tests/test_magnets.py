@@ -685,18 +685,97 @@ def test_rebco_temperature_margin_has_the_derivatives_of_the_implicit_function(
     )
 
 
+def bracketed_sharing_temperature(
+    peak_coil_field: float, current_density: float, critical_temperature: float
+) -> float:
+    """Temperature at which Eq. (5.18) has fallen to a current density, in K, by bisection.
+
+    The critical temperature of the fit is an argument, so that the value that Table 5.2
+    prints, 90 K, can be told from the one that Fig. 5.9 plots, 92 K.
+    """
+
+    def fit(conductor_temperature: float) -> float:
+        irreversibility_field = REBCO_IRREVERSIBILITY_FIELD * (
+            (1.0 - conductor_temperature / critical_temperature) ** REBCO_TEMPERATURE_EXPONENT
+        )
+        reduced_field = peak_coil_field / irreversibility_field
+        return float(
+            REBCO_SCALING_CONSTANT
+            / peak_coil_field
+            * irreversibility_field**REBCO_FIELD_EXPONENT
+            * reduced_field**REBCO_LOW_FIELD_EXPONENT
+            * (1.0 - reduced_field) ** REBCO_HIGH_FIELD_EXPONENT
+        )
+
+    # The fit falls with the temperature, from above the current density at the lower
+    # end to zero where the field is that at which it vanishes.
+    lower = -300.0
+    upper = critical_temperature * (
+        1.0 - (peak_coil_field / REBCO_IRREVERSIBILITY_FIELD) ** (1.0 / REBCO_TEMPERATURE_EXPONENT)
+    )
+    for _ in range(200):
+        middle = 0.5 * (lower + upper)
+        if fit(middle) > current_density:
+            lower = middle
+        else:
+            upper = middle
+    return lower
+
+
+@pytest.mark.parametrize(
+    ("peak_coil_field", "conductor_temperature", "current_density"),
+    [
+        (13.27, 4.5, 2.7e10),
+        (0.3, 4.2, 1.0e9),
+        (5.0, 50.0, 1.0e10),
+        (24.9, 20.0, 1.0e10),
+        (12.0, 20.0, 8.0e10),
+        (2.0, 70.0, 1.0e7),
+    ],
+)
+def test_rebco_temperature_margin_is_that_of_a_bracketed_root(
+    peak_coil_field: float, conductor_temperature: float, current_density: float
+) -> None:
+    # The current sharing temperature found by bisection, with no Newton step and no
+    # change of variable. The fifth case is above the critical current at any
+    # temperature above zero, so its root is at a negative temperature.
+    sharing_temperature = bracketed_sharing_temperature(
+        peak_coil_field, current_density, REBCO_CRITICAL_TEMPERATURE
+    )
+
+    assert_allclose(
+        rebco_temperature_margin(peak_coil_field, conductor_temperature, current_density),
+        sharing_temperature - conductor_temperature,
+        rtol=1e-10,
+    )
+
+
 def test_rebco_conductor_of_the_thesis() -> None:
     # Gade (2019), Tables 3.3 and 5.3: a conductor with 1.826e-6 m^2 of REBCO carries
     # 50 kA at 13.27 T and 4.5 K, at 0.7 of its critical current, with a current sharing
-    # temperature of 16.4 K and a temperature margin of 11.9 K. The thesis reads these
-    # from a plot of the measurements to which the fit was made, and not from the fit.
-    # The tolerance was set after the result was known: section 8.3 of
-    # docs/validation.md. A current density over the whole tape, and not over its layer
-    # of REBCO, would be out by the ratio of the two.
+    # temperature of 16.4 K and a temperature margin of 11.9 K. The tolerance was set
+    # after the result was known: section 8.3 of docs/validation.md. A current density
+    # over the whole tape, and not over its layer of REBCO, would be out by the ratio of
+    # the two.
     current_density = 50.0e3 / 1.826e-6
 
     assert_allclose(current_density / rebco_critical_current_density(13.27, 4.5), 0.7, rtol=5e-2)
     assert_allclose(rebco_temperature_margin(13.27, 4.5, current_density), 11.9, rtol=5e-2)
+
+
+def test_conductor_of_the_thesis_tells_the_plotted_critical_temperature_from_the_printed() -> None:
+    # Table 5.2 of the thesis prints a critical temperature of 90 K, which the function
+    # has, as PROCESS has. The fit that its Fig. 5.9 plots is that of 92 K, and so are
+    # the 16.4 K and the 11.9 K that it states for its conductor: with 92 K the fit gives
+    # them to the digits printed, and with 90 K it gives 16.05 K and 11.55 K.
+    current_density = 50.0e3 / 1.826e-6
+    plotted = bracketed_sharing_temperature(13.27, current_density, 92.0)
+    printed = bracketed_sharing_temperature(13.27, current_density, REBCO_CRITICAL_TEMPERATURE)
+
+    assert_allclose(plotted, 16.4, atol=0.05)
+    assert_allclose(plotted - 4.5, 11.9, atol=0.05)
+    assert_allclose(printed, 16.05, atol=0.005)
+    assert_allclose(rebco_temperature_margin(13.27, 4.5, current_density), 11.55, atol=0.005)
 
 
 @pytest.mark.parametrize("peak_coil_field", [1.0e-30, 1.0e30])
