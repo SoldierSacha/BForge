@@ -228,7 +228,7 @@ def iss04_loss_power(
     ----------
     .. [1] J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator for a
        prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
-       DOI 10.1016/j.fusengdes.2025.114868, Eq. (A.8).
+       DOI 10.1016/j.fusengdes.2025.114868, Appendix A, the text before Eq. (A.8).
 
     Examples
     --------

@@ -728,7 +728,7 @@ def rebco_critical_current_density(
     .. [1] P. V. Gade, "Conceptual design of high temperature superconducting toroidal
        field coils for future fusion power plants", dissertation, Karlsruhe Institute
        of Technology (2019), DOI 10.5445/IR/1000098163, Eq. (5.18), Fig. 5.9 and
-       Tables 5.2 and 5.3.
+       Tables 3.3, 5.2 and 5.3.
     .. [2] C. Senatore, M. Bonura and T. Bagni, "REBCO tapes for applications in
        ultra-high fields: critical current surface and scaling relations", Supercond.
        Sci. Technol. 37, 115013 (2024), DOI 10.1088/1361-6668/ad7f95, Table 1 and
