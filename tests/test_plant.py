@@ -169,6 +169,20 @@ def test_transport_loss_is_that_of_the_iss04_scaling(plant_values: dict[str, jax
     assert_allclose(plant_values["heating_power"], expected, rtol=1e-14)
 
 
+def test_density_limit_takes_the_absorbed_power(plant_values: dict[str, jax.Array]) -> None:
+    # Sudo et al., Nucl. Fusion 30, 11 (1990), Eq. (17), p. 16: n_c = 0.25e20
+    # sqrt(P B / (R a**2)) m^-3, with P the absorbed power in MW (p. 12), here at 5.5 T,
+    # 22 m and 1.8 m. In steady state the absorbed power is what the plasma loses by
+    # transport and by radiation (Lion et al., Fusion Eng. Des. 214, 114868 (2025),
+    # Eq. (A.2)).
+    absorbed_power = plant_values["heating_power"] + plant_values["bremsstrahlung_power"]
+
+    expected = 0.25e20 * jnp.sqrt(absorbed_power / 1.0e6 * 5.5 / (22.0 * 1.8**2))
+
+    assert_allclose(plant_values["absorbed_power"], absorbed_power, rtol=1e-14)
+    assert_allclose(plant_values["sudo_density_limit"], expected, rtol=1e-14)
+
+
 def test_required_heating_power_closes_the_power_balance_of_the_plasma(
     plant_values: dict[str, jax.Array],
 ) -> None:

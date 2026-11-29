@@ -25,6 +25,7 @@ from bforge import (
     assemble,
     at_least,
     at_most,
+    bremsstrahlung_power,
     deuterium_tritium_reactivity,
     equal_to,
     fusion_power,
@@ -225,6 +226,10 @@ def stellarator_plasma() -> Assembly:
                 line_averaged_density(core_electron_density, density_peaking)
             ),
             "heating_power": iss04_loss_power,
+            "bremsstrahlung_power": bremsstrahlung_power,
+            "absorbed_power": lambda heating_power, bremsstrahlung_power: (
+                heating_power + bremsstrahlung_power
+            ),
             "density_limit": sudo_density_limit,
             "density_fraction": density_fraction,
         }
@@ -236,6 +241,7 @@ PLASMA_FIXED = {
     "magnetic_field_strength": 9.0,
     "rotational_transform": 0.9,
     "confinement_enhancement": 1.0,
+    "effective_charge": 1.0,
     "density_peaking": 0.35,
     "temperature_peaking": 1.2,
 }

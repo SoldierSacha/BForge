@@ -66,6 +66,10 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     - ``plasma_volume`` is `torus_volume`;
     - ``line_averaged_density`` is that of the electrons;
     - ``heating_power``, the power lost by transport, is `iss04_loss_power`;
+    - ``absorbed_power``, the power that the plasma absorbs, is that power plus
+      ``bremsstrahlung_power``, as in steady state, and `sudo_density_limit` takes it.
+      Bremsstrahlung is the only radiation computed, so the absorbed power and the
+      density limit are too low where line or synchrotron radiation matters;
     - ``critical_current_density`` is `nb3sn_critical_current_density`;
     - ``coil_major_radius`` and ``coil_minor_radius`` are their reference values
       times ``major_radius / reference_major_radius``: the coils keep their shape
@@ -141,6 +145,7 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
         "plasma_beta": plasma_beta,
         "line_averaged_density": _electron_line_averaged_density,
         "heating_power": iss04_loss_power,
+        "absorbed_power": _absorbed_power,
         "sudo_density_limit": sudo_density_limit,
         "bremsstrahlung_power": bremsstrahlung_power,
         "required_heating_power": auxiliary_heating_power,
@@ -197,6 +202,37 @@ def _electron_line_averaged_density(
         The line-averaged electron density, in m^-3.
     """
     return line_averaged_density(core_electron_density, density_peaking)
+
+
+def _absorbed_power(heating_power: ArrayLike, bremsstrahlung_power: ArrayLike) -> Array:
+    """Heating power that the plasma absorbs in steady state.
+
+    Parameters
+    ----------
+    heating_power : ArrayLike
+        Power that the plasma loses by transport, in W.
+    bremsstrahlung_power : ArrayLike
+        Power that the plasma radiates, in W.
+
+    Returns
+    -------
+    Array
+        The absorbed power, the sum of the two, in W.
+
+    Notes
+    -----
+    In steady state the plasma absorbs what it loses, by transport and by radiation
+    [1]_.
+
+    References
+    ----------
+    .. [1] J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator for a
+       prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
+       DOI 10.1016/j.fusengdes.2025.114868, Eq. (A.2).
+    """
+    transport_loss = jnp.asarray(heating_power, dtype=jnp.float64)
+    radiated_power = jnp.asarray(bremsstrahlung_power, dtype=jnp.float64)
+    return transport_loss + radiated_power
 
 
 def _coil_major_radius(
