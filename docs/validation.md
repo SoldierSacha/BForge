@@ -18,7 +18,8 @@ thesis plots its fit with another critical temperature than it prints. Section 8
 says what the fit does not show: it cannot validate the coils of Stellaris. Section 9
 holds what the docstrings point to and sections 1 to 8 do not say: where a source takes
 its numbers from, how it compares with other sources and codes, and the size of an error
-that a docstring used to state.
+that a docstring used to state. Section 10 reports an audit of the sources of the fits
+and tables of constants.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -998,7 +999,8 @@ the parameters distributed with that code are fitted.
 toroidal field conductors (M. Kovari et al., Fusion Eng. Des. 104, 9 (2016),
 DOI 10.1016/j.fusengdes.2016.01.007, Table 1). The PROCESS code now evaluates the same
 expression with the parameters of another strand (`C` = 19922 A T, `C_a1` = 44.48,
-`C_a2` = 0), so its values are about a fifth higher.
+`C_a2` = 0), so its values are about a fifth higher. Section 10 says at which
+strains.
 
 ### 9.6 The neutron fluence at the coils: the fit of PROCESS
 
@@ -1041,3 +1043,93 @@ of `CLAUDE.md`. They did not say how these sizes were found, and no test asserts
 the two strains to lie along the same direction. That overestimates the strain of a
 tape by 15 to 20% (C. Paz-Soldan, J. Plasma Phys. 86, 815860501 (2020),
 arXiv:2003.02154, Eq. (3) and Sec. II A).
+
+## 10. An audit of the sources of the fits and tables of constants
+
+On 2026-11-29 the source of every fit and table of constants in `src/` was read again by
+the `source-auditor` agent, one source at a time, after the code existed. Each audit
+compares what BForge takes with what the source prints, evaluates the printed equation
+with the printed constants against a number or a curve of the same source, and says
+where its data stop. The source sheets are in `.reference/audits/`, which git ignores,
+and the files read are listed in `validation/papers.md`. Each statement below rests on
+the sheet of its audit, unless it says that it was checked again: then it was reproduced
+outside the audit, in the source, with `bforge` or with the reference code. No number of
+the code or of a test was changed.
+
+| Source | Used by | Verdict | What the source was checked against |
+|---|---|---|---|
+| Bottura and Bordini (2009); Kovari et al. (2016), Table 1 | `nb3sn_critical_current_density` | consistent | Fig. 3 of Kovari et al., 45 points within 0.18 A |
+| Gade (2019), Eq. (5.18) and Table 5.2 | `rebco_critical_current_density`, `rebco_temperature_margin` | inconsistent | Fig. 5.9 of the thesis, which is drawn with 92 K, not the printed 90 K |
+| Sheffield and Spong (2016), Appendix A and Table X | `bforge.cost`, the volumes of `bforge.geometry` | consistent | Table IX and Sec. IV.A, within 0.15% with 24 coils |
+| PROCESS at the commit of section 1, and Lion et al. (2021) | `coil_neutron_fluence`, `peak_coil_field`, `cryogenic_electric_power`, the preset "Helias 5b" | inconsistent | Table 2 and Eq. (39) of Lion et al., and the preset itself |
+| Bosch and Hale (1992), Table VII | `deuterium_tritium_reactivity` | cannot open | Table VIII of their erratum (1993), 27 rows |
+| Yamada et al. (2005); Sudo et al. (1990) | `iss04_confinement_time`, `sudo_density_limit` | cannot open | their abstracts only |
+| Stott (2005), Eq. (13); NRL Plasma Formulary (2019) | `bremsstrahlung_power` | cannot open | cfspopcon v9.0.2 only |
+| CODATA 2022 | `bforge.constants` | consistent | `scipy.constants` of SciPy 1.18.1, checked again outside the audit |
+
+What the audits found:
+
+- *Nb3Sn.* The form and the eight constants of the reference strand are printed as
+  BForge has them. The ranges of 2.35 to 16 K, 0.5 to 19 T and -1.5% to 0.4% are, in
+  Bottura and Bordini, the envelope of the datasets of several strands on which they
+  tested the form, "each obtained for a different range", and neither source says over
+  which range the constants of the reference strand were fitted: checked again in the
+  paper, and the docstring now says so. The division of the current of the strand by
+  its non-copper area is not printed, and PROCESS makes the same division. Checked
+  again with PROCESS: its values are 1.207 times those of BForge at zero strain, 1.17
+  to 1.20 times at -0.3% and 1.22 to 1.27 times at +0.4%, but 0.39 to 1.15 times at
+  -0.8%, between 4.2 and 6 K and 5 and 16 T. The
+  journal version of Kovari et al. could not be opened, and the audit read the arXiv
+  preprint.
+- *REBCO.* Table 5.2 prints 90 K and Fig. 5.9 is drawn with 92 K, as section 8.3 says.
+  The audit, fitting the critical temperature, the field and its exponent together to
+  the eight plotted lines, finds 91.98 K, 132.37 T and 1.5398. Against the measured
+  points the fit with 92 K is closer overall, and the one with 90 K closer at the last
+  points of 50 and 65 K. Table 5.2 gives the field of the fit as "parallel to c plane"
+  and Fig. 5.9 as "parallel to c-axis". Eq. (5.12) of the thesis gives a current
+  sharing temperature of 24.3 K for its conductor, not the 16.4 K of its Table 3.3.
+- *Sheffield and Spong.* Appendix A and Table X are printed as BForge has them, and
+  reproduce the source's own volumes and costs. The restatements in Sec. IV.A and
+  Table IX disagree with Appendix A in five places, among them the fusion island cost
+  of Sec. IV.A.1 and the "C_FI" of Table IX, and Appendix A is the form that gives the
+  source's numbers. The radius `R_c + a_c + w / 2` of the fusion island is the outer
+  side of the winding pack, since Eq. (25) measures `a_c` to the centre of the coil:
+  checked again in the paper, and the docstring of `fusion_island_volume` now says so.
+  Without the costs that `operating_cost` leaves out, the cost of electricity of the
+  source's reference plant is 6.2% below its 117.7 mill/kWh.
+- *The fits and the preset of PROCESS.* BForge copies each as PROCESS evaluates it.
+  The disagreements are inside the sources:
+  - Eq. (39) of Lion et al., as printed, gives 69.5 T at the reference point of the
+    preset and 99.8 T for the Helias 5 of their Table 2, which prints 14.5 T. The form
+    of the code gives 14.52 T there.
+  - The peaking factor of 1.6 of the presets is not in Lion et al. Their Table 2 gives
+    ratios of the largest to the average wall load of 1.53, 1.59 and 1.56.
+  - The preset "Helias 5b" disagrees with itself. Its fit gives 10.54 T at its own
+    reference point, 7.8% below the 11.44 T that it stores as the peak field there:
+    checked again with `peak_coil_field`. Its 98 MN/m is not its 120 MN/m³ times its
+    0.48 m², as section 7.3 says.
+  - PROCESS takes the fluence at the coils with the average wall load, and only prints
+    its peaking factor: checked again in its code. The plant gives
+    `coil_neutron_fluence` the `neutron_wall_load`, which includes
+    `wall_load_peaking`, so its fluence is that peaking times the fluence of PROCESS
+    for the same layers.
+- *Bosch and Hale.* The paper could not be opened. Their erratum, Nucl. Fusion 33,
+  1919 (1993), reprints Table VIII, and `deuterium_tritium_reactivity` reproduces its
+  27 rows of deuterium and tritium, from 0.2 to 50 keV, to the four printed figures:
+  checked again with `bforge`. The docstring's range of 0.2 to 100 keV is in the paper
+  and was not read, and nothing read checks the fit above 50 keV.
+- *ISS04 and Sudo.* The papers could not be opened. Their abstracts print the
+  constants and exponents that BForge has, and Lion et al. (2021) print 0.52 for the
+  density exponent of ISS04, as section 9.2 says. The abstract of Sudo et al. takes the
+  absorbed power, and the plant gives `sudo_density_limit` its `heating_power`, the
+  power lost by transport, as PROCESS does. Lion et al. (2021) take the rotational
+  transform at `s = 2/3`, a label of the flux surfaces, where the docstring of
+  `iss04_confinement_time` and section 2 take it at two thirds of the minor radius;
+  the definition of Yamada et al. was not read. Lion et al. (2025) print
+  `P = W / tau_E`, which `iss04_loss_power` now cites them for, and not the form that
+  it solves for `P`.
+- *Bremsstrahlung.* Neither source could be opened, so neither coefficient was read in
+  it. cfspopcon has the coefficient 5.35e-3 and the relativistic correction of section
+  9.2, 7.9% at 10 keV with an effective charge of 1, and cites Eq. (13) of Stott for
+  the whole expression, the correction included. Whether Eq. (13) prints that
+  correction is open.

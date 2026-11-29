@@ -209,8 +209,8 @@ def test_structure_volume_is_a_shell_around_the_coils_less_the_coils() -> None:
 
 
 def test_fusion_island_volume_is_a_cylinder_around_the_coils() -> None:
-    # Sheffield and Spong (2016), Eq. (A.13): a cylinder that reaches the middle of the
-    # outer leg of the coils, at the radius 22.1 + 4.7 + 0.3 = 27.1 m, and of height
+    # Sheffield and Spong (2016), Eq. (A.13): a cylinder that reaches the outer side of
+    # the outer leg of the coils, at the radius 22.1 + 4.7 + 0.3 = 27.1 m, and of height
     # 2 * (4.7 + 0.3) = 10 m: pi * 27.1^2 * 10 = 23072 m^3.
     volume = fusion_island_volume(*COIL_RADII, WINDING_PACK_WIDTH)
 

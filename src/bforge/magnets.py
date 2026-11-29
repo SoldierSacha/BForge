@@ -614,11 +614,12 @@ def nb3sn_critical_current_density(
     That strand is 0.82 mm in diameter and half copper, and the current density is
     the strand current over the other half of its cross-section.
 
-    The fit was made to measurements between 2.35 and 16 K, 0.5 and 19 T and
-    intrinsic strains of -1.5% to 0.4%, and its strain function holds down to about
-    -0.8% [1]_. A strain far outside that range, for which :math:`s` is negative,
-    gives ``nan``. Section 9.5 of ``docs/validation.md`` compares the parameters with
-    those the PROCESS code evaluates.
+    The form was tested on measurements of several strands that together span 2.35
+    to 16 K, 0.5 to 19 T and intrinsic strains of -1.5% to 0.4%, and its strain
+    function holds down to about -0.8% [1]_. A strain far outside that range, for
+    which :math:`s` is negative, gives ``nan``. Sections 9.5 and 10 of
+    ``docs/validation.md`` compare the parameters with those the PROCESS code
+    evaluates.
 
     References
     ----------
