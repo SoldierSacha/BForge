@@ -24,6 +24,11 @@ decisions that hold for every release.
   from ITER shielding calculations of 1990, for which no primary source was found.
   It is a fit for thick steel shields and overestimates thin ones. It is there to
   give the shield thickness a lower limit until release 5.
+- Added 2026-11-29: the fluence at the coils is computed with the peaked wall load,
+  `neutron_wall_load` with its `wall_load_peaking`, where PROCESS takes the average
+  wall load. The choice is deliberately conservative. With the peaking of 1.6 of the
+  presets of PROCESS the fluence is 1.6 times that of PROCESS (section 9.6 of
+  `docs/validation.md`).
 - Added 2026-11-27: the plant power balance sums the terms that PROCESS sums, with
   every neutron multiplied in the blanket. The heat that the cryogenic plant
   removes and its efficiency are inputs, because the constants of the heat loads in
