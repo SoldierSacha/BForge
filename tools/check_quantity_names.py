@@ -81,9 +81,7 @@ def is_listed(parameter: str, names: set[str]) -> bool:
     bool
         True if the name is listed, or is ``reference_`` in front of a listed name.
     """
-    return parameter in names or (
-        parameter.startswith(REFERENCE_PREFIX) and parameter[len(REFERENCE_PREFIX) :] in names
-    )
+    return parameter in names or parameter.removeprefix(REFERENCE_PREFIX) in names
 
 
 def unlisted_parameters(
