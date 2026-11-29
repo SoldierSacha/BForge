@@ -104,6 +104,11 @@ def coolant_pumping_power(thermal_power: ArrayLike, coolant_pumping_fraction: Ar
 
         P_\mathrm{pump} = f_\mathrm{pump}\, P_\mathrm{thermal}.
 
+    [1]_ applies a fraction to each of the first wall, the breeder zone, the divertor
+    and the shield, so that each can have its own coolant. One fraction is exact for a
+    plant with a single coolant. For several, give the mean of their fractions weighted
+    by the heat deposited in each system.
+
     Section 1 of ``docs/validation.md`` compares it with PROCESS.
 
     References
@@ -136,8 +141,10 @@ def gross_electric_power(
         Power that the coolant pumps add to the coolant as heat, in W.
     thermal_efficiency : ArrayLike
         Electric power generated per unit of heat, dimensionless. It is an input:
-        [2]_ gives 0.31 for a blanket cooled by water and 0.411 for one cooled by
-        helium.
+        [2]_ gives 0.31 for a blanket cooled by water. For one cooled by helium it
+        gives :math:`0.411 - 0.339 f`, where :math:`f` is the fraction of the heat
+        that goes to the divertor, and 0.411 only where the heat of the divertor is
+        discarded and left out of the heat that the efficiency multiplies.
 
     Returns
     -------
