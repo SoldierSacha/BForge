@@ -1,6 +1,7 @@
 """Winding packs with a rectangular cross-section: their frame, field and self-force."""
 
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 from numpy.typing import ArrayLike
 
@@ -8,6 +9,11 @@ from bforge._validation import as_vectors
 from bforge.coil_force import _regularized_magnetic_field, curve_force_per_length
 from bforge.constants import MU_0
 from bforge.curve import _curve_derivative, _norm
+
+# Largest offset over half its side that is on the surface of the conductor. An offset
+# computed from the sides, such as half the width over the ratio, can round to one unit
+# above 1; the margin of four units also takes the rounding of the caller's arithmetic.
+_SURFACE_FRACTION = 1.0 + 4.0 * float(np.finfo(np.float64).eps)
 
 
 def winding_pack_normal(
@@ -426,8 +432,9 @@ def winding_pack_magnetic_field(
     Array
         The magnetic field in each cross-section, in T, of shape ``(N, 3)``. A place
         outside the conductor, for which the model is not derived, gets ``nan``; a
-        place on its surface gets the field. A cross-section at which
-        `winding_pack_normal` is ``nan`` gets ``nan``.
+        place on its surface gets the field, also where an offset over half its side
+        rounds to above 1 by up to four times the machine epsilon of ``float64``. A
+        cross-section at which `winding_pack_normal` is ``nan`` gets ``nan``.
 
     Raises
     ------
@@ -533,7 +540,9 @@ def winding_pack_magnetic_field(
         normal_fraction,
         binormal_fraction,
     )
-    in_conductor = (jnp.abs(normal_fraction) <= 1.0) & (jnp.abs(binormal_fraction) <= 1.0)
+    in_conductor = (jnp.abs(normal_fraction) <= _SURFACE_FRACTION) & (
+        jnp.abs(binormal_fraction) <= _SURFACE_FRACTION
+    )
     return jnp.where(in_conductor[..., None], field, jnp.nan)
 
 
