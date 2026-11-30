@@ -10,7 +10,7 @@
 - Form of Eqs. (12) to (14); B_G = 34.3827 keV^1/2; m_r c^2 = 1124656 keV; C1 to C7 from the D-T column of Table VII: **not read**.
 - Erratum p. 1919: "TABLE VIII. THERMAL REACTIVITIES FOR ALL REACTIONS AS A FUNCTION OF THE ION TEMPERATURE", with columns T_i (keV) and D(t,n)α (cm^3/s). The erratum says the original 1.3 and 1.8 keV rows held the 1.25 and 1.75 keV values, that this "does not change anything on the fit parameters", and that the table "was shown for comparison with the reader's own calculations".
 
-**Checked against the source itself** (erratum Table VIII, D(t,n)α column, cm^3/s; fit as taken, in plain Python: `.reference/audits/bosch_hale_check.py`)
+**Checked against the source itself** (erratum Table VIII, D(t,n)α column, cm^3/s; fit as taken, in plain Python: `validation/audits/bosch_hale_checks/bosch_hale_check.py`, run from the repository root with `uv run python validation/audits/bosch_hale_checks/bosch_hale_check.py`)
 
 | T_i (keV) | 0.2 | 0.5 | 1.0 | 1.3 | 1.8 | 5 | 10 | 12 | 20 | 50 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -18,7 +18,7 @@
 | fit | 1.253978e-26 | 5.696571e-23 | 6.856884e-21 | 3.174350e-20 | 1.773400e-19 | 1.365783e-17 | 1.136165e-16 | 1.747408e-16 | 4.330202e-16 | 8.649085e-16 |
 
 - All 27 rows round to the printed value. The largest relative difference is 2.3e-4 (12 keV), and every row lies within 0.95 of half a unit in the last place.
-- The table cannot confirm every digit (`.reference/audits/bosch_hale_digit_sensitivity.py`). A change of ±1 in one digit is caught in every digit of B_G. It is caught only in the leading 5 of 7 digits of m_r c^2, 5 of 6 of C1, C4 and C6, 4 of 6 of C2 and C5, 3 of 6 of C3 and 2 of 6 of C7.
+- The table cannot confirm every digit (`validation/audits/bosch_hale_checks/bosch_hale_digit_sensitivity.py`, run from the repository root with `uv run python validation/audits/bosch_hale_checks/bosch_hale_digit_sensitivity.py`). A change of ±1 in one digit is caught in every digit of B_G. It is caught only in the leading 5 of 7 digits of m_r c^2, 5 of 6 of C1, C4 and C6, 4 of 6 of C2 and C5, 3 of 6 of C3 and 2 of 6 of C7.
 - Independent check (not the source): B_G = π α sqrt(2 m_r c^2), with α = 1/137.036 and the m_r c^2 as taken, gives 34.3827. The CODATA 2018 deuteron and triton rest energies give m_r c^2 = 1124647 keV, 7.7e-6 below the value taken.
 - I did not see the uncorrected 1.3 and 1.8 keV rows. The erratum says they held the 1.25 and 1.75 keV values, and the fit lies 24.7 % and 15.2 % above those. This is the table's error, not the fit's.
 
