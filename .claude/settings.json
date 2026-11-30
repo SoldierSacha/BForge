@@ -9,6 +9,8 @@
       "Edit(/pyproject.toml)",
       "Edit(/.pre-commit-config.yaml)",
       "Edit(/.github/**)",
+      "Edit(/CLAUDE.md)",
+      "Edit(/.claude/**)",
       "Bash(uv add *)",
       "Bash(uv remove *)"
     ]
