@@ -77,6 +77,7 @@ Then:
 - **The source says:** its attributions, which you did not verify.
 - **Not checked:** what you could not open or check, and why.
 
-Do not edit, stage or commit anything in the repository. Write only in
-`.reference/`. An unverified result reported as verified is worse than a gap the
+Save the sheet as `validation/audits/<source>.md`, and the scripts it names in
+`.reference/audits/`, which git ignores. Write nowhere else but in `.reference/`, and
+do not stage or commit anything. An unverified result reported as verified is worse than a gap the
 maintainer knows about.
