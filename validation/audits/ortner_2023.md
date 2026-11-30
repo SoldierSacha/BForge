@@ -104,4 +104,4 @@ B_z rows; Magpylib; BForge's derivatives. Scripts: `validation/audits/ortner_202
 `make_reference_points.py`, `check_bforge.py`), run from the repository root with
 `python3 -I`, except `check_naive_scipy.py` (`.venv/bin/python -I`) and `check_bforge.py`
 (`uv run python`, after `make_reference_points.py`); they write to
-`output/audits/ortner_2023/`. Page images: `.reference/audits/ortner_2023_checks/`.
+`output/audits/ortner_2023/`.

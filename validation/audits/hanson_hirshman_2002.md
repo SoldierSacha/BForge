@@ -3,7 +3,7 @@
 CONSISTENT: Eqs. (4), (7), (8) and (9) agree with each other, with the integrals they come from and with Fig. 2. BForge rewrites Eqs. (7) and (8) exactly and reproduces them, at 60 digits, to 4e-16 or better at the points listed below, and to of order eps L/s at a distance s beside the segment. One aside is a factor of about 5 off: where Eq. (4) fails, "about 10^-7". BForge does not use it.
 
 **Would change a number:** None. These all match: the prefactor mu0 I/(4 pi), the factor 2 in B, the absence of a factor 2 in A, the sign e x R_i, R_i, R_f, L and the units. Three things BForge adds that the paper does not print:
-- (a) nan within a few rounding errors of the coordinates from a segment, where Eq. (8) is still finite: s < 9e-16 m beside a 2 m segment with coordinates near 1 m, and s < 1.5e-12 m at 1000 m from the origin. At s = 3e-16 m, Eq. (8) gives 6.7e8 T. The paper says only "a simple test on eps".
+- (a) nan within a few rounding errors of the coordinates from a segment, where Eq. (8) is still finite: s < 9e-16 m beside a 2 m segment with coordinates near 1 m, and s < 1.5e-12 m at 1000 m from the origin. At s = 3e-16 m, Eq. (8) gives 6.7e8 T. The paper says only "a simple test on eps". (`validation/audits/hanson_hirshman_2002_checks/nan_band.py`, `uv run python`.)
 - (b) A segment of zero length gives 0, which is the limit as L -> 0.
 - (c) The value of MU_0 (CODATA 2022).
 
