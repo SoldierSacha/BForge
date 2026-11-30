@@ -28,6 +28,10 @@ def bulirsch_cel_tail(
     numbers, so the caller supplies all four, in a form free of that cancellation,
     and this function runs the rest.
 
+    The listings of [1]_ repeat the pass until a stopping test is met. This function
+    makes ten passes whatever its arguments are, and has no stopping test. Section 10
+    of ``docs/validation.md`` gives the error that a fixed number of passes leaves.
+
     Every pass keeps the degree of each quantity in a common scale
     :math:`\lambda`, so the caller may supply :math:`\lambda (1 + k_c)`,
     :math:`\lambda^2 k_c`, :math:`c + s` and :math:`2 \lambda (s + c k_c)`, and

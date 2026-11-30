@@ -81,7 +81,9 @@ def winding_pack_normal(
     frame, whose normal is undefined where the centre line is straight and turns
     abruptly near such a point, it is defined and differentiable there. It is
     undefined where the tangent lies along the line from the centroid, which [1]_
-    avoids in its calculations. Section 5.1 of ``docs/validation.md`` compares the frame
+    avoids in its calculations. Near such a point the frame turns fast along the
+    coil, the faster the nearer the tangent comes to that line. Section 10 of
+    ``docs/validation.md`` gives measured rates, and section 5.1 compares the frame
     with that of SIMSOPT.
 
     References
@@ -151,7 +153,9 @@ def winding_pack_binormal(
 
         \mathbf{q} = \sin\alpha \, \mathbf{n} + \cos\alpha \, \mathbf{b}.
 
-    It is defined wherever `winding_pack_normal` is.
+    It is defined wherever `winding_pack_normal` is, and near a point where that
+    function is undefined it turns fast along the coil, as the normal does. Section 10
+    of ``docs/validation.md`` gives measured rates.
 
     References
     ----------

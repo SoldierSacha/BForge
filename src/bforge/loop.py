@@ -76,7 +76,12 @@ def loop_magnetic_field(
     :math:`E`, rearranged so that they keep full precision on the axis and far from
     the loop, where the usual form subtracts nearly equal numbers. Close to the
     conductor, at a distance :math:`d` from it, the relative error grows as
-    :math:`\epsilon a / d`, with :math:`\epsilon` the machine epsilon.
+    :math:`\epsilon a / d`, with :math:`\epsilon` the machine epsilon. That is the
+    error of the field as a vector. Where :math:`B_z` is small against
+    :math:`B_\rho`, as it is around its change of sign, :math:`B_z` alone loses
+    significant digits, as it does in the algorithm of [1]_, which estimates the loss
+    as :math:`\log_{10} |B_\rho / 2 B_z|` digits (its Eq. (19)). Section 10 of
+    ``docs/validation.md`` gives the errors measured there.
 
     The expressions are evaluated in the distances :math:`d_1` and :math:`d_2` from
     the field point to the nearest and the farthest point of the loop, for which
@@ -97,7 +102,7 @@ def loop_magnetic_field(
     .. [1] M. Ortner, P. Leitner and F. Slanovc, "Numerically Stable and
        Computationally Efficient Expression for the Magnetic Field of a Current
        Loop", Magnetism 3, 11 (2023), DOI 10.3390/magnetism3010002, Eqs. (5) and
-       (14) to (18) and Appendix A.4 and A.5.
+       (14) to (19) and Appendix A.4 and A.5.
 
     Examples
     --------
