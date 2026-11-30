@@ -77,12 +77,10 @@ def filament_magnetic_field(
         {R_f\, |\hat{\mathbf{u}}_i + \hat{\mathbf{u}}_f|^2}
         \left( \frac{1}{R_i} + \frac{1}{R_f} \right).
 
-    This is the expression of [2]_ rewritten in two places so that no step subtracts
-    nearly equal numbers. Its numerator uses
-    :math:`\mathbf{R}_i \times \mathbf{R}_f = \mathbf{L} \times \mathbf{R}_i`, which
-    stays accurate far from the segment. Its denominator uses
-    :math:`1 + \hat{\mathbf{u}}_i \cdot \hat{\mathbf{u}}_f
-    = |\hat{\mathbf{u}}_i + \hat{\mathbf{u}}_f|^2 / 2`, which limits the relative
+    This is Eq. (8) of [2]_, which holds at every point off the segment. Its
+    numerator :math:`\mathbf{L} \times \mathbf{R}_i` stays accurate far from the
+    segment. Its denominator :math:`(R_i + R_f)^2 - L^2` is rewritten as
+    :math:`R_i R_f\, |\hat{\mathbf{u}}_i + \hat{\mathbf{u}}_f|^2`, which limits the relative
     error at a perpendicular distance :math:`s` beside a segment of length :math:`L`
     to the order of :math:`\epsilon L / s`, where :math:`\epsilon` is the machine
     epsilon.
@@ -101,7 +99,7 @@ def filament_magnetic_field(
        segments", arXiv:2105.12522 (2021), Eq. (1).
     .. [2] J. D. Hanson and S. P. Hirshman, "Compact expressions for the Biot-Savart
        fields of a filamentary segment", Phys. Plasmas 9, 4410 (2002),
-       DOI 10.1063/1.1507589.
+       DOI 10.1063/1.1507589, Eq. (8).
 
     Examples
     --------
@@ -168,7 +166,8 @@ def filament_vector_potential(
         \int \frac{d\mathbf{r}'}{|\mathbf{r} - \mathbf{r}'|}
 
     along the polyline, whose curl is the Biot-Savart field. It has a closed form for
-    each straight segment [1]_. With :math:`R_i` and :math:`R_f` the distances from
+    each straight segment, Eq. (7) of [1]_, which holds at every point off the
+    segment. With :math:`R_i` and :math:`R_f` the distances from
     the start and the end of a segment to the field point, and :math:`\mathbf{L}` the
     vector from its start to its end, of length :math:`L`, one segment gives
 
@@ -196,7 +195,7 @@ def filament_vector_potential(
     ----------
     .. [1] J. D. Hanson and S. P. Hirshman, "Compact expressions for the Biot-Savart
        fields of a filamentary segment", Phys. Plasmas 9, 4410 (2002),
-       DOI 10.1063/1.1507589.
+       DOI 10.1063/1.1507589, Eq. (7).
 
     Examples
     --------
