@@ -216,7 +216,12 @@ def _regularized_magnetic_field(
     peak_integral = (
         curvature_binormal * (jnp.log(8.0 * speed / regularization_length) - 1.0)[:, None]
     )
-    return MU_0 * jnp.asarray(coil_current) / (4.0 * jnp.pi) * (smooth_integral + peak_integral)
+    return (
+        MU_0
+        * jnp.asarray(coil_current, dtype=jnp.float64)
+        / (4.0 * jnp.pi)
+        * (smooth_integral + peak_integral)
+    )
 
 
 def curve_force_per_length(
@@ -295,7 +300,7 @@ def curve_force_per_length(
     """
     field = as_vectors(magnetic_field, "magnetic_field")
     tangent = curve_tangent(curve_coefficients, point_count)
-    return jnp.asarray(coil_current) * jnp.cross(tangent, field)
+    return jnp.asarray(coil_current, dtype=jnp.float64) * jnp.cross(tangent, field)
 
 
 def curve_self_force_per_length(
