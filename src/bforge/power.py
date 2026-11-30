@@ -141,12 +141,12 @@ def gross_electric_power(
     coolant_pumping_power : ArrayLike
         Power that the coolant pumps add to the coolant as heat, in W.
     thermal_efficiency : ArrayLike
-        Electric power generated per unit of heat, dimensionless. It is an input:
-        [2]_ gives 0.31 for a blanket cooled by water, with the heat of the divertor
-        used. For one cooled by helium it gives :math:`0.411 - 0.339 f`, where
-        :math:`f` is the fraction of the heat that goes to the divertor, and 0.411
-        only where the heat of the divertor is discarded and left out of the heat that
-        the efficiency multiplies.
+        Electric power generated per unit of heat, dimensionless. It is an input.
+        Where the heat of the divertor is used, [2]_ gives 0.31 for a blanket cooled by
+        water and :math:`0.411 - 0.339 f` for one cooled by helium, with :math:`f` the
+        fraction of the heat that goes to the divertor. Its value of 0.411 for helium
+        holds only where the heat of the divertor is discarded and left out of the heat
+        that the efficiency multiplies.
 
     Returns
     -------
