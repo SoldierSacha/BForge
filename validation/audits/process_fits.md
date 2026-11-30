@@ -1,0 +1,51 @@
+# Source sheet: PROCESS stellarator fits and Lion et al. (2021)
+
+**INCONSISTENT.** (a) Lion 2021 Eq. (39) as printed (no 2π, √A_wp) gives 69.5 T at the preset reference, where the preset prints 11.44 T. For the Helias 5 column of Table 2 it gives 99.8 T, where the paper prints 14.5 T. The code's form (with 2π, radial width w) gives 14.52 T there. (b) The peaking factor 1.6 lies outside the max/avg wall-load ratio of all three Helias columns of Table 2 (1.526, 1.587, 1.559), even allowing for rounding. (c) The preset "Helias 5b" disagrees with itself. Its fit gives 10.54 T, not its 11.44 T, at its own 0.48 m² and ratio 1.2 (−7.8%). Its 98 MN/m is not its 120 MN/m³ × 0.48 m² = 57.6 MN/m. The fluence fit and the cryogenic formula are as BForge copies them, and nothing in either source contradicts them.
+
+**Read**
+- PROCESS clone at `ab6f6ab7b19be51f7f8fab00b3c012729aa360c2`, clean tree. Files (SHA-256 prefix): `process/models/stellarator/stellarator.py` (1fe25adaf9fe3a44), `stellarator/preset_config.py` (2a699ea5f561aa62), `stellarator/coils/coils.py` (76528891552451f8), `coils/calculate.py` (6ab1e18867399173), `coils/forces.py` (93c1335072988709), `stellarator/build.py` (1b9f36596a561506), `models/power.py` (37d754a9f4b20d36), `tests/regression/input_files/stellarator_helias.stella_conf.json` (7ff1f2cd64d08534), `tests/unit/models/stellarator/test_stellarator.py` (58eebec91cc3662e). Also `core/constants.py`, `core/data_structure/check_input.py`, `data_structure/tfcoil_variables.py` and `documentation/source/fusion-devices/stellarator.md`.
+- `.reference/papers/lion_2021_process_stellarator.pdf`, SHA-256 `de35f398fc6f3068c61f3ae59094f9a9302aef96bfe13cc7c2bc005713c45d2e`. I read the text of all 21 journal pages. I read PDF pages 8, 9, 10 and 16 (journal pp. 7, 8, 9 and 15) as rendered images. PDF page 1 is a cover sheet.
+
+**Taken (as printed)**
+1. `stellarator.py:1740-1858`, `sc_tf_coil_nuclear_heating_iter90`. Constants: `fact=[8,8,6,4,4]`; `coef[3,0]=2.19e18` (steel; tungsten 2.39e18); `decay[3,0]=13.24` (tungsten 14.47). The fluence is Φ = fpsdt·fact[3]·pflux_fw_neutron_mw·coef[3,0]·exp(−decay[3,0]·(dr_shld+dr_fw+dr_blkt, inboard, + dr_tf_plasma_case)), with fpsdt = f_t_plant_available·life_plant·3.154e7 s. Line 1751 says "N.B. The vacuum vessel appears to be ignored". The three constants, the four layers and the units are as BForge has them. The source does not say what the 4 is. Lion 2021 does not print this fit.
+2. `preset_config.py:44,86,128,169,210` has `"neutron_peakfactor": 1.6` in all five presets, the two W7-X ones included. Lion Eq. (32), p. 7: f_peak(C) ≡ q_max/q_avg|_ref, "maximum ... average neutron load in the blanket". It is computed with Eq. (33) on a surface between plasma and coils. The paper prints no value.
+3. `coils.py:313-322`: `2e-1*current*n_tf_coils/(r_coil_major-r_coil_minor)*(a1+a2*r_coil_major/wp_width_radial)`, with the current in MA. The comment says "this is mu x 1e6", but 0.2 is μ0/2π×1e6 (CODATA: 0.19999999997). w is the radial width, and the toroidal width is w/WP_ratio (`calculate.py:444-448,476-479`). Lion Eq. (39), p. 8 (from the rendered page): B_max(A_wp) = μ0IN/(R − a_coil)·(a0(C) + R/√A_wp·a1(C)), with a_coil the average minor coil radius, N the number of coils and A_wp the winding pack area. R is not defined at the equation. BForge's statement is correct: the paper has no 2π and has √A_wp where the code has w. The paper also names the parameters a0 and a1, and writes R where the code has R_c.
+4. Preset (`preset_config.py:9-46`): every value BForge lists matches. They are: rmajor_ref 22.2, rminor_ref 1.80, plasma_surface 1960.0, min_plasma_coil_distance 1.9, I0 13.06, bt_ref 5.6, coil_rmajor 22.44, coil_rminor 4.76, inductance 1655.76e-6, wp_bmax 11.44, max_force_density 120.0, wp_area 0.8*0.6, max_force_density_mnm 98.0, a1 0.688, a2 0.025, symmetry 5 × coilspermodule 10, WP_ratio 1.2. The preset stores derivative_min_lcfs_coils_dist −1.0 ("approximated for now"). By `build.py:91-96` this equals BForge's slope −2.0 (−1.0 − 1) when f_st_coil_aspect = 1, and it is Lion's f_geo of Eq. (58). PROCESS uses the 98 MN/m only for a printed output (`forces.py:28-38`). Its stress is max_force_density × dr_tf_wp_with_insulation (`forces.py:41-47`), as BForge says. Two comments in the preset misstate units. I0 is said to be "to produce 1T on axis ... at outer radius 1m", but the code uses it as MA per coil at 5.6 T and 22.2 m (`calculate.py:369-374`). The inductance is said to be "in muH", but it is used in H (`calculate.py:318-328`). For Helias 5 the paper prints only: 50 coils and aspect ratio 12.3 (Table 2), 1.9 m between coils and plasma (p. 16), and "14 MA (produces 5.6 T in a Helias 5 configuration)" (Fig. 5).
+5. `power.py:1077-1082`: P[MW] = 1e-6·(TEMP_ROOM − temp_tf_cryo)/(eff_tf_cryo·temp_tf_cryo)·helpow[W]. TEMP_ROOM is 293.15 K (`core/constants.py:273`). eff_tf_cryo is 0.13 for a superconductor (`check_input.py:765-770`), and temp_tf_cryo defaults to 4.5 K. This matches BForge. The separate output cryo_cool_req (`power.py:1111-1119`) uses 293 K. Lion 2021 has no cryogenic model.
+
+**Checked against the source itself** (plain Python)
+- Fluence, PROCESS unit test (`test_stellarator.py:1746-1765`): t = 0.75·40·3.154e7 s, d = 1.103 m, q = 0.61096 MW/m². The test expects 2.302420e21; the equation as printed gives 2.302420e21 (0.0%). The code generated that expected value, so this confirms only that the array indices were read correctly.
+- Peaking, Table 2 (p. 15), max/avg wall load. H3: 2.03/1.33 = 1.526 (1.517 to 1.536 within rounding). H4: 1.73/1.09 = 1.587 (1.575 to 1.599). H5: 2.12/1.36 = 1.559 (1.549 to 1.568). 1.6 lies outside all three ranges. PROCESS's regression JSON has 1.5584. Fig. 4 (p. 8) shows 0.4 to about 1.30 MW/m² but prints no average.
+- B_max at the preset's reference (13.06 MA, N 50, R_c 22.44, a_c 4.76, 0.48 m², ratio 1.2, w = 0.759 m): the code's form gives 10.54 T against the printed 11.44 T (−7.8%). It would need w = 0.652 m to give 11.44 T. Eq. (39) as printed gives 69.5 T, and with the 2π but √A it gives 11.06 T.
+- Table 2, Helias 5 (R 20.7, B 7.07, N 50, w_rad 0.761, w_tor 0.634). With the JSON constants and the code's form: B_max 14.52 T (printed 14.5), current 764.4 MA (765), stored energy 149.8 GJ (150), force per length 95.7 MN/m (96). With Eq. (39) as printed: 99.8 T. With the preset: 12.83 T (−11.5%), 768.7 MA, 182.5 GJ (+22%), and 129.3 MN/m with its 98 (76.0 MN/m with 57.6). Table 2 matches the JSON's parameters and not the preset's, so it is not a check of the preset.
+- Force per length. In the JSON, 120.685 × 0.53333 = 64.365, its stored value. In the preset, 120 × 0.48 = 57.6, not the stored 98. JSON at its own reference: 11.72 T against its 11.494 T (+2.0%).
+- Fig. 5 (p. 9): the colour bar ends at about 13.9 T for a 0.6 m square winding pack at 14 MA. The code's form with the preset constants gives 12.85 T (w = 0.6 m, 14 MA), and Eq. (39) as printed gives 80.8 T. This is indicative only, because the figure is one cross-section. The 14 MA is 7% above I0 = 13.06 MA, and the caption gives no size.
+- Fig. 6 (p. 9): the plotted radial force density reaches about 138 MN/m³. The preset's maximum |f| is 120 MN/m³. The caption gives no winding pack size or current, so this is not decisive.
+- Cryogenic power: neither source gives a number to check it against.
+
+**Where the data stop**
+1. Neither source gives data, a range or a reference for the fluence fit.
+2. f_peak is one number per configuration, with no range.
+3. The paper says a0 and a1 are "obtained ... by varying A_wp" but gives no range. There is one winding pack ratio per configuration. The only printed point is 0.48 m² at 11.44 T. The w range at `calculate.py:395-403` is PROCESS's search range, not data.
+4. The preset values are for one reference size, and the slope is marked as approximate.
+5. η = 0.13 is one number, with no range of temperature or plant size.
+
+**What the quantity is**
+1. Neutrons per m² at the winding pack. The code calls it "maximum neutron fluence (n/m2)" and states no energy threshold, despite the name `flu_tf_neutron_fast_peak`. 2.19e18 is per MW/m² per s, which is 2.19e12 neutrons per J. Times 4 it is 19.7 times the number of 14.06 MeV neutrons that carry the load. q is the average wall load ("Average neutron wall load (MW/m2)", `stellarator.py:1336,2096-2120`). PROCESS only prints wallpf (`:602-604,1340-1346`) and never computes with it. **Form difference:** BForge's plant passes the peaked load, so at f_peak = 1.6 its fluence is 1.6 times PROCESS's.
+2. f_peak is a dimensionless ratio of powers per area.
+3. B_max is in T. The current is in MA per coil, the radii and w are in m, and a1 and a2 are dimensionless.
+4. I0 is in MA per coil, the inductance in H, the force density in MN/m³ of winding pack, the 98 in MN/m and wp_area in m².
+5. helpow is in W and includes the 45% allowance of `cryo()` (`power.py:1840-1841`). P is in MW and T in K.
+
+**The source says**
+- PROCESS docstring: the fluence fit is "based on 1990 ITER data" for an assumed stainless steel shield, and gives no reference.
+- PROCESS on η: "(ITER design)", and "Use 13% of ideal Carnot efficiency to fit J. Miller estimate". A comment adds: "Rem SK : This ITER efficiency is very low compare to the Strowbridge curve". The heat loads cite "D. Slack memo SCMDG 88-5-1-059, LLNL ITER-88-054, Aug. 1988".
+- Lion 2021: Helias 3, 4 and 5 come from refs [19, 20, 57]. The 1.9 m distance comes from [20] (Andreeva 2004) and the Fig. 6 coil set from [51] (Schauer 2011). f_peak neglects shadowing and scattering. It "was implemented in the HCPB models in PROCESS now".
+- PROCESS `stellarator.md`: the model is based on W7-X and HELIAS 5-B (Schauer, Egorov and Bykov 2013), and the presets on Andreeva 2004.
+
+**Not checked**
+- The ITER data of 1990, and what the factor 4 stands for.
+- PROCESS as of 2021: the clone's history starts at the 2023 open-source commit, so I did not see the preset that the paper's tables used.
+- The cited papers (Andreeva, Schauer, Häußler). I did not run PROCESS.
+- Readings from the figures were made by eye at 400 dpi: about ±2 MN/m³, ±0.02 MW/m² and ±0.2 T.
+- Noticed in passing: BForge's `peak_coil_field` docstring cites "Section {{magnets-peak-field}}" of `docs/validation.md`, and no such section exists there.
