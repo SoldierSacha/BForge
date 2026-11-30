@@ -22,8 +22,8 @@ TWO_CIRCLES = [CIRCLE, [[0.0, 0.0, 0.5], [0.0, 2.0, 0.0], [2.0, 0.0, 0.0]]]
 SQUARE = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]]
 FIELD_POINT = [[0.3, 0.2, 0.5]]
 
-# Every public function that takes a current, called with the given current, in A, for
-# that current and in every coil, and with fixed values of its other arguments.
+# Every public function that takes a current, called with the given current, in A, in
+# every coil of a set, and with fixed values of its other arguments.
 CALLS_WITH_A_CURRENT: dict[str, Callable[[ArrayLike], jax.Array]] = {
     "coil_current": lambda current: bforge.coil_current(5.0, 20.0, current, 5.5, 22.0),
     "coil_set_magnetic_energy": lambda current: bforge.coil_set_magnetic_energy(
@@ -194,9 +194,9 @@ def test_public_names_are_exported() -> None:
 def test_every_public_function_that_takes_a_current_is_called_below() -> None:
     takes_a_current = {
         name
-        for name in bforge.__all__
-        if inspect.isfunction(getattr(bforge, name))
-        and CURRENT_PARAMETERS & set(inspect.signature(getattr(bforge, name)).parameters)
+        for name, function in inspect.getmembers(bforge, inspect.isfunction)
+        if name in bforge.__all__
+        and CURRENT_PARAMETERS & set(inspect.signature(function).parameters)
     }
 
     assert takes_a_current == set(CALLS_WITH_A_CURRENT)
@@ -210,7 +210,7 @@ def test_current_of_lower_precision_gives_the_float64_result(
 ) -> None:
     # 2**-10 A is exact in float16, so the current has the same value in every dtype.
     # Computed in float16, MU_0 times it would underflow to zero, and in float32 it would
-    # carry a relative error of about 1e-8.
+    # carry a relative error of about 4e-8.
     call = CALLS_WITH_A_CURRENT[name]
     result = call(make_array(2.0**-10, dtype=dtype))
 
