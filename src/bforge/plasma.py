@@ -5,7 +5,7 @@ from jax import Array
 from jax.scipy.special import betaln
 from numpy.typing import ArrayLike
 
-from bforge._profile import profile_integral
+from bforge._profile import nan_outside_profile_domain, profile_integral
 from bforge.constants import _ELECTRON_REST_ENERGY, DT_ALPHA_ENERGY, DT_FUSION_ENERGY, KEV, MU_0
 
 _MEGAWATT = 1.0e6
@@ -404,7 +404,7 @@ def thermal_energy(
         * jnp.asarray(plasma_volume, dtype=jnp.float64)
         / (1.0 + density_exponent + temperature_exponent)
     )
-    return _nan_outside_profile_domain(energy, density_exponent, temperature_exponent)
+    return nan_outside_profile_domain(energy, density_exponent, temperature_exponent)
 
 
 def plasma_beta(
@@ -586,7 +586,7 @@ def bremsstrahlung_power(
     power = (
         core_power_density * jnp.asarray(plasma_volume, dtype=jnp.float64) * charge_weighted_factor
     )
-    return _nan_outside_profile_domain(power, density_exponent, temperature_exponent)
+    return nan_outside_profile_domain(power, density_exponent, temperature_exponent)
 
 
 def auxiliary_heating_power(
@@ -704,27 +704,3 @@ def _iss04_power_free_factor(
         * jnp.asarray(magnetic_field_strength, dtype=jnp.float64) ** _ISS04_FIELD_EXPONENT
         * jnp.asarray(rotational_transform, dtype=jnp.float64) ** _ISS04_TRANSFORM_EXPONENT
     )
-
-
-def _nan_outside_profile_domain(
-    value: Array, density_exponent: Array, temperature_exponent: Array
-) -> Array:
-    """Replace a profile integral with nan where a profile is infinite at the edge.
-
-    Parameters
-    ----------
-    value : Array
-        The integral, in its own units.
-    density_exponent : Array
-        Exponent of the density profile, dimensionless.
-    temperature_exponent : Array
-        Exponent of the temperature profile, dimensionless.
-
-    Returns
-    -------
-    Array
-        The integral where both exponents are zero or positive, and ``nan`` elsewhere,
-        in the units of ``value``.
-    """
-    is_physical_profile = (density_exponent >= 0.0) & (temperature_exponent >= 0.0)
-    return jnp.where(is_physical_profile, value, jnp.nan)
