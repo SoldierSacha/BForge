@@ -155,9 +155,10 @@ def tape_torsional_strain(
     winding pack and :math:`s` the arc length of the centre line. The rate
     :math:`\omega` is the torsion of the centroid frame less the rate at which the
     rotation grows along the curve. For a winding pack that follows the Frenet frame
-    it is the torsion of the centre line, `curve_torsion`. [2]_ derives the strain for
-    a thin straight tape twisted elastically through a small angle across its width,
-    :math:`\omega w / 2 \ll 1`, and leaves out the shear strain.
+    it is the torsion of the centre line, `curve_torsion`. [2]_ obtains the strain for
+    a tape twisted about its centre line by expanding the length of a fibre to first
+    order in :math:`(\omega x)^2`, its Eq. (1), and by taking the net longitudinal
+    force in the tape to be zero.
 
     A rotation given at each point is differentiated as the trigonometric polynomial
     through its ``N`` samples, which leaves out the harmonic of order ``N / 2`` of an

@@ -80,8 +80,8 @@ def winding_pack_normal(
     The frame does not use the curvature of the centre line. Unlike the Frenet
     frame, whose normal is undefined where the centre line is straight and turns
     abruptly near such a point, it is defined and differentiable there. It is
-    undefined only where the tangent lies along the line from the centroid, which
-    [1]_ says coils avoid. Section 5.1 of ``docs/validation.md`` compares the frame
+    undefined where the tangent lies along the line from the centroid, which [1]_
+    avoids in its calculations. Section 5.1 of ``docs/validation.md`` compares the frame
     with that of SIMSOPT.
 
     References

@@ -88,8 +88,9 @@ def loop_magnetic_field(
     opposite to the integral of its Eqs. (5b) and (18), with which its Eq. (17b)
     holds. The minus sign corrects for it, and gives :math:`B_z = +\mu_0 I / (2a)`
     at the centre of a counter-clockwise loop. Section 10 of ``docs/validation.md``
-    compares the two signs. The expressions of [1]_ hold at every point off the
-    conductor.
+    compares the two signs. [1]_ gives the algorithm of its Appendix A.4 and A.5 for
+    :math:`0 < k^2 < 1`, which leaves out the axis and the conductor; on the axis this
+    function gives the limit of the expressions.
 
     References
     ----------

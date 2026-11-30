@@ -81,6 +81,6 @@ Save the sheet as `validation/audits/<source>.md`, and the scripts it names in
 `validation/audits/<source>_checks/`, where they are committed: each has a module
 docstring that says how to run it, and passes `uv run ruff format` and `uv run ruff
 check` on that folder. A script writes what it produces, page renders included, into
-`output/audits/<source>/`. Write nowhere else but there and in `.reference/`, and do not
-stage or commit anything. An unverified result reported as verified is worse than a gap the
+`output/audits/<source>/`. Write nowhere else but in these three folders and in `.reference/`, and do
+not stage or commit anything. An unverified result reported as verified is worse than a gap the
 maintainer knows about.

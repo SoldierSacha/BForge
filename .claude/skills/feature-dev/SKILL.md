@@ -39,8 +39,8 @@ each such source, launch the `source-auditor` agent with the citation and what t
 feature takes from it. It reads the source and returns a source sheet: where each
 constant is printed, whether the printed constants reproduce the source's own
 figures and examples, where its data stop and what the quantity is per. It saves the
-sheet and the scripts it names in `validation/audits/`, which are committed with the
-feature. Take the
+sheet in `validation/audits/` and the scripts it names in
+`validation/audits/<source>_checks/`, which are committed with the feature. Take the
 constants, the range and the reference cases of the plan from the sheet. If the
 sheet says `INCONSISTENT` or `CANNOT OPEN`, or lists a finding under "Would change a
 number", put that to the maintainer as a question of the plan. An identity that
