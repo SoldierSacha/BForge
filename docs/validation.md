@@ -1254,10 +1254,7 @@ same way on 2026-11-29:
   opposite to Eqs. (5b) and (18), so Eq. (17b), evaluated with the algorithm of Appendix
   A.5, gives `-B_z`: checked again, Eqs. (16) and (18) give -0.98359 and +0.98359 at
   `ρ = 0.6 a`, `z = 0.4 a`. BForge has the sign of Eq. (5b), and `μ0 I / (2 a)` at the
-  centre of the loop (checked again). Its field differs from Eq. (5), evaluated at 40
-  digits, by at most 1.2e-15 of its magnitude at 300 random points farther than `0.1 a`
-  from the wire, within `3 a` of the axis and `2 a` of the plane of the loop (checked
-  again).
+  centre of the loop (checked again).
 - *Hanson and Hirshman, Singh et al., Takayasu et al.* BForge reproduces the equations
   of the table at the points of each audit. The sheets give the points and the
   differences.
