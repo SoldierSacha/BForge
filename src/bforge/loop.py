@@ -11,7 +11,7 @@ from bforge._elliptic import bulirsch_cel_tail
 from bforge._validation import as_vectors
 from bforge.constants import MU_0
 
-# A point counts as lying on the loop when its distance from the conductor is below
+# A point counts as lying on the loop when its distance from the conductor is at most
 # this many machine epsilons of the loop radius, which is the rounding error this
 # module makes in that distance.
 _ON_CONDUCTOR_TOLERANCE = 4.0 * float(np.finfo(np.float64).eps)
