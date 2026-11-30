@@ -168,7 +168,7 @@ def gross_electric_power(
     ----------
     .. [1] UKAEA, PROCESS systems code, ``component_thermal_powers`` and
        ``plant_electric_production`` in ``process/models/power.py``,
-       https://github.com/ukaea/PROCESS.
+       https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
     .. [2] M. Kovari et al., "PROCESS: a systems code for fusion power plants -
        Part 2: Engineering", Fusion Eng. Des. 104, 9 (2016),
        DOI 10.1016/j.fusengdes.2016.01.007, Table 3.
@@ -218,7 +218,8 @@ def heating_electric_power(
     References
     ----------
     .. [1] UKAEA, PROCESS systems code, ``st_heat`` in
-       ``process/models/stellarator/heating.py``, https://github.com/ukaea/PROCESS.
+       ``process/models/stellarator/heating.py``,
+       https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
 
     Examples
     --------
@@ -277,7 +278,7 @@ def cryogenic_electric_power(
     References
     ----------
     .. [1] UKAEA, PROCESS systems code, ``calculate_cryo_loads`` in
-       ``process/models/power.py``, https://github.com/ukaea/PROCESS.
+       ``process/models/power.py``, https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
 
     Examples
     --------
@@ -337,7 +338,7 @@ def net_electric_power(
     References
     ----------
     .. [1] UKAEA, PROCESS systems code, ``plant_electric_production`` in
-       ``process/models/power.py``, https://github.com/ukaea/PROCESS.
+       ``process/models/power.py``, https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
 
     Examples
     --------

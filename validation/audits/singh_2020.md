@@ -43,7 +43,7 @@
 **Where the data stop.** The frame is a definition, and the paper gives no numbers for it.
 - **Where the frame fails (p. 7):** "not true in the specific case where a coil segment is oriented parallel to a ray originating from the coil centroid. Such coil segments are avoided".
 - **What BForge does there:** it returns nan at the exact point, which I checked.
-- **What the docstring leaves out:** near such a point the normal turns fast. It turns at up to 234, 1.6e3 and 1.6e4 rad/m with the tangent 0.1, 0.01 and 0.001 rad off the ray, against a median of 0.5–0.65 rad/m.
+- **What the docstring leaves out:** near such a point the normal turns fast. On the curve of `centroid_and_near_radial.py` with ε = 0.1, 0.01 and 0.001 it turns at up to 234, 1.6e3 and 1.6e4 rad/m, against a median of 0.5–0.65 rad/m. Corrected 2026-11-30: this line gave those rates as the ones with the tangent 0.1, 0.01 and 0.001 rad off the ray, which is its angle at φ = 0. They occur near φ = 4.13, where the tangent is 1.16, 0.056 and 0.0056 rad off the ray and the curvature of the curve is 253, 90 and 89 m⁻¹. Section 10 of `docs/validation.md` has the rates at each point.
 - **The paper's coils:**
   - HSX: R 1.2 m, a 0.12 m, a pack of 6 × 12 cm, 150 kA.
   - WISTELL-A: 2.0 m, 0.3 m, 7.5 × 15 cm, 590 kA.

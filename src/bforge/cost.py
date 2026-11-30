@@ -168,7 +168,8 @@ def direct_capital_cost(
     The first term is the balance of plant, about half of which is the turbines and
     their equipment and grows with the electric power. The second is the reactor
     building with its hot cells, vacuum systems, power supplies and cryogenic
-    systems. The factor 1.15 is a contingency.
+    systems. The factor 1.15 is a contingency. [1]_ states no range for these
+    scalings.
 
     References
     ----------
@@ -234,7 +235,8 @@ def capital_cost(
         C_\mathrm{capital} = C_\mathrm{direct}\, f_\mathrm{CAP}
             \left( 1 + 0.5\, \frac{Y}{8} \right),
 
-    where the last factor is the indirect charges, the costs of the owner.
+    where the last factor is the indirect charges, the costs of the owner. [1]_
+    states no range for it.
 
     References
     ----------
@@ -326,7 +328,7 @@ def operating_cost(
 
     in millions of dollars per year. The replacement of the divertor targets, Eq.
     (A.16) of the source, is left out, and so is its charge for connecting a very
-    large plant to the grid, Eq. (A.19).
+    large plant to the grid, Eq. (A.19). [1]_ states no range for these costs.
 
     References
     ----------
@@ -416,7 +418,8 @@ def cost_of_electricity(
         \mathrm{COE} = \frac{C_\mathrm{capital} F_\mathrm{CR} + C_\mathrm{operating}}
             {P_\mathrm{net}\, f_\mathrm{av}} + 0.5\ \mathrm{mill/kWh},
 
-    where the last term is a charge for decommissioning.
+    where the last term is a charge for decommissioning. [1]_ states no range for
+    it.
 
     References
     ----------

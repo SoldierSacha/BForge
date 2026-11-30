@@ -4,7 +4,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
-from bforge._profile import profile_integral
+from bforge._profile import nan_outside_profile_domain, profile_integral
 from bforge.constants import DT_FUSION_ENERGY, KEV
 
 # Bosch and Hale, Table VII, deuterium-tritium column. Temperatures are in keV and
@@ -170,6 +170,12 @@ def fusion_power(
       narrower than the spacing of the points, and the error is about 1e-2 at 300;
     - with a temperature peaking of 20, it is 2e-9.
 
+    Where an exponent between -3 and 0 gives ``nan``, ``jax.grad`` returns zero for
+    every argument, and where a negative temperature does, it returns zero for the
+    temperature and for its exponent. An optimizer that reads only the gradient can
+    take such a point for a stationary one. Section 9.9 of ``docs/validation.md`` gives
+    the points sampled.
+
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
@@ -185,12 +191,12 @@ def fusion_power(
     >>> float(power) > 1e8
     True
     """
-    density_exponent = 2.0 * jnp.asarray(density_peaking, dtype=jnp.float64)
+    density_exponent = jnp.asarray(density_peaking, dtype=jnp.float64)
     temperature_exponent = jnp.asarray(temperature_peaking, dtype=jnp.float64)
     core_temperature = jnp.asarray(core_ion_temperature, dtype=jnp.float64)
 
     reaction_rate_integral = profile_integral(
-        density_exponent,
+        2.0 * density_exponent,
         lambda shape: deuterium_tritium_reactivity(
             core_temperature[..., None] * shape ** temperature_exponent[..., None]
         ),
@@ -204,5 +210,4 @@ def fusion_power(
     )
     # A negative exponent is a profile that is infinite at the plasma edge. The fixed
     # points never reach the edge, so the sum above would be finite and meaningless.
-    is_physical_profile = (density_exponent >= 0.0) & (temperature_exponent >= 0.0)
-    return jnp.where(is_physical_profile, power, jnp.nan)
+    return nan_outside_profile_domain(power, density_exponent, temperature_exponent)

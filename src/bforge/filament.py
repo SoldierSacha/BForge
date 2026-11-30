@@ -78,13 +78,12 @@ def filament_magnetic_field(
         \left( \frac{1}{R_i} + \frac{1}{R_f} \right).
 
     This is equivalent to Eq. (8) of [2]_, which holds at every point off the segment.
-    Its
-    numerator :math:`\mathbf{L} \times \mathbf{R}_i` stays accurate far from the
+    Its numerator :math:`\mathbf{L} \times \mathbf{R}_i` stays accurate far from the
     segment. Its denominator :math:`(R_i + R_f)^2 - L^2` is rewritten as
-    :math:`R_i R_f\, |\hat{\mathbf{u}}_i + \hat{\mathbf{u}}_f|^2`, which limits the relative
-    error at a perpendicular distance :math:`s` beside a segment of length :math:`L`
-    to the order of :math:`\epsilon L / s`, where :math:`\epsilon` is the machine
-    epsilon.
+    :math:`R_i R_f\, |\hat{\mathbf{u}}_i + \hat{\mathbf{u}}_f|^2`, which limits the
+    relative error at a perpendicular distance :math:`s` beside a segment of length
+    :math:`L` to the order of :math:`\epsilon L / s`, where :math:`\epsilon` is the
+    machine epsilon.
 
     Far from a closed coil the fields of its segments nearly cancel, so the relative
     error of their sum grows as :math:`\epsilon r / a` at a distance :math:`r` from a

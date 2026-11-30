@@ -5,7 +5,7 @@ from jax import Array
 from jax.scipy.special import betaln
 from numpy.typing import ArrayLike
 
-from bforge._profile import profile_integral
+from bforge._profile import nan_outside_profile_domain, profile_integral
 from bforge.constants import _ELECTRON_REST_ENERGY, DT_ALPHA_ENERGY, DT_FUSION_ENERGY, KEV, MU_0
 
 _MEGAWATT = 1.0e6
@@ -61,6 +61,11 @@ def line_averaged_density(core_density: ArrayLike, density_peaking: ArrayLike) -
     which is half the beta function :math:`B(\alpha_n + 1, 1/2)`. Confinement scalings
     and density limits are stated in this density, which an interferometer measures,
     and not in the volume average.
+
+    Where a negative exponent gives ``nan``, ``jax.grad`` returns zero for the exponent,
+    and for the density unless the exponent is a negative integer, so an optimizer
+    that reads only the gradient can take such a point for a stationary one. Section
+    9.9 of ``docs/validation.md`` gives the points sampled.
 
     References
     ----------
@@ -375,6 +380,11 @@ def thermal_energy(
           = \frac{3}{2}\, \frac{(n_{e0} T_{e0} + n_{i0} T_{i0})\, V}
             {1 + \alpha_n + \alpha_T}.
 
+    Where a negative exponent gives ``nan``, ``jax.grad`` returns zero for every
+    argument, unless the two exponents add up to -1, so an optimizer that reads only
+    the gradient can take such a point for a stationary one. Section 9.9 of
+    ``docs/validation.md`` gives the points sampled.
+
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
@@ -404,7 +414,7 @@ def thermal_energy(
         * jnp.asarray(plasma_volume, dtype=jnp.float64)
         / (1.0 + density_exponent + temperature_exponent)
     )
-    return _nan_outside_profile_domain(energy, density_exponent, temperature_exponent)
+    return nan_outside_profile_domain(energy, density_exponent, temperature_exponent)
 
 
 def plasma_beta(
@@ -477,9 +487,10 @@ def bremsstrahlung_power(
     Parameters
     ----------
     plasma_volume : ArrayLike
-        Volume of the plasma, in m^3.
+        Volume of the plasma, in m^3. A negative value gives a negative power.
     core_electron_density : ArrayLike
-        Electron density on the magnetic axis, in m^-3.
+        Electron density on the magnetic axis, in m^-3. It is squared, so a negative
+        value gives the power of its magnitude.
     core_electron_temperature : ArrayLike
         Electron temperature on the magnetic axis, as the energy :math:`k_B T`, in J. A
         negative value gives ``nan``.
@@ -534,6 +545,11 @@ def bremsstrahlung_power(
     substitution :math:`u = s^4`, as in `fusion_power`. For peaking exponents between
     0 and 3 the result agrees with an adaptive quadrature to 1e-9.
 
+    Where an exponent between -3 and 0 gives ``nan``, ``jax.grad`` returns zero for
+    every argument, unless :math:`a` or :math:`a + \alpha_T` is -1, so an optimizer
+    that reads only the gradient can take such a point for a stationary one. Section
+    9.9 of ``docs/validation.md`` gives the points sampled.
+
     It is the only radiation loss computed so far: line radiation from impurities and
     synchrotron radiation are not included. Sections 9.2 and 10 of
     ``docs/validation.md`` compare the coefficient with other sources and say where
@@ -586,7 +602,7 @@ def bremsstrahlung_power(
     power = (
         core_power_density * jnp.asarray(plasma_volume, dtype=jnp.float64) * charge_weighted_factor
     )
-    return _nan_outside_profile_domain(power, density_exponent, temperature_exponent)
+    return nan_outside_profile_domain(power, density_exponent, temperature_exponent)
 
 
 def auxiliary_heating_power(
@@ -704,27 +720,3 @@ def _iss04_power_free_factor(
         * jnp.asarray(magnetic_field_strength, dtype=jnp.float64) ** _ISS04_FIELD_EXPONENT
         * jnp.asarray(rotational_transform, dtype=jnp.float64) ** _ISS04_TRANSFORM_EXPONENT
     )
-
-
-def _nan_outside_profile_domain(
-    value: Array, density_exponent: Array, temperature_exponent: Array
-) -> Array:
-    """Replace a profile integral with nan where a profile is infinite at the edge.
-
-    Parameters
-    ----------
-    value : Array
-        The integral, in its own units.
-    density_exponent : Array
-        Exponent of the density profile, dimensionless.
-    temperature_exponent : Array
-        Exponent of the temperature profile, dimensionless.
-
-    Returns
-    -------
-    Array
-        The integral where both exponents are zero or positive, and ``nan`` elsewhere,
-        in the units of ``value``.
-    """
-    is_physical_profile = (density_exponent >= 0.0) & (temperature_exponent >= 0.0)
-    return jnp.where(is_physical_profile, value, jnp.nan)
