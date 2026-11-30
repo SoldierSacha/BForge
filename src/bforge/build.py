@@ -129,7 +129,7 @@ def coil_thickness(
     ----------
     .. [1] UKAEA, PROCESS systems code, ``calculate_coil_radial_thickness`` in
        ``process/models/stellarator/coils/calculate.py``,
-       https://github.com/ukaea/PROCESS.
+       https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
 
     Examples
     --------

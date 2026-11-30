@@ -167,8 +167,8 @@ def first_wall_area(
     ----------
     .. [1] UKAEA, PROCESS systems code, documentation of the stellarator model,
        "Machine build", and ``st_build`` in ``process/models/stellarator/build.py``,
-       https://github.com/ukaea/PROCESS. It follows from the scaling of [2]_ with the
-       minor radius.
+       https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``. It follows from the
+       scaling of [2]_ with the minor radius.
     .. [2] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eq. (5).

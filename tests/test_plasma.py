@@ -139,7 +139,7 @@ def test_loss_power_is_consistent_with_the_confinement_time() -> None:
 
 def test_loss_power_has_the_exponents_of_the_closed_form() -> None:
     # Substituting P = W / tau into the scaling gives tau = C**2.56 W**-1.56 with
-    # C = tau P**0.61 (Lion et al. 2025, Eq. A.8), so P = W / tau = (W / C)**(1 / 0.39):
+    # C = tau P**0.61 (Lion et al. 2025, Eq. A.7), so P = W / tau = (W / C)**(1 / 0.39):
     # every exponent of the scaling is divided by -0.39, and that of W is 1 / 0.39.
     arguments = (504.65e6, *CONFINEMENT_ARGUMENTS[:2], *CONFINEMENT_ARGUMENTS[3:])
 

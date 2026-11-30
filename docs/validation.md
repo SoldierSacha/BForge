@@ -17,9 +17,10 @@ from, in section 8.3, is a consistency check. That section also reports that the
 thesis plots its fit with another critical temperature than it prints. Section 8.4
 says what the fit does not show: it cannot validate the coils of Stellaris. Section 9
 holds what the docstrings point to and sections 1 to 8 do not say: where a source takes
-its numbers from, how it compares with other sources and codes, and the size of an error
-that a docstring used to state. Section 10 reports an audit of the sources of the fits
-and tables of constants.
+its numbers from, how it compares with other sources and codes, the size of an error
+that a docstring used to state, and what the gradient of a function is where the function
+returns `nan`. Section 10 reports an audit of the sources of the fits and tables of
+constants.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -142,6 +143,11 @@ widened. Each printed value was converted with other values that PROCESS prints:
 - *Sudo density limit.* PROCESS evaluates the same scaling with its power lost by
   transport, 475.0 MW, and multiplies the result by its ratio of volume-averaged to
   line-averaged density, to print a limit on the volume average, 1.3542e20 m⁻³.
+  PROCESS's documentation and its code disagree on that power:
+  `documentation/source/fusion-devices/stellarator.md` and the docstring of
+  `st_sudo_density_limit` in `process/models/stellarator/density_limits.py` call it the
+  absorbed heating power, and `st_density_limits` in the same file passes
+  `p_plasma_loss_mw`, the power lost by transport.
   `sudo_density_limit` is the limit on the line average, and since 2026-11-29 the plant
   gives it the absorbed power, as Sudo et al. define P (section 9.2), which in the plant
   is the power lost by transport plus the bremsstrahlung, 610.9 MW. The printed value is
@@ -191,7 +197,8 @@ coolant pumps.
   `helias_5b`. The plant gives 1.09e20 m⁻² after 30 years at full power.
 - *Radiation.* The plant computes bremsstrahlung only, 138.3 MW with the relativistic
   factor of Stott (section 9.2). PROCESS radiates 553.8 MW in all, with line and
-  synchrotron radiation, of which it counts 132.9 MW in the power balance of the core.
+  synchrotron radiation, of which it counts 132.9 MW in the power balance of the core,
+  the part of the plasma inside a normalised radius of 0.6.
   The test asserts only that the plant radiates less than PROCESS does in all. Reported
   only: with its 138.3 MW the plant needs 3.0 MW of heating, 0.5% of the alpha heating,
   where PROCESS finds the plasma ignited. Before the relativistic factor was added, on
@@ -717,8 +724,10 @@ winding pack, 282.76 MN/m³, and its "maximal stress (approx.)", 145.93 MPa.
 **Method.** The plant is given two more numbers of the preset "Helias 5b": the peak
 field at its reference point, 11.44 T, and the largest force per length there. PROCESS
 stores a force per volume, 120 MN/m³, and the area of the winding pack it belongs to,
-0.8 m by 0.6 m, and uses the two only as their product, 57.6 MN/m, which is what
-`peak_force_per_length` takes. PROCESS (`calculate_max_force_density` in
+0.48 m², which it writes as `0.8 * 0.6`, and uses the two only as their product,
+57.6 MN/m, which is what `peak_force_per_length` takes. The two factors are not the
+sides of the winding pack: with the ratio of 1.2 of the preset it is 0.759 m wide along
+the radius, as the next paragraph says. PROCESS (`calculate_max_force_density` in
 `process/models/stellarator/coils/forces.py`) also divides the ratio of the currents by
 the ratio of the number of coils to that of the reference point, which it sets to one.
 Its stress, `calculate_maximum_stress` in the same file, is the expression of
@@ -970,8 +979,9 @@ asserts the numbers of the fit with either temperature.
 
 The docstrings say what each function computes, from which source and where that
 source holds. They point here for what sections 1 to 8 do not already say: where a
-source takes its numbers from, how it compares with other sources and codes, and the
-size of an error that a docstring used to state.
+source takes its numbers from, how it compares with other sources and codes, the size
+of an error that a docstring used to state, and what the gradient of a function is
+where the function returns `nan`.
 
 ### 9.1 The energies of the deuterium-tritium reaction
 
@@ -1089,6 +1099,39 @@ of `CLAUDE.md`. They did not say how these sizes were found, and no test asserts
 the two strains to lie along the same direction. That overestimates the strain of a
 tape by 15 to 20% (C. Paz-Soldan, J. Plasma Phys. 86, 815860501 (2020),
 arXiv:2003.02154, Eq. (3) and Sec. II A).
+
+### 9.9 The gradient where a profile function returns `nan`
+
+`fusion_power`, `line_averaged_density`, `thermal_energy` and `bremsstrahlung_power`
+return `nan` for a negative profile exponent, and `fusion_power` and
+`bremsstrahlung_power` for a negative temperature on the axis. `jax.grad` does not
+always return `nan` there. Where it returns zero, an optimizer that reads only the
+gradient sees a stationary point. Reported only, sampled on 2026-11-30 and asserted by
+no test:
+
+- *The points.* `fusion_power(425.0, 1e20, 1e20, 15 * KEV, α_n, α_T)`,
+  `line_averaged_density(3e20, α_n)`,
+  `thermal_energy(1400.0, 2e20, 1.8e20, 15 * KEV, 14 * KEV, α_n, α_T)` and
+  `bremsstrahlung_power(1400.0, 2e20, 15 * KEV, 1.5, α_n, α_T)`, with each exponent at
+  -30, -10, -3, -2.5, -2, -1.5, -1, -0.75, -2/3, -0.5, -0.4, -0.25, -1e-3 and -1e-12,
+  and for the functions of two exponents the other one at each of these and at 0, 0.35
+  and 1.2. Each function returns `nan` at every one of these points.
+- *`fusion_power`.* The gradient is zero for all six arguments wherever both exponents
+  are -3 or above. It is `nan` for all six where the temperature exponent is -10 or
+  -30 or the density exponent -30. With a temperature on the axis of -15 keV or of
+  -1e-3 keV and exponents of 0.35 and 1.2, it is zero for the temperature and for the
+  temperature exponent and `nan` for the other four arguments.
+- *`line_averaged_density`.* The gradient is zero for the exponent at all 14 points. For
+  the density it is `nan` at the five negative integers and zero at the nine other
+  points.
+- *`thermal_energy`.* The gradient is zero for all seven arguments, except at the five
+  points where the two exponents add up to -1, where it is `nan` for all seven.
+- *`bremsstrahlung_power`.* With `a = 2 α_n + α_T / 2`, the gradient is zero for all six
+  arguments wherever both exponents are -3 or above, except at the five points where
+  `a` or `a + α_T` is -1, where it is `nan` for all six. Where an exponent is -30 it is
+  `nan` for all arguments but the effective charge, and so it is at a density exponent
+  of -10 with a temperature exponent of -2 or below. With a temperature on the axis of
+  -15 keV it is `nan` for all six.
 
 ## 10. An audit of the sources of the fits and tables of constants
 
@@ -1255,6 +1298,41 @@ same way on 2026-11-29:
   A.5, gives `-B_z`: checked again, Eqs. (16) and (18) give -0.98359 and +0.98359 at
   `ρ = 0.6 a`, `z = 0.4 a`. BForge has the sign of Eq. (5b), and `μ0 I / (2 a)` at the
   centre of the loop (checked again).
+- *Ortner et al., the stopping test.* The listings of Appendix A.3 to A.5 repeat the
+  pass of Bulirsch's algorithm while a test holds: `abs(g - k) > g*errtol` with
+  `errtol = 1e-6` in A.3, and `fabs(g - qc) >= g*1e-8` in A.4 and A.5.
+  `bulirsch_cel_tail` makes ten passes and has no test. The smallest complementary
+  modulus that `loop_magnetic_field` and `loop_vector_potential` give it is 4.4e-16,
+  since a point within four machine epsilons of the loop radius from the conductor gets
+  `nan`. There `K = cel(k_c, 1, 1, 1)` is 4.7e-15 from its value at 50 digits after
+  seven passes and 3e-23 after eight (`check_printed.py`, run again).
+- *Ortner et al., the digits of `B_z`.* Ortner et al. estimate that `B_z` loses
+  `log10 |B_ρ / 2 B_z|` digits around its change of sign, their Eq. (19) (p. 21), which
+  they say was found empirically. Against Eq. (5) at 50 digits (`check_bforge.py`, run
+  again), the relative error of the `B_z` of `loop_magnetic_field` is 9.5e-11 and 1.9e-9
+  at 1e-7 loop radii beyond its zero at `z = 0.5 a` and at `z = 2 a`, where
+  `|B_ρ / 2 B_z|` is 3.1e6 and 1.5e7 and the relative error of the field as a vector is
+  4.6e-16 and 1.9e-16. At `ρ = a`, `z = 1e-9 a`, which is 1e-9 loop radii from the
+  conductor, the error of `B_z` is 4.6e-2 and that of the vector 5.0e-10.
 - *Hanson and Hirshman, Singh et al., Takayasu et al.* BForge reproduces the equations
   of the table at the points of each audit. The sheets give the points and the
   differences.
+- *Singh et al., the frame near a tangent along the ray.* The centroid frame is
+  undefined where the tangent lies along the ray from the centroid, and near such a
+  point it turns fast. `centroid_and_near_radial.py` (run again) measures the turn of
+  the normal on the curve `(cos φ + sin 2φ, sin φ - sin(2φ)/2, ε sin 2φ)`, in m, which
+  for `ε = 0` is planar and has its tangent along the ray at `φ` = 0, 4.130 and 5.561.
+  Near `φ` = 4.130 the tangent comes within 0.056 and 0.0056 rad of the ray for `ε` =
+  0.01 and 0.001, where the curvature is 87 and 89 m⁻¹, and the normal turns at up to
+  1.57e3 and 1.58e4 rad/m. Near `φ` = 5.561 it comes within 0.032 and 0.0032 rad, where
+  the curvature is 2.4 m⁻¹, and the normal turns at up to 75 and 750 rad/m. At these
+  two points the largest rate of turn is the curvature over the smallest angle between
+  the tangent and the ray, to 1.5% or better. Near `φ` = 0, where the curve is nearly
+  straight, it is 1.5 and 2.0 times that ratio: 5.9 and 16 rad/m at 0.0095 and 0.00099
+  rad. The median over the curve is 0.65 and 0.51 rad/m. `winding_pack_normal` gives the
+  same largest rates, and `winding_pack_binormal` 1.58e3 and 1.58e4 rad/m (checked
+  again with `bforge`). For `ε` = 0.1 the largest rate, 234 rad/m, is not one of the
+  frame alone: it is at a point where the curve bends with a curvature of 253 m⁻¹ and
+  the tangent is 1.2 rad from the ray. The sheet of the audit gave the three largest
+  rates as those with the tangent 0.1, 0.01 and 0.001 rad from the ray, which is its
+  angle at `φ` = 0, and was corrected on 2026-11-30.

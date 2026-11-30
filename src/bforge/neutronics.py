@@ -59,7 +59,7 @@ def neutron_wall_load(
        Eq. (32) and Section 3.6.
     .. [2] UKAEA, PROCESS systems code, ``neutron_peakfactor`` in
        ``process/models/stellarator/preset_config.py``,
-       https://github.com/ukaea/PROCESS.
+       https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
 
     Examples
     --------
@@ -134,7 +134,7 @@ def coil_neutron_fluence(
     ----------
     .. [1] UKAEA, PROCESS systems code, ``sc_tf_coil_nuclear_heating_iter90`` in
        ``process/models/stellarator/stellarator.py``,
-       https://github.com/ukaea/PROCESS.
+       https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
 
     Examples
     --------
