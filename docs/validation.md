@@ -1239,3 +1239,22 @@ What the audits found:
   Eq. (30), 1.69e-32 W/cm³ for densities in cm⁻³ and temperatures in eV, which is
   5.344e3 W/m³ in BForge's units, 0.1% below Stott. Its edition of 2019, which section
   9.2 cited, was not read, and section 9.2 now cites that of 2023.
+
+Four sources of analytic expressions, which the maintainer saved, were audited in the
+same way on 2026-11-29:
+
+| Source | Used by | Verdict | What the source was checked against |
+|---|---|---|---|
+| Ortner et al. (2023), Eqs. (5) and (13) to (18), Appendix A.3 to A.5 | `loop_magnetic_field`, `loop_vector_potential` | inconsistent | Eq. (5) against a quadrature of the Biot-Savart law at 12 points, Table A1 and Fig. 8a |
+| Hanson and Hirshman (2002), Eqs. (7) and (8) | `filament_magnetic_field`, `filament_vector_potential` | consistent | their Eqs. (3) to (10), a quadrature of their Eq. (2), and Fig. 2 |
+| Singh et al. (2020), Eqs. (3.1) to (3.4) | `winding_pack_normal`, `winding_pack_binormal` | consistent | Fig. 1, the only figure that shows the angle of the frame |
+| Takayasu et al. (2010), Eqs. (5) and (7) | `tape_torsional_strain` | consistent | the analytical line of Fig. 3a, twist pitches of 76 to 1000 mm |
+
+- *Ortner et al.* Eq. (16) and the docstring of Appendix A.5 give `ξ1` the sign
+  opposite to Eqs. (5b) and (18), so Eq. (17b), evaluated with the algorithm of Appendix
+  A.5, gives `-B_z`: checked again, Eqs. (16) and (18) give -0.98359 and +0.98359 at
+  `ρ = 0.6 a`, `z = 0.4 a`. BForge has the sign of Eq. (5b), and `μ0 I / (2 a)` at the
+  centre of the loop (checked again). It agrees with Eq. (5) to 5e-16 farther than
+  `0.1 a` from the wire.
+- *Hanson and Hirshman, Singh et al., Takayasu et al.* BForge computes the equations of
+  the table to 4e-16, 1.8e-15 and 1e-15 of their value.
