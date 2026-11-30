@@ -55,3 +55,27 @@ def profile_integral(exponent: Array, integrand: Callable[[Array], Array]) -> Ar
         * integrand(edge_distance),
         axis=-1,
     )
+
+
+def nan_outside_profile_domain(
+    value: Array, density_exponent: Array, temperature_exponent: Array
+) -> Array:
+    """Replace a profile integral with nan where a profile is infinite at the edge.
+
+    Parameters
+    ----------
+    value : Array
+        The integral, in its own units.
+    density_exponent : Array
+        Exponent of the density profile, dimensionless.
+    temperature_exponent : Array
+        Exponent of the temperature profile, dimensionless.
+
+    Returns
+    -------
+    Array
+        The integral where both exponents are zero or positive, and ``nan`` elsewhere,
+        in the units of ``value``.
+    """
+    is_physical_profile = (density_exponent >= 0.0) & (temperature_exponent >= 0.0)
+    return jnp.where(is_physical_profile, value, jnp.nan)
