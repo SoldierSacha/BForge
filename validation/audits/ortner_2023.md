@@ -20,7 +20,7 @@ All else BForge takes reproduces the paper's own numbers.
   below d = 4 eps a), 8 passes leave 3e-23 at 50 digits, so 10 suffice.
 - First step: BForge forms c + s and 2 lambda (s + c k_c) from d1 d2 and d1 + d2 (lambda =
   d2; radial terms / k^4, axial x d2^4), not as A.4, A.5 l. 13-14: same algebra, checked
-  term by term. It matches sign-corrected (17) to <= 9e-16 beyond 0.1 a from the wire, and
+  term by term. It matches sign-corrected (17) to <= 9e-16 at the points checked beyond 0.1 a from the wire, and
   is nearer the exact field where they part: rho = 1 - 1e-9, z = 0: 5.0e-10 vs 1.1e-7; B_z
   1e-7 past its zero at z = 0.5: 9.5e-11 vs 2.6e-9.
 - Axis: (17) divides by rho (A.5 l. 13: ZeroDivisionError at rho = 0); BForge gives the
@@ -72,7 +72,7 @@ All else BForge takes reproduces the paper's own numbers.
   a pass at -7.70, -3.25, -1.04, -0.15 (0 to 4 passes, as the text says).
 - A.1, SciPy 1.18.1, at (0.01, 100): 1.9e-5 (p. 12: "four correct significant figures").
 - BForge (`uv run`, SI, a = 1 and 0.8 m, azimuths 0, 0.7): field <= 5e-16, potential
-  <= 6.3e-16 against the 50-digit (5) and Jackson form, beyond 0.1 a from the wire.
+  <= 6.3e-16 against the 50-digit (5) and Jackson form, at these points beyond 0.1 a from the wire.
 
 **Where the data stop.** Figs. 3, 5-7: log10(rho/rho0), log10(z/rho0) from -8 to 8, z >= 0,
 grid not stated (closest approach to the wire unknown). Fig. 8: k^2 in [1e-12, 1) by the
