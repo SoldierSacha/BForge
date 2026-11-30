@@ -3,7 +3,7 @@
 **CONSISTENT.** Kovari et al. Eqs. (10)-(17) with the TF column of Table 1 reproduce the five curves of their own Fig. 3 at 45 points to within 0.18 A (0.25 %), under one pixel. Bottura and Bordini print the form but no constants, so they have no number of their own to check it against. The finding against BForge is the stated data range (see "Where the data stop"), not a constant.
 
 **Read**
-- `.reference/papers/bottura_2009_iter2008.pdf`, SHA-256 `96adf378eeccdc8c503dcf18cac6106fd452c4f9c317129ad6929de66d5572d7`, from <https://botturl.web.cern.ch/Lu/papers/IEEETAS19_1521-1524_2009.pdf> (author's CERN page, typeset IEEE pp. 1521-1524). I read all 4 pages, and the equations from page images.
+- `.reference/papers/bottura_bordini_2009_iter2008.pdf`, SHA-256 `96adf378eeccdc8c503dcf18cac6106fd452c4f9c317129ad6929de66d5572d7`, from <https://botturl.web.cern.ch/Lu/papers/IEEETAS19_1521-1524_2009.pdf> (author's CERN page, typeset IEEE pp. 1521-1524). I read all 4 pages, and the equations from page images.
 - `.reference/papers/kovari_2016_process_engineering_arxiv.pdf`, SHA-256 `b10463e71ddf76b0d7b6c65c5c7b65273bae221b2936bf412dad6e4066400893`, from <https://arxiv.org/pdf/1601.06147> (arXiv v1, 21 Jan 2016, the preprint). I read pp. 3-5 (Sec. 2.2, Eqs. 10-19, Table 1, Fig. 3) and the reference list.
 - PROCESS `ab6f6ab7`: `process/models/superconductors.py` (`ITER_NB3SN` l. 87-94, `itersc` l. 308-392, `bottura_scaling` l. 945-1101) and `process/models/stellarator/coils/coils.py` l. 50-66.
 

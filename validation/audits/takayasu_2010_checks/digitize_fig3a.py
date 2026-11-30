@@ -6,7 +6,7 @@ system Python, which has NumPy and Pillow::
     python3 -I validation/audits/takayasu_2010_checks/digitize_fig3a.py
 
 It extracts the embedded images of page 7 (journal p. 342) of
-``.reference/papers/337_1_online.pdf`` with ``pdfimages -f 7 -l 7 -png`` into
+``.reference/papers/takayasu_2010_torsion_strain.pdf`` with ``pdfimages -f 7 -l 7 -png`` into
 ``output/audits/takayasu_2010/`` and reads the first, ``fig3a-000.png`` (933 x 648 px).
 Axis calibration was read off the gridlines of that image: twist pitch 0 mm at
 column 151, 1000 mm at column 888.5; Ic/Ico 1.01 at row 35.5, 0.96 at row 514.
@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-PDF_PATH = REPOSITORY_ROOT / ".reference" / "papers" / "337_1_online.pdf"
+PDF_PATH = REPOSITORY_ROOT / ".reference" / "papers" / "takayasu_2010_torsion_strain.pdf"
 OUTPUT_DIRECTORY = REPOSITORY_ROOT / "output" / "audits" / "takayasu_2010"
 IMAGE_PREFIX = OUTPUT_DIRECTORY / "fig3a"
 IMAGE_PATH = OUTPUT_DIRECTORY / "fig3a-000.png"

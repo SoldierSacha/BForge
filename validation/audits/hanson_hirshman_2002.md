@@ -7,7 +7,7 @@ CONSISTENT: Eqs. (4), (7), (8) and (9) agree with each other, with the integrals
 - (b) A segment of zero length gives 0, which is the limit as L -> 0.
 - (c) The value of MU_0 (CODATA 2022).
 
-**Read:** `.reference/papers/4410_1_online.pdf`, SHA-256 `a78c50ab1e981f44afbd27fbd84c4e74f1731727ee34c2cc18ebecaef78c2fcd`.
+**Read:** `.reference/papers/hanson_hirshman_2002_filament_segment.pdf`, SHA-256 `a78c50ab1e981f44afbd27fbd84c4e74f1731727ee34c2cc18ebecaef78c2fcd`.
 - PDF pp. 1-4: p. 1 is the publisher's cover; journal pp. 4410-4412 are PDF pp. 2-4.
 - Pp. 4410-4411 were also read as images, at 150 and 300 dpi.
 

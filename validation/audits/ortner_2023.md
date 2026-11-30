@@ -41,7 +41,7 @@ All else BForge takes reproduces the paper's own numbers.
 - `validation/papers.md` line 61 lists this file with the same SHA-256. `docs/validation.md`
   has no section on the loop, so the docstrings' precision statement is backed nowhere.
 
-**Read** `.reference/papers/a22d6b22adc5dd5249c49cecf63443616743.pdf`, SHA-256
+**Read** `.reference/papers/ortner_2023_current_loop.pdf`, SHA-256
 `4b986b298bb5102a19eb8807b23fbdaf54401e4a615483bd60ffdddd4d14cafb`, journal pp. 11-31
 (PDF page + 10). Text of all pages; rendered and read pp. 15, 16, 18, 20-22, 24, 26, 28-30.
 

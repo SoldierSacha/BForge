@@ -5,7 +5,7 @@ system Python, which has mpmath::
 
     python3 -I validation/audits/ortner_2023_checks/check_printed.py
 
-It extracts the text of the paper, ``.reference/papers/a22d6b22adc5dd5249c49cecf63443616743.pdf``,
+It extracts the text of the paper, ``.reference/papers/ortner_2023_current_loop.pdf``,
 with ``pdftotext -layout`` into ``output/audits/ortner_2023/ortner_2023.txt``, reads the
 coefficient tables of Appendix A.2 from it, and writes what it finds to
 ``output/audits/ortner_2023/printed_values.json``. It uses the standard library and mpmath
@@ -29,7 +29,7 @@ import mpmath as mp
 mp.mp.dps = 50
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-PDF_PATH = REPOSITORY_ROOT / ".reference" / "papers" / "a22d6b22adc5dd5249c49cecf63443616743.pdf"
+PDF_PATH = REPOSITORY_ROOT / ".reference" / "papers" / "ortner_2023_current_loop.pdf"
 OUTPUT_DIRECTORY = REPOSITORY_ROOT / "output" / "audits" / "ortner_2023"
 TEXT_PATH = OUTPUT_DIRECTORY / "ortner_2023.txt"
 REPORT_PATH = OUTPUT_DIRECTORY / "printed_values.json"
