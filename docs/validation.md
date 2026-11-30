@@ -1096,8 +1096,9 @@ On 2026-11-29 the source of every fit and table of constants in `src/` was read 
 the `source-auditor` agent, one source at a time, after the code existed. Each audit
 compares what BForge takes with what the source prints, evaluates the printed equation
 with the printed constants against a number or a curve of the same source, and says
-where its data stop. The source sheets are in `.reference/audits/`, which git ignores,
-and the files read are listed in `validation/papers.md`. Each statement below rests on
+where its data stop. The source sheets are in `validation/audits/`. The scripts they
+name are in `.reference/audits/`, which git ignores, and the files read are listed in
+`validation/papers.md`. Each statement below rests on
 the sheet of its audit, unless it says that it was checked again: then it was reproduced
 outside the audit, in the source, with `bforge` or with the reference code. No number of
 the code or of a test was changed.
