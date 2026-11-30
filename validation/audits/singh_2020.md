@@ -6,7 +6,7 @@
 - Eqs. (2.8) and (2.9) alone, with x along n̂, give the opposite sense of α. Fig. 1 puts x along b̂. The other reading would move p by 2|sin α|, which is 1.13 at 0.6 rad.
 - [2] calls the centroid "the center of mass", which read literally is the mean over arc length. Eq. (3.1) is the mean over φ, as the code has it.
 
-**Read** (2026-11-29): `.reference/papers/optimization-of-finite-build-stellarator-coils.pdf`, SHA-256 `7d01f680507bc3d85298ca607bd6740d1cc2c5a7f0e20baaef376cb9264f898e`, the journal version, 16 pp.
+**Read** (2026-11-29): `.reference/papers/singh_2020_finite_build_coils.pdf`, SHA-256 `7d01f680507bc3d85298ca607bd6740d1cc2c5a7f0e20baaef376cb9264f898e`, the journal version, 16 pp.
 - I read the text of every page, pp. 4–7 as images at 150 dpi, Fig. 1 at 400 dpi and Fig. 2 at 400 and 600 dpi.
 - To see what each source prints, I also read pp. 7–8 of [2] as images: `.reference/papers/mcgreivy_2020_focusadd.pdf`, McGreivy, Hudson and Zhu, arXiv:2009.00196v3.
 - Scripts, in `validation/audits/singh_2020_checks/`, run from the repository root: `figure1_rotation.py`, `frame_reference.py` (plain Python, writes `output/audits/singh_2020/frame_reference.json`) and `centroid_and_near_radial.py` with `python3 -I`, then `frame_compare_bforge.py` with `uv run python`.

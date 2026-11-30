@@ -5,7 +5,7 @@ system Python, which has NumPy and Pillow::
 
     python3 -I validation/audits/singh_2020_checks/figure1_rotation.py
 
-It renders page 5 of ``.reference/papers/optimization-of-finite-build-stellarator-coils.pdf``
+It renders page 5 of ``.reference/papers/singh_2020_finite_build_coils.pdf``
 (J. Plasma Phys. 86, 905860404) at 400 dpi with ``pdftoppm`` into ``output/audits/singh_2020/``,
 then measures in each panel of Fig. 1:
 
@@ -28,9 +28,7 @@ import numpy as np
 from PIL import Image
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-PDF_PATH = (
-    REPOSITORY_ROOT / ".reference" / "papers" / "optimization-of-finite-build-stellarator-coils.pdf"
-)
+PDF_PATH = REPOSITORY_ROOT / ".reference" / "papers" / "singh_2020_finite_build_coils.pdf"
 OUTPUT_DIRECTORY = REPOSITORY_ROOT / "output" / "audits" / "singh_2020"
 RENDER_PREFIX = OUTPUT_DIRECTORY / "singh_page5_400dpi"
 
