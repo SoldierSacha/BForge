@@ -9,7 +9,7 @@
 **Read** (2026-11-29): `.reference/papers/optimization-of-finite-build-stellarator-coils.pdf`, SHA-256 `7d01f680507bc3d85298ca607bd6740d1cc2c5a7f0e20baaef376cb9264f898e`, the journal version, 16 pp.
 - I read the text of every page, pp. 4–7 as images at 150 dpi, Fig. 1 at 400 dpi and Fig. 2 at 400 and 600 dpi.
 - To see what each source prints, I also read pp. 7–8 of [2] as images: `.reference/papers/mcgreivy_2020_focusadd.pdf`, McGreivy, Hudson and Zhu, arXiv:2009.00196v3.
-- Scripts, in `.reference/audits/singh_2020_checks/`: `figure1_rotation.py`, `frame_reference.py` (plain Python, writes `frame_reference.json`), `frame_compare_bforge.py` and `centroid_and_near_radial.py`.
+- Scripts, in `validation/audits/singh_2020_checks/`, run from the repository root: `figure1_rotation.py`, `frame_reference.py` (plain Python, writes `output/audits/singh_2020/frame_reference.json`) and `centroid_and_near_radial.py` with `python3 -I`, then `frame_compare_bforge.py` with `uv run python`.
 
 **Taken**
 - **Eq. (2.1), p. 3:** `r(φ) = X_c,0 + Σ_{n=1}^{N_F} [X_c,n cos(nφ) + X_s,n sin(nφ)]`, where "X_c,0 is the centroid of the coil" and φ runs from 0 to 2π.

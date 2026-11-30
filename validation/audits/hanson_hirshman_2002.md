@@ -26,8 +26,8 @@ CONSISTENT: Eqs. (4), (7), (8) and (9) agree with each other, with the integrals
   - The B docstring rewrites Eq. (9). The paper credits Eq. (9) to its own Ref. 2 (Anderson et al., UCRL-52029, 1976), not to itself.
   - The tests attribute nothing to this paper.
 
-**Checked against the source itself** (`.reference/audits/hanson_hirshman_2002_checks/`):
-- At 60 digits, at 4 points (`printed_equations.py`), each to 1e-37 or better:
+**Checked against the source itself** (`validation/audits/hanson_hirshman_2002_checks/`, each run from the repository root):
+- At 60 digits, at 4 points (`validation/audits/hanson_hirshman_2002_checks/printed_equations.py`, run with `python3 -I`, Python 3.11), each to 1e-37 or better:
   - Eq. (4) = Eq. (7), and Eq. (8) = Eq. (9) and to its own first line
   - Eqs. (3), (5), (6) and (10)
   - curl of Eq. (7) = Eq. (8)
@@ -40,17 +40,17 @@ CONSISTENT: Eqs. (4), (7), (8) and (9) agree with each other, with the integrals
   - Eq. (7) = ln(1 + L/alpha).
   - Eq. (8) = 0.
 - On the segment, eps = 1, and eps equals the eccentricity c/a.
-- Fig. 2, p. 4411: I digitized 253 dots (`digitize_fig2.py`). They give a slope of -2.01 in log10(err) against log10(y), and log10(err) = -11.29 at y = 1e-2.
+- Fig. 2, p. 4411: I digitized 253 dots (`validation/audits/hanson_hirshman_2002_checks/digitize_fig2.py`, run with `uv run python`; it renders the page at 300 dpi with `pdftoppm` into `output/audits/hanson_hirshman_2002/`). They give a slope of -2.01 in log10(err) against log10(y), and log10(err) = -11.29 at y = 1e-2.
   - Eq. (4) in IEEE double gives -1.99 and -11.10, with medians within 0.36 decade from y = 1e-7 to 1e-2.
   - Eq. (7) at the same points is within 4.5e-16, as in "accurate to near machine precision".
 - The text says Eq. (4) fails below "about 10^-7 (square root of the machine epsilon)". In double, sqrt(eps) = 1.5e-8.
   - Eq. (4) returns 0 at y = 3e-8 to 5e-8 and divides by zero at y = 2e-8 or less.
   - At 1e-7, the left end of the plot, Eq. (4) is still finite.
-- BForge against Eqs. (7) and (8) at 60 digits, for the same double inputs (`bforge_against_printed.py`):
+- BForge against Eqs. (7) and (8) at 60 digits, for the same double inputs (`validation/audits/hanson_hirshman_2002_checks/bforge_against_printed.py`, run with `uv run python`):
   - 4e-16 or better at generic points, at the Fig. 2 points, up to 1e25 m away and on both extensions.
   - Beside a slanted 2 m segment, s = 1e-2 to 1e-15 m: B within 0.04 to 0.23 of eps L/s, as the docstring says; A within 1.3e-3.
   - The docstring examples: 2e-16.
-- Eqs. (7) and (8) evaluated as printed, in double (`bforge_vs_printed_in_double.py`):
+- Eqs. (7) and (8) evaluated as printed, in double (`validation/audits/hanson_hirshman_2002_checks/bforge_vs_printed_in_double.py`, run with `uv run python`):
   - Off by 6.9e-4 and 2.4e-2 at 1e-7 m beside a 2 m segment, and divide by zero at 1e-8 m.
   - Eq. (7) is off by 2.2e-5 at 1e12 m and gives 0 at 1e17 m.
   - BForge is within 3e-16 at all of these points.
