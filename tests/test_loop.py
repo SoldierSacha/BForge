@@ -411,6 +411,40 @@ def test_point_a_few_hundred_rounding_errors_from_the_loop_is_finite() -> None:
 
 
 @pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])
+@pytest.mark.parametrize("coil_radius", [2.0**-30, 1.0, 2.0**30])
+@pytest.mark.parametrize("direction", ["outward", "inward", "along the axis"])
+@pytest.mark.parametrize(("epsilon_count", "on_conductor"), [(4, True), (5, False)])
+def test_allowance_for_rounding_ends_at_four_machine_epsilons(
+    loop_function: LoopFunction,
+    coil_radius: float,
+    direction: str,
+    epsilon_count: int,
+    on_conductor: bool,
+) -> None:
+    # With a radius that is a power of two, the point is k eps of the radius from the
+    # conductor in the arithmetic of the module as well: in the plane of the loop, the
+    # scaled radial distance 1 + k eps (or 1 - k eps) squares to 1 + 2k eps (1 - 2k eps)
+    # and its square root rounds back to it, because (k eps)**2 is far below half a unit
+    # in the last place; along the axis the radial distance is exactly 1. Either way the
+    # squared distance from the conductor is (k eps)**2 exactly, against (4 eps)**2.
+    offset = epsilon_count * np.finfo(np.float64).eps
+    scaled_position = {
+        "outward": [1.0 + offset, 0.0, 0.0],
+        "inward": [1.0 - offset, 0.0, 0.0],
+        "along the axis": [1.0, 0.0, offset],
+    }[direction]
+    position = coil_radius * np.asarray([scaled_position])
+    assert np.all(position / coil_radius == scaled_position)
+
+    result = loop_function(position, coil_radius, 40.0)
+
+    if on_conductor:
+        assert np.all(np.isnan(result))
+    else:
+        assert np.all(np.isfinite(result))
+
+
+@pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])
 def test_result_is_a_float64_jax_array_and_position_is_validated(
     loop_function: LoopFunction,
 ) -> None:

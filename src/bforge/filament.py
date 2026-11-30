@@ -122,7 +122,12 @@ def filament_magnetic_field(
         / geometry.direction_sum_squared
     )
     segment_field = jnp.where(geometry.on_conductor, jnp.nan, segment_field)
-    return MU_0 * jnp.asarray(coil_current) / (4.0 * jnp.pi) * jnp.sum(segment_field, axis=1)
+    return (
+        MU_0
+        * jnp.asarray(coil_current, dtype=jnp.float64)
+        / (4.0 * jnp.pi)
+        * jnp.sum(segment_field, axis=1)
+    )
 
 
 def filament_vector_potential(
@@ -230,7 +235,12 @@ def filament_vector_potential(
         geometry.segment_vector[None, :, :] * 2.0 / distance_excess * logarithm_over_argument
     )
     segment_potential = jnp.where(geometry.on_conductor, jnp.nan, segment_potential)
-    return MU_0 * jnp.asarray(coil_current) / (4.0 * jnp.pi) * jnp.sum(segment_potential, axis=1)
+    return (
+        MU_0
+        * jnp.asarray(coil_current, dtype=jnp.float64)
+        / (4.0 * jnp.pi)
+        * jnp.sum(segment_potential, axis=1)
+    )
 
 
 class _SegmentGeometry(NamedTuple):

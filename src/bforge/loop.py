@@ -11,7 +11,7 @@ from bforge._elliptic import bulirsch_cel_tail
 from bforge._validation import as_vectors
 from bforge.constants import MU_0
 
-# A point counts as lying on the loop when its distance from the conductor is below
+# A point counts as lying on the loop when its distance from the conductor is at most
 # this many machine epsilons of the loop radius, which is the rounding error this
 # module makes in that distance.
 _ON_CONDUCTOR_TOLERANCE = 4.0 * float(np.finfo(np.float64).eps)
@@ -110,7 +110,9 @@ def loop_magnetic_field(
     6.2832e-07
     """
     geometry = _loop_geometry(position, coil_radius)
-    field_scale = MU_0 * jnp.asarray(coil_current) / (8.0 * jnp.pi * geometry.radius)
+    field_scale = (
+        MU_0 * jnp.asarray(coil_current, dtype=jnp.float64) / (8.0 * jnp.pi * geometry.radius)
+    )
 
     radial_integral = bulirsch_cel_tail(
         geometry.distance_sum,
@@ -214,7 +216,11 @@ def loop_vector_potential(
         geometry.distance_sum, geometry.distance_product, 0.0, 2.0 / geometry.distance_sum
     )
     azimuthal_potential_over_radial_distance = (
-        MU_0 * jnp.asarray(coil_current) / (2.0 * jnp.pi) * 8.0 * azimuthal_integral
+        MU_0
+        * jnp.asarray(coil_current, dtype=jnp.float64)
+        / (2.0 * jnp.pi)
+        * 8.0
+        * azimuthal_integral
     )
     vector_potential = jnp.stack(
         [

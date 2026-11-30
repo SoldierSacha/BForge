@@ -1,8 +1,88 @@
+import inspect
+from collections.abc import Callable
 from importlib.resources import files
 
+import jax
 import jax.numpy as jnp
+import numpy as np
+import pytest
+from jax.typing import ArrayLike
+from numpy.testing import assert_allclose
 
 import bforge
+
+# The parameters by which a public function takes the current of a coil, in A.
+CURRENT_PARAMETERS = {"coil_current", "reference_coil_current", "coil_currents"}
+
+# A circle of radius 2 m about the z axis, as Fourier coefficients, and a set of two
+# such circles 0.5 m apart. A square filament of side sqrt(2) m, and a point off every
+# conductor.
+CIRCLE = [[0.0, 0.0, 0.0], [0.0, 2.0, 0.0], [2.0, 0.0, 0.0]]
+TWO_CIRCLES = [CIRCLE, [[0.0, 0.0, 0.5], [0.0, 2.0, 0.0], [2.0, 0.0, 0.0]]]
+SQUARE = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]]
+FIELD_POINT = [[0.3, 0.2, 0.5]]
+
+# Every public function that takes a current, called with the given current, in A, in
+# every coil of a set, and with fixed values of its other arguments.
+CALLS_WITH_A_CURRENT: dict[str, Callable[[ArrayLike], jax.Array]] = {
+    "coil_current": lambda current: bforge.coil_current(5.0, 20.0, current, 5.5, 22.0),
+    "coil_set_magnetic_energy": lambda current: bforge.coil_set_magnetic_energy(
+        [[2.0, 0.5], [0.5, 3.0]], jnp.full(2, current)
+    ),
+    "curve_force_per_length": lambda current: bforge.curve_force_per_length(
+        CIRCLE, 16, current, [[0.0, 0.0, 2.0]]
+    ),
+    "curve_self_force_per_length": lambda current: bforge.curve_self_force_per_length(
+        CIRCLE, 16, current, 0.05
+    ),
+    "curve_self_magnetic_field": lambda current: bforge.curve_self_magnetic_field(
+        CIRCLE, 16, current, 0.05
+    ),
+    "curve_set_force_per_length": lambda current: bforge.curve_set_force_per_length(
+        TWO_CIRCLES, 16, jnp.full(2, current), 0.05
+    ),
+    "filament_magnetic_field": lambda current: bforge.filament_magnetic_field(
+        FIELD_POINT, SQUARE, current
+    ),
+    "filament_vector_potential": lambda current: bforge.filament_vector_potential(
+        FIELD_POINT, SQUARE, current
+    ),
+    "loop_magnetic_field": lambda current: bforge.loop_magnetic_field(FIELD_POINT, 1.0, current),
+    "loop_vector_potential": lambda current: bforge.loop_vector_potential(
+        FIELD_POINT, 1.0, current
+    ),
+    "peak_coil_field": lambda current: bforge.peak_coil_field(
+        current, 50, 22.2, 0.8, 22.2, 22.2, 4.7, 0.0254, 0.0561
+    ),
+    "peak_force_per_length": lambda current: bforge.peak_force_per_length(
+        current, 12.0, 13.0e6, 11.44, 5.76e7
+    ),
+    "stored_magnetic_energy": lambda current: bforge.stored_magnetic_energy(current, 1.6e-3),
+    "superconductor_current_density": lambda current: bforge.superconductor_current_density(
+        current, 0.8, 1.2, 0.3
+    ),
+    "winding_pack_magnetic_field": lambda current: bforge.winding_pack_magnetic_field(
+        CIRCLE, 16, current, 0.05, 0.5, 0.0, -0.01, 0.02
+    ),
+    "winding_pack_peak_field": lambda current: bforge.winding_pack_peak_field(
+        CIRCLE, 16, current, 0.05, 0.5, 0.0, 3
+    ),
+    "winding_pack_self_force_per_length": lambda current: bforge.winding_pack_self_force_per_length(
+        CIRCLE, 16, current, 0.05, 0.5
+    ),
+    "winding_pack_self_magnetic_field": lambda current: bforge.winding_pack_self_magnetic_field(
+        CIRCLE, 16, current, 0.05, 0.5
+    ),
+    "winding_pack_set_force_per_length": lambda current: bforge.winding_pack_set_force_per_length(
+        TWO_CIRCLES, 16, jnp.full(2, current), 0.05, 0.5
+    ),
+    "winding_pack_set_peak_field": lambda current: bforge.winding_pack_set_peak_field(
+        TWO_CIRCLES, 16, jnp.full(2, current), 0.05, 0.5, 0.0, 3
+    ),
+    "winding_pack_set_stress": lambda current: bforge.winding_pack_set_stress(
+        TWO_CIRCLES, 16, jnp.full(2, current), 0.05, 0.5
+    ),
+}
 
 
 def test_package_ships_py_typed_marker() -> None:
@@ -109,3 +189,31 @@ def test_public_names_are_exported() -> None:
         "winding_pack_set_stress",
     ]
     assert all(hasattr(bforge, name) for name in bforge.__all__)
+
+
+def test_every_public_function_that_takes_a_current_is_called_below() -> None:
+    takes_a_current = {
+        name
+        for name, function in inspect.getmembers(bforge, inspect.isfunction)
+        if name in bforge.__all__
+        and CURRENT_PARAMETERS & set(inspect.signature(function).parameters)
+    }
+
+    assert takes_a_current == set(CALLS_WITH_A_CURRENT)
+
+
+@pytest.mark.parametrize("name", sorted(CALLS_WITH_A_CURRENT))
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+@pytest.mark.parametrize("make_array", [np.asarray, jnp.asarray], ids=["numpy", "jax"])
+def test_current_of_lower_precision_gives_the_float64_result(
+    name: str, dtype: type[np.floating], make_array: Callable[..., np.ndarray | jax.Array]
+) -> None:
+    # In float16 and in float32, -3.3 A rounds to a current whose square is not exact at
+    # that precision, and MU_0 times it would carry a relative error of 8e-3 in float16
+    # and 5e-8 in float32. The expected result is that of the rounded current in float64.
+    call = CALLS_WITH_A_CURRENT[name]
+    current = make_array(-3.3, dtype=dtype)
+    result = call(current)
+
+    assert result.dtype == jnp.float64
+    assert_allclose(result, call(float(current)), rtol=1e-15)
