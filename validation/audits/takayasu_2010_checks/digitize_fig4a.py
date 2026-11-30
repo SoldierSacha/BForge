@@ -6,7 +6,7 @@ system Python, which has NumPy and Pillow::
     python3 -I validation/audits/takayasu_2010_checks/digitize_fig4a.py
 
 It extracts the embedded images of page 8 (journal p. 343) of
-``.reference/papers/337_1_online.pdf`` with ``pdfimages -f 8 -l 8 -png`` into
+``.reference/papers/takayasu_2010_torsion_strain.pdf`` with ``pdfimages -f 8 -l 8 -png`` into
 ``output/audits/takayasu_2010/`` and reads the first, ``fig4a-000.png`` (1040 x 753 px).
 Axis calibration off the gridlines: twist pitch 0 mm at column 156.5, 1200 mm at
 column 988; Ic/Ico 1.1 at row 42.5, 0.7 at row 597.5. Red circles overlap the line near
@@ -22,7 +22,7 @@ import numpy as np
 from PIL import Image
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-PDF_PATH = REPOSITORY_ROOT / ".reference" / "papers" / "337_1_online.pdf"
+PDF_PATH = REPOSITORY_ROOT / ".reference" / "papers" / "takayasu_2010_torsion_strain.pdf"
 OUTPUT_DIRECTORY = REPOSITORY_ROOT / "output" / "audits" / "takayasu_2010"
 IMAGE_PREFIX = OUTPUT_DIRECTORY / "fig4a"
 IMAGE_PATH = OUTPUT_DIRECTORY / "fig4a-000.png"

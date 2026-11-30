@@ -3,7 +3,7 @@
 The source is J. D. Hanson and S. P. Hirshman, Phys. Plasmas 9, 4410 (2002),
 DOI 10.1063/1.1507589, and the sheet is ``validation/audits/hanson_hirshman_2002.md``
 (section "Checked against the source itself"). It renders p. 4411, page 3 of
-``.reference/papers/4410_1_online.pdf``, at 300 dpi with ``pdftoppm`` into
+``.reference/papers/hanson_hirshman_2002_filament_segment.pdf``, at 300 dpi with ``pdftoppm`` into
 ``output/audits/hanson_hirshman_2002/``, finds the dots of Fig. 2 as connected sets of dark
 pixels and prints them per window of +-0.15 decade around each power of ten, with a
 least-squares fit of log10 of the relative error against log10 y. Run it from the repository
@@ -23,7 +23,7 @@ from pathlib import Path
 from PIL import Image
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-PAPER = REPOSITORY_ROOT / ".reference" / "papers" / "4410_1_online.pdf"
+PAPER = REPOSITORY_ROOT / ".reference" / "papers" / "hanson_hirshman_2002_filament_segment.pdf"
 OUTPUT_DIRECTORY = REPOSITORY_ROOT / "output" / "audits" / "hanson_hirshman_2002"
 # Page 3 of the PDF is p. 4411 of the journal; the resolution is in dpi.
 FIG2_PAGE = 3

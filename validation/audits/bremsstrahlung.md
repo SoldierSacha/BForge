@@ -5,7 +5,7 @@ nrl.navy.mil turns automated readers away (HTTP 403). Neither 5.35e-3 nor 5.34e-
 read in its source. The cfspopcon statement was checked against cfspopcon v9.0.2:
 the code matches it, but see the open question under "Checked".
 
-**Read:** `.reference/papers/cfspopcon_9.0.2_bremsstrahlung.py`, SHA-256
+**Read:** `.reference/papers/cfs_2026_cfspopcon_bremsstrahlung.py`, SHA-256
 `3ca7a9c94ea62d33d669d1586210472d2ae597422c0b01ca146f8986f8256e98`. It is
 cfspopcon tag v9.0.2 (commit 344a6cc), all 66 lines, plus the `stott_feasibility_2005`
 entry of the repository's `docs/refs.bib`. No page of Stott 2005 or of the NRL

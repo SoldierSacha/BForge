@@ -3,7 +3,7 @@
 The source is S. Sudo et al., Nucl. Fusion 30, 11 (1990), and the sheet is
 ``validation/audits/sudo_1990.md``. The tools beside this module (``frame.py``, ``ticks.py``,
 ``trace.py``, ``diag.py``, ``blobs.py`` and ``overlay.py``) import it; it is not run on its
-own. It renders a page of ``.reference/papers/Sudo_1990_Nucl._Fusion_30_11.pdf`` at 600 dpi
+own. It renders a page of ``.reference/papers/sudo_1990_confinement_density_limit.pdf`` at 600 dpi
 with ``pdftoppm`` of Poppler into ``output/audits/sudo_1990/`` the first time a tool asks for
 it, gives the dark pixels of the render, and converts between pixels and data on a log-log
 plot, piecewise between tick marks. Figs. 6 and 7 are on PDF page 7 (journal p. 16), Figs. 8
@@ -19,7 +19,7 @@ from numpy.typing import ArrayLike, NDArray
 from PIL import Image
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-PAPER = REPOSITORY_ROOT / ".reference" / "papers" / "Sudo_1990_Nucl._Fusion_30_11.pdf"
+PAPER = REPOSITORY_ROOT / ".reference" / "papers" / "sudo_1990_confinement_density_limit.pdf"
 OUTPUT_DIRECTORY = REPOSITORY_ROOT / "output" / "audits" / "sudo_1990"
 # Resolution of the page renders, in dpi, and the grey level below which a pixel is dark.
 RESOLUTION = 600
