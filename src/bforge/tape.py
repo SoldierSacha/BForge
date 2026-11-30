@@ -143,8 +143,8 @@ def tape_torsional_strain(
     -----
     A tape of width :math:`w` twisted at the rate :math:`\omega` per length, and free
     to shorten, is strained by :math:`\tfrac{1}{2} \omega^2 (x^2 - w^2 / 12)` at the
-    distance :math:`x` from its centre line, Eq. (2) of [1]_, which takes it from
-    [2]_: a fibre off the centre line is a helix, and longer. At either edge
+    distance :math:`x` from its centre line, Eq. (2) of [1]_ and Eq. (5) of [2]_: a
+    fibre off the centre line is a helix, and longer. At either edge, Eq. (7) of [2]_,
 
     .. math::
 
@@ -155,7 +155,9 @@ def tape_torsional_strain(
     winding pack and :math:`s` the arc length of the centre line. The rate
     :math:`\omega` is the torsion of the centroid frame less the rate at which the
     rotation grows along the curve. For a winding pack that follows the Frenet frame
-    it is the torsion of the centre line, `curve_torsion`.
+    it is the torsion of the centre line, `curve_torsion`. [2]_ derives the strain for
+    a thin straight tape twisted elastically through a small angle across its width,
+    :math:`\omega w / 2 \ll 1`, and leaves out the shear strain.
 
     A rotation given at each point is differentiated as the trigonometric polynomial
     through its ``N`` samples, which leaves out the harmonic of order ``N / 2`` of an
@@ -172,7 +174,7 @@ def tape_torsional_strain(
        arXiv:2003.02154, Eq. (2).
     .. [2] M. Takayasu, J. V. Minervini and L. Bromberg, "Torsion strain effects on
        critical currents of HTS superconducting tapes", AIP Conf. Proc. 1219, 337
-       (2010), DOI 10.1063/1.3402320.
+       (2010), DOI 10.1063/1.3402320, Eqs. (5) and (7).
     .. [3] S. G. Johnson, "Notes on FFT-based differentiation", MIT Applied
        Mathematics (2011), Algorithm 1, https://math.mit.edu/~stevenj/fft-deriv.pdf.
 

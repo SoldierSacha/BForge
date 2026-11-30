@@ -84,16 +84,19 @@ def loop_magnetic_field(
     smooth functions of :math:`\rho^2`, so the result has correct derivatives of
     every order on the axis, where :math:`\rho` itself has none.
 
-    The minus sign of :math:`B_z` is absent from Eq. (17b) of [1]_ as printed. It
-    follows from Eqs. (5b) and (14) of the same paper, and it is the sign that gives
-    :math:`B_z = +\mu_0 I / (2a)` at the centre of a counter-clockwise loop.
+    The integral in :math:`B_z` is that of Eq. (16) of [1]_, which has the sign
+    opposite to the integral of its Eqs. (5b) and (18), with which its Eq. (17b)
+    holds. The minus sign corrects for it, and gives :math:`B_z = +\mu_0 I / (2a)`
+    at the centre of a counter-clockwise loop. Section 10 of ``docs/validation.md``
+    compares the two signs. The expressions of [1]_ hold at every point off the
+    conductor.
 
     References
     ----------
     .. [1] M. Ortner, P. Leitner and F. Slanovc, "Numerically Stable and
        Computationally Efficient Expression for the Magnetic Field of a Current
-       Loop", Magnetism 3, 11 (2023), DOI 10.3390/magnetism3010002, Eqs. (15) to
-       (17).
+       Loop", Magnetism 3, 11 (2023), DOI 10.3390/magnetism3010002, Eqs. (5) and
+       (14) to (18) and Appendix A.4 and A.5.
 
     Examples
     --------
