@@ -11,7 +11,7 @@ Nb3Sn item BForge takes is printed in the journal with the numbers of the prepri
 finding against BForge, outside Nb3Sn, in Table 3.
 
 **Read**
-- Journal: `.reference/papers/1-s2.0-S0920379616300072-main.pdf`, SHA-256
+- Journal: `.reference/papers/kovari_2016_process_engineering.pdf`, SHA-256
   `c4d2f2779b2a277541b9c242af60b96901eb8deb238de59fa0a1b4f57c66ab54`. Pages 9 and 11
   (rendered at 150 and 300 dpi, Fig. 3 JPEG extracted), 15 and 16 (rendered), text of
   pp. 10, 12, 19 and 20.
