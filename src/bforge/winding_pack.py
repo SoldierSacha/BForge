@@ -894,7 +894,7 @@ def _conductor_magnetic_field(
     )
     local_field = (
         MU_0
-        * jnp.asarray(coil_current)
+        * jnp.asarray(coil_current, dtype=jnp.float64)
         / (4.0 * jnp.pi)
         * (along_normal[..., None] * normal + along_binormal[..., None] * binormal)
     )
