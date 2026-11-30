@@ -206,13 +206,14 @@ def test_every_public_function_that_takes_a_current_is_called_below() -> None:
 @pytest.mark.parametrize("dtype", [np.float16, np.float32])
 @pytest.mark.parametrize("make_array", [np.asarray, jnp.asarray], ids=["numpy", "jax"])
 def test_current_of_lower_precision_gives_the_float64_result(
-    name: str, dtype: type[np.floating], make_array: Callable[..., ArrayLike]
+    name: str, dtype: type[np.floating], make_array: Callable[..., np.ndarray | jax.Array]
 ) -> None:
-    # 2**-10 A is exact in float16, so the current has the same value in every dtype.
-    # Computed in float16, MU_0 times it would underflow to zero, and in float32 it would
-    # carry a relative error of about 4e-8.
+    # In float16 and in float32, -3.3 A rounds to a current whose square is not exact at
+    # that precision, and MU_0 times it would carry a relative error of 8e-3 in float16
+    # and 5e-8 in float32. The expected result is that of the rounded current in float64.
     call = CALLS_WITH_A_CURRENT[name]
-    result = call(make_array(2.0**-10, dtype=dtype))
+    current = make_array(-3.3, dtype=dtype)
+    result = call(current)
 
     assert result.dtype == jnp.float64
-    assert_allclose(result, call(2.0**-10), rtol=1e-15)
+    assert_allclose(result, call(float(current)), rtol=1e-15)
