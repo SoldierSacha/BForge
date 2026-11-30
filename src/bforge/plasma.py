@@ -62,6 +62,11 @@ def line_averaged_density(core_density: ArrayLike, density_peaking: ArrayLike) -
     and density limits are stated in this density, which an interferometer measures,
     and not in the volume average.
 
+    Where a negative exponent gives ``nan``, ``jax.grad`` returns zero for the exponent,
+    and for the density unless the exponent is a negative integer, so an optimizer
+    that reads only the gradient can take such a point for a stationary one. Section
+    9.9 of ``docs/validation.md`` gives the points sampled.
+
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
@@ -375,6 +380,11 @@ def thermal_energy(
           = \frac{3}{2}\, \frac{(n_{e0} T_{e0} + n_{i0} T_{i0})\, V}
             {1 + \alpha_n + \alpha_T}.
 
+    Where a negative exponent gives ``nan``, ``jax.grad`` returns zero for every
+    argument, unless the two exponents add up to -1, so an optimizer that reads only
+    the gradient can take such a point for a stationary one. Section 9.9 of
+    ``docs/validation.md`` gives the points sampled.
+
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
@@ -477,9 +487,10 @@ def bremsstrahlung_power(
     Parameters
     ----------
     plasma_volume : ArrayLike
-        Volume of the plasma, in m^3.
+        Volume of the plasma, in m^3. A negative value gives a negative power.
     core_electron_density : ArrayLike
-        Electron density on the magnetic axis, in m^-3.
+        Electron density on the magnetic axis, in m^-3. It is squared, so a negative
+        value gives the power of its magnitude.
     core_electron_temperature : ArrayLike
         Electron temperature on the magnetic axis, as the energy :math:`k_B T`, in J. A
         negative value gives ``nan``.
@@ -533,6 +544,11 @@ def bremsstrahlung_power(
     are integrated in closed form, and the last with 64 Gauss-Legendre points after the
     substitution :math:`u = s^4`, as in `fusion_power`. For peaking exponents between
     0 and 3 the result agrees with an adaptive quadrature to 1e-9.
+
+    Where an exponent between -3 and 0 gives ``nan``, ``jax.grad`` returns zero for
+    every argument, unless :math:`a` or :math:`a + \alpha_T` is -1, so an optimizer
+    that reads only the gradient can take such a point for a stationary one. Section
+    9.9 of ``docs/validation.md`` gives the points sampled.
 
     It is the only radiation loss computed so far: line radiation from impurities and
     synchrotron radiation are not included. Sections 9.2 and 10 of

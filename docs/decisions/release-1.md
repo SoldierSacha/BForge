@@ -22,8 +22,9 @@ decisions that hold for every release.
   `superconductor_current_density`, at a value known to be buildable.
 - Added 2026-11-27: the neutron fluence at the coils is the fit that PROCESS takes
   from ITER shielding calculations of 1990, for which no primary source was found.
-  It is a fit for thick steel shields and overestimates thin ones. It is there to
-  give the shield thickness a lower limit until release 5.
+  It is a fit for steel shields, for which PROCESS gives no range (corrected
+  2026-11-30: this entry called it a fit for thick shields). It is there to give the
+  shield thickness a lower limit until release 5.
 - Added 2026-11-29: the fluence at the coils is computed with the peaked wall load,
   `neutron_wall_load` with its `wall_load_peaking`, where PROCESS takes the average
   wall load. The choice is deliberately conservative. With the peaking of 1.6 of the

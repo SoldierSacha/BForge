@@ -89,6 +89,8 @@ def coil_current(
 
         I = \hat I\, \frac{B}{\hat B}\, \frac{R}{\hat R}.
 
+    [1]_ states no range for the scaling.
+
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
@@ -179,7 +181,8 @@ def peak_coil_field(
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eqs. (37) to (39).
     .. [2] UKAEA, PROCESS systems code, ``bmax_from_awp`` in
-       ``process/models/stellarator/coils/coils.py``, https://github.com/ukaea/PROCESS.
+       ``process/models/stellarator/coils/coils.py``,
+       https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
 
     Examples
     --------
@@ -322,8 +325,8 @@ def coil_set_inductance(
     turns hold a field that goes as :math:`1 / R` over a cross-section that goes as
     :math:`a_c^2`. Where the coils keep their shape, so that :math:`a_c` goes as
     :math:`R`, the inductance grows as the size, as that of any coil set does.
-    Section 1 of ``docs/validation.md`` compares the expression with the one the
-    PROCESS code evaluates.
+    [1]_ states no range for the scaling. Section 1 of ``docs/validation.md``
+    compares the expression with the one the PROCESS code evaluates.
 
     References
     ----------
@@ -391,7 +394,7 @@ def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLi
     ----------
     .. [1] UKAEA, PROCESS systems code, ``calculate_stored_magnetic_energy`` in
        ``process/models/stellarator/coils/calculate.py``,
-       https://github.com/ukaea/PROCESS.
+       https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
     .. [2] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eq. (50).

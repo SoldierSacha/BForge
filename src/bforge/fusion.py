@@ -170,6 +170,12 @@ def fusion_power(
       narrower than the spacing of the points, and the error is about 1e-2 at 300;
     - with a temperature peaking of 20, it is 2e-9.
 
+    Where an exponent between -3 and 0 gives ``nan``, ``jax.grad`` returns zero for
+    every argument, and where a negative temperature does, it returns zero for the
+    temperature and for its exponent. An optimizer that reads only the gradient can
+    take such a point for a stationary one. Section 9.9 of ``docs/validation.md`` gives
+    the points sampled.
+
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
