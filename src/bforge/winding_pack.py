@@ -56,8 +56,8 @@ def winding_pack_normal(
     Notes
     -----
     With :math:`\mathbf{t}` the tangent and :math:`\boldsymbol{\delta}` the vector
-    from the centroid of the coil to the point, the centroid frame [1]_ has the
-    normal and the binormal, Eq. (11) of [2]_,
+    from the centroid of the coil to the point, the centroid frame has the normal and
+    the binormal of Eqs. (3.3) and (3.4) of [1]_,
 
     .. math::
 
@@ -75,21 +75,22 @@ def winding_pack_normal(
     This function returns :math:`\mathbf{p}` and `winding_pack_binormal` returns
     :math:`\mathbf{q}`, so that :math:`\mathbf{t}, \mathbf{p}, \mathbf{q}` is
     right-handed. The centroid is the average of the position over the curve
-    parameter, which is the constant term of the Fourier series, as in [2]_.
+    parameter, which is the constant term of the Fourier series, Eq. (3.1) of [1]_.
 
     The frame does not use the curvature of the centre line. Unlike the Frenet
     frame, whose normal is undefined where the centre line is straight and turns
-    abruptly near such a point, it is defined and differentiable there. Section 5.1
-    of ``docs/validation.md`` compares the frame with that of SIMSOPT.
+    abruptly near such a point, it is defined and differentiable there. It is
+    undefined where the tangent lies along the line from the centroid, which [1]_
+    avoids in its calculations. Section 5.1 of ``docs/validation.md`` compares the frame
+    with that of SIMSOPT.
 
     References
     ----------
     .. [1] L. Singh, T. G. Kruger, A. Bader, C. Zhu, S. R. Hudson and D. T. Anderson,
        "Optimization of finite-build stellarator coils", J. Plasma Phys. 86,
-       905860404 (2020), DOI 10.1017/S0022377820000756.
+       905860404 (2020), DOI 10.1017/S0022377820000756, Eqs. (3.1) to (3.4).
     .. [2] N. McGreivy, S. R. Hudson and C. Zhu, "Optimized finite-build stellarator
-       coils using automatic differentiation", arXiv:2009.00196 (2020), Eqs. (9)
-       and (11).
+       coils using automatic differentiation", arXiv:2009.00196 (2020), Eq. (9).
 
     Examples
     --------
@@ -142,22 +143,23 @@ def winding_pack_binormal(
     Notes
     -----
     With :math:`\mathbf{n}` and :math:`\mathbf{b} = \mathbf{t} \times \mathbf{n}`
-    the normal and the binormal of the centroid frame [1]_, which
-    `winding_pack_normal` defines, and :math:`\alpha` the rotation, this is,
+    the normal and the binormal of the centroid frame, Eqs. (3.3) and (3.4) of [1]_,
+    which `winding_pack_normal` defines, and :math:`\alpha` the rotation, this is,
     Eq. (9) of [2]_,
 
     .. math::
 
         \mathbf{q} = \sin\alpha \, \mathbf{n} + \cos\alpha \, \mathbf{b}.
 
+    It is defined wherever `winding_pack_normal` is.
+
     References
     ----------
     .. [1] L. Singh, T. G. Kruger, A. Bader, C. Zhu, S. R. Hudson and D. T. Anderson,
        "Optimization of finite-build stellarator coils", J. Plasma Phys. 86,
-       905860404 (2020), DOI 10.1017/S0022377820000756.
+       905860404 (2020), DOI 10.1017/S0022377820000756, Eqs. (3.3) and (3.4).
     .. [2] N. McGreivy, S. R. Hudson and C. Zhu, "Optimized finite-build stellarator
-       coils using automatic differentiation", arXiv:2009.00196 (2020), Eqs. (9)
-       and (11).
+       coils using automatic differentiation", arXiv:2009.00196 (2020), Eq. (9).
 
     Examples
     --------

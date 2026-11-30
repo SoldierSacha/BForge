@@ -1096,8 +1096,9 @@ On 2026-11-29 the source of every fit and table of constants in `src/` was read 
 the `source-auditor` agent, one source at a time, after the code existed. Each audit
 compares what BForge takes with what the source prints, evaluates the printed equation
 with the printed constants against a number or a curve of the same source, and says
-where its data stop. The source sheets are in `.reference/audits/`, which git ignores,
-and the files read are listed in `validation/papers.md`. Each statement below rests on
+where its data stop. The source sheets are in `validation/audits/`, with the scripts
+they name beside them in a folder `<sheet>_checks/`, and the files read are listed in
+`validation/papers.md`. Each statement below rests on
 the sheet of its audit, unless it says that it was checked again: then it was reproduced
 outside the audit, in the source, with `bforge` or with the reference code. No number of
 the code or of a test was changed.
@@ -1109,7 +1110,7 @@ them on 2026-11-29, outside the audit.
 
 | Source | Used by | Verdict | What the source was checked against |
 |---|---|---|---|
-| Bottura and Bordini (2009); Kovari et al. (2016), Table 1 | `nb3sn_critical_current_density` | consistent | Fig. 3 of Kovari et al., 45 points within 0.18 A |
+| Bottura and Bordini (2009); Kovari et al. (2016), Table 1 | `nb3sn_critical_current_density` | consistent | Fig. 3 of Kovari et al.: 45 points within 0.18 A in the preprint, 40 points within 0.42 A, one pixel, in the journal version |
 | Gade (2019), Eq. (5.18) and Table 5.2 | `rebco_critical_current_density`, `rebco_temperature_margin` | inconsistent | Fig. 5.9 of the thesis, which is drawn with 92 K, not the printed 90 K |
 | Sheffield and Spong (2016), Appendix A and Table X | `bforge.cost`, the volumes of `bforge.geometry` | consistent | Table IX and Sec. IV.A, within 0.15% with 24 coils |
 | PROCESS at the commit of section 1, and Lion et al. (2021) | `coil_neutron_fluence`, `peak_coil_field`, `cryogenic_electric_power`, the preset "Helias 5b" | inconsistent | Table 2 and Eq. (39) of Lion et al., and the preset itself |
@@ -1131,8 +1132,20 @@ What the audits found:
   again with PROCESS: its values are 1.207 times those of BForge at zero strain, 1.17
   to 1.20 times at -0.3% and 1.22 to 1.27 times at +0.4%, but 0.39 to 1.15 times at
   -0.8%, between 4.2 and 6 K and 5 and 16 T. The
-  journal version of Kovari et al. could not be opened, and the audit read the arXiv
-  preprint.
+  audit read the arXiv preprint of Kovari et al., because the journal version could not
+  be opened. The maintainer saved the journal version afterwards, and a second audit
+  read it on 2026-11-29: it prints Eqs. (10) to (17), Table 1 and Fig. 3 under the same
+  numbers and with the same constants as the preprint. Its Fig. 3 is an image, where the
+  preprint's is drawn in vectors, and the printed equation lands on it at 40 points
+  within 0.42 A, one pixel of the image.
+- *Kovari et al., Sec. 7.1 and Table 3.* The second audit also read the pumping
+  fractions and the efficiencies that the docstrings of `coolant_pumping_power` and
+  `gross_electric_power` quote, which no code uses. Sec. 7.1 applies a pumping fraction
+  to each of the first wall, the breeder zone, the divertor and the shield. Table 3
+  gives 41.1% for a plant cooled by helium only where the heat of the divertor is
+  discarded, and `0.411 - 0.339 f`, with `f` the fraction of the heat that goes to the
+  divertor, where that heat is used. The docstrings now say both: checked again in the
+  paper.
 - *REBCO.* Table 5.2 prints 90 K and Fig. 5.9 is drawn with 92 K, as section 8.3 says.
   The audit, fitting the critical temperature, the field and its exponent together to
   the eight plotted lines, finds 91.98 K, 132.37 T and 1.5398. Against the measured
@@ -1226,3 +1239,22 @@ What the audits found:
   Eq. (30), 1.69e-32 W/cm³ for densities in cm⁻³ and temperatures in eV, which is
   5.344e3 W/m³ in BForge's units, 0.1% below Stott. Its edition of 2019, which section
   9.2 cited, was not read, and section 9.2 now cites that of 2023.
+
+Four sources of analytic expressions, which the maintainer saved, were audited in the
+same way on 2026-11-29:
+
+| Source | Used by | Verdict | What the source was checked against |
+|---|---|---|---|
+| Ortner et al. (2023), Eqs. (5) and (13) to (18), Appendix A.3 to A.5 | `loop_magnetic_field`, `loop_vector_potential` | inconsistent | Eq. (5) against a quadrature of the Biot-Savart law at 12 points, Table A1 and Fig. 8a |
+| Hanson and Hirshman (2002), Eqs. (7) and (8) | `filament_magnetic_field`, `filament_vector_potential` | consistent | their Eqs. (3) to (10), a quadrature of their Eq. (2), and Fig. 2 |
+| Singh et al. (2020), Eqs. (3.1) to (3.4) | `winding_pack_normal`, `winding_pack_binormal` | consistent | Fig. 1, the only figure that shows the angle of the frame |
+| Takayasu et al. (2010), Eqs. (5) and (7) | `tape_torsional_strain` | consistent | the analytical line of Fig. 3a, twist pitches of 76 to 1000 mm |
+
+- *Ortner et al.* Eq. (16) and the docstring of Appendix A.5 give `ξ1` the sign
+  opposite to Eqs. (5b) and (18), so Eq. (17b), evaluated with the algorithm of Appendix
+  A.5, gives `-B_z`: checked again, Eqs. (16) and (18) give -0.98359 and +0.98359 at
+  `ρ = 0.6 a`, `z = 0.4 a`. BForge has the sign of Eq. (5b), and `μ0 I / (2 a)` at the
+  centre of the loop (checked again).
+- *Hanson and Hirshman, Singh et al., Takayasu et al.* BForge reproduces the equations
+  of the table at the points of each audit. The sheets give the points and the
+  differences.

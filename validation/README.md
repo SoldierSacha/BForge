@@ -28,6 +28,14 @@ The versions are at the top of the script and in sections 1 and 4 of
    section, and assert the tolerance of step 1.
 5. Record the result in `docs/validation.md`.
 
+## Audits of sources
+
+`audits/` holds the source sheets that the `source-auditor` agent writes, one for each
+audit of a source. Section 10 of `docs/validation.md` says what they found. The scripts a
+sheet names are beside it in `audits/<sheet>_checks/`, and each says in its docstring how
+to run it. They pass the same checks as the scripts below. What they produce, page renders
+of the sources included, goes to `output/audits/`, which git ignores.
+
 ## Scripts
 
 | Script | Reference code | Section of `docs/validation.md` |
