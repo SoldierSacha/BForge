@@ -288,12 +288,13 @@ def copper_heat_capacity(conductor_temperature: ArrayLike) -> Array:
         low_temperature_sum = low_temperature_sum * squared_temperature + coefficient
     low_temperature_heat_capacity = 1.0e-3 * finite_temperature * low_temperature_sum
 
+    spline_starts = jnp.asarray(_COPPER_SPLINE_STARTS)
     spline = jnp.clip(
-        jnp.searchsorted(jnp.asarray(_COPPER_SPLINE_STARTS), finite_temperature, side="right") - 1,
+        jnp.searchsorted(spline_starts, finite_temperature, side="right") - 1,
         0,
         len(_COPPER_SPLINE_STARTS) - 1,
     )
-    spline_argument = (finite_temperature - jnp.asarray(_COPPER_SPLINE_STARTS)[spline]) / 100.0
+    spline_argument = (finite_temperature - spline_starts[spline]) / 100.0
     spline_coefficients = jnp.asarray(_COPPER_SPLINE_COEFFICIENTS)[spline]
     spline_heat_capacity = jnp.zeros_like(finite_temperature)
     for order in reversed(range(_COPPER_SPLINE_COEFFICIENTS.shape[1])):
@@ -461,12 +462,13 @@ def _helium_log_cubic(temperature: Array, cubics: Array) -> Array:
         shape of ``temperature``.
     """
     log_temperature = jnp.log(temperature)
+    log_row_temperatures = jnp.asarray(_HELIUM_LOG_TEMPERATURES)
     interval = jnp.clip(
-        jnp.searchsorted(jnp.asarray(_HELIUM_LOG_TEMPERATURES), log_temperature, side="right") - 1,
+        jnp.searchsorted(log_row_temperatures, log_temperature, side="right") - 1,
         0,
         cubics.shape[1] - 1,
     )
-    offset = log_temperature - jnp.asarray(_HELIUM_LOG_TEMPERATURES)[interval]
+    offset = log_temperature - log_row_temperatures[interval]
     log_property = jnp.zeros_like(log_temperature)
     for order in range(cubics.shape[0]):
         log_property = log_property * offset + cubics[order][interval]
