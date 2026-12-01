@@ -146,10 +146,11 @@ def quench_current_density_limit(
         above 300 K gives ``nan``.
     hot_spot_temperature_limit : ArrayLike
         Highest temperature that the conductor may reach, in K. A value above 300 K
-        gives ``nan``, and one at or below ``conductor_temperature`` gives zero.
+        gives ``nan``, and one at or below ``conductor_temperature`` gives zero, or
+        ``nan`` where both times are zero.
     copper_fraction : ArrayLike
         Fraction of the winding pack cross-section that is copper, dimensionless. Zero
-        gives a limit of zero.
+        gives a limit of zero, or ``nan`` where both times are zero.
     helium_fraction : ArrayLike
         Fraction of the winding pack cross-section that is helium, dimensionless.
     superconductor_fraction : ArrayLike
@@ -169,8 +170,11 @@ def quench_current_density_limit(
         The current density in the superconductor before the quench at which the hot
         spot reaches ``hot_spot_temperature_limit``, in A/m^2, with the broadcast shape
         of the arguments. It is positive, whatever the direction of the current. It is
-        ``inf`` where both times are zero and ``nan`` where their sum
-        :math:`\tau / 2 + t_d` is negative.
+        ``inf`` where the sum :math:`\tau / 2 + t_d` of the times is zero, as where both
+        times are zero, and ``nan`` where that sum is negative. Where the conductor may
+        not warm, because ``hot_spot_temperature_limit`` is at or below
+        ``conductor_temperature`` or ``copper_fraction`` is zero, it is ``nan`` for a
+        sum of zero, and zero for a negative sum as for a positive one.
 
     Notes
     -----
