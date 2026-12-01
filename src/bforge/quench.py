@@ -143,13 +143,15 @@ def quench_current_density_limit(
         carries its full current, in s.
     conductor_temperature : ArrayLike
         Temperature of the conductor before the quench, in K. A value below 3.6 K or
-        above 300 K gives ``nan``.
+        above 300 K gives ``nan``, whatever the other arguments are.
     hot_spot_temperature_limit : ArrayLike
         Highest temperature that the conductor may reach, in K. A value above 300 K
-        gives ``nan``, and one at or below ``conductor_temperature`` gives zero.
+        gives ``nan``, and one at or below ``conductor_temperature`` gives zero, or
+        ``nan`` where the sum of the times of the Returns is zero.
     copper_fraction : ArrayLike
         Fraction of the winding pack cross-section that is copper, dimensionless. Zero
-        gives a limit of zero.
+        gives a limit of zero, or ``nan`` where the sum of the times of the Returns is
+        zero.
     helium_fraction : ArrayLike
         Fraction of the winding pack cross-section that is helium, dimensionless.
     superconductor_fraction : ArrayLike
@@ -168,9 +170,12 @@ def quench_current_density_limit(
     Array
         The current density in the superconductor before the quench at which the hot
         spot reaches ``hot_spot_temperature_limit``, in A/m^2, with the broadcast shape
-        of the arguments. It is positive, whatever the direction of the current. It is
-        ``inf`` where both times are zero and ``nan`` where their sum
-        :math:`\tau / 2 + t_d` is negative.
+        of the arguments. It does not depend on the direction of the current. It is
+        ``inf`` where the sum :math:`\tau / 2 + t_d` of the times is zero, as where
+        both times are zero, and ``nan`` where that sum is negative. Where the
+        conductor may not warm, because ``hot_spot_temperature_limit`` is at or below
+        ``conductor_temperature`` or ``copper_fraction`` is zero, it is ``nan`` for a
+        sum of zero, and zero for a negative sum as for a positive one.
 
     Notes
     -----
@@ -239,9 +244,13 @@ def quench_current_density_limit(
     is_in_range = _is_in_property_range(starting_temperature) & (
         limit_temperature <= HIGHEST_HELIUM_TEMPERATURE
     )
+    finite_temperature = jnp.where(is_in_range, starting_temperature, LOWEST_HELIUM_TEMPERATURE)
+    # Where the conductor may not warm, the integral ends where it begins, so that the
+    # logarithm of a limit of 0 K or below is not taken.
+    may_warm = is_in_range & (limit_temperature > starting_temperature)
     heating = _quench_heating(
-        jnp.where(is_in_range, starting_temperature, LOWEST_HELIUM_TEMPERATURE),
-        jnp.where(is_in_range, limit_temperature, LOWEST_HELIUM_TEMPERATURE),
+        finite_temperature,
+        jnp.where(may_warm, limit_temperature, finite_temperature),
         jnp.asarray(copper_fraction, dtype=jnp.float64),
         jnp.asarray(helium_fraction, dtype=jnp.float64),
         jnp.asarray(residual_resistivity_ratio, dtype=jnp.float64),
@@ -636,7 +645,10 @@ def _hot_spot_root_jvp(
         ``Q(T_0, T, c) = heating`` for the conductor ``c``, so the rate is that of
         ``heating`` less that of ``Q`` at a fixed ``T``, over the derivative of ``Q``
         with respect to ``T``. The derivative of ``Q`` with respect to ``T_0`` is the
-        integrand there with a minus sign, also where the root is ``T_0``.
+        integrand there with a minus sign, also where the root is ``T_0``. Without
+        copper ``Q`` is zero at every ``T``, and the rate is that of ``T_0``, which
+        the root is where ``heating`` is zero. Where it is not, the rate is not that
+        of the root, and `hot_spot_temperature` replaces the root by ``nan``.
     """
     heating, lower_temperature, *conductor = primals
     heating_rate, lower_rate, *conductor_rates = tangents
@@ -662,6 +674,9 @@ def _hot_spot_root_jvp(
         heating_to_the_root, tuple(conductor), tuple(conductor_rates)
     )
     rate_with_the_lower_end = -_quench_heating_rate(lower_temperature, *conductor) * lower_rate
-    return root, (
-        heating_rate - rate_with_the_lower_end - rate_with_the_conductor
-    ) / _quench_heating_rate(root, *conductor)
+    slope_at_the_root = _quench_heating_rate(root, *conductor)
+    is_without_copper = slope_at_the_root == 0.0
+    root_rate = (heating_rate - rate_with_the_lower_end - rate_with_the_conductor) / jnp.where(
+        is_without_copper, 1.0, slope_at_the_root
+    )
+    return root, jnp.where(is_without_copper, lower_rate, root_rate)
