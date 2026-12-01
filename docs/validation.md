@@ -20,7 +20,11 @@ holds what the docstrings point to and sections 1 to 8 do not say: where a sourc
 its numbers from, how it compares with other sources and codes, the size of an error
 that a docstring used to state, and what the gradient of a function is where the function
 returns `nan`. Section 10 reports an audit of the sources of the fits and tables of
-constants.
+constants. Section 11 is about the protection of the coils against a quench: the
+properties of copper and helium that it takes and those it sets aside, the heat balance
+against two independent integrations, which are consistency checks, and the comparison
+with PROCESS, in section 11.3, which is a validation: its tolerances were written down
+before PROCESS was run.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -1336,3 +1340,332 @@ same way on 2026-11-29:
   the tangent is 1.2 rad from the ray. The sheet of the audit gave the three largest
   rates as those with the tangent 0.1, 0.01 and 0.001 rad from the ray, which is its
   angle at `φ` = 0, and was corrected on 2026-11-30.
+
+Five sources of the protection against a quench, of pull request 7 of release 3, were
+audited on 2026-11-30 and 2026-12-01, before the code existed. Section 11.1 says what
+was taken from each and what the audits found.
+
+| Source | Used by | Verdict | What the source was checked against |
+|---|---|---|---|
+| Simon, Drexler and Reed (1992), NIST Monograph 177, Eqs. (8-1), (8-7) and (7-1), with Hust and Lankford (1984), NBSIR 84-3007 | `copper_resistivity`; the density of `copper_heat_capacity` | inconsistent | Figs. 8.2 and 8.14 and Table 7.3 of the monograph, Fig. 2.3.7 of the report |
+| White and Collocott (1984), Eq. (1) and Table 3 | `copper_heat_capacity` | consistent | their Table 2, 50 rows from 1 to 1300 K |
+| Arp, McCarty and Friend (1998), NIST Technical Note 1334 (revised), isobar of 0.600 MPa | `helium_heat_capacity` | consistent | seven relations between the columns of 35 of its rows, from 3.6 to 300 K |
+| NIST cryogenic material properties, OFHC copper, with Marquardt, Le and Radebaugh (2000) | nothing | inconsistent | the paper behind the page, and White and Collocott |
+| Guritanu et al. (2004), specific heat of Nb3Sn, the manuscript on arXiv | nothing | consistent | its Figs. 1 to 4 |
+
+## 11. Protection against a quench: copper, helium, the heat balance and PROCESS
+
+`dump_time`, `quench_current_density_limit` and `hot_spot_temperature` rest on three
+properties of two materials: the resistivity and the heat capacity of copper and the
+heat capacity of helium. Section 11.1 says where each comes from, what its source was
+found to print, and which sources were set aside. Section 11.2 compares the heat balance
+with two integrations that share none of its numerics. Section 11.3 compares it with
+PROCESS. Section 11.4 says what the model leaves out.
+
+### 11.1 The properties of copper and of helium
+
+The source sheets are `validation/audits/nist_monograph_177.md`,
+`white_collocott_1984.md`, `nist_helium.md`, `nist_cryogenic_copper.md` and
+`guritanu_2004.md`. Each statement below rests on its sheet, unless it says otherwise.
+
+**The resistivity of copper** is Eq. (8-1) of NIST Monograph 177 (N. J. Simon, E. S.
+Drexler and R. P. Reed, 1992), which is Eqs. (1.2.3) to (1.2.6) of NBSIR 84-3007 (J. G.
+Hust and A. B. Lankford, 1984).
+
+- *A sign is misprinted in both.* They print the exponent of the temperature in the
+  denominator of the ideal resistivity as `P2 + P4`, with `P4` = 1.14. So printed, the
+  equation gives 0.155 nΩ m at 150 K for a residual resistivity ratio of 100, where
+  Fig. 8.2 of the monograph plots 7.5 nΩ m: it falls back to the residual resistivity
+  above 40 K. With `P2 − P4` it follows Fig. 8.2 within 5% where the curves can be read
+  apart, but for the curve of a ratio of 3000, which is 15% below it near 22 K, and the
+  computed Fig. 2.3.7 of the report within 2%. `copper_resistivity` takes `P2 − P4`,
+  as PROCESS does, whose code calls the printed sign a typo. Decided by the maintainer
+  on 2026-12-01.
+- *The unit.* The monograph heads the equation "ρ(nΩm)", but its constants give ohm m,
+  as the report says ("All units are SI"). The residual resistivity goes in as
+  15.53e-9 ohm m over the ratio.
+- *A term that neither source gives.* Both name a term `ρ_c` in the ideal resistivity,
+  "designed to account for the mathematical residual deviations", and neither gives it
+  for copper. It is left out, as in PROCESS.
+- *The residual resistivity.* The monograph has `ρ_0 = ρ(273 K) / RRR` with 15.53 nΩ m,
+  and the report `RRR = ρ_i(273 K) / ρ_0 + 1` with 15.4 nΩ m. The second is higher by
+  2.6% at a ratio of 30 and by 0.2% at 100, and the plateaus of both figures follow it.
+  `copper_resistivity` takes the monograph's, with which the equation returns a ratio
+  of the resistivities at 273 K and at 4 K of 100.30 for an `RRR` of 100, and 50.87 and
+  297.97 for 50 and 300. Decided by the maintainer on 2026-12-01.
+- *Which ratio.* The ratio is that of 273 K to 4 K. The equation gives 108.9 between
+  293 K and 4.2 K for an `RRR` of 100, so that a ratio quoted from room temperature
+  and passed unchanged makes the residual resistivity 8% too low.
+- *Where it holds.* The monograph states the equation from 2 to 900 K and within 15% of
+  the measurements, from ten references with ratios of 19 to 1530. The report gives
+  10 to 15% between 10 and 100 K.
+
+**The magnetoresistance** is Eq. (8-7) of the monograph, a polynomial in the logarithm
+of the field times `S = R(273 K) / R(T)`.
+
+- *It gives the monograph's own line.* The heavy line of Fig. 8.14 is 0.98 to 1.05 of
+  the equation from 11 T to 22 000 T. The band of the measurements around it is wide:
+  0.003 to 0.040 at 10.5 T and 1.7 to 4.5 at 1050 T, and the monograph calls the
+  uncertainty "sizeable".
+- *Where it holds.* The measurements are in fields up to 10 T, from 4 to 130 K, and the
+  fit is drawn for a field times `S` of 10 T to 2.3e4 T. At 12 T a copper of ratio 100
+  is inside that from 4 K to 300 K. At 5 T it leaves it above 157 K.
+- *Below its plot.* The fit does not vanish without a field: it is smallest, 0.0020,
+  where the field times `S` is 0.59 T, and rises again below, to 9.1 at 0.01 T.
+  `copper_resistivity` applies it down to that smallest value and takes no rise below,
+  so that the resistivity without a field is that of Eq. (8-1) and steps by 0.2% where
+  the fit begins. PROCESS applies the fit wherever the field is above 0.01 T. Decided
+  by the maintainer on 2026-12-01.
+- *Which `S`.* It is the specimen's own ratio. `copper_resistivity` takes the
+  resistivity at 273 K of Eq. (8-1) itself, 15.58 nΩ m for a ratio of 100, where
+  PROCESS takes 15.53 nΩ m: the resistivity at 4.2 K and 12 T is 0.24% higher.
+- *What it does.* At 12 T the resistivity of a copper of ratio 100 is 4.1 times that
+  without a field at 4.2 K, 1.6 times at 50 K and 1.04 times at 150 K. Kovari et al.
+  (2016) state that their model leaves the effect out.
+
+**The heat capacity of copper** is that of G. K. White and S. J. Collocott, J. Phys.
+Chem. Ref. Data 13, 1251 (1984), the reference values of the CODATA task group on
+thermophysical properties: their Eq. (1) up to 25 K and the cubic splines of their Table
+3 above.
+
+- *It gives its own table.* Eq. (1) gives the 16 rows of their Table 2 from 1 to 25 K
+  within 0.36%, and the splines the 35 rows from 25 to 1300 K within 0.15%. The first
+  spline was made to continue Eq. (1) with its value and its slope at 25 K.
+- *Their Eq. (2) is not taken.* It is a polynomial for 25 to 300 K that does not meet
+  Eq. (1) at 25 K, by 0.17% in the value and 6% in the slope, and is 2.6% above the
+  splines at 320 K and 129 J/(mol K) at 400 K, where the table has 25.25.
+- *Eq. (7-1) of the monograph is not taken.* With its printed coefficients it lies 0.4%
+  at 4 K to 3.6% at 300 K below the monograph's own Table 7.3, which is headed as
+  calculated from it, and against the measurements that the monograph tabulates it is
+  22% high at 4 K and 7.8% low at 50 K. PROCESS takes it.
+- *The fit of the NIST page of cryogenic material properties is not taken.* The page
+  prints one coefficient as −18.996 where the paper behind it (E. D. Marquardt, J. P. Le
+  and R. Radebaugh, 2000) has −18.99640, which moves the fit by up to 1.4%, and the fit
+  is 8.6% above White and Collocott at 4 K.
+- *The density.* White and Collocott give the heat capacity of a mole of 63.54 g.
+  `copper_heat_capacity` takes 8940 kg/m³ at 293 K, of Table 1.1 of the monograph, at
+  every temperature: a conductor holds the same mass of copper as it warms. The molar
+  volume of White and Collocott gives 8962 kg/m³ at 300 K, 0.25% more.
+
+**The heat capacity of helium** is the product of the density and the specific heat at
+constant pressure of the isobar of 0.600 MPa of NIST Technical Note 1334 (revised) (V.
+D. Arp, R. D. McCarty and D. G. Friend, 1998), at 35 of its rows, from 3.6 K to 300 K.
+The isobar itself runs from 0.8 K to 1500 K.
+
+- *The unit.* The table prints the density in kg/m³ and the specific heat in J/(g K),
+  although the note says that all of its values are in SI units.
+- *The rows agree with each other.* Seven relations between the columns hold in every
+  row within the rounding of the four printed digits. The note prints no equation of
+  state, so no row was recomputed.
+- *The rows do not resolve the peak.* The largest heat capacity per volume is in the row
+  of 6.5 K and the largest specific heat in that of 7.0 K. Between two rows
+  `helium_heat_capacity` takes the logarithm of each column as a monotone cubic in the
+  logarithm of the temperature.
+- *Against the NIST Chemistry WebBook.* The WebBook rests on a later equation of state,
+  for which it states 2% in the heat capacities and more near the critical point. At
+  their common temperatures the note is 7.1% below it at 7 K and 5.1% above at 8 K, and
+  within 0.3% from 20 K. Reported only, from
+  `validation/audits/nist_helium_checks/bforge_against_webbook.py`, at the temperatures
+  of the two tables of the WebBook that the audit saved, every 0.25 K to 10 K and every
+  2 K above: `helium_heat_capacity` is within 5.4% of the WebBook from 4 to 6 K, 8.2%
+  from 6 to 9 K, with the largest difference at 6.75 K, 2.0% from 9 to 14 K and 0.3%
+  above. Its integral from 4.5 K to 10 K is 0.02% below that of the WebBook. Which of
+  the two is nearer the truth at the peak is not known: neither equation of state was
+  opened.
+- *The pressure.* At 0.500 and 0.800 MPa the heat capacity per volume is 1.24 and 0.83
+  times that at 0.600 MPa at 6 K, 0.72 and 1.44 times at 8 K, and 0.83 and 1.33 times
+  from 50 K up, where it is proportional to the pressure.
+- *Counting the helium is optimistic.* In a quench the pressure of the helium rises and
+  drives it out of the conductor, so it does not take up the heat of a gas held at
+  0.6 MPa. A `helium_fraction` of zero gives the conservative limit, that of the copper
+  alone. Decided by the maintainer on 2026-12-01: the helium is counted where a design
+  gives a fraction of it, and the docstrings say this.
+
+**The heat capacity of the superconductor is left out.** V. Guritanu et al., "Specific
+heat of Nb3Sn: the case for a second energy gap", arXiv:cond-mat/0403590v2 (2004), the
+manuscript of Phys. Rev. B 70, 184526, print the specific heat of Nb3Sn in its normal
+state as a fit below 22 K only, and plot it up to 200 K. No source that could be opened prints it from 22 K
+to 300 K. The three constants that PROCESS has for it are not those of that paper, and
+differ from it by 5 to 24% per mass. Without the superconductor, the steel and the
+insulation the hot spot is hotter and the limit lower. Decided by the maintainer on
+2026-12-01.
+
+### 11.2 The heat balance against two independent integrations: consistency checks
+
+`hot_spot_temperature` and `quench_current_density_limit` integrate the heat balance
+over the temperature, by eight Gauss-Legendre points in the logarithm of the temperature
+on each of the 38 intervals between two temperatures at which a property changes its
+polynomial. The tests of `tests/test_quench.py` compare them with two integrations of
+the same balance, with the same three properties, that share none of this. Their
+tolerances were set with the results known.
+
+- *In time.* The heat balance is integrated over the time by an explicit Runge-Kutta
+  method of order 8, with the current constant for the detection time and then decaying
+  as `exp(−t / τ)`, to forty discharge times. This checks the closed form `t_d + τ / 2`
+  and the root that `hot_spot_temperature` finds. Four cases, with and without helium,
+  with hot spots of 7.1 K, 39 K, 71 K and 110 K: the largest difference is 1.3e-9 of
+  the temperature, and the tolerance is 1e-8.
+- *Over the temperature.* The two integrals of Eq. (B.14) of Lion et al. (2021) are
+  taken by QUADPACK, interval by interval, and the limit formed from them. Four cases
+  in which the resistivity is continuous over the range: the largest difference is 1e-12
+  of the limit, and the tolerance is 1e-9. One case at 0.4 T, from 4.5 K to 250 K, in
+  which the step of 0.2% of the magnetoresistance of section 11.1 lies inside the
+  range: the difference is 1.2e-6, and the tolerance is 1e-5. A fixed quadrature does
+  not resolve a step, so that at fields below 0.7 T, where the step can lie inside the
+  range, the limit carries an error of that size.
+- *The two functions invert each other.* The hot spot at the limit is the temperature
+  limit within 2e-15 in twelve cases, at a tolerance of 1e-12.
+
+Neither check says anything about the properties themselves, which section 11.1 covers,
+nor about the model, which section 11.4 covers.
+
+### 11.3 PROCESS on `helias_5b` and on a cable without superconductor: the validation
+
+**Reference.** PROCESS at the commit of section 1. It has two models of the protection
+against a quench.
+
+- Its stellarator model, `process/models/stellarator/coils/quench.py`, is the one that
+  runs on `helias_5b`. The time constant of the discharge is an input, 10 s, from which
+  it computes the voltage across a coil as `2 (W / N) / (τ I)`, with the energy of one
+  coil and the current of one turn. Its limit is Eq. (B.14) of Lion et al. (2021)
+  without the term of the superconductor, with the two integrals interpolated in two
+  tables of 13 values against the operating temperature. The tables name no source, no
+  upper temperature, no purity of the copper, no field and no pressure of the helium.
+- Its tokamak model, `process/models/tfcoil/quench.py`, integrates the heat balance
+  between two given temperatures, with Eq. (8-1) and Eq. (8-7) of the monograph for the
+  resistivity, the sign corrected, Eq. (7-1) for the specific heat of copper, helium at
+  0.6 MPa from the CoolProp library and a specific heat of Nb3Sn. It does not run on
+  `helias_5b`, and is called here directly.
+
+**Cases and tolerances.** The first three were fixed in the plan of pull request 7,
+which the maintainer approved on 2026-12-01 before any of this code existed. The fourth
+was not in that plan: the case and its tolerance of 5% were added while the feature was
+built, and the maintainer saw them with the result. All four were written here and
+committed, in commit `7f44a60`, before `validation/process_quench.py` was run for the
+first time, and the commit after it, `38d300c`, adds the result. The tolerance of the
+fourth case was therefore written before its result, and the case is a validation,
+with a tolerance that the plan did not fix.
+
+| Case | Tolerance |
+|---|---|
+| `dump_time` from the stored energy of the plant of section 1, its 50 coils, and the voltage and the current of a turn that PROCESS prints, against the 10 s that PROCESS prints | 0.1% |
+| `quench_current_density_limit` times `superconductor_fraction`, against the limit on the current density over the winding pack that PROCESS prints | 10% |
+| `copper_resistivity` against `_copper_electrical_resistivity` of the tokamak model, at 4.2, 20, 50 and 150 K, without a field and at 12 T, for a ratio of 100 and no irradiation | 0.5% |
+| `quench_current_density_limit` against `calculate_quench_protection_current_density` of the tokamak model, for a cable space without superconductor, of which 30% and then none is helium | 5% |
+
+- *First case.* Both codes evaluate `τ = 2 W / (N U I)`. The 0.1% is the tolerance of
+  the stored energy in section 1.
+- *Second case.* The limit is called with what PROCESS has: 10 s and its detection
+  time of 3 s, 4.2 K, and the fractions of the winding pack that follow from the input
+  file, where a turn of 56 mm holds a cable space of 0.9 × (49.6 mm)², of which 30% is
+  helium and 69% of the rest copper: 0.3410 copper, 0.2118 helium and 0.1532
+  superconductor. Three inputs are not in PROCESS and are assumed: a temperature limit
+  of 154.2 K, which is 150 K above the operating temperature, as Appendix B of Lion et
+  al. describes, a residual resistivity ratio of 100, and no field. The 10% is for those
+  three: the tables state none of them.
+- *Third case.* The two codes take the same equations, and differ in the `S` of the
+  magnetoresistance, by 0.24% at most, and in where the fit of the magnetoresistance
+  begins, which no point of the case reaches.
+- *Fourth case.* The cable is discharged in 10 s after 3 s, from 4.2 K to 154.2 K at
+  12 T, with a ratio of 100. PROCESS is called with a copper fraction of the cable of 1,
+  which removes its term of the superconductor, and BForge with a
+  `superconductor_fraction` of 1, so that both give the current density over the cable
+  space. The 5% is for the specific heat of copper, which PROCESS takes from Eq. (7-1)
+  of the monograph, 2 to 8% below the measured values between 50 and 100 K, and for the
+  helium, which it takes from another equation of state.
+
+**What was known when the tolerances were written.** The two tables of the stellarator
+model were read while the model was designed, and from them and the input file the
+values that PROCESS prints were estimated by hand: a voltage of about 2.95 kV and a
+limit of about 4.3e7 A/m². The output of PROCESS was not opened for any of these
+quantities, and its tokamak model was not run. Of BForge, the limit for nearly the
+fractions of the second case at 12 T and 150 K was known, 3.4e7 A/m² over the winding
+pack, from the example of a docstring, and so were its two integrals of the fourth case.
+Its limit without a field was not known.
+
+**Script.** `validation/process_quench.py`, run with the PROCESS of
+`tools/setup_reference.sh`. It runs PROCESS on `helias_5b`, prints the four quantities of
+the first two cases from its output, and prints what the two functions of the tokamak
+model give for the third and the fourth.
+
+**Result.** The script was run on 2026-12-01, after the commit that holds the text
+above. Every case is within its tolerance. PROCESS prints a discharge of 10 s, 2.9523 kV
+across a coil and 179.60 kA in a turn.
+
+| Case | BForge | PROCESS | Difference | Tolerance |
+|---|---|---|---|---|
+| Dump time | 10.000 s | 10.000 s | below 1e-15 | 0.1% |
+| Limit over the winding pack, without a field | 4.333e7 A/m² | 4.342e7 A/m² | −0.20% | 10% |
+| Resistivity without a field, at 4.2, 20, 50 and 150 K | 0.15531, 0.16693, 0.66814 and 7.2992 nΩ m | the same | none, to the last digit | 0.5% |
+| Resistivity at 12 T and 4.2 K | 0.64000 nΩ m | 0.63844 nΩ m | +0.24% | 0.5% |
+| Resistivity at 12 T and 20 K | 0.64965 nΩ m | 0.64809 nΩ m | +0.24% | 0.5% |
+| Resistivity at 12 T and 50 K | 1.0929 nΩ m | 1.0915 nΩ m | +0.13% | 0.5% |
+| Resistivity at 12 T and 150 K | 7.5754 nΩ m | 7.5744 nΩ m | +0.01% | 0.5% |
+| Limit over a cable space of copper and 30% helium, at 12 T | 6.975e7 A/m² | 6.867e7 A/m² | +1.57% | 5% |
+| Limit over a cable space of copper alone, at 12 T | 9.696e7 A/m² | 9.538e7 A/m² | +1.66% | 5% |
+
+The tests that assert them are `test_plant_reproduces_process` and
+`test_quench_limit_without_a_field_is_that_of_process` of
+`tests/test_plant_validation.py`, `test_resistivity_matches_process` of
+`tests/test_conductor.py` and `test_limit_matches_the_tokamak_model_of_process` of
+`tests/test_quench.py`.
+
+**What the result shows.**
+
+- *The dump time.* The two codes evaluate one expression, with the energy of one coil
+  and the current of one turn.
+- *The limit of the stellarator model.* The two tables of PROCESS, which name no
+  source, are reproduced within 0.2% by properties that each have one, for a copper of
+  ratio 100 that warms by 150 K without a field, beside helium at 0.6 MPa. The
+  agreement is closer than the tolerance, and it does not fix each of the three
+  assumptions on its own, since they can make up for each other. Reported only: with a
+  ratio of 50 or of 200 in place of 100, BForge is 12% below and 14% above PROCESS, and
+  with a temperature limit of 104.2 K or of 204.2 K in place of 154.2 K, 9.7% below and
+  6.1% above.
+- *The resistivity.* Without a field the two codes give the same number to the last
+  digit: the same constants, and the same sign where the sources misprint it. At 12 T
+  they differ by the `S` of section 11.1.
+- *The limit of the tokamak model.* BForge allows 1.6% and 1.7% more, which is the
+  side that the specific heat of copper of PROCESS, Eq. (7-1) of the monograph, puts it
+  on.
+
+None of this says how well the heat balance describes a quench. Both codes make the
+assumptions of section 11.4.
+
+**The field lowers the limit of the plant.** Reported only, and asserted in
+`test_quench_limit_of_the_plant_is_below_that_of_process_and_below_the_design`. The
+plant takes the limit at its peak field, 12.807 T at this point, where it is 3.406e7
+A/m² over the winding pack: 21.5% below what PROCESS prints, because the tables of
+PROCESS have no magnetoresistance. The winding pack of this run carries 5.727e7 A/m²,
+more than either code allows. The input `helias_5b` does not apply the limit of the
+quench of PROCESS, which only prints it. For comparison, the three designs of Table 2 of
+Lion et al. (2021), in which PROCESS iterates the dump time, carry 3.01e7 to 3.17e7 A/m²
+over the winding pack at dump times of 9.25 to 10.7 s and peak fields of 14.4 to 14.6 T.
+
+### 11.4 What the model of the quench leaves out
+
+- *No heat leaves the hot spot,* and the copper and the helium are at one temperature.
+  This is the adiabatic criterion of Lion et al. (2021) and of Kovari et al. (2016).
+- *The superconductor, the steel and the insulation take up no heat.* The limit is lower
+  without them.
+- *The helium stays, at 0.6 MPa.* That is optimistic, as section 11.1 says, and a
+  `helium_fraction` of zero removes it.
+- *The field stays at its peak through the discharge.* It falls with the current, and
+  with it the magnetoresistance, so the limit is lower than with a field that decays.
+  The hot spot is taken to be where the field is largest.
+- *The copper is as pure as `residual_resistivity_ratio` says.* Neutrons raise the
+  resistivity of copper over the life of a coil. PROCESS has a term for it in its
+  tokamak model, from notes that are not published. BForge has none: the ratio is to
+  be that of the copper at the end of its life.
+- *The resistor is far larger than the resistance of the coil,* so that the current
+  decays as an exponential, and each coil is discharged on its own with an equal share
+  of the energy.
+- *Nothing limits the dump time from below.* Lion et al. give a third limit, their
+  Eq. (54): the stress that the currents induced in the vacuum vessel put on it during
+  a fast discharge, scaled from one calculation for W7-X. It is not modelled. The
+  voltage is an input, which a design sets to what its insulation withstands.
+- *The rows of helium that are taken stop at 300 K.* `quench_current_density_limit`
+  returns `nan` for a higher temperature limit, and `hot_spot_temperature` for a higher
+  hot spot. That is a choice of rows and not a limit of a source: the isobar goes on to
+  1500 K, the splines of the heat capacity of copper to 1300 K, and the monograph states
+  its fit of the resistivity to 900 K.

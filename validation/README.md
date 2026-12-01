@@ -46,3 +46,4 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `simsopt_coil_set.py` | SIMSOPT | 7.1 |
 | `simsopt_tape_strain.py` | SIMSOPT | 8.1 |
 | `process_rebco.py` | PROCESS | 8.2 |
+| `process_quench.py` | PROCESS | 11.3 |

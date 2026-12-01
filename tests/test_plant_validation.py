@@ -30,6 +30,7 @@ from bforge import (
     KEV,
     YEAR,
     deuterium_tritium_reactivity,
+    quench_current_density_limit,
     stellarator_plant,
 )
 
@@ -37,9 +38,17 @@ MEGAWATT = 1.0e6
 MEGAJOULE = 1.0e6
 
 # Inputs that the compared quantities do not depend on: the cost model, which
-# docs/decisions/release-1.md says cannot be compared with PROCESS, and the life of
-# the coils.
+# docs/decisions/release-1.md says cannot be compared with PROCESS, the life of the
+# coils and, for Stellaris, their protection against a quench, which the design of
+# PROCESS replaces with its own values.
 UNCOMPARED_INPUTS = {
+    "conductor_current": 1.0e5,
+    "dump_voltage": 1.0e4,
+    "quench_detection_time": 3.0,
+    "hot_spot_temperature_limit": 150.0,
+    "copper_fraction": 0.3,
+    "helium_fraction": 0.15,
+    "residual_resistivity_ratio": 100.0,
     "installed_heating_power": 5.0e7,
     "full_power_time": 30.0 * YEAR,
     "plant_availability": 0.75,
@@ -156,6 +165,21 @@ PROCESS_REFERENCE_WINDING_PACK_AREA = 0.8 * 0.6
 PROCESS_WINDING_PACK_WIDTH = 0.5160829464692
 PROCESS_FORCE_DENSITY = 282.7631131875e6
 PROCESS_STRESS = 145.9292206066e6
+# The protection against a quench. PROCESS prints the current of one turn, the voltage
+# across a coil for its discharge of 10 s, and the current density over the winding pack
+# that the quench allows: the output of validation/process_quench.py, the script of
+# section 11.3 of docs/validation.md. A turn of 56 mm, with a conduit of 1.2 mm and an
+# insulation of 2 mm, holds a cable space of 0.9 times the square of what is left
+# (`calculate` in process/models/stellarator/coils/calculate.py), of which the input
+# gives 30% to the helium and 69% of the rest to the copper. The detection time of 3 s
+# is the default of PROCESS. Its tables state neither a temperature limit nor a purity
+# of the copper: 150 K above the operating temperature and a residual resistivity ratio
+# of 100 are assumed, as section 11.3 says.
+PROCESS_TURN_CURRENT = 1.79599791868087254e5
+PROCESS_DUMP_VOLTAGE = 2.95233986818905114e3
+PROCESS_DUMP_TIME = 10.0
+PROCESS_QUENCH_CURRENT_DENSITY = 4.34180638778291643e7
+PROCESS_CABLE_FRACTION = 0.9 * (0.056 - 2.0 * (0.0012 + 0.002)) ** 2 / 0.056**2
 # The reference point is its preset "Helias 5b" in
 # process/models/stellarator/preset_config.py. That preset stores the derivative of
 # the coil distance as -1.0, which is the slope of `coil_plasma_distance` plus one.
@@ -216,6 +240,13 @@ PROCESS_INPUTS = {
     "cryogenic_heat_load": PROCESS_CRYOGENIC_POWER * 0.13 * 4.2 / (293.15 - 4.2),
     "cryogenic_efficiency": 0.13,
     "base_electric_power": (69.47134886449 + 15.0 + 0.5 + 83.96358061540) * MEGAWATT,
+    "conductor_current": PROCESS_TURN_CURRENT,
+    "dump_voltage": PROCESS_DUMP_VOLTAGE,
+    "quench_detection_time": 3.0,
+    "hot_spot_temperature_limit": 4.2 + 150.0,
+    "copper_fraction": PROCESS_CABLE_FRACTION * 0.7 * 0.69,
+    "helium_fraction": PROCESS_CABLE_FRACTION * 0.3,
+    "residual_resistivity_ratio": 100.0,
 }
 # PROCESS has an inboard and an outboard thickness of the scrape-off layer, the
 # blanket and the shield, where this model has one of each. Its first wall stands at
@@ -251,6 +282,7 @@ PROCESS_VALUES = [
     ("peak_coil_field", 12.80677258018, 1e-2),
     ("coil_set_inductance", 1.640843243243e-3, 1e-3),
     ("stored_magnetic_energy", 132.5599064627e9, 1e-3),
+    ("dump_time", PROCESS_DUMP_TIME, 1e-3),
     ("plasma_volume", PROCESS_THERMAL_ENERGY / PROCESS_THERMAL_ENERGY_DENSITY, 2e-2),
     ("fusion_power", 3170.273211280 * MEGAWATT, 3e-2),
     ("thermal_energy", PROCESS_THERMAL_ENERGY, 3e-2),
@@ -391,6 +423,46 @@ def test_stress_in_the_winding_pack_is_that_of_process(helias: dict[str, jax.Arr
 
     assert_allclose(helias["peak_force_per_length"], process_force_per_length, rtol=1e-3)
     assert_allclose(helias["peak_winding_pack_stress"], PROCESS_STRESS, rtol=1e-3)
+
+
+def test_quench_limit_without_a_field_is_that_of_process(helias: dict[str, jax.Array]) -> None:
+    # The tables of the stellarator model of PROCESS have no field, so the limit is taken
+    # without one, with the dump time of the plant and the fractions that the plant was
+    # given. The tolerance of 10% was fixed in the plan of pull request 7 of release 3,
+    # before either number existed.
+    inputs = PROCESS_INPUTS
+    limit = quench_current_density_limit(
+        helias["dump_time"],
+        inputs["quench_detection_time"],
+        inputs["conductor_temperature"],
+        inputs["hot_spot_temperature_limit"],
+        inputs["copper_fraction"],
+        inputs["helium_fraction"],
+        inputs["superconductor_fraction"],
+        inputs["residual_resistivity_ratio"],
+        0.0,
+    )
+
+    assert_allclose(
+        limit * inputs["superconductor_fraction"], PROCESS_QUENCH_CURRENT_DENSITY, rtol=1e-1
+    )
+
+
+def test_quench_limit_of_the_plant_is_below_that_of_process_and_below_the_design(
+    helias: dict[str, jax.Array],
+) -> None:
+    # Reported only, in section 11.3 of docs/validation.md. The plant takes the limit at
+    # its peak field of 12.8 T, where the resistivity of cold copper is four times that
+    # without a field, so that its limit is a fifth below the one PROCESS prints. The
+    # input of this run does not apply the limit of PROCESS: its winding pack carries
+    # more than either code allows.
+    superconductor_fraction = PROCESS_INPUTS["superconductor_fraction"]
+    plant_limit = float(helias["quench_current_density_limit"]) * superconductor_fraction
+    design_current_density = (
+        float(helias["superconductor_current_density"]) * superconductor_fraction
+    )
+
+    assert design_current_density > PROCESS_QUENCH_CURRENT_DENSITY > plant_limit
 
 
 def test_first_wall_area_is_that_of_process_before_it_removes_the_divertor(

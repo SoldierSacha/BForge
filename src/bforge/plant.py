@@ -54,6 +54,7 @@ from bforge.power import (
     net_electric_power,
     thermal_power,
 )
+from bforge.quench import dump_time, quench_current_density_limit
 
 
 def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -> Assembly:
@@ -86,13 +87,21 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     ``at_most("required_heating_power", "auxiliary_heating_power")`` and
     ``at_least("coil_plasma_distance", "required_coil_distance")``.
 
-    ``stored_magnetic_energy``, the energy of the field of the coils, is an output
-    that no other model uses yet: the plant does not limit the current density of the
-    coils by their protection against a quench. ``peak_winding_pack_stress``, the
-    stress with which the force on a winding pack presses on its insulation, is an
-    output too. A design limits it with a constraint such as
-    ``at_most("peak_winding_pack_stress", 1.0e8)``. Section 7.4 of
-    ``docs/validation.md`` says where its model holds.
+    Three quantities limit the current density of the coils, and a design states each
+    as a constraint. ``critical_current_density`` is the first. The second is
+    ``peak_winding_pack_stress``, the stress with which the force on a winding pack
+    presses on its insulation, as in ``at_most("peak_winding_pack_stress", 1.0e8)``:
+    Section 7.4 of ``docs/validation.md`` says where its model holds. The third is the
+    protection against a quench. ``stored_magnetic_energy``, the energy of the field of
+    the coils, gives ``dump_time``, the time in which the coils are discharged at the
+    voltage ``dump_voltage``, and that gives ``quench_current_density_limit``, the
+    current density in the superconductor at which the place of a quench reaches
+    ``hot_spot_temperature_limit``: a design states
+    ``at_most("superconductor_current_density", "quench_current_density_limit")``.
+    ``conductor_current``, the current of one turn, is an input of its own, so that a
+    coil has as many turns as its current asks for. `hot_spot_temperature` takes the
+    names of the plant and can be added as an extra model. It is not one of the plant's
+    own, because it is ``nan`` for a hot spot above 300 K.
 
     Two quantities serve more than one model. ``neutron_wall_load`` includes
     ``wall_load_peaking``, and both the fluence at the coils and the replacement of
@@ -160,6 +169,8 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
         "critical_current_density": nb3sn_critical_current_density,
         "coil_set_inductance": coil_set_inductance,
         "stored_magnetic_energy": stored_magnetic_energy,
+        "dump_time": dump_time,
+        "quench_current_density_limit": quench_current_density_limit,
         "peak_force_per_length": peak_force_per_length,
         "peak_winding_pack_stress": peak_winding_pack_stress,
         "neutron_wall_load": neutron_wall_load,
