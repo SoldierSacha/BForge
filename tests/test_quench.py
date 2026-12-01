@@ -377,13 +377,43 @@ def test_hot_spot_of_designs_at_a_limit_of_300_kelvin_is_300_kelvin() -> None:
     limit = quench_current_density_limit(*design[:3], 300.0, *design[3:])
 
     assert_allclose(hot_spot_temperature(limit, *design), np.full(count, 300.0), rtol=1e-12)
-    # One rounding error above the limit is within the allowance.
-    one_rounding_above = limit * (1.0 + np.finfo(np.float64).eps)
+    # The allowance is 512 machine epsilons of the heating, which goes as the square of
+    # the current density. A current density 64 epsilons above the limit is within it
+    # whatever the rounding, which is 307.5 epsilons of the heating at most, and one 512
+    # epsilons above the limit is beyond it: the conductor would pass 300 K.
+    epsilon = np.finfo(np.float64).eps
     assert_allclose(
-        hot_spot_temperature(one_rounding_above, *design), np.full(count, 300.0), rtol=1e-12
+        hot_spot_temperature(limit * (1.0 + 64.0 * epsilon), *design),
+        np.full(count, 300.0),
+        rtol=1e-12,
     )
-    # A part in 1e9 above it is not rounding: the conductor would pass 300 K.
-    assert np.all(np.isnan(np.asarray(hot_spot_temperature(limit * (1.0 + 1.0e-9), *design))))
+    beyond = hot_spot_temperature(limit * (1.0 + 512.0 * epsilon), *design)
+    assert np.all(np.isnan(np.asarray(beyond)))
+
+
+def test_hot_spot_at_a_limit_of_300_kelvin_does_not_depend_on_the_shape_of_the_call() -> None:
+    # The integral of the heat balance is a sum of 304 terms, which is taken in another
+    # order for an array than for a single design and then rounds differently. For this
+    # design the two sums differ by 6.5 machine epsilons, found by the physics review of
+    # the pull request: the limit of a single design must give 300 K in an array too.
+    design = (
+        37.50733815362642,
+        0.5515948626555234,
+        32.20650419698836,
+        0.5890749291252807,
+        0.1395876201352172,
+        0.323542199271691,
+        247.6393132322632,
+        6.1348331444773745,
+    )
+    limit = float(quench_current_density_limit(*design[:3], 300.0, *design[3:]))
+
+    for count in (1, 8, 16, 50):
+        assert_allclose(
+            hot_spot_temperature(np.full(count, limit), *design),
+            np.full(count, 300.0),
+            rtol=1e-12,
+        )
 
 
 def test_hot_spot_at_a_limit_of_300_kelvin_has_the_slope_from_below() -> None:
@@ -413,6 +443,44 @@ def test_hot_spot_without_heating_is_the_conductor_temperature_itself(
     assert_allclose(hot_spot_temperature(0.0, 10.0, 3.0, *cable), conductor_temperature, rtol=0.0)
     # The heating goes as the square of the current density, so the slope is zero.
     assert_allclose(jax.grad(hot_spot_temperature)(0.0, 10.0, 3.0, *cable), 0.0, atol=1e-20)
+    # The hot spot is the conductor temperature, so it follows it one to one.
+    slope_in_temperature = jax.grad(hot_spot_temperature, argnums=3)(0.0, 10.0, 3.0, *cable)
+    assert_allclose(slope_in_temperature, 1.0, rtol=1e-12)
+
+
+def test_slopes_at_the_first_and_the_last_row_of_the_helium_table() -> None:
+    # 3.6 K and 300 K are the ends of the table of helium, where a temperature can be
+    # varied to one side only: the derivative is compared with a one-sided difference
+    # with a step of 1e-6 of the temperature, which leaves an error of that order. A
+    # derivative taken through the clipping of the integral to the table would be half.
+    conductor = (0.34, 0.21, 0.15, 100.0, 12.0)
+    lower_step = 3.6e-6
+    upper_step = 3.0e-4
+
+    def hot_spot(conductor_temperature: float) -> jax.Array:
+        return hot_spot_temperature(1.5e8, 10.0, 3.0, conductor_temperature, *conductor)
+
+    def limit_from(conductor_temperature: float) -> jax.Array:
+        return quench_current_density_limit(10.0, 3.0, conductor_temperature, 150.0, *conductor)
+
+    def limit_up_to(hot_spot_temperature_limit: float) -> jax.Array:
+        return quench_current_density_limit(10.0, 3.0, 4.2, hot_spot_temperature_limit, *conductor)
+
+    assert_allclose(
+        jax.grad(hot_spot)(3.6),
+        (hot_spot(3.6 + lower_step) - hot_spot(3.6)) / lower_step,
+        rtol=1e-4,
+    )
+    assert_allclose(
+        jax.grad(limit_from)(3.6),
+        (limit_from(3.6 + lower_step) - limit_from(3.6)) / lower_step,
+        rtol=1e-4,
+    )
+    assert_allclose(
+        jax.grad(limit_up_to)(300.0),
+        (limit_up_to(300.0) - limit_up_to(300.0 - upper_step)) / upper_step,
+        rtol=1e-4,
+    )
 
 
 def test_limit_follows_the_time_of_the_discharge_and_the_fractions() -> None:

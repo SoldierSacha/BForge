@@ -29,12 +29,14 @@ _BISECTION_STEPS = 60
 
 # A heating counts as reaching 300 K, the upper edge of the properties, when it is above
 # the heating that reaches 300 K by at most this many machine epsilons of it.
-# `quench_current_density_limit` and `hot_spot_temperature` go from that heating to a
-# current density and back in six rounded operations, a division, a square root, a
-# division, a product, a square and a product, whose errors add up to 4.5 epsilons at
-# most. The rest is for the sum of the integral, which a compiled function may take in
-# another order.
-_EDGE_TOLERANCE = 8.0 * float(np.finfo(np.float64).eps)
+# `quench_current_density_limit` and `hot_spot_temperature` each take that heating as a
+# sum of 304 terms that are not negative, 8 on each of 38 pieces. The sum is taken in
+# another order for another shape of the arguments, and two orders differ by 303
+# epsilons at most. The two functions then go from the heating to a current density and
+# back in six rounded operations, a division, a square root, a division, a product, a
+# square and a product, whose errors add up to 4.5 epsilons at most. That is 307.5, and
+# the rest is for the terms, which a compiled function may round differently.
+_EDGE_TOLERANCE = 512.0 * float(np.finfo(np.float64).eps)
 
 # The two ends of the interval, and the arguments of `_hot_spot_root`.
 _BisectionState = tuple[Array, Array, tuple[Array, ...]]
@@ -290,7 +292,7 @@ def hot_spot_temperature(
         above 300 K gives ``nan``.
     copper_fraction : ArrayLike
         Fraction of the winding pack cross-section that is copper, dimensionless. Zero
-        gives ``nan``.
+        gives ``nan`` where there is a current.
     helium_fraction : ArrayLike
         Fraction of the winding pack cross-section that is helium, dimensionless.
     superconductor_fraction : ArrayLike
@@ -311,9 +313,9 @@ def hot_spot_temperature(
         the arguments. It is ``nan`` where it would be above 300 K, where the table of
         helium that is taken ends, and where the sum :math:`\tau / 2 + t_d` of the
         times is negative. It is 300 K where the right side of the equation of the
-        Notes exceeds the value that reaches 300 K by at most 8 machine epsilons of
-        it, which is the rounding between this function and
-        `quench_current_density_limit`: the limit for 300 K gives 300 K.
+        Notes exceeds the value that reaches 300 K by at most 512 machine epsilons of
+        it, an allowance for the rounding between this function and
+        `quench_current_density_limit`, so that the limit for 300 K gives 300 K.
 
     Notes
     -----
@@ -459,6 +461,7 @@ def _quench_heating_rate(
     )
 
 
+@jax.custom_jvp
 def _quench_heating(
     lower_temperature: Array,
     upper_temperature: Array,
@@ -468,6 +471,10 @@ def _quench_heating(
     peak_coil_field: Array,
 ) -> Array:
     """Heating that warms a conductor from one temperature to another.
+
+    The derivatives with respect to the two temperatures are those of an integral with
+    respect to its ends, the integrand there, and not those of the sum that takes it,
+    which are halved where an end is the first or the last temperature of the pieces.
 
     Parameters
     ----------
@@ -515,6 +522,59 @@ def _quench_heating(
     # dT = T d(ln T).
     return jnp.sum(
         half_width * jnp.asarray(_QUADRATURE_WEIGHTS) * heating_rate * temperature, axis=(-2, -1)
+    )
+
+
+@_quench_heating.defjvp
+def _quench_heating_jvp(
+    primals: tuple[Array, Array, Array, Array, Array, Array],
+    tangents: tuple[Array, Array, Array, Array, Array, Array],
+) -> tuple[Array, Array]:
+    """Differentiate the heating that warms a conductor from one temperature to another.
+
+    Parameters
+    ----------
+    primals : tuple of Array
+        The arguments of `_quench_heating`.
+    tangents : tuple of Array
+        The rates at which they change.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The heating and the rate at which it changes: `_quench_heating_rate` at the
+        upper temperature times the rate of that temperature, less the same at the
+        lower temperature, where the upper temperature is above the lower one, and the
+        rate of the sum with the conductor at fixed temperatures.
+    """
+    lower_temperature, upper_temperature, *conductor = primals
+    lower_rate, upper_rate, *conductor_rates = tangents
+
+    def heating_between_fixed_temperatures(*varied_conductor: Array) -> Array:
+        """Heating between the two temperatures, as the conductor changes.
+
+        Parameters
+        ----------
+        *varied_conductor : Array
+            The fractions of copper and of helium, the residual resistivity ratio and
+            the field in T.
+
+        Returns
+        -------
+        Array
+            The value of `_quench_heating`, in A^2 s/m^4.
+        """
+        return _quench_heating.fun(lower_temperature, upper_temperature, *varied_conductor)
+
+    heating, rate_with_the_conductor = jax.jvp(
+        heating_between_fixed_temperatures, tuple(conductor), tuple(conductor_rates)
+    )
+    rate_with_the_ends = (
+        _quench_heating_rate(upper_temperature, *conductor) * upper_rate
+        - _quench_heating_rate(lower_temperature, *conductor) * lower_rate
+    )
+    return heating, rate_with_the_conductor + jnp.where(
+        upper_temperature > lower_temperature, rate_with_the_ends, 0.0
     )
 
 
@@ -626,19 +686,18 @@ def _hot_spot_root_jvp(
         The root and the rate at which it changes. The equation is
         ``Q(T_0, T, c) = heating`` for the conductor ``c``, so the rate is that of
         ``heating`` less that of ``Q`` at a fixed ``T``, over the derivative of ``Q``
-        with respect to ``T``.
+        with respect to ``T``. The derivative of ``Q`` with respect to ``T_0`` is the
+        integrand there with a minus sign, also where the root is ``T_0``.
     """
     heating, lower_temperature, *conductor = primals
-    heating_rate, *other_rates = tangents
+    heating_rate, lower_rate, *conductor_rates = tangents
     root = _hot_spot_root(heating, lower_temperature, *conductor)
 
-    def heating_at_the_root(lower: Array, *varied_conductor: Array) -> Array:
-        """Heating that warms a conductor to the root, as the other arguments change.
+    def heating_to_the_root(*varied_conductor: Array) -> Array:
+        """Heating that warms a conductor to the root, as the conductor changes.
 
         Parameters
         ----------
-        lower : Array
-            Temperature of the conductor before the quench, in K.
         *varied_conductor : Array
             The fractions of copper and of helium, the residual resistivity ratio and
             the field in T.
@@ -648,9 +707,12 @@ def _hot_spot_root_jvp(
         Array
             The value of `_quench_heating` up to the root, in A^2 s/m^4.
         """
-        return _quench_heating(lower, root, *varied_conductor)
+        return _quench_heating(lower_temperature, root, *varied_conductor)
 
-    _, heating_rate_at_the_root = jax.jvp(
-        heating_at_the_root, (lower_temperature, *conductor), tuple(other_rates)
+    _, rate_with_the_conductor = jax.jvp(
+        heating_to_the_root, tuple(conductor), tuple(conductor_rates)
     )
-    return root, (heating_rate - heating_rate_at_the_root) / _quench_heating_rate(root, *conductor)
+    rate_with_the_lower_end = -_quench_heating_rate(lower_temperature, *conductor) * lower_rate
+    return root, (
+        heating_rate - rate_with_the_lower_end - rate_with_the_conductor
+    ) / _quench_heating_rate(root, *conductor)
