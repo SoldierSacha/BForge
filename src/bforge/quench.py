@@ -27,6 +27,15 @@ _LOG_PIECE_TEMPERATURES = np.log(PIECE_TEMPERATURES)
 # below the spacing of the floats there.
 _BISECTION_STEPS = 60
 
+# A heating counts as reaching 300 K, the upper edge of the properties, when it is above
+# the heating that reaches 300 K by at most this many machine epsilons of it.
+# `quench_current_density_limit` and `hot_spot_temperature` go from that heating to a
+# current density and back in six rounded operations, a division, a square root, a
+# division, a product, a square and a product, whose errors add up to 4.5 epsilons at
+# most. The rest is for the sum of the integral, which a compiled function may take in
+# another order.
+_EDGE_TOLERANCE = 8.0 * float(np.finfo(np.float64).eps)
+
 # The two ends of the interval, and the arguments of `_hot_spot_root`.
 _BisectionState = tuple[Array, Array, tuple[Array, ...]]
 
@@ -270,8 +279,7 @@ def hot_spot_temperature(
     ----------
     superconductor_current_density : ArrayLike
         Current density in the superconductor before the quench, in A/m^2. Either sign
-        gives the same temperature, and zero gives ``conductor_temperature``, to
-        rounding.
+        gives the same temperature, and zero gives ``conductor_temperature``.
     dump_time : ArrayLike
         Time constant with which the current is discharged, in s.
     quench_detection_time : ArrayLike
@@ -302,7 +310,10 @@ def hot_spot_temperature(
         The highest temperature of the conductor, in K, with the broadcast shape of
         the arguments. It is ``nan`` where it would be above 300 K, where the table of
         helium that is taken ends, and where the sum :math:`\tau / 2 + t_d` of the
-        times is negative.
+        times is negative. It is 300 K where the right side of the equation of the
+        Notes exceeds the value that reaches 300 K by at most 8 machine epsilons of
+        it, which is the rounding between this function and
+        `quench_current_density_limit`: the limit for 300 K gives 300 K.
 
     Notes
     -----
@@ -367,9 +378,8 @@ def hot_spot_temperature(
         finite_temperature, jnp.asarray(HIGHEST_HELIUM_TEMPERATURE), *conductor
     )
     hot_spot = _hot_spot_root(heating, finite_temperature, *conductor)
-    return jnp.where(
-        is_in_range & (heating >= 0.0) & (heating <= largest_heating), hot_spot, jnp.nan
-    )
+    reaches_at_most_the_edge = heating <= largest_heating * (1.0 + _EDGE_TOLERANCE)
+    return jnp.where(is_in_range & (heating >= 0.0) & reaches_at_most_the_edge, hot_spot, jnp.nan)
 
 
 def _heating_time(dump_time: ArrayLike, quench_detection_time: ArrayLike) -> Array:
@@ -570,12 +580,15 @@ def _hot_spot_root(
     Array
         The upper temperature at which `_quench_heating` equals ``heating``, in K, with
         the shape of the arguments, which all have the same shape. It is the lower
-        temperature for a heating at or below zero and 300 K for one beyond the
-        heating that reaches 300 K.
+        temperature itself for a heating at or below zero and 300 K itself for one
+        beyond the heating that reaches 300 K, so that it never lies outside the range
+        of the properties.
     """
+    log_lowest = jnp.log(lower_temperature)
+    log_highest = jnp.full_like(lower_temperature, np.log(HIGHEST_HELIUM_TEMPERATURE))
     initial_state: _BisectionState = (
-        jnp.log(lower_temperature),
-        jnp.full_like(lower_temperature, np.log(HIGHEST_HELIUM_TEMPERATURE)),
+        log_lowest,
+        log_highest,
         (
             heating,
             lower_temperature,
@@ -586,7 +599,11 @@ def _hot_spot_root(
         ),
     )
     log_lower, log_upper, _ = jax.lax.fori_loop(0, _BISECTION_STEPS, _bisection_step, initial_state)
-    return jnp.exp(0.5 * (log_lower + log_upper))
+    root = jnp.exp(0.5 * (log_lower + log_upper))
+    # An end that no halving moved is closer to the root than the next float. The root is
+    # then that end, and not the exponential of its logarithm, which can lie beside it.
+    root = jnp.where(log_upper == log_highest, HIGHEST_HELIUM_TEMPERATURE, root)
+    return jnp.where(log_lower == log_lowest, lower_temperature, root)
 
 
 @_hot_spot_root.defjvp
