@@ -70,7 +70,7 @@ def printed_ideal_resistivity(temperature: float) -> float:
 def test_ideal_resistivity_at_273_kelvin_is_that_of_the_report() -> None:
     # NBSIR 84-3007, p. 12, gives 15.4 nohm m for the resistivity at 273 K of copper
     # without impurities, which a residual resistivity ratio of 1e9 stands for. With
-    # the exponent P2 + 1.14 that both sources print, the equation gives 0.07 nohm m.
+    # the exponent P2 + 1.14 that both sources print, the equation gives 4e-5 nohm m.
     assert_allclose(copper_resistivity(273.0, 1.0e9, 0.0), 15.4e-9, rtol=5e-3)
 
 
@@ -306,7 +306,7 @@ def test_heat_capacity_of_copper_at_room_temperature_is_near_that_of_dulong_and_
 def test_heat_capacity_of_copper_at_low_temperature_is_that_of_its_electrons_and_phonons() -> None:
     # Eq. (1) of White and Collocott begins A_1 T + A_2 T^3, with A_1 = 0.69434 mJ/(mol K^2)
     # and A_2 = 0.047548 mJ/(mol K^4): at 2 K these two are 1.3887 + 0.3804 = 1.7691
-    # mJ/(mol K), and the next term adds 5e-5 of that.
+    # mJ/(mol K), and the next term adds 3e-5 of that.
     assert_allclose(copper_heat_capacity(2.0), 1.7691e-3 * COPPER_MOLES_PER_VOLUME, rtol=1e-4)
 
 

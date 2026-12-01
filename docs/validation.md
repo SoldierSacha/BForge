@@ -1349,7 +1349,7 @@ was taken from each and what the audits found.
 |---|---|---|---|
 | Simon, Drexler and Reed (1992), NIST Monograph 177, Eqs. (8-1), (8-7) and (7-1), with Hust and Lankford (1984), NBSIR 84-3007 | `copper_resistivity`; the density of `copper_heat_capacity` | inconsistent | Figs. 8.2 and 8.14 and Table 7.3 of the monograph, Fig. 2.3.7 of the report |
 | White and Collocott (1984), Eq. (1) and Table 3 | `copper_heat_capacity` | consistent | their Table 2, 50 rows from 1 to 1300 K |
-| Arp, McCarty and Friend (1998), NIST Technical Note 1334 (revised), isobar of 0.600 MPa | `helium_heat_capacity` | consistent | seven relations between the columns of its 35 rows from 3.6 to 300 K |
+| Arp, McCarty and Friend (1998), NIST Technical Note 1334 (revised), isobar of 0.600 MPa | `helium_heat_capacity` | consistent | seven relations between the columns of 35 of its rows, from 3.6 to 300 K |
 | NIST cryogenic material properties, OFHC copper, with Marquardt, Le and Radebaugh (2000) | nothing | inconsistent | the paper behind the page, and White and Collocott |
 | Guritanu et al. (2004), specific heat of Nb3Sn, the manuscript on arXiv | nothing | consistent | its Figs. 1 to 4 |
 
@@ -1449,7 +1449,8 @@ thermophysical properties: their Eq. (1) up to 25 K and the cubic splines of the
 
 **The heat capacity of helium** is the product of the density and the specific heat at
 constant pressure of the isobar of 0.600 MPa of NIST Technical Note 1334 (revised) (V.
-D. Arp, R. D. McCarty and D. G. Friend, 1998), at its 35 rows from 3.6 K to 300 K.
+D. Arp, R. D. McCarty and D. G. Friend, 1998), at 35 of its rows, from 3.6 K to 300 K.
+The isobar itself runs from 0.8 K to 1500 K.
 
 - *The unit.* The table prints the density in kg/m³ and the specific heat in J/(g K),
   although the note says that all of its values are in SI units.
@@ -1659,5 +1660,8 @@ over the winding pack at dump times of 9.25 to 10.7 s and peak fields of 14.4 to
   Eq. (54): the stress that the currents induced in the vacuum vessel put on it during
   a fast discharge, scaled from one calculation for W7-X. It is not modelled. The
   voltage is an input, which a design sets to what its insulation withstands.
-- *The properties stop at 300 K.* `quench_current_density_limit` returns `nan` for a
-  higher temperature limit, and `hot_spot_temperature` for a higher hot spot.
+- *The rows of helium that are taken stop at 300 K.* `quench_current_density_limit`
+  returns `nan` for a higher temperature limit, and `hot_spot_temperature` for a higher
+  hot spot. That is a choice of rows and not a limit of a source: the isobar goes on to
+  1500 K, the splines of the heat capacity of copper to 1300 K, and the monograph states
+  its fit of the resistivity to 900 K.
