@@ -1543,8 +1543,8 @@ was not in that plan: the case and its tolerance of 5% were added while the feat
 built, and the maintainer saw them with the result. All four were written here and
 committed, in commit `7f44a60`, before `validation/process_quench.py` was run for the
 first time, and the commit after it, `38d300c`, adds the result. The tolerance of the
-fourth case was therefore written before its result, and the case is a validation in
-the sense of section 2, with a tolerance that the plan did not fix.
+fourth case was therefore written before its result, and the case is a validation,
+with a tolerance that the plan did not fix.
 
 | Case | Tolerance |
 |---|---|
