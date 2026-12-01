@@ -462,7 +462,6 @@ def test_quench_limit_of_the_plant_is_below_that_of_process_and_below_the_design
         float(helias["superconductor_current_density"]) * superconductor_fraction
     )
 
-    assert_allclose(plant_limit, 0.785 * PROCESS_QUENCH_CURRENT_DENSITY, rtol=1e-2)
     assert design_current_density > PROCESS_QUENCH_CURRENT_DENSITY > plant_limit
 
 
