@@ -288,15 +288,25 @@ every release.
   Section 11.2 of `docs/validation.md` compares both with independent integrations.
 - Added 2026-12-01, with pull request 7, after its first run of CI failed on Linux:
   `hot_spot_temperature` takes a heating as reaching 300 K when it is above the heating
-  that reaches 300 K by at most 8 machine epsilons of it, and returns 300 K. Without
-  the allowance the limit for 300 K gave `nan` in about a quarter of designs, because
-  the six operations from the heating to the limit and back round it to either side,
-  by 4.5 epsilons at most. A current density above the limit by more than that still
+  that reaches 300 K by at most 512 machine epsilons of it, and returns 300 K. Without
+  the allowance the limit for 300 K gave `nan` in about a quarter of designs. The
+  allowance is sized from two bounds: the integral is a sum of 304 terms, which is
+  taken in another order for another shape of the arguments, so that the two functions
+  can differ by 303 epsilons in it, and the six operations from the heating to the
+  limit and back add 4.5. A first allowance of 8 epsilons left out the order of the
+  sum, and the physics review found a design whose limit, taken alone, gave `nan` in
+  an array of 16. A current density above the limit by 512 epsilons or more still
   gives `nan`. Where no halving moved an end of the interval, the root is that end
   itself, so that no current gives `conductor_temperature` exactly and the root never
   lies outside the range of the properties. The inputs are not given an allowance: a
   `conductor_temperature` or a `hot_spot_temperature_limit` one float outside 3.6 K to
   300 K gives `nan`.
+- Added 2026-12-01, with pull request 7, from the same review: the derivatives of the
+  integral of the heat balance with respect to its two temperatures are the integrand
+  at those temperatures, given to JAX through `jax.custom_jvp`, and not the
+  derivatives of the sum. Those were halved at 3.6 K and at 300 K, where an end of the
+  integral is an end of its pieces, and the slope of the hot spot with
+  `conductor_temperature` was a quarter of its value without a current.
 - Added 2026-12-01, with pull request 7: the comparison with PROCESS is a
   validation: its tolerances were committed before PROCESS was run. On `helias_5b`
   the dump time agrees to rounding, and the limit without a field is 0.2% below what
