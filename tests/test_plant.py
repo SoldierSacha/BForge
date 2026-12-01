@@ -9,6 +9,7 @@ code in ``tests/test_plant_validation.py``.
 """
 
 import inspect
+from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
@@ -58,6 +59,13 @@ PLANT_INPUTS = {
     "superconductor_fraction": 0.1,
     "conductor_temperature": 4.2,
     "conductor_strain": -0.005,
+    "conductor_current": 1.0e5,
+    "dump_voltage": 1.0e4,
+    "quench_detection_time": 3.0,
+    "hot_spot_temperature_limit": 150.0,
+    "copper_fraction": 0.3,
+    "helium_fraction": 0.15,
+    "residual_resistivity_ratio": 100.0,
     "coil_case_thickness": 0.06,
     "winding_pack_insulation_thickness": 0.01,
     "scrape_off_thickness": 0.25,
@@ -99,6 +107,8 @@ QUANTITIES_NAMED_AFTER_THEIR_MODEL = (
     "superconductor_current_density",
     "coil_set_inductance",
     "stored_magnetic_energy",
+    "dump_time",
+    "quench_current_density_limit",
     "peak_force_per_length",
     "peak_winding_pack_stress",
     "neutron_wall_load",
@@ -257,6 +267,81 @@ def test_stored_energy_grows_as_the_cube_of_the_size_and_the_square_of_the_field
 
     assert_allclose(size_exponent, 3.0, rtol=1e-12)
     assert_allclose(field_exponent, 2.0, rtol=1e-12)
+
+
+def test_dump_time_is_that_of_the_stored_energy_at_the_dump_voltage(
+    plant_values: dict[str, jax.Array],
+) -> None:
+    # The stored energy is 1.269215e11 J, as above, in 50 coils that are each discharged
+    # at 10 kV through a conductor of 100 kA. The current decays with
+    # 2 W / (N U I) = 2 * 1.269215e11 / (50 * 1e4 * 1e5) = 5.07686 s (Lion et al., Nucl.
+    # Fusion 61, 126021 (2021), Eqs. (50) and (52)).
+    assert_allclose(plant_values["dump_time"], 5.07686, rtol=1e-6)
+
+
+def test_quench_limit_takes_the_dump_time_and_the_peak_field_of_the_plant(
+    plant_values: dict[str, jax.Array],
+) -> None:
+    expected = bforge.quench_current_density_limit(
+        5.07686, 3.0, 4.2, 150.0, 0.3, 0.15, 0.1, 100.0, 11.418112
+    )
+
+    assert_allclose(plant_values["quench_current_density_limit"], expected, rtol=1e-6)
+
+
+def test_quench_limit_falls_as_a_larger_plant_takes_longer_to_discharge() -> None:
+    # At a given voltage and conductor current the dump time follows the stored energy,
+    # which grows as the cube of the size. The current density that a quench allows goes
+    # as (tau / 2 + t_d)^(-1/2), here with tau = 5.07686 s and t_d = 3 s, and falls
+    # further because the peak field, and with it the resistivity of the copper, grows
+    # with the size.
+    plant = stellarator_plant()
+
+    def log_quantity(name: str) -> Callable[[jax.Array], jax.Array]:
+        def evaluate(log_major_radius: jax.Array) -> jax.Array:
+            inputs: dict[str, jax.Array | float] = {
+                **PLANT_INPUTS,
+                "major_radius": jnp.exp(log_major_radius),
+            }
+            return jnp.log(plant.evaluate(inputs)[name])
+
+        return evaluate
+
+    time_exponent = jax.grad(log_quantity("dump_time"))(jnp.log(22.0))
+    limit_exponent = jax.grad(log_quantity("quench_current_density_limit"))(jnp.log(22.0))
+
+    assert_allclose(time_exponent, 3.0, rtol=1e-12)
+    without_the_field = -0.5 * 3.0 * (0.5 * 5.07686) / (0.5 * 5.07686 + 3.0)
+    assert float(limit_exponent) < without_the_field
+    assert float(limit_exponent) > 1.5 * without_the_field
+
+
+def test_hot_spot_temperature_enters_as_an_extra_model_without_new_inputs(
+    plant_values: dict[str, jax.Array],
+) -> None:
+    plant = stellarator_plant({"hot_spot_temperature": bforge.hot_spot_temperature})
+    values = plant.evaluate(PLANT_INPUTS)
+
+    expected = bforge.hot_spot_temperature(
+        plant_values["superconductor_current_density"],
+        plant_values["dump_time"],
+        3.0,
+        4.2,
+        0.3,
+        0.15,
+        0.1,
+        100.0,
+        plant_values["peak_coil_field"],
+    )
+
+    assert set(plant.inputs) == set(PLANT_INPUTS)
+    assert_allclose(values["hot_spot_temperature"], expected, rtol=1e-14)
+    # The current density of this plant is below the one that a quench allows, so its
+    # hot spot stays below the temperature limit of 150 K.
+    assert float(values["superconductor_current_density"]) < float(
+        values["quench_current_density_limit"]
+    )
+    assert 4.2 < float(values["hot_spot_temperature"]) < 150.0
 
 
 def test_stress_is_that_of_the_resized_coil_set(plant_values: dict[str, jax.Array]) -> None:

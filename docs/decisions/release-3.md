@@ -232,3 +232,112 @@ every release.
 - Added 2026-11-28, with pull request 6: the plant keeps Nb3Sn. The two functions
   of REBCO take the plant's names, so a design passes them as `extra_models`, with
   `superconductor_fraction` the fraction of the winding pack that is REBCO.
+- Added 2026-12-01, with pull request 7: the coils are discharged after a quench
+  with the time constant `dump_time`, twice the stored energy over the number of
+  coils, the largest voltage across a coil and the current of the conductor (Lion et
+  al. 2021, Eqs. (50) and (52)). The current is that of one turn, as in Kovari et al.
+  (2016), Eq. (24), and in the code of PROCESS, where the second form of Eq. (50) of
+  Lion et al. has the current of the coil. The voltage and the current of a turn are
+  inputs of the plant, so that `stored_magnetic_energy` of pull request 4 now has a
+  use. PROCESS takes the time constant as an input and computes the voltage.
+- Added 2026-12-01, with pull request 7: the current density that a quench allows,
+  `quench_current_density_limit`, is that at which the place of the quench reaches a
+  given temperature when no heat leaves it: Eq. (B.14) of Lion et al. without the
+  term of the superconductor, with the current constant for a detection time before
+  it decays. It is given as a current density in the superconductor, to compare with
+  `superconductor_current_density`. With the critical current and the stress it is
+  the third limit on the current density of the coils, and a design states it as
+  `at_most("superconductor_current_density", "quench_current_density_limit")`. The
+  interim cap that `release-1.md` asked for is no longer needed.
+  `hot_spot_temperature` is its inverse. It takes the plant's names and is passed as
+  one of the `extra_models`: it is not a model of the plant, because it is `nan` for a
+  hot spot above 300 K, which an iterate of an optimization can reach.
+- Added 2026-12-01, with pull request 7: the resistivity of copper is Eq. (8-1) of
+  NIST Monograph 177 with its magnetoresistance, Eq. (8-7), the heat capacity of
+  copper that of White and Collocott (1984), and the heat capacity of helium that of
+  the 0.600 MPa isobar of NIST Technical Note 1334. PROCESS has two tables without a
+  source in its stellarator model, which were not taken. Each source was audited
+  before the code was written. Decided by the maintainer on 2026-12-01, from the
+  audits: the exponent of Eq. (8-1) is `P2 - 1.14`, where the monograph and the report
+  behind it print a plus; the residual resistivity is 15.53 nΩ m over the ratio, as in
+  the monograph; the magnetoresistance is applied down to the smallest value of its
+  fit and is zero below; the heat capacity of copper is not that of Eq. (7-1) of the
+  monograph nor that of the NIST page of cryogenic properties, which do not give their
+  own tables; the superconductor takes up no heat, because no source that could be
+  opened prints the specific heat of Nb3Sn from 22 K to 300 K. Section 11.1 of
+  `docs/validation.md` has the numbers.
+- Added 2026-12-01, with pull request 7: the helium is counted at a constant pressure
+  of 0.6 MPa, where a design gives a `helium_fraction`. That is optimistic: in a
+  quench its pressure rises and drives it out of the conductor. A fraction of zero
+  gives the conservative limit, that of the copper alone, and the docstrings say so.
+  Decided by the maintainer on 2026-12-01.
+- Added 2026-12-01, with pull request 7: the model of the quench leaves out the heat
+  that the steel and the insulation take up, the fall of the field during the
+  discharge, and the rise of the resistivity of copper under neutrons, for which the
+  `residual_resistivity_ratio` is to be that at the end of the life of the coil. It
+  also leaves out the third limit of Lion et al., their Eq. (54): the stress on the
+  vacuum vessel during a fast discharge, which they scale from one calculation for
+  W7-X. Nothing therefore limits the dump time from below but the voltage that a
+  design gives. Section 11.4 of `docs/validation.md` lists these.
+- Added 2026-12-01, with pull request 7: the integral of the heat balance is a sum of
+  eight Gauss-Legendre points in the logarithm of the temperature on each interval
+  between two temperatures at which a property changes its polynomial, which agrees
+  with an adaptive quadrature to 1e-12. The hot spot is found by halving its interval
+  sixty times, and its derivatives are those of the root, by the implicit function
+  theorem through `jax.custom_jvp`, as for the temperature margin of pull request 6.
+  Section 11.2 of `docs/validation.md` compares both with independent integrations.
+- Added 2026-12-01, with pull request 7, after its first run of CI failed on Linux:
+  `hot_spot_temperature` takes a heating as reaching 300 K when it is above the heating
+  that reaches 300 K by at most 512 machine epsilons of it, and returns 300 K. Without
+  the allowance the limit for 300 K gave `nan` in about a quarter of designs. The
+  allowance is sized from two bounds: the integral is a sum of 304 terms, which is
+  taken in another order for another shape of the arguments, so that the two functions
+  can differ by 303 epsilons in it, and the six operations from the heating to the
+  limit and back add 4.5. A first allowance of 8 epsilons left out the order of the
+  sum, and the physics review found a design whose limit, taken alone, gave `nan` in
+  an array of 16. A current density above the limit by 512 epsilons or more still
+  gives `nan`. Where no halving moved an end of the interval, the root is that end
+  itself, so that no current gives `conductor_temperature` exactly and the root never
+  lies outside the range of the properties. The inputs are not given an allowance: a
+  `conductor_temperature` or a `hot_spot_temperature_limit` one float outside 3.6 K to
+  300 K gives `nan`.
+- Added 2026-12-01, with pull request 7, from the same review: in the sum that takes
+  the integral of the heat balance, the first piece begins at the lower temperature
+  itself and the last one ends at the upper temperature itself. They were cut against
+  3.6 K and 300 K, as the temperatures between the pieces are cut against the two
+  ends, and JAX halves the derivative of a cut where it ties: the derivatives of
+  `quench_current_density_limit` and of `hot_spot_temperature` with respect to a
+  temperature at exactly 3.6 K or 300 K were wrong.
+  The root of the hot spot takes the derivative with respect to
+  `conductor_temperature` from the integrand there, so that without a current the hot
+  spot follows the conductor temperature one to one. A first repair, which gave the
+  integral the derivatives of its ends through `jax.custom_jvp`, was dropped after
+  the review found that it left second derivatives wrong and gave a `nan` gradient
+  for a temperature limit below 3.6 K.
+- Added 2026-12-01, with pull request 7: the comparison with PROCESS is a
+  validation: its tolerances were committed before PROCESS was run. On `helias_5b`
+  the dump time agrees to rounding, and the limit without a field is 0.2% below what
+  PROCESS prints, with a temperature limit of 154.2 K and a residual resistivity
+  ratio of 100 assumed, where the tolerance was 10%. Against the tokamak model of
+  PROCESS, the resistivity of copper agrees within 0.24% and the limit of a cable
+  without superconductor at 12 T within 1.7%. The plant takes the limit at its peak
+  field, where it is 21.5% below what PROCESS prints, because the tables of the
+  stellarator model of PROCESS have no magnetoresistance. Section 11.3 of
+  `docs/validation.md` has the numbers.
+- Added 2026-12-01, with pull request 7: no design in this repository carried the cap
+  that `release-1.md` asked for, and the notebook of `examples/` has none to replace.
+  Its design point is the HELIAS 5-B point as PROCESS solves it, from an input that
+  does not apply the quench limit of PROCESS. There the superconductor carries
+  3.7e8 A/m², where `quench_current_density_limit` allows 2.2e8 A/m² for a conductor
+  of 180 kA discharged at 3 kV, in 9.8 s, after 3 s, to 150 K. Reported only, from a
+  copy of the notebook's cells that is not in the repository and that no reviewer
+  checked: with the limit as a seventh requirement, at the fixed size of the plasma,
+  the optimizer finds no design within the notebook's bounds that meets all seven at
+  3, 4.5 and 6 kV, and the most net electric power is 309 MW at 8 kV and 450 MW at
+  10 kV, where the six requirements give 1104 MW.
+- Decided 2026-12-01, by the maintainer: the notebook keeps its six requirements in
+  pull request 7. It is given the inputs of the quench model and its numbers do not
+  change. The limit becomes a requirement of the notebook only after issue 45 is
+  answered: whether the `helias_5b` design of PROCESS meets PROCESS's own quench
+  constraint, what the optimum is with `copper_fraction` and the winding pack free to
+  vary, and a dump voltage from a published design.
