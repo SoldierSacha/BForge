@@ -178,6 +178,33 @@ def test_resistivity_at_12_tesla_is_that_computed_by_the_audit(
     )
 
 
+# PROCESS at the commit of section 1 of docs/validation.md: `_copper_electrical_resistivity`
+# of process/models/tfcoil/quench.py for a residual resistivity ratio of 100 and no
+# irradiation. The values are copied from the output of validation/process_quench.py, the
+# script of section 11.3, where the tolerance was fixed before the script was run. Each
+# row is the temperature in K, the field in T and the resistivity in ohm m.
+PROCESS_COPPER_RESISTIVITY = np.array(
+    [
+        [4.2, 0.0, 1.553106963423133e-10],
+        [20.0, 0.0, 1.6693285479638723e-10],
+        [50.0, 0.0, 6.681412791244405e-10],
+        [150.0, 0.0, 7.299203335226693e-09],
+        [4.2, 12.0, 6.38444326130561e-10],
+        [20.0, 12.0, 6.480928600747685e-10],
+        [50.0, 12.0, 1.0914756974142732e-09],
+        [150.0, 12.0, 7.574372096257794e-09],
+    ]
+)
+
+
+def test_resistivity_matches_process() -> None:
+    resistivity = copper_resistivity(
+        PROCESS_COPPER_RESISTIVITY[:, 0], 100.0, PROCESS_COPPER_RESISTIVITY[:, 1]
+    )
+
+    assert_allclose(resistivity, PROCESS_COPPER_RESISTIVITY[:, 2], rtol=5e-3)
+
+
 def test_magnetoresistance_is_the_polynomial_of_the_monograph() -> None:
     # Eq. (8-7): log10 of the rise is a quartic in x = log10(B S). At 273 K and 100 T,
     # x = 2: -2.662 + 2 * 0.3168 + 4 * 0.6229 - 8 * 0.1839 + 16 * 0.01827 = -0.7157.

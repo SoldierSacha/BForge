@@ -1583,8 +1583,59 @@ Its limit without a field was not known.
 the first two cases from its output, and prints what the two functions of the tokamak
 model give for the third and the fourth.
 
-**Result.** Not yet run: this section was committed with its tolerances before the
-script was run, and the commit that follows adds the result.
+**Result.** The script was run on 2026-12-01, after the commit that holds the text
+above. Every case is within its tolerance. PROCESS prints a discharge of 10 s, 2.9523 kV
+across a coil and 179.60 kA in a turn.
+
+| Case | BForge | PROCESS | Difference | Tolerance |
+|---|---|---|---|---|
+| Dump time | 10.000 s | 10.000 s | below 1e-15 | 0.1% |
+| Limit over the winding pack, without a field | 4.333e7 A/m² | 4.342e7 A/m² | −0.20% | 10% |
+| Resistivity without a field, at 4.2, 20, 50 and 150 K | 0.15531, 0.16693, 0.66814 and 7.2992 nΩ m | the same | none, to the last digit | 0.5% |
+| Resistivity at 12 T and 4.2 K | 0.64000 nΩ m | 0.63844 nΩ m | +0.24% | 0.5% |
+| Resistivity at 12 T and 20 K | 0.64965 nΩ m | 0.64809 nΩ m | +0.24% | 0.5% |
+| Resistivity at 12 T and 50 K | 1.0929 nΩ m | 1.0915 nΩ m | +0.13% | 0.5% |
+| Resistivity at 12 T and 150 K | 7.5754 nΩ m | 7.5744 nΩ m | +0.01% | 0.5% |
+| Limit over a cable space of copper and 30% helium, at 12 T | 6.975e7 A/m² | 6.867e7 A/m² | +1.57% | 5% |
+| Limit over a cable space of copper alone, at 12 T | 9.696e7 A/m² | 9.538e7 A/m² | +1.66% | 5% |
+
+The tests that assert them are `test_plant_reproduces_process` and
+`test_quench_limit_without_a_field_is_that_of_process` of
+`tests/test_plant_validation.py`, `test_resistivity_matches_process` of
+`tests/test_conductor.py` and `test_limit_matches_the_tokamak_model_of_process` of
+`tests/test_quench.py`.
+
+**What the result shows.**
+
+- *The dump time.* The two codes evaluate one expression, with the energy of one coil
+  and the current of one turn.
+- *The limit of the stellarator model.* The two tables of PROCESS, which name no
+  source, are reproduced within 0.2% by properties that each have one, for a copper of
+  ratio 100 that warms by 150 K without a field, beside helium at 0.6 MPa. The
+  agreement is closer than the tolerance, and it does not fix each of the three
+  assumptions on its own, since they can make up for each other. Reported only: with a
+  ratio of 50 or of 200 in place of 100, BForge is 12% below and 14% above PROCESS, and
+  with a temperature limit of 104.2 K or of 204.2 K in place of 154.2 K, 9.7% below and
+  6.1% above.
+- *The resistivity.* Without a field the two codes give the same number to the last
+  digit: the same constants, and the same sign where the sources misprint it. At 12 T
+  they differ by the `S` of section 11.1.
+- *The limit of the tokamak model.* BForge allows 1.6% and 1.7% more, which is the
+  side that the specific heat of copper of PROCESS, Eq. (7-1) of the monograph, puts it
+  on.
+
+None of this says how well the heat balance describes a quench. Both codes make the
+assumptions of section 11.4.
+
+**The field lowers the limit of the plant.** Reported only, and asserted in
+`test_quench_limit_of_the_plant_is_below_that_of_process_and_below_the_design`. The
+plant takes the limit at its peak field, 12.807 T at this point, where it is 3.406e7
+A/m² over the winding pack: 21.5% below what PROCESS prints, because the tables of
+PROCESS have no magnetoresistance. The winding pack of this run carries 5.727e7 A/m²,
+more than either code allows. The input `helias_5b` does not apply the limit of the
+quench of PROCESS, which only prints it. For comparison, the three designs of Table 2 of
+Lion et al. (2021), in which PROCESS iterates the dump time, carry 3.01e7 to 3.17e7 A/m²
+over the winding pack at dump times of 9.25 to 10.7 s and peak fields of 14.4 to 14.6 T.
 
 ### 11.4 What the model of the quench leaves out
 

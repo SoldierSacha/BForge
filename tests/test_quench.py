@@ -311,6 +311,28 @@ def test_limit_is_the_published_one_with_its_integrals_by_another_quadrature(
     assert_allclose(limit, winding_pack_current_density / superconductor_fraction, rtol=rtol)
 
 
+@pytest.mark.parametrize(
+    ("helium_fraction", "process_current_density"),
+    [(0.3, 68671082.46097495), (0.0, 95377348.12827551)],
+)
+def test_limit_matches_the_tokamak_model_of_process(
+    helium_fraction: float, process_current_density: float
+) -> None:
+    # PROCESS at the commit of section 1 of docs/validation.md:
+    # `calculate_quench_protection_current_density` of process/models/tfcoil/quench.py,
+    # for a cable space without superconductor that is discharged in 10 s after 3 s from
+    # 4.2 K to 154.2 K at 12 T, with a residual resistivity ratio of 100. The values are
+    # copied from the output of validation/process_quench.py, the script of section
+    # 11.3, where the tolerance was fixed before the script was run. With a
+    # superconductor fraction of 1 the limit is the current density over the cable space,
+    # which is what PROCESS returns.
+    limit = quench_current_density_limit(
+        10.0, 3.0, 4.2, 154.2, 1.0 - helium_fraction, helium_fraction, 1.0, 100.0, 12.0
+    )
+
+    assert_allclose(limit, process_current_density, rtol=5e-2)
+
+
 @pytest.mark.parametrize("cable", CABLES)
 @pytest.mark.parametrize("hot_spot_temperature_limit", [5.5, 30.0, 150.0, 300.0])
 def test_hot_spot_at_the_limit_is_the_temperature_limit(
