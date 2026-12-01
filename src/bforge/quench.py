@@ -642,7 +642,8 @@ def _hot_spot_root_jvp(
         with respect to ``T``. The derivative of ``Q`` with respect to ``T_0`` is the
         integrand there with a minus sign, also where the root is ``T_0``. Without
         copper ``Q`` is zero at every ``T``, and the rate is that of ``T_0``, which
-        the root is where nothing heats the conductor.
+        the root is where ``heating`` is zero. Where it is not, the rate is not that
+        of the root, and `hot_spot_temperature` replaces the root by ``nan``.
     """
     heating, lower_temperature, *conductor = primals
     heating_rate, lower_rate, *conductor_rates = tangents
