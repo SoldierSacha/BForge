@@ -150,9 +150,8 @@ def copper_resistivity(
     with, for a resistivity in ohm m and a temperature in K, :math:`P_1` = 1.171e-17,
     :math:`P_2` = 4.49, :math:`P_3` = 3.841e10, :math:`P_4` = 1.14, :math:`P_5` = 50,
     :math:`P_6` = 6.428 and :math:`P_7` = 0.4531. Both sources print the exponent
-    :math:`P_2 - P_4` as :math:`P_2 + P_4`, with which the equation is far from their
-    own figures, and neither gives the further term :math:`\rho_c` that they name: it
-    is left out.
+    :math:`P_2 - P_4` as :math:`P_2 + P_4`, and name a further term :math:`\rho_c`
+    that they do not give and that is left out: Section 11.1 of ``docs/validation.md``.
 
     A transverse field of strength :math:`B` raises the resistivity to
     :math:`\rho\, (1 + \Delta\rho / \rho)`, with [1]_
@@ -331,8 +330,8 @@ def helium_heat_capacity(conductor_temperature: ArrayLike) -> Array:
     Notes
     -----
     The density :math:`\rho` and the specific heat :math:`c_p` of helium-4 are those
-    tabulated on the isobar of 0.600 MPa at 35 temperatures from 3.6 K to 300 K [1]_,
-    and the heat capacity is :math:`\rho\, c_p`. Between two rows, the logarithm of
+    of 35 rows of the isobar of 0.600 MPa, from 3.6 K to 300 K [1]_, and the heat
+    capacity is :math:`\rho\, c_p`. Between two rows, the logarithm of
     each is a monotone cubic in the logarithm of the temperature [2]_, which passes
     through every row and has a continuous slope.
 

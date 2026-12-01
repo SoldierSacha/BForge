@@ -195,9 +195,10 @@ def quench_current_density_limit(
     on each interval between two temperatures at which a property changes its
     polynomial.
 
-    The properties hold from 3.6 K to 300 K, the range of the table of helium, at the
-    accuracy that each states. Section 11 of ``docs/validation.md`` says what the model
-    leaves out and compares it with the PROCESS code.
+    The properties are taken from 3.6 K to 300 K, the rows of the table of helium that
+    `helium_heat_capacity` holds, at the accuracy that each states. Section 11 of
+    ``docs/validation.md`` says what the model leaves out and compares it with the
+    PROCESS code.
 
     References
     ----------
@@ -269,7 +270,8 @@ def hot_spot_temperature(
     ----------
     superconductor_current_density : ArrayLike
         Current density in the superconductor before the quench, in A/m^2. Either sign
-        gives the same temperature, and zero gives ``conductor_temperature``.
+        gives the same temperature, and zero gives ``conductor_temperature``, to
+        rounding.
     dump_time : ArrayLike
         Time constant with which the current is discharged, in s.
     quench_detection_time : ArrayLike
@@ -321,10 +323,10 @@ def hot_spot_temperature(
     logarithm of the temperature. The derivatives of the temperature are those of the
     root, by the implicit function theorem, and not those of the halvings.
 
-    The properties hold from 3.6 K to 300 K, the range of the table of helium, at the
-    accuracy that each states. A plant does not compute this quantity itself, because
-    it is ``nan`` beyond that range: `quench_current_density_limit` is the limit to
-    constrain a design with.
+    The properties are taken from 3.6 K to 300 K, the rows of the table of helium that
+    `helium_heat_capacity` holds, at the accuracy that each states. A plant does not
+    compute this quantity itself, because it is ``nan`` beyond that range:
+    `quench_current_density_limit` is the limit to constrain a design with.
 
     References
     ----------
