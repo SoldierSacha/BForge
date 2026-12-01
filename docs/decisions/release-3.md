@@ -307,13 +307,13 @@ every release.
   3.6 K and 300 K, as the temperatures between the pieces are cut against the two
   ends, and JAX halves the derivative of a cut where it ties: the derivatives of
   `quench_current_density_limit` and of `hot_spot_temperature` with respect to a
-  temperature at exactly 3.6 K or 300 K were wrong, the first ones by a factor of two.
+  temperature at exactly 3.6 K or 300 K were wrong.
   The root of the hot spot takes the derivative with respect to
   `conductor_temperature` from the integrand there, so that without a current the hot
   spot follows the conductor temperature one to one. A first repair, which gave the
   integral the derivatives of its ends through `jax.custom_jvp`, was dropped after
-  the review found that it left the second derivatives halved and gave a `nan`
-  gradient for a temperature limit below 3.6 K.
+  the review found that it left second derivatives wrong and gave a `nan` gradient
+  for a temperature limit below 3.6 K.
 - Added 2026-12-01, with pull request 7: the comparison with PROCESS is a
   validation: its tolerances were committed before PROCESS was run. On `helias_5b`
   the dump time agrees to rounding, and the limit without a field is 0.2% below what

@@ -496,8 +496,7 @@ def test_second_derivatives_at_the_first_and_the_last_row_of_the_helium_table() 
     # At 3.6 K and at 300 K a temperature can be varied to one side only. The second
     # derivatives that involve it are compared, in both orders of differentiation, with
     # the one-sided difference of the gradient with a step of 1e-6 of the temperature,
-    # which leaves an error of that order. Taken through a clipping of the integral to
-    # the table they are wrong by up to a factor of two.
+    # which leaves an error of that order.
     limit_arguments = (10.0, 3.0, 3.6, 300.0, 0.34, 0.21, 0.15, 100.0, 12.0)
     limit_hessian = np.asarray(
         jax.hessian(quench_current_density_limit, argnums=tuple(range(9)))(*limit_arguments)
