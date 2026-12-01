@@ -155,6 +155,16 @@ def quench_integral(
     )
 
 
+def central_difference(
+    function: Callable[..., jax.Array], arguments: tuple[float, ...], index: int
+) -> jax.Array:
+    """Differentiate a function by one argument with a central step of 1e-5 of it."""
+    step = 1.0e-5 * arguments[index]
+    raised = [*arguments[:index], arguments[index] + step, *arguments[index + 1 :]]
+    lowered = [*arguments[:index], arguments[index] - step, *arguments[index + 1 :]]
+    return (function(*raised) - function(*lowered)) / (2.0 * step)
+
+
 def test_dump_time_is_the_time_constant_of_an_inductance_and_a_resistance() -> None:
     # A coil of 2 H with 1000 A discharged into 0.5 ohm: the current decays with
     # L / R = 4 s. It stores L I^2 / 2 = 1e6 J and has I R = 500 V across it at the
@@ -338,13 +348,12 @@ def test_limit_matches_the_tokamak_model_of_process(
 def test_hot_spot_at_the_limit_is_the_temperature_limit(
     cable: tuple[float, float, float, float, float, float], hot_spot_temperature_limit: float
 ) -> None:
-    limit = quench_current_density_limit(
-        8.0, 2.0, cable[0], max(hot_spot_temperature_limit, cable[0] + 1.0), *cable[1:]
-    )
+    temperature_limit = max(hot_spot_temperature_limit, cable[0] + 1.0)
+    limit = quench_current_density_limit(8.0, 2.0, cable[0], temperature_limit, *cable[1:])
 
     hot_spot = hot_spot_temperature(limit, 8.0, 2.0, *cable)
 
-    assert_allclose(hot_spot, max(hot_spot_temperature_limit, cable[0] + 1.0), rtol=1e-12)
+    assert_allclose(hot_spot, temperature_limit, rtol=1e-12)
 
 
 def test_limit_follows_the_time_of_the_discharge_and_the_fractions() -> None:
@@ -506,10 +515,7 @@ def test_hot_spot_has_the_derivatives_of_the_implicit_function(
     gradient = jax.grad(hot_spot_temperature, argnums=differentiated)(*arguments)
 
     for index, derivative in zip(differentiated, gradient, strict=True):
-        step = 1.0e-5 * arguments[index]
-        raised = [*arguments[:index], arguments[index] + step, *arguments[index + 1 :]]
-        lowered = [*arguments[:index], arguments[index] - step, *arguments[index + 1 :]]
-        difference = (hot_spot_temperature(*raised) - hot_spot_temperature(*lowered)) / (2.0 * step)
+        difference = central_difference(hot_spot_temperature, arguments, index)
         assert_allclose(derivative, difference, rtol=1e-7)
     assert_allclose(
         jax.jacfwd(hot_spot_temperature, argnums=0)(*arguments), gradient[0], rtol=1e-12
@@ -533,12 +539,7 @@ def test_limit_has_the_derivatives_of_its_integral() -> None:
     gradient = jax.grad(quench_current_density_limit, argnums=tuple(range(9)))(*arguments)
 
     for index, derivative in enumerate(gradient):
-        step = 1.0e-5 * arguments[index]
-        raised = [*arguments[:index], arguments[index] + step, *arguments[index + 1 :]]
-        lowered = [*arguments[:index], arguments[index] - step, *arguments[index + 1 :]]
-        difference = (
-            quench_current_density_limit(*raised) - quench_current_density_limit(*lowered)
-        ) / (2.0 * step)
+        difference = central_difference(quench_current_density_limit, arguments, index)
         assert_allclose(derivative, difference, rtol=1e-7)
     # It rises with the temperature limit, by the heat capacity over the resistivity there.
     assert float(gradient[3]) > 0.0
