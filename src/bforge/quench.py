@@ -239,9 +239,13 @@ def quench_current_density_limit(
     is_in_range = _is_in_property_range(starting_temperature) & (
         limit_temperature <= HIGHEST_HELIUM_TEMPERATURE
     )
+    finite_temperature = jnp.where(is_in_range, starting_temperature, LOWEST_HELIUM_TEMPERATURE)
+    # Where the conductor may not warm, the integral ends where it begins, so that the
+    # logarithm of a limit of 0 K or below is not taken.
+    may_warm = is_in_range & (limit_temperature > starting_temperature)
     heating = _quench_heating(
-        jnp.where(is_in_range, starting_temperature, LOWEST_HELIUM_TEMPERATURE),
-        jnp.where(is_in_range, limit_temperature, LOWEST_HELIUM_TEMPERATURE),
+        finite_temperature,
+        jnp.where(may_warm, limit_temperature, finite_temperature),
         jnp.asarray(copper_fraction, dtype=jnp.float64),
         jnp.asarray(helium_fraction, dtype=jnp.float64),
         jnp.asarray(residual_resistivity_ratio, dtype=jnp.float64),
@@ -636,7 +640,9 @@ def _hot_spot_root_jvp(
         ``Q(T_0, T, c) = heating`` for the conductor ``c``, so the rate is that of
         ``heating`` less that of ``Q`` at a fixed ``T``, over the derivative of ``Q``
         with respect to ``T``. The derivative of ``Q`` with respect to ``T_0`` is the
-        integrand there with a minus sign, also where the root is ``T_0``.
+        integrand there with a minus sign, also where the root is ``T_0``. Without
+        copper ``Q`` is zero at every ``T``, and the rate is that of ``T_0``, which
+        the root is where nothing heats the conductor.
     """
     heating, lower_temperature, *conductor = primals
     heating_rate, lower_rate, *conductor_rates = tangents
@@ -662,6 +668,9 @@ def _hot_spot_root_jvp(
         heating_to_the_root, tuple(conductor), tuple(conductor_rates)
     )
     rate_with_the_lower_end = -_quench_heating_rate(lower_temperature, *conductor) * lower_rate
-    return root, (
-        heating_rate - rate_with_the_lower_end - rate_with_the_conductor
-    ) / _quench_heating_rate(root, *conductor)
+    rate_with_the_root = _quench_heating_rate(root, *conductor)
+    is_without_copper = rate_with_the_root == 0.0
+    root_rate = (heating_rate - rate_with_the_lower_end - rate_with_the_conductor) / jnp.where(
+        is_without_copper, 1.0, rate_with_the_root
+    )
+    return root, jnp.where(is_without_copper, lower_rate, root_rate)
