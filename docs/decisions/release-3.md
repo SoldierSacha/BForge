@@ -317,10 +317,11 @@ every release.
 - Added 2026-12-01, after pull request 7, for issue 47, which its review left: three
   inputs that are not physical. A `hot_spot_temperature_limit` at or below
   `conductor_temperature` gives a limit of zero with a zero gradient, also at 0 K and
-  below, where it gave a `nan` gradient or `nan`: the integral then ends where it
-  begins, and the logarithm of that limit is not taken. Without copper and without a
-  current `hot_spot_temperature` gives `conductor_temperature`, follows it one to one
-  and has no other slope, where its gradients were `nan`.
+  below, where it gave a `nan` gradient or `nan`, unless the times sum to zero, where
+  it is `nan` as before: the integral then ends where it begins, and the logarithm of
+  that limit is not taken. Without copper and without a current
+  `hot_spot_temperature` gives `conductor_temperature`, follows it one to one and has
+  no other slope, where its gradients were `nan`.
 - Added 2026-12-01, with pull request 7: the comparison with PROCESS is a
   validation: its tolerances were committed before PROCESS was run. On `helias_5b`
   the dump time agrees to rounding, and the limit without a field is 0.2% below what
