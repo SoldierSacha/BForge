@@ -528,6 +528,49 @@ def test_limit_below_the_helium_table_has_a_zero_gradient_in_both_modes() -> Non
     assert_allclose(jax.jacfwd(limit_up_to)(3.0), 0.0, atol=0.0)
 
 
+@pytest.mark.parametrize("hot_spot_temperature_limit", [0.0, -5.0])
+def test_limit_for_a_temperature_limit_that_is_not_physical_is_zero_with_a_zero_gradient(
+    hot_spot_temperature_limit: float,
+) -> None:
+    # A temperature limit at or below the conductor temperature leaves no room to warm,
+    # so that the limit on the current density is zero and does not change with any
+    # argument. That holds for 0 K and for a negative limit as for any other, in which
+    # the logarithm of the temperature is not finite.
+    arguments = (10.0, 3.0, 4.2, hot_spot_temperature_limit, 0.34, 0.21, 0.15, 100.0, 12.0)
+    every_argument = tuple(range(len(arguments)))
+
+    assert_allclose(quench_current_density_limit(*arguments), 0.0, atol=0.0)
+    for gradient in (jax.grad, jax.jacfwd):
+        slopes = gradient(quench_current_density_limit, argnums=every_argument)(*arguments)
+        assert_allclose(np.asarray(slopes), np.zeros(len(arguments)), atol=0.0)
+
+
+def test_limit_for_a_temperature_limit_that_is_not_a_number_is_not_a_number() -> None:
+    limit = quench_current_density_limit(10.0, 3.0, 4.2, np.nan, 0.34, 0.21, 0.15, 100.0, 12.0)
+
+    assert np.isnan(float(limit))
+
+
+def test_hot_spot_without_copper_has_finite_gradients() -> None:
+    # Without a current nothing heats the conductor, whatever it is made of: the hot spot
+    # is the conductor temperature, follows it one to one and does not change with any
+    # other argument. With a current and no copper to carry it the hot spot is nan, a
+    # point outside the domain, where the gradient is zero as at the other such points.
+    without_current = (0.0, 10.0, 3.0, 4.2, 0.0, 0.21, 0.15, 100.0, 12.0)
+    with_current = (1.5e8, *without_current[1:])
+    every_argument = tuple(range(len(without_current)))
+    other_arguments = [index for index in every_argument if index != 3]
+
+    assert_allclose(hot_spot_temperature(*without_current), 4.2, rtol=0.0)
+    assert np.isnan(float(hot_spot_temperature(*with_current)))
+    for gradient in (jax.grad, jax.jacfwd):
+        slopes = gradient(hot_spot_temperature, argnums=every_argument)
+        slopes_without_current = np.asarray(slopes(*without_current))
+        assert_allclose(slopes_without_current[3], 1.0, rtol=1e-15)
+        assert_allclose(slopes_without_current[other_arguments], np.zeros(8), atol=0.0)
+        assert_allclose(np.asarray(slopes(*with_current)), np.zeros(9), atol=0.0)
+
+
 def test_limit_follows_the_time_of_the_discharge_and_the_fractions() -> None:
     conductor = (4.2, 150.0, 0.34, 0.0, 0.15, 100.0, 12.0)
     reference = quench_current_density_limit(10.0, 3.0, *conductor)
