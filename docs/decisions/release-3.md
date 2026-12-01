@@ -286,6 +286,16 @@ every release.
   sixty times, and its derivatives are those of the root, by the implicit function
   theorem through `jax.custom_jvp`, as for the temperature margin of pull request 6.
   Section 11.2 of `docs/validation.md` compares both with independent integrations.
+- Added 2026-12-01, with pull request 7: the comparison with PROCESS is a
+  validation: its tolerances were committed before PROCESS was run. On `helias_5b`
+  the dump time agrees to rounding, and the limit without a field is 0.2% below what
+  PROCESS prints, with a temperature limit of 154.2 K and a residual resistivity
+  ratio of 100 assumed, where the tolerance was 10%. Against the tokamak model of
+  PROCESS, the resistivity of copper agrees within 0.24% and the limit of a cable
+  without superconductor at 12 T within 1.7%. The plant takes the limit at its peak
+  field, where it is 21.5% below what PROCESS prints, because the tables of the
+  stellarator model of PROCESS have no magnetoresistance. Section 11.3 of
+  `docs/validation.md` has the numbers.
 - Added 2026-12-01, with pull request 7: no design in this repository carried the cap
   that `release-1.md` asked for, and the notebook of `examples/` has none to replace.
   Its design point is the HELIAS 5-B point as PROCESS solves it, from an input that
