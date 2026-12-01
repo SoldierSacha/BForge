@@ -356,6 +356,65 @@ def test_hot_spot_at_the_limit_is_the_temperature_limit(
     assert_allclose(hot_spot, temperature_limit, rtol=1e-12)
 
 
+def test_hot_spot_of_designs_at_a_limit_of_300_kelvin_is_300_kelvin() -> None:
+    # 300 K is the last row of the table of helium, the upper edge of the properties. The
+    # limit for 300 K, squared and multiplied by the time again, rounds to either side of
+    # the heating that reaches 300 K, so that a function without an allowance for that
+    # rounding returns nan for a part of these designs. The expected 300 K is the
+    # temperature limit that went in.
+    count = 400
+    generator = np.random.default_rng(0)
+    design = (
+        generator.uniform(0.5, 60.0, count),
+        generator.uniform(0.0, 5.0, count),
+        generator.uniform(3.6, 250.0, count),
+        generator.uniform(0.05, 0.9, count),
+        generator.uniform(0.0, 0.5, count),
+        generator.uniform(0.02, 0.5, count),
+        generator.uniform(20.0, 400.0, count),
+        generator.uniform(0.0, 16.0, count),
+    )
+    limit = quench_current_density_limit(*design[:3], 300.0, *design[3:])
+
+    assert_allclose(hot_spot_temperature(limit, *design), np.full(count, 300.0), rtol=1e-12)
+    # One rounding error above the limit is within the allowance.
+    one_rounding_above = limit * (1.0 + np.finfo(np.float64).eps)
+    assert_allclose(
+        hot_spot_temperature(one_rounding_above, *design), np.full(count, 300.0), rtol=1e-12
+    )
+    # A part in 1e9 above it is not rounding: the conductor would pass 300 K.
+    assert np.all(np.isnan(np.asarray(hot_spot_temperature(limit * (1.0 + 1.0e-9), *design))))
+
+
+def test_hot_spot_at_a_limit_of_300_kelvin_has_the_slope_from_below() -> None:
+    limit = float(quench_current_density_limit(8.0, 2.0, 4.2, 300.0, *CABLE_WITH_HELIUM[1:]))
+
+    slope = jax.grad(hot_spot_temperature)(limit, 8.0, 2.0, *CABLE_WITH_HELIUM)
+
+    # Above the limit the temperature is nan, so the difference is taken backwards, with a
+    # step of 1e-6 of the current density, which leaves an error of that order.
+    step = 1.0e-6 * limit
+    backward_difference = (
+        hot_spot_temperature(limit, 8.0, 2.0, *CABLE_WITH_HELIUM)
+        - hot_spot_temperature(limit - step, 8.0, 2.0, *CABLE_WITH_HELIUM)
+    ) / step
+    assert_allclose(slope, backward_difference, rtol=1e-4)
+
+
+@pytest.mark.parametrize("conductor_temperature", [3.6, 4.2, 20.0, 299.0, 300.0])
+def test_hot_spot_without_heating_is_the_conductor_temperature_itself(
+    conductor_temperature: float,
+) -> None:
+    # 3.6 K and 300 K are the first and the last row of the table of helium. Without a
+    # current the conductor stays at its temperature: the result is that float itself and
+    # not one beside it, which at 3.6 K would lie below the table, where a property is nan.
+    cable = (conductor_temperature, 0.34, 0.21, 0.15, 100.0, 12.0)
+
+    assert_allclose(hot_spot_temperature(0.0, 10.0, 3.0, *cable), conductor_temperature, rtol=0.0)
+    # The heating goes as the square of the current density, so the slope is zero.
+    assert_allclose(jax.grad(hot_spot_temperature)(0.0, 10.0, 3.0, *cable), 0.0, atol=1e-20)
+
+
 def test_limit_follows_the_time_of_the_discharge_and_the_fractions() -> None:
     conductor = (4.2, 150.0, 0.34, 0.0, 0.15, 100.0, 12.0)
     reference = quench_current_density_limit(10.0, 3.0, *conductor)
