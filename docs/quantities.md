@@ -75,6 +75,16 @@ them.
 | Rise of the conductor temperature that brings a superconductor to its critical current | `temperature_margin` | K |
 | Inductance of a coil set whose coils carry the same current: the sum of its inductance matrix | `coil_set_inductance` | H |
 | Magnetic energy stored in the coils | `stored_magnetic_energy` | J |
+| Current in the conductor of a coil: that of one turn | `conductor_current` | A |
+| Largest voltage across one coil while it is discharged after a quench | `dump_voltage` | V |
+| Time constant with which the current of the coils is discharged after a quench | `dump_time` | s |
+| Time from a quench to the start of the discharge | `quench_detection_time` | s |
+| Fraction of the winding pack that is copper, and that is helium | `copper_fraction`, `helium_fraction` | 1 |
+| Resistivity of copper at 273 K over that at 4 K, without a field | `residual_resistivity_ratio` | 1 |
+| Electrical resistivity of copper | `copper_resistivity` | Ω·m |
+| Heat capacity per volume of copper, and of helium at 0.6 MPa | `copper_heat_capacity`, `helium_heat_capacity` | J/(m^3·K) |
+| Temperature that the place of a quench reaches, and the highest it may reach | `hot_spot_temperature`, `hot_spot_temperature_limit` | K |
+| Current density in the superconductor at which the place of a quench reaches its temperature limit | `quench_current_density_limit` | A/m^2 |
 | Largest force per length on the coils of a coil set | `peak_force_per_length` | N/m |
 | Stress with which the force on a winding pack presses on its insulation, and its largest value in a coil set | `winding_pack_stress`, `peak_winding_pack_stress` | Pa |
 | Width of a superconducting tape | `tape_width` | m |

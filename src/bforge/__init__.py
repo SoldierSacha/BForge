@@ -21,6 +21,7 @@ from bforge.coil_set import (
     winding_pack_set_peak_field,
     winding_pack_set_stress,
 )
+from bforge.conductor import copper_heat_capacity, copper_resistivity, helium_heat_capacity
 from bforge.constants import (
     DT_ALPHA_ENERGY,
     DT_FUSION_ENERGY,
@@ -104,6 +105,7 @@ from bforge.power import (
     net_electric_power,
     thermal_power,
 )
+from bforge.quench import dump_time, hot_spot_temperature, quench_current_density_limit
 from bforge.tape import tape_bending_strain, tape_strain, tape_torsional_strain
 from bforge.winding_pack import (
     winding_pack_binormal,
@@ -144,6 +146,8 @@ __all__ = [
     "coil_thickness",
     "coil_volume",
     "coolant_pumping_power",
+    "copper_heat_capacity",
+    "copper_resistivity",
     "cost_of_electricity",
     "cryogenic_electric_power",
     "curve_curvature",
@@ -159,6 +163,7 @@ __all__ = [
     "curve_torsion",
     "deuterium_tritium_reactivity",
     "direct_capital_cost",
+    "dump_time",
     "equal_to",
     "filament_magnetic_field",
     "filament_vector_potential",
@@ -168,6 +173,8 @@ __all__ = [
     "fusion_power",
     "gross_electric_power",
     "heating_electric_power",
+    "helium_heat_capacity",
+    "hot_spot_temperature",
     "iss04_confinement_time",
     "iss04_loss_power",
     "line_averaged_density",
@@ -184,6 +191,7 @@ __all__ = [
     "plasma_beta",
     "plasma_surface_area",
     "poincare_section",
+    "quench_current_density_limit",
     "rebco_critical_current_density",
     "rebco_temperature_margin",
     "required_coil_distance",

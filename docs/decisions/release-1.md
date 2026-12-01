@@ -20,6 +20,11 @@ decisions that hold for every release.
   3. Until then nothing but the critical current limits the current density, so a
   design should also carry an `at_most` constraint on
   `superconductor_current_density`, at a value known to be buildable.
+- Added 2026-12-01: pull request 7 of release 3 computes the protection against a
+  quench. A design now states
+  `at_most("superconductor_current_density", "quench_current_density_limit")`, and the
+  cap of the entry above is no longer needed. `docs/decisions/release-3.md` has the
+  model.
 - Added 2026-11-27: the neutron fluence at the coils is the fit that PROCESS takes
   from ITER shielding calculations of 1990, for which no primary source was found.
   It is a fit for steel shields, for which PROCESS gives no range (corrected

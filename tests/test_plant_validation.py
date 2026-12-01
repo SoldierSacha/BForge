@@ -37,9 +37,16 @@ MEGAWATT = 1.0e6
 MEGAJOULE = 1.0e6
 
 # Inputs that the compared quantities do not depend on: the cost model, which
-# docs/decisions/release-1.md says cannot be compared with PROCESS, and the life of
-# the coils.
+# docs/decisions/release-1.md says cannot be compared with PROCESS, the life of the
+# coils and their protection against a quench.
 UNCOMPARED_INPUTS = {
+    "conductor_current": 1.0e5,
+    "dump_voltage": 1.0e4,
+    "quench_detection_time": 3.0,
+    "hot_spot_temperature_limit": 150.0,
+    "copper_fraction": 0.3,
+    "helium_fraction": 0.15,
+    "residual_resistivity_ratio": 100.0,
     "installed_heating_power": 5.0e7,
     "full_power_time": 30.0 * YEAR,
     "plant_availability": 0.75,
