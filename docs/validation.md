@@ -1538,9 +1538,13 @@ against a quench.
   `helias_5b`, and is called here directly.
 
 **Cases and tolerances.** The first three were fixed in the plan of pull request 7,
-which the maintainer approved on 2026-12-01 before any of this code existed, and the
-fourth was added here. All four were written here and committed before
-`validation/process_quench.py` was run.
+which the maintainer approved on 2026-12-01 before any of this code existed. The fourth
+was not in that plan: the case and its tolerance of 5% were added while the feature was
+built, and the maintainer saw them with the result. All four were written here and
+committed, in commit `7f44a60`, before `validation/process_quench.py` was run for the
+first time, and the commit after it, `38d300c`, adds the result. The tolerance of the
+fourth case was therefore written before its result, and the case is a validation in
+the sense of section 2, with a tolerance that the plan did not fix.
 
 | Case | Tolerance |
 |---|---|

@@ -301,10 +301,15 @@ every release.
   Its design point is the HELIAS 5-B point as PROCESS solves it, from an input that
   does not apply the quench limit of PROCESS. There the superconductor carries
   3.7e8 A/m², where `quench_current_density_limit` allows 2.2e8 A/m² for a conductor
-  of 180 kA discharged at 3 kV, in 9.8 s, after 3 s, to 150 K. Reported only: with the
-  limit as a seventh requirement of the notebook, at its fixed size, no design within
-  its bounds meets all seven at 3, 4.5 and 6 kV, and the most net electric power is
-  309 MW at 8 kV and 450 MW at 10 kV, where its six requirements give 1104 MW. The
-  notebook is given the inputs of the quench model and keeps its six requirements and
-  its numbers. Whether it takes the limit as a requirement, and at which voltage, is
-  for the maintainer to decide.
+  of 180 kA discharged at 3 kV, in 9.8 s, after 3 s, to 150 K. Reported only, from a
+  copy of the notebook's cells that is not in the repository and that no reviewer
+  checked: with the limit as a seventh requirement, at the fixed size of the plasma,
+  the optimizer finds no design within the notebook's bounds that meets all seven at
+  3, 4.5 and 6 kV, and the most net electric power is 309 MW at 8 kV and 450 MW at
+  10 kV, where the six requirements give 1104 MW.
+- Decided 2026-12-01, by the maintainer: the notebook keeps its six requirements in
+  pull request 7. It is given the inputs of the quench model and its numbers do not
+  change. The limit becomes a requirement of the notebook only after issue 45 is
+  answered: whether the `helias_5b` design of PROCESS meets PROCESS's own quench
+  constraint, what the optimum is with `copper_fraction` and the winding pack free to
+  vary, and a dump voltage from a published design.
