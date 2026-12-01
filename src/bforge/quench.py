@@ -668,9 +668,9 @@ def _hot_spot_root_jvp(
         heating_to_the_root, tuple(conductor), tuple(conductor_rates)
     )
     rate_with_the_lower_end = -_quench_heating_rate(lower_temperature, *conductor) * lower_rate
-    rate_with_the_root = _quench_heating_rate(root, *conductor)
-    is_without_copper = rate_with_the_root == 0.0
+    slope_at_the_root = _quench_heating_rate(root, *conductor)
+    is_without_copper = slope_at_the_root == 0.0
     root_rate = (heating_rate - rate_with_the_lower_end - rate_with_the_conductor) / jnp.where(
-        is_without_copper, 1.0, rate_with_the_root
+        is_without_copper, 1.0, slope_at_the_root
     )
     return root, jnp.where(is_without_copper, lower_rate, root_rate)
