@@ -252,9 +252,8 @@ def superconductor_current_density(
     The coil works only where this is below the critical current density of the
     superconductor, with a margin. The stress in the winding pack,
     `peak_winding_pack_stress`, limits the current density further, where a design
-    constrains it. Protection against a quench is not computed yet and would limit it
-    further still. Until it is, also constrain this quantity to at most a value known
-    to be buildable.
+    constrains it. So does the protection against a quench: a design constrains this
+    quantity to at most `quench_current_density_limit`.
 
     References
     ----------
@@ -388,7 +387,8 @@ def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLi
     expression with Eq. (50) of [2]_.
 
     The energy has to be removed from the coils when one of them quenches, which is
-    what limits the current density of a large coil.
+    what limits the current density of a large coil: `dump_time` is the time that
+    takes, and `quench_current_density_limit` the current density that it allows.
 
     References
     ----------
