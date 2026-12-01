@@ -143,14 +143,15 @@ def quench_current_density_limit(
         carries its full current, in s.
     conductor_temperature : ArrayLike
         Temperature of the conductor before the quench, in K. A value below 3.6 K or
-        above 300 K gives ``nan``.
+        above 300 K gives ``nan``, whatever the other arguments are.
     hot_spot_temperature_limit : ArrayLike
         Highest temperature that the conductor may reach, in K. A value above 300 K
         gives ``nan``, and one at or below ``conductor_temperature`` gives zero, or
-        ``nan`` where both times are zero.
+        ``nan`` where the sum of the times of the Returns is zero.
     copper_fraction : ArrayLike
         Fraction of the winding pack cross-section that is copper, dimensionless. Zero
-        gives a limit of zero, or ``nan`` where both times are zero.
+        gives a limit of zero, or ``nan`` where the sum of the times of the Returns is
+        zero.
     helium_fraction : ArrayLike
         Fraction of the winding pack cross-section that is helium, dimensionless.
     superconductor_fraction : ArrayLike
@@ -169,10 +170,10 @@ def quench_current_density_limit(
     Array
         The current density in the superconductor before the quench at which the hot
         spot reaches ``hot_spot_temperature_limit``, in A/m^2, with the broadcast shape
-        of the arguments. It is positive, whatever the direction of the current. It is
-        ``inf`` where the sum :math:`\tau / 2 + t_d` of the times is zero, as where both
-        times are zero, and ``nan`` where that sum is negative. Where the conductor may
-        not warm, because ``hot_spot_temperature_limit`` is at or below
+        of the arguments. It does not depend on the direction of the current. It is
+        ``inf`` where the sum :math:`\tau / 2 + t_d` of the times is zero, as where
+        both times are zero, and ``nan`` where that sum is negative. Where the
+        conductor may not warm, because ``hot_spot_temperature_limit`` is at or below
         ``conductor_temperature`` or ``copper_fraction`` is zero, it is ``nan`` for a
         sum of zero, and zero for a negative sum as for a positive one.
 
