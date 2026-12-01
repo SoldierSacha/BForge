@@ -461,7 +461,6 @@ def _quench_heating_rate(
     )
 
 
-@jax.custom_jvp
 def _quench_heating(
     lower_temperature: Array,
     upper_temperature: Array,
@@ -471,10 +470,6 @@ def _quench_heating(
     peak_coil_field: Array,
 ) -> Array:
     """Heating that warms a conductor from one temperature to another.
-
-    The derivatives with respect to the two temperatures are those of an integral with
-    respect to its ends, the integrand there, and not those of the sum that takes it,
-    which are halved where an end is the first or the last temperature of the pieces.
 
     Parameters
     ----------
@@ -501,9 +496,16 @@ def _quench_heating(
     """
     log_lower = jnp.log(lower_temperature)[..., None]
     log_upper = jnp.maximum(jnp.log(upper_temperature)[..., None], log_lower)
-    # Each piece is cut to the range of the integral. A piece outside it has no width.
-    piece_lower = jnp.clip(jnp.asarray(_LOG_PIECE_TEMPERATURES[:-1]), log_lower, log_upper)
-    piece_upper = jnp.clip(jnp.asarray(_LOG_PIECE_TEMPERATURES[1:]), log_lower, log_upper)
+    # The temperatures between two pieces are cut to the range of the integral, so that a
+    # piece outside it has no width. The first piece begins at the lower temperature
+    # itself and the last one ends at the upper temperature itself. Were these two cut
+    # against the first and the last temperature of the pieces, as the others are, the
+    # derivatives of the integral with respect to an end at 3.6 K or at 300 K would be
+    # half of what they are, because JAX halves the derivative of a cut where it ties.
+    inner = jnp.clip(jnp.asarray(_LOG_PIECE_TEMPERATURES[1:-1]), log_lower, log_upper)
+    end_shape = (*inner.shape[:-1], 1)
+    piece_lower = jnp.concatenate([jnp.broadcast_to(log_lower, end_shape), inner], axis=-1)
+    piece_upper = jnp.concatenate([inner, jnp.broadcast_to(log_upper, end_shape)], axis=-1)
     half_width = 0.5 * (piece_upper - piece_lower)[..., None]
     log_temperature = 0.5 * (piece_upper + piece_lower)[..., None] + half_width * jnp.asarray(
         _QUADRATURE_NODES
@@ -522,59 +524,6 @@ def _quench_heating(
     # dT = T d(ln T).
     return jnp.sum(
         half_width * jnp.asarray(_QUADRATURE_WEIGHTS) * heating_rate * temperature, axis=(-2, -1)
-    )
-
-
-@_quench_heating.defjvp
-def _quench_heating_jvp(
-    primals: tuple[Array, Array, Array, Array, Array, Array],
-    tangents: tuple[Array, Array, Array, Array, Array, Array],
-) -> tuple[Array, Array]:
-    """Differentiate the heating that warms a conductor from one temperature to another.
-
-    Parameters
-    ----------
-    primals : tuple of Array
-        The arguments of `_quench_heating`.
-    tangents : tuple of Array
-        The rates at which they change.
-
-    Returns
-    -------
-    tuple[Array, Array]
-        The heating and the rate at which it changes: `_quench_heating_rate` at the
-        upper temperature times the rate of that temperature, less the same at the
-        lower temperature, where the upper temperature is above the lower one, and the
-        rate of the sum with the conductor at fixed temperatures.
-    """
-    lower_temperature, upper_temperature, *conductor = primals
-    lower_rate, upper_rate, *conductor_rates = tangents
-
-    def heating_between_fixed_temperatures(*varied_conductor: Array) -> Array:
-        """Heating between the two temperatures, as the conductor changes.
-
-        Parameters
-        ----------
-        *varied_conductor : Array
-            The fractions of copper and of helium, the residual resistivity ratio and
-            the field in T.
-
-        Returns
-        -------
-        Array
-            The value of `_quench_heating`, in A^2 s/m^4.
-        """
-        return _quench_heating.fun(lower_temperature, upper_temperature, *varied_conductor)
-
-    heating, rate_with_the_conductor = jax.jvp(
-        heating_between_fixed_temperatures, tuple(conductor), tuple(conductor_rates)
-    )
-    rate_with_the_ends = (
-        _quench_heating_rate(upper_temperature, *conductor) * upper_rate
-        - _quench_heating_rate(lower_temperature, *conductor) * lower_rate
-    )
-    return heating, rate_with_the_conductor + jnp.where(
-        upper_temperature > lower_temperature, rate_with_the_ends, 0.0
     )
 
 
