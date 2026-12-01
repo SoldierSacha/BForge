@@ -483,6 +483,52 @@ def test_slopes_at_the_first_and_the_last_row_of_the_helium_table() -> None:
     )
 
 
+def gradient_differences(
+    function: Callable[..., jax.Array], arguments: tuple[float, ...], index: int, step: float
+) -> np.ndarray:
+    """Differentiate the gradient of a function by one argument, with a one-sided step."""
+    stepped = [*arguments[:index], arguments[index] + step, *arguments[index + 1 :]]
+    gradient = jax.grad(function, argnums=tuple(range(len(arguments))))
+    return (np.asarray(gradient(*stepped)) - np.asarray(gradient(*arguments))) / step
+
+
+def test_second_derivatives_at_the_first_and_the_last_row_of_the_helium_table() -> None:
+    # At 3.6 K and at 300 K a temperature can be varied to one side only. The second
+    # derivatives that involve it are compared, in both orders of differentiation, with
+    # the one-sided difference of the gradient with a step of 1e-6 of the temperature,
+    # which leaves an error of that order. Taken through a clipping of the integral to
+    # the table they are wrong by up to a factor of two.
+    limit_arguments = (10.0, 3.0, 3.6, 300.0, 0.34, 0.21, 0.15, 100.0, 12.0)
+    limit_hessian = np.asarray(
+        jax.hessian(quench_current_density_limit, argnums=tuple(range(9)))(*limit_arguments)
+    )
+    for index, step in ((2, 3.6e-6), (3, -3.0e-4)):
+        expected = gradient_differences(quench_current_density_limit, limit_arguments, index, step)
+        assert_allclose(limit_hessian[:, index], expected, rtol=1e-4)
+        assert_allclose(limit_hessian[index, :], expected, rtol=1e-4)
+
+    hot_spot_arguments = (1.5e8, 10.0, 3.0, 3.6, 0.34, 0.21, 0.15, 100.0, 12.0)
+    hot_spot_hessian = np.asarray(
+        jax.hessian(hot_spot_temperature, argnums=tuple(range(9)))(*hot_spot_arguments)
+    )
+    expected = gradient_differences(hot_spot_temperature, hot_spot_arguments, 3, 3.6e-6)
+    assert_allclose(hot_spot_hessian[:, 3], expected, rtol=1e-4)
+    assert_allclose(hot_spot_hessian[3, :], expected, rtol=1e-4)
+
+
+def test_limit_below_the_helium_table_has_a_zero_gradient_in_both_modes() -> None:
+    # A temperature limit below the conductor temperature gives a limit of zero, also
+    # where it is below 3.6 K, where a property is nan: no nan may reach the gradient.
+    def limit_up_to(hot_spot_temperature_limit: float) -> jax.Array:
+        return quench_current_density_limit(
+            10.0, 3.0, 4.2, hot_spot_temperature_limit, 0.34, 0.21, 0.15, 100.0, 12.0
+        )
+
+    assert_allclose(limit_up_to(3.0), 0.0, atol=0.0)
+    assert_allclose(jax.grad(limit_up_to)(3.0), 0.0, atol=0.0)
+    assert_allclose(jax.jacfwd(limit_up_to)(3.0), 0.0, atol=0.0)
+
+
 def test_limit_follows_the_time_of_the_discharge_and_the_fractions() -> None:
     conductor = (4.2, 150.0, 0.34, 0.0, 0.15, 100.0, 12.0)
     reference = quench_current_density_limit(10.0, 3.0, *conductor)
