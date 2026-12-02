@@ -17,9 +17,9 @@ from bforge.constants import MU_0
 from bforge.curve import _curve_derivative, _norm
 from bforge.winding_pack import (
     _conductor_magnetic_field,
-    _frame,
     _regularization_length,
     _surface_fractions,
+    _surface_places,
 )
 
 
@@ -379,12 +379,10 @@ def winding_pack_set_peak_field(
             normal_fraction,
             binormal_fraction,
         )
-        _, normal, binormal = _frame(curve, point_count, coil_rotation)
-        offset = (0.5 * width) * (
-            normal_fraction[:, :, None] * normal
-            + (binormal_fraction / ratio)[:, :, None] * binormal
+        place = _surface_places(
+            curve, point_count, (width, ratio, coil_rotation), normal_fraction, binormal_fraction
         )
-        return own_field, _curve_derivative(curve, point_count, 0) + offset
+        return own_field, place
 
     own_field, place = jax.vmap(field_and_places)(coefficients, currents, rotation)
     other_field = _other_coils_magnetic_field(
