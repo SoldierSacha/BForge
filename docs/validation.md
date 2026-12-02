@@ -1844,9 +1844,12 @@ is derived by hand from the geometry of the case, as the last column says.
 | `winding_pack_bend_radius` | circle of radius 2 m, winding pack 0.3 m by 0.6 m, rotation 0, `pi / 2` and 0.3 rad | 1.85, 1.7, 1.768043 | 6.24e-4 | none | 3.4e-4, 3.7e-4, 3.5e-4 | Each corner curve is a circle. |
 | `winding_pack_bend_radius` | twisting winding pack on `GENERAL_CURVE` | by differences | | | 1e-6 | A difference of fourth order with a step of 1.5e-3 has an error of the order of 1e-11 of the fifth derivative, and its rounding is of the order of 1e-10. |
 
-A side that is taken for the other, a half side taken for a whole one, a rotation of the
-wrong sign or a missing toroidal side changes each of these expected values by 2% or
-more.
+A side that is taken for the other, or a half side taken for a whole one, changes the
+clearance of the coaxial pair and the bend radius of the winding pack on a circle by
+0.05 m or more, and a missing toroidal side changes the clearance from the torus by 2%.
+These closed forms are even in the rotation, so they do not test its sign. The
+comparisons of sections 12.3 and 12.4 do, and so does the comparison of the bend radius
+with differences: with the sign reversed in the code, tests of each of them fail.
 
 **The strain of a tape.** A tape of the width `w` bent in its plane to the radius `r`
 is strained by `w / (2 r)` at its edge (C. Paz-Soldan, arXiv:2003.02154, Eq. (1)), and
@@ -1893,7 +1896,10 @@ the corner curves at the points of the coil. They come from the differences of s
 12.2, here with a step of `2 pi / 6144`, which are accurate to 1e-6: the inequality is
 asserted with an allowance of 1e-6 of the smallest radius, and the equality at
 `l = 1e-9 m` to 1e-6. This paragraph and the `l ln 2` of section 12.3 were added while
-the tests were written, before any of them was run.
+the tests were written, before any of them was run. One printed figure was changed after
+the tests had run: the bound of the second row of the table of section 12.3 was committed
+as 1.146e-2 m and is 1.145e-2 m, the value of the expression beside it, which is what the
+test computes.
 
 ### 12.5 Results
 
@@ -1924,6 +1930,14 @@ of a winding pack on a circle comes nearest its tolerance, because all the cross
 tie there and the tolerance is the bound of that case. On `GENERAL_CURVE` the centre line
 has a smallest radius of curvature of 0.380556 m and the inner corner of a winding pack
 of 0.1 m by 0.2 m one of 0.328848 m.
+
+The review of pull request 8 found that two terms of the gap could be changed with every
+test still passing: the part of the half-length of a box that comes from the curvature
+along the binormal, because the bent coil of section 12.3 has none, and the fading of the
+depth beyond the end of a box. Each now has a test with a value derived by hand:
+`test_box_is_as_long_as_the_outer_corner_where_the_binormal_side_lies_along_the_bend` and
+`test_depth_inside_a_box_fades_beyond_its_end`. Their values were written after the
+functions existed.
 
 The boxes against the winding pack, section 12.3:
 

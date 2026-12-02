@@ -430,7 +430,9 @@ every release.
   the functions and their tests were written, and every one is met. Two of them were
   amended while the tests were written and before any was run: the `l ln 2` of a point
   that is equally near two boxes, and an allowance of 1e-6 for the differences from
-  which the radii of the corner curves come. The error of the sampled points, in
+  which the radii of the corner curves come. One printed bound of section 12.3 was
+  corrected in its last digit after the tests had run, to the value of the expression
+  beside it. The error of the sampled points, in
   section 12.6, was measured after the functions existed and is a consistency check.
   Between coils that cross, the points along the coils must be no farther apart than
   the gap for the gap to be known to an eighth of itself.

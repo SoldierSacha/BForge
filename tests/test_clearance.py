@@ -465,6 +465,53 @@ def test_boxes_leave_no_wedge_on_the_outside_of_a_bend() -> None:
     assert_allclose(gap, expected, rtol=1e-9)
 
 
+def test_box_is_as_long_as_the_outer_corner_where_the_binormal_side_lies_along_the_bend() -> None:
+    # The winding pack of the two tests of the outside of a bend, turned by a quarter
+    # turn: its side along the binormal, b = 0.3 m, then lies along the radius of the
+    # coil, its side along the normal, a = 0.2 m, along the axis, and the curvature has
+    # the part 1 / R along the binormal alone. Derived by hand, as above: the outer face
+    # of a box is a plane R + b / 2 = 2.15 m from the axis, and the box ends
+    # pi (R + b / 2) / N along it from its cross-section. A box of half the spacing of
+    # the centre line would end before the first point, and a longer one beyond the
+    # second.
+    def gap(distance_from_axis: float) -> float:
+        point = [
+            [
+                distance_from_axis * math.cos(BENT_HALF_STEP),
+                distance_from_axis * math.sin(BENT_HALF_STEP),
+                0.0,
+            ]
+        ]
+        return float(
+            winding_pack_set_plasma_clearance(
+                BENT_COIL, BENT_POINT_COUNT, 0.2, 2.0 / 3.0, 0.5 * math.pi, point, 1.0e-9
+            )
+        )
+
+    equally_near_two_boxes = 1.0e-9 * math.log(2.0)
+    on_the_outer_face = -2.15 * (1.0 - math.cos(BENT_HALF_STEP)) - equally_near_two_boxes
+    assert_allclose(gap(2.15), on_the_outer_face, rtol=1e-9)
+    beyond_the_face = 2.2 * math.cos(BENT_HALF_STEP) - 2.15
+    beyond_the_end = 2.2 * math.sin(BENT_HALF_STEP) - BENT_HALF_STEP * 2.15
+    outside = math.hypot(beyond_the_face, beyond_the_end) - equally_near_two_boxes
+    assert_allclose(gap(2.2), outside, rtol=1e-9)
+
+
+@pytest.mark.parametrize("beyond_the_end", [0.5, 1.0, 2.0, 4.0])
+def test_depth_inside_a_box_fades_beyond_its_end(beyond_the_end: float) -> None:
+    # A circle of radius 2 m with two points has two boxes, about (2, 0, 0) and
+    # (-2, 0, 0), along y. With a winding pack of 0.3 m along the normal by 0.2 m a box
+    # ends h = pi (R + a / 2) / 2 = 3.377 m from its cross-section. A point on the axis
+    # of the first box, e beyond its end, is e from the box and 0.1 m inside its sides,
+    # so its gap is e - 0.1 max(1 - e / h, 0): the depth has faded out where e reaches
+    # h. The other box is 3.85 m to the side and farther.
+    half_length = 0.5 * math.pi * 2.15
+    point = [[2.0, half_length + beyond_the_end, 0.0]]
+    gap = winding_pack_set_plasma_clearance(circle(2.0)[None, :, :], 2, 0.3, 1.5, 0.0, point, 1e-9)
+    expected = beyond_the_end - 0.1 * max(1.0 - beyond_the_end / half_length, 0.0)
+    assert_allclose(gap, expected, rtol=1e-9)
+
+
 def twisting_rotation(parameter: FloatArray) -> FloatArray:
     """The rotation 0.5 sin(4 phi), in rad, which twists a winding pack on a circle."""
     rotation: FloatArray = 0.5 * np.sin(4.0 * parameter)

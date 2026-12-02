@@ -77,8 +77,8 @@ def curve_bend_radius(
     circle, where every radius is the same. The result is a lower bound of the
     smallest radius at the points, and not of the smallest radius of the curve, which
     can lie between two points: a larger ``point_count`` brings the two together. The
-    inverse of the largest curvature of a coil set is the :math:`\kappa_\mathrm{max}`
-    of Eq. (47) of [3]_.
+    largest curvature of the coils of a set is the :math:`\kappa_\mathrm{max}` of
+    Eq. (47) of [3]_, and the smallest radius of curvature its inverse.
 
     A conductor that bends alike in every direction, as a cable does, has a smallest
     radius to which it may be bent, and a design asks for at least that. A tape wound
