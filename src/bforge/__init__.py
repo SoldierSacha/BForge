@@ -9,7 +9,14 @@ from collections.abc import Callable
 import jax
 
 from bforge.assembly import Assembly, assemble
+from bforge.bend_radius import curve_bend_radius, winding_pack_bend_radius
 from bforge.build import coil_plasma_distance, coil_thickness, required_coil_distance
+from bforge.clearance import (
+    curve_set_coil_distance,
+    curve_set_plasma_distance,
+    winding_pack_set_coil_clearance,
+    winding_pack_set_plasma_clearance,
+)
 from bforge.coil_force import (
     curve_force_per_length,
     curve_self_force_per_length,
@@ -150,6 +157,7 @@ __all__ = [
     "copper_resistivity",
     "cost_of_electricity",
     "cryogenic_electric_power",
+    "curve_bend_radius",
     "curve_curvature",
     "curve_filament_vertices",
     "curve_force_per_length",
@@ -158,7 +166,9 @@ __all__ = [
     "curve_position",
     "curve_self_force_per_length",
     "curve_self_magnetic_field",
+    "curve_set_coil_distance",
     "curve_set_force_per_length",
+    "curve_set_plasma_distance",
     "curve_tangent",
     "curve_torsion",
     "deuterium_tritium_reactivity",
@@ -208,6 +218,7 @@ __all__ = [
     "thermal_power",
     "torus_volume",
     "trace_field_line",
+    "winding_pack_bend_radius",
     "winding_pack_binormal",
     "winding_pack_inductance_matrix",
     "winding_pack_magnetic_field",
@@ -215,7 +226,9 @@ __all__ = [
     "winding_pack_peak_field",
     "winding_pack_self_force_per_length",
     "winding_pack_self_magnetic_field",
+    "winding_pack_set_coil_clearance",
     "winding_pack_set_force_per_length",
     "winding_pack_set_peak_field",
+    "winding_pack_set_plasma_clearance",
     "winding_pack_set_stress",
 ]

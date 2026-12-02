@@ -27,7 +27,8 @@ with PROCESS, in section 11.3, which is a validation: its tolerances were writte
 before PROCESS was run. Section 12 is about the clearances between coils and to the
 plasma and about the smallest bend radius: closed forms, the boxes that stand for a
 winding pack against the pack itself, and the exact minimum on the same samples, all at
-tolerances that were committed before the functions and their tests were written.
+tolerances that were committed before the functions and their tests were written. Its
+section 12.6, on the points that are sampled, is a consistency check.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -1684,7 +1685,8 @@ centre lines and of a centre line and a surface (`shortest_distance` of
 has neither a finite build nor a smooth minimum. The functions are compared with closed
 forms, in section 12.2, with the winding pack itself where the boxes that stand for it
 leave it, in section 12.3, and with the exact minimum on the same samples, in section
-12.4.
+12.4. Section 12.5 has the results and section 12.6 a consistency check of the error of
+the sampled points.
 
 The tolerances of sections 12.2 and 12.4 were fixed in the plan of pull request 8, which
 the maintainer approved on 2026-12-02, and were committed here before the functions and
@@ -1864,8 +1866,8 @@ the boxes. These tolerances are the bounds themselves.
 | Case | Gap to the pack | Bound on the gap to the boxes |
 |---|---|---|
 | A circular coil of radius 2 m with 32 points, winding pack 0.3 m along the normal by 0.2 m, no rotation. A point in the plane of the coil, 0.05 m inside the inner face, midway between two cross-sections | 0.05 m, in closed form | above it, by at most `ds^2 kappa / 8 = 9.64e-3 m` |
-| The same coil. A point in its plane, 0.05 m outside the outer face, midway between two cross-sections | 0.05 m | below it, by at most `(ds^2 kappa / 8) (1 + kappa D)^2 = 1.146e-2 m` |
-| The same coil. The two points above, but facing a cross-section, and a point 0.05 m above the flat face, midway between two cross-sections | 0.05 m | equal to it, to 1e-12 |
+| The same coil. A point in its plane, 0.05 m outside the outer face, midway between two cross-sections | 0.05 m | below it, by at most `(ds^2 kappa / 8) (1 + kappa D)^2 = 1.145e-2 m` |
+| The same coil. The two points above, but facing a cross-section, and a point 0.05 m above the flat face, midway between two cross-sections | 0.05 m | equal to it, to 1e-12, less `l ln 2` for the last point, which is equally near two boxes |
 | A circular coil of radius 2 m with 64 points, winding pack 0.2 m by 0.3 m, turned by `0.5 sin(4 phi)` rad, so that `omega` reaches 1 rad/m. Points on a circle of radius 0.25 m about the centre line in 256 cross-sections, 16 to a cross-section | the smallest distance to 4096 cross-sections of the pack with 41 places on a side | above it by at most `ds^2 kappa / 8 + |omega| ds a / 4 = 2.41e-3 + 9.82e-3 m`, below it by at most `(ds^2 kappa / 8) (1 + kappa D)^2 + |omega| ds b / 4 = 2.86e-3 + 1.47e-2 m`, each with 2e-4 m more for the sampling of the pack |
 | `GENERAL_CURVE` of `tests/test_tape.py` with 64 points, winding pack 0.1 m by 0.15 m, the rotation of section 8.1. Points on a circle of radius 0.15 m about the centre line, as above | as above | as above, with the largest `ds^2 kappa` and the largest `|omega| ds` of the coil |
 
@@ -1885,3 +1887,92 @@ of the six functions and for `l` of 1e-2, 1e-3 and 1e-4 m,
 
 which is Eq. (6) of Wrenn and has no tolerance but rounding, taken as 1e-12 m. With
 `l = 1e-9 m` the result equals `g_min` to 1e-7.
+
+For `winding_pack_bend_radius` no function that was validated before gives the radii of
+the corner curves at the points of the coil. They come from the differences of section
+12.2, here with a step of `2 pi / 6144`, which are accurate to 1e-6: the inequality is
+asserted with an allowance of 1e-6 of the smallest radius, and the equality at
+`l = 1e-9 m` to 1e-6. This paragraph and the `l ln 2` of section 12.3 were added while
+the tests were written, before any of them was run.
+
+### 12.5 Results
+
+Every comparison of sections 12.2 to 12.4 is within its tolerance. The tests of
+`tests/test_clearance.py` and `tests/test_bend_radius.py` assert them.
+
+| Function | Case | Expected, m | Result, m | Difference over expected | Tolerance |
+|---|---|---|---|---|---|
+| `curve_set_coil_distance` | coaxial | 0.5 | 0.499377 | 1.25e-3 | 2.1e-3 |
+| `curve_set_coil_distance` | side by side | 1.5 | 1.499479 | 3.5e-4 | 1.3e-3 |
+| `winding_pack_set_coil_clearance` | coaxial, rotation 0 | 0.3 | 0.299215 | 2.6e-3 | 8.5e-3 |
+| `winding_pack_set_coil_clearance` | coaxial, rotation `pi / 2` | 0.4 | 0.399215 | 2.0e-3 | 6.4e-3 |
+| `winding_pack_set_coil_clearance` | coaxial, rotation 0.3 rad | 0.281746 | 0.281025 | 2.6e-3 | 9.1e-3 |
+| `winding_pack_set_coil_clearance` | concentric | 0.5 | 0.498667 | 2.7e-3 | 5.1e-3 |
+| `curve_set_plasma_distance` | torus | 0.8 | 0.799813 | 2.3e-4 | 2.6e-3 |
+| `winding_pack_set_plasma_clearance` | torus | 0.636594 | 0.636411 | 2.9e-4 | 6.2e-3 |
+| `curve_bend_radius` | circle | 1.999515 | 1.999515 | 1.1e-16 | 1e-12 |
+| `curve_bend_radius` | ellipse | 0.625 | 0.624931 | 1.1e-4 | 7.8e-4 |
+| `winding_pack_bend_radius` | circle, rotation 0 | 1.85 | 1.849445 | 3.0e-4 | 3.4e-4 |
+| `winding_pack_bend_radius` | circle, rotation `pi / 2` | 1.7 | 1.699445 | 3.3e-4 | 3.7e-4 |
+| `winding_pack_bend_radius` | circle, rotation 0.3 rad | 1.768043 | 1.767558 | 2.7e-4 | 3.5e-4 |
+| `winding_pack_bend_radius` | twisting winding pack on `GENERAL_CURVE` | 0.328848, by differences | 0.328848 | 3.7e-11 | 1e-6 |
+
+Every result is below its closed form, and mostly by the smooth minimum: the coaxial
+centre lines by `l ln(4 N) = 6.2e-4 m`, because each of the `2 N` points is equally near
+two segments, which a test asserts to 1e-10 of the value derived by hand. The bend radius
+of a winding pack on a circle comes nearest its tolerance, because all the cross-sections
+tie there and the tolerance is the bound of that case. On `GENERAL_CURVE` the centre line
+has a smallest radius of curvature of 0.380556 m and the inner corner of a winding pack
+of 0.1 m by 0.2 m one of 0.328848 m.
+
+The boxes against the winding pack, section 12.3:
+
+| Case | Largest difference, m | Bound, m |
+|---|---|---|
+| Circular coil, point inside the bend, midway | gap too large by 8.67e-3 | 9.64e-3 |
+| Circular coil, point outside the bend, midway | gap too small by 1.033e-2 | 1.145e-2 |
+| Circular coil, points facing a cross-section or above the flat face | equal to 1e-12 | 1e-12 |
+| Twisting winding pack on a circle | too large by 4.90e-3, too small by 1.389e-2 | 1.243e-2, 1.779e-2 |
+| Twisting winding pack on `GENERAL_CURVE` | too large by 1.98e-3, too small by 5.76e-3 | 5.55e-3, 8.32e-3 |
+
+On `GENERAL_CURVE` with 64 points the largest curvature is 2.63 1/m, the largest rate of
+twist 0.78 rad/m and the largest spacing 0.186 m. The gap that is too small there, by
+5.76e-3 m, is larger than either of the two parts of its bound alone, 4.4e-3 m from the
+bend and 3.7e-3 m from the twist: the two add.
+
+The exact minimum on the same samples, section 12.4: of the four clearances on the three
+coils, the one between the winding packs is farthest below its smallest sampled gap, by
+2.5e-2, 1.1e-3 and 6.9e-5 m at `l` of 1e-2, 1e-3 and 1e-4 m, where its bound `l ln K` is
+1.06e-1, 1.06e-2 and 1.06e-3 m. No result is above its smallest sampled gap by more than
+rounding. At `l = 1e-9 m` the two agree to 7e-10 m, the `l ln 2` of a corner that is
+sampled twice.
+
+### 12.6 The sampled points: a consistency check
+
+The docstrings say by how much the points that are sampled can miss the nearest place of
+a coil or of the plasma: by up to `ds^2 / (8 g)` for points `ds` apart on a straight line
+at the distance `g`, since a point half a spacing from the nearest place is
+`sqrt(g^2 + ds^2 / 4)` away, by up to `ds^2 kappa / 8` more where the line curves away,
+and by up to `s^2 / (4 g)` for points `s` apart in both directions of a flat surface.
+These follow from the geometry. They were also measured, after the functions existed, so
+the comparisons below are consistency checks and not validations. Each case has two
+circles of radius 2 m that pass each other at a right angle, each turned by half a step,
+so that its nearest point lies midway between two points of its grid, and `l = 1e-9 m`.
+
+| Case | Result less the gap, m | Bound of the docstring, m |
+|---|---|---|
+| Centre lines, 64 points, 0.1 m apart | 4.01e-2 | 4.82e-2 + 2.4e-3 |
+| Centre lines, 64 points, 0.3 m apart | 1.56e-2 | 1.61e-2 + 2.4e-3 |
+| Centre lines, 64 points, 1 m apart | 4.81e-3 | 4.82e-3 + 2.4e-3 |
+| Winding packs of 0.1 m by 0.1 m, 64 points, 3 places on a side, 0.05 m apart | 2.11e-2 | 1.08e-1 |
+| The same, 0.1 m apart | 1.21e-2 | 5.4e-2 |
+| The same, 0.3 m apart | 4.2e-3 | 1.8e-2 |
+
+The tests `test_distance_of_crossing_centre_lines_is_too_large_by_the_sampling_at_most`
+and `test_clearance_of_crossing_winding_packs_is_off_by_the_stated_bounds_at_most` assert
+these. Reported only: with 128 and with 256 points the centre lines are too far by 1.14e-2
+and 2.97e-3 m at 0.1 m, 0.28 and 0.07 times as much, and on the torus of section 12.2
+with `l = 1e-9 m` the distance of the centre lines is too large by 1.20e-3, 3.0e-4 and
+7.5e-5 m for points of the plasma 0.098, 0.049 and 0.025 m apart. A gap between coils
+that cross is therefore known to an eighth of itself only where the points along the
+coils are no farther apart than the gap.
