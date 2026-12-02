@@ -2,9 +2,10 @@
 
 Each result is the smooth minimum of G. A. Wrenn, NASA Contractor Report 4220 (1989),
 Eqs. (3), (4) and (6), over the gaps from sampled points to straight boxes, one for each
-cross-section of a coil. Section 12 of ``docs/validation.md`` defines the gap and fixes
-the cases and the tolerances of the tests that it names. They were committed before this
-file and the functions existed.
+cross-section of a coil. Section 12 of ``docs/validation.md`` defines the gap. Its
+sections 12.2 to 12.4 fix the cases and the tolerances of the tests that cite them, and
+were committed before this file and the functions existed. The tests that its sections
+12.5 and 12.6 name have values and bounds that were written after the functions existed.
 
 Expected values come from closed forms that are stated beside each test, from a loop of
 NumPy over the points and the boxes that is written here from the definitions of that
@@ -466,10 +467,11 @@ def test_boxes_leave_no_wedge_on_the_outside_of_a_bend() -> None:
 
 
 def test_box_is_as_long_as_the_outer_corner_where_the_binormal_side_lies_along_the_bend() -> None:
-    # The winding pack of the two tests of the outside of a bend, turned by a quarter
-    # turn: its side along the binormal, b = 0.3 m, then lies along the radius of the
-    # coil, its side along the normal, a = 0.2 m, along the axis, and the curvature has
-    # the part 1 / R along the binormal alone. Derived by hand, as above: the outer face
+    # The same solid as in the two tests of the outside of a bend, 0.3 m along the
+    # radius of the coil by 0.2 m along its axis, given with its sides exchanged and a
+    # quarter turn: its side along the binormal, b = 0.3 m, then lies along the radius,
+    # its side along the normal, a = 0.2 m, along the axis, and the curvature has the
+    # part 1 / R along the binormal alone. Derived by hand, as above: the outer face
     # of a box is a plane R + b / 2 = 2.15 m from the axis, and the box ends
     # pi (R + b / 2) / N along it from its cross-section. A box of half the spacing of
     # the centre line would end before the first point, and a longer one beyond the
