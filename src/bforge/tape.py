@@ -305,14 +305,7 @@ def _edge_strains(
         ``winding_pack_rotation`` is neither a scalar nor of shape ``(N,)``.
     """
     coefficients = as_vectors(curve_coefficients, "curve_coefficients")
-    grid_shape = (max(point_count, 0),)
-    rotation = jnp.asarray(winding_pack_rotation, dtype=jnp.float64)
-    if rotation.ndim == 0:
-        rotation = jnp.broadcast_to(rotation, grid_shape)
-        rotation_rate = jnp.zeros(grid_shape)
-    else:
-        rotation = as_scalar_set(rotation, grid_shape[0], "winding_pack_rotation")
-        rotation_rate = _periodic_derivative(rotation)
+    rotation, rotation_rate = _rotation_and_rate(winding_pack_rotation, point_count)
     velocity = _curve_derivative(coefficients, point_count, 1)
     # The frame at a point is a function of the vector from the centroid, of the
     # velocity and of the rotation there. Along the curve these change at the rates of
@@ -329,6 +322,37 @@ def _edge_strains(
     bending_strain = 0.5 * width * jnp.abs(binormal_curvature)
     torsional_strain = twist_rate * twist_rate * width * width / 12.0
     return bending_strain, torsional_strain
+
+
+def _rotation_and_rate(winding_pack_rotation: ArrayLike, point_count: int) -> tuple[Array, Array]:
+    """Rotation of a winding pack at each point of a coil, and its rate along the coil.
+
+    Parameters
+    ----------
+    winding_pack_rotation : ArrayLike
+        Angle of the winding pack from the centroid frame, in rad, a scalar or of
+        shape ``(N,)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The rotation at each point, in rad, and its derivative with respect to the
+        curve parameter, in rad per rad, each of shape ``(N,)``. The derivative of a
+        rotation given at each point is that of `_periodic_derivative`.
+
+    Raises
+    ------
+    ValueError
+        If ``winding_pack_rotation`` is neither a scalar nor of shape ``(N,)``.
+    """
+    grid_shape = (max(point_count, 0),)
+    rotation = jnp.asarray(winding_pack_rotation, dtype=jnp.float64)
+    if rotation.ndim == 0:
+        return jnp.broadcast_to(rotation, grid_shape), jnp.zeros(grid_shape)
+    rotation = as_scalar_set(rotation, grid_shape[0], "winding_pack_rotation")
+    return rotation, _periodic_derivative(rotation)
 
 
 def _periodic_derivative(samples: Array) -> Array:
