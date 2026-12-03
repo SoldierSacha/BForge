@@ -349,3 +349,90 @@ every release.
   answered: whether the `helias_5b` design of PROCESS meets PROCESS's own quench
   constraint, what the optimum is with `copper_fraction` and the winding pack free to
   vary, and a dump voltage from a published design.
+- Added 2026-12-02, with pull request 8: the clearances and the bend radius are each
+  one length for a whole coil set, which a design bounds with `at_least`: the smooth
+  minimum of the Kreisselmeier-Steinhauser function, as G. A. Wrenn writes it (NASA
+  Contractor Report 4220 (1989), Eqs. (3), (4) and (6)), over the gaps or the radii that
+  a function samples. It is at most the smallest of them and below it by at most
+  `smoothing_length` times the logarithm of their number, which grows with the samples.
+  The penalties of SIMSOPT were not taken: each has its threshold built in and is no
+  distance. The paper of Kreisselmeier and Steinhauser (1979) was not opened: the
+  function is cited from Wrenn, a scan whose equations were read from rendered pages.
+- Added 2026-12-02, with pull request 8: a winding pack stands as one straight box for
+  each cross-section, with the frame and the sides of pull request 3, and a centre line
+  as its tangent segments. A gap is the distance from a point to a box, and negative
+  inside it, by the depth below the nearest side, so that a constraint has a gradient
+  where two winding packs overlap, as the margin of pull request 6 has. No source was
+  found for a gap between winding packs: the boxes and the sign are choices of this
+  pull request. The distance between sampled points alone was not taken: its error is
+  the square of their spacing over twice the gap, which is useless for winding packs a
+  few centimetres apart.
+- Added 2026-12-02, with pull request 8, after the plan was approved and before any
+  code: a box is longer than the plan had it. The plan gave it half the spacing of the
+  cross-sections to either side. On the outside of a bend the cross-sections are
+  farther apart, and such boxes leave a wedge between them, half of which is
+  `a kappa ds / 4` wide: a gap there is too large at first order in the spacing. The
+  half-length is now half that spacing at the corner on the outside of the bend, by the
+  factor of Eq. (9) of arXiv:2310.12087, so that neighbouring boxes meet. On a coil of
+  radius 2 m with 32 points and a winding pack 0.3 m wide, a point of the outer face
+  itself, midway between two cross-sections, is 4.8 mm outside boxes of the length of
+  the plan and 10.3 mm inside the boxes as they are, by the loop of the tests: the
+  second is within the bound of the next entry but one, and on the side on which a
+  clearance is too small.
+- Decided 2026-12-02, by the maintainer, at the approval of the plan: the docstrings do
+  not call a clearance conservative without saying of what. A result is a lower bound
+  of the smallest gap of the sampled points to the boxes, and not of the gap between
+  the winding packs. They state by how much a box leaves the winding pack, that a
+  larger `point_count` reduces it, and that the offset of the smooth minimum grows
+  with the number of samples.
+- Added 2026-12-02, with pull request 8: the plan said that a box lies within
+  `ds^2 kappa / 8` of the winding pack. That holds for the bend alone, and with the
+  sign that the derivation gave: the winding pack reaches beyond its boxes on the
+  inside of a bend, where the plasma is, so a gap there is too large by up to that, and
+  the boxes reach beyond the winding pack on the outside, by up to
+  `(ds^2 kappa / 8) (1 + kappa D)^2`, so a gap there is too small. The plan left out
+  the twist of the frame: between two cross-sections a corner of the winding pack
+  reaches beyond the boxes by up to `|omega| ds / 4` times the shorter side, and the
+  corners of the boxes beyond the winding pack by that times the longer side, at first
+  order in the spacing. Sections 12.1 and 12.3 of `docs/validation.md` have the bounds
+  and test them on a circle, on a twisting winding pack and on a curve that does not
+  lie in a plane.
+- Added 2026-12-02, with pull request 8: the plasma is given as points of its surface,
+  `plasma_surface_position`, and a result knows it at those points alone. Pull request
+  9, which needs the normal of that surface as well, decides how a surface is
+  represented.
+- Added 2026-12-02, with pull request 8: the bend radius is the smallest radius of
+  curvature of the centre line, `curve_bend_radius`, and of the turns at the four
+  corners of the winding pack, `winding_pack_bend_radius`, whose curves are
+  differentiated twice along the coil by JAX. On the curve of the tests a winding pack
+  of 0.1 m by 0.2 m, turned by the rotation of section 8.1 of `docs/validation.md`,
+  lowers it from 0.381 m to 0.329 m. For a tape wound flat on the
+  winding pack the limit that applies is the strain of pull request 6:
+  `tape_bending_strain` is at most `tape_width` over twice the bend radius of the
+  centre line, whatever the rotation, so a bend radius of at least `tape_width` over
+  twice a strain is sufficient for that strain, and not necessary. Eq. (46) of Lion et
+  al. (2021), which estimates the effect of a winding pack on the largest curvature,
+  prints the size of the device as `R` over its reference value, which would have the
+  curvature grow with the device. Nothing is taken from it here: pull request 10 is to
+  check it before it does.
+- Added 2026-12-02, with pull request 8: left out. A coil is not compared with itself.
+  The gap is that of the winding packs, without the insulation and the case of the
+  plant's `coil_thickness`. The plant has no model of a clearance or of a bend radius.
+  The results of pull requests 2 to 7 that are given at each point of a coil, such as a
+  force or a strain, have no smooth maximum yet: pull request 9 needs one, and the
+  smooth minimum of `bforge._smooth` is there for it. Every pair of coils is taken, at
+  a cost that grows as the square of the number of coils and of points, until pull
+  request 9 brings the symmetry of a stellarator. SIMSOPT is not run for this pull
+  request: it has the smallest distance between the points of two centre lines, which a
+  test computes itself, and neither a finite build nor a smooth minimum.
+- Added 2026-12-02, with pull request 8: the comparisons are validations. The cases and
+  the tolerances of sections 12.2 to 12.4 of `docs/validation.md` were committed before
+  the functions and their tests were written, and every one is met. Two of them were
+  amended while the tests were written and before any was run: the `l ln 2` of a point
+  that is equally near two boxes, and an allowance of 1e-6 for the differences from
+  which the radii of the corner curves come. One printed bound of section 12.3 was
+  corrected in its last digit after the tests had run, to the value of the expression
+  beside it. The error of the sampled points, in
+  section 12.6, was measured after the functions existed and is a consistency check.
+  Between coils that cross, the points along the coils must be no farther apart than
+  the gap for the gap to be known to an eighth of itself.

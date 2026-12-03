@@ -89,6 +89,11 @@ them.
 | Stress with which the force on a winding pack presses on its insulation, and its largest value in a coil set | `winding_pack_stress`, `peak_winding_pack_stress` | Pa |
 | Width of a superconducting tape | `tape_width` | m |
 | Strain at the edge of a wound tape from bending in its plane, from twisting, and their sum | `tape_bending_strain`, `tape_torsional_strain`, `tape_strain` | 1 |
+| Smallest distance between the centre lines of two coils of a coil set | `coil_coil_distance` | m |
+| Smallest gap between the winding packs of two coils, and between the plasma and a winding pack. Negative where they overlap | `coil_coil_clearance`, `coil_plasma_clearance` | m |
+| Smallest radius of curvature of the centre line of a coil, or of the turns at the corners of its winding pack | `bend_radius` | m |
+| Points of the last closed flux surface, of shape `(P, 3)` | `plasma_surface_position` | m |
+| Length of a smooth minimum: values within a few of it of the smallest share its weight | `smoothing_length` | m |
 | Neutron power per area of first wall, and its peak over its average | `neutron_wall_load`, `wall_load_peaking` | W/m^2, 1 |
 | Fast-neutron fluence at the superconductor | `coil_neutron_fluence` | m^-2 |
 | Time at full power | `full_power_time` | s |

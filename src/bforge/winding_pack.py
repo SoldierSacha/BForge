@@ -760,6 +760,85 @@ def _frame_at_points(
     return tangent, normal, binormal
 
 
+def _curvature_in_frame(
+    velocity: Array, acceleration: Array, normal: Array, binormal: Array
+) -> tuple[Array, Array]:
+    r"""Parts of the curvature of a centre line along the normal and the binormal of a pack.
+
+    Parameters
+    ----------
+    velocity : Array
+        Derivative of the position with respect to the curve parameter at each point,
+        in m, of shape ``(..., 3)``.
+    acceleration : Array
+        Second derivative of the position with respect to the curve parameter, in m, of
+        shape ``(..., 3)``.
+    normal : Array
+        Normal of the winding pack at each point, dimensionless, of shape ``(..., 3)``.
+    binormal : Array
+        Binormal of the winding pack at each point, dimensionless, of shape
+        ``(..., 3)``.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The components along the normal and along the binormal of the derivative of
+        the tangent with respect to the arc length, :math:`\kappa_1` and
+        :math:`\kappa_2` of arXiv:2310.12087, each in 1/m and of shape ``(...)``.
+    """
+    squared_speed = jnp.sum(velocity**2, axis=-1, keepdims=True)
+    along = jnp.sum(acceleration * velocity, axis=-1, keepdims=True) / squared_speed
+    curvature_vector = (acceleration - along * velocity) / squared_speed
+    return (
+        jnp.sum(curvature_vector * normal, axis=-1),
+        jnp.sum(curvature_vector * binormal, axis=-1),
+    )
+
+
+def _surface_places(
+    curve_coefficients: ArrayLike,
+    point_count: int,
+    winding_pack: tuple[Array, Array, ArrayLike],
+    normal_fraction: Array,
+    binormal_fraction: Array,
+) -> Array:
+    """Places in every cross-section of a winding pack, at fractions of its half sides.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+    winding_pack : tuple[Array, Array, ArrayLike]
+        The width of the winding pack in m, its ratio to the other side, and the
+        rotation of the pack in rad.
+    normal_fraction : Array
+        Offset of each place along the normal over half the width, dimensionless, of
+        shape ``(F, 1)``.
+    binormal_fraction : Array
+        Offset of each place along the binormal over half the other side,
+        dimensionless, of shape ``(F, 1)``.
+
+    Returns
+    -------
+    Array
+        The position of each place in each cross-section, in m, of shape
+        ``(F, N, 3)``.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+    """
+    width, ratio, rotation = winding_pack
+    _, normal, binormal = _frame(curve_coefficients, point_count, rotation)
+    offset = (0.5 * width) * (
+        normal_fraction[:, :, None] * normal + (binormal_fraction / ratio)[:, :, None] * binormal
+    )
+    return _curve_derivative(curve_coefficients, point_count, 0) + offset
+
+
 def _surface_fractions(side_point_count: int) -> tuple[Array, Array]:
     """Places on the four sides of a cross-section at which a field is sampled.
 
@@ -879,13 +958,12 @@ def _conductor_magnetic_field(
     """
     width, ratio, rotation = winding_pack
     _, normal, binormal = _frame(curve_coefficients, point_count, rotation)
-    velocity = _curve_derivative(curve_coefficients, point_count, 1)
-    acceleration = _curve_derivative(curve_coefficients, point_count, 2)
-    squared_speed = jnp.sum(velocity**2, axis=-1, keepdims=True)
-    along = jnp.sum(acceleration * velocity, axis=-1, keepdims=True) / squared_speed
-    curvature_vector = (acceleration - along * velocity) / squared_speed
-    normal_curvature = jnp.sum(curvature_vector * normal, axis=-1)
-    binormal_curvature = jnp.sum(curvature_vector * binormal, axis=-1)
+    normal_curvature, binormal_curvature = _curvature_in_frame(
+        _curve_derivative(curve_coefficients, point_count, 1),
+        _curve_derivative(curve_coefficients, point_count, 2),
+        normal,
+        binormal,
+    )
 
     bar_normal, bar_binormal = _straight_bar_terms(ratio, normal_fraction, binormal_fraction)
     curved_normal, curved_binormal = _curvature_terms(
