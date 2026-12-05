@@ -1,8 +1,8 @@
 """Random quadratic problems for the batteries of the optimizer.
 
 Section 13 of ``docs/validation.md`` says what the batteries are and what they found.
-This module is imported by ``optimizer_degenerate_starts.py`` and
-``optimizer_differential.py``, which are run from the root of the repository.
+This module is imported by the batteries ``optimizer_*.py``, which are run from the root
+of the repository.
 
 A problem has variables scaled to run from 0 to 1, a cost ``u H u / 2 + g u`` and
 constraints whose margins are ``A u - b + u C u / 2``: zero for an equality and at least
@@ -12,12 +12,16 @@ starts the refinement from points within 1e-6 of it. The order of the draws is p
 each family: a seed gives the same problem only as long as it is kept.
 """
 
-from collections.abc import Iterator
+import inspect
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 from numpy.typing import NDArray
 
+import bforge
 from bforge._active_set import ScaledProblem
 
 NICE_VALUES = [0.0, 0.0, 0.25, 0.5, 0.75, 1.0, 1.0]
@@ -229,3 +233,54 @@ def shared_gradient_starts(
     for offset in SHARED_GRADIENT_OFFSETS:
         start, objective_scale = start_beside(generator, nice_point, offset)
         yield offset, start, objective_scale
+
+
+class NamedModel:
+    """A model of a vector of variables that ``bforge.assemble`` sees as taking named inputs."""
+
+    def __init__(self, names: list[str], model: Callable[[jax.Array], jax.Array]) -> None:
+        self.__signature__ = inspect.Signature(
+            [inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD) for name in names]
+        )
+        self._names = names
+        self._model = model
+
+    def __call__(self, **values: jax.Array) -> jax.Array:
+        """Return the model at the vector of the named inputs, in the order of the names."""
+        return self._model(jnp.stack([values[name] for name in self._names]))
+
+
+def _constraint_value(problem: QuadraticProblem, row: int) -> Callable[[jax.Array], jax.Array]:
+    """Return the margin of one constraint without its bound, ``A u + u C u / 2``."""
+    rates, bends = jnp.asarray(problem.rates[row]), jnp.asarray(problem.bends[row])
+    return lambda point: rates @ point + 0.5 * point @ bends @ point
+
+
+def optimize_quadratic(
+    problem: QuadraticProblem, start: NDArray[np.float64], iteration_limit: int = 500
+) -> tuple[bforge.OptimizationResult, NDArray[np.float64]]:
+    """Run ``bforge.optimize`` on a problem and return its result and its final variables.
+
+    The variables are named ``u0``, ``u1`` and so on, each with the limits 0 and 1, and
+    the margin of each constraint is a model without its bound, which ``at_least`` or
+    ``equal_to`` then takes.
+    """
+    names = [f"u{index}" for index in range(problem.variable_count)]
+    curvature, slope = jnp.asarray(problem.curvature), jnp.asarray(problem.slope)
+    models = {
+        "cost": NamedModel(names, lambda point: 0.5 * point @ curvature @ point + slope @ point)
+    }
+    constraints = []
+    for row in range(problem.bounds.size):
+        models[f"q{row}"] = NamedModel(names, _constraint_value(problem, row))
+        relation = bforge.equal_to if problem.is_equality[row] else bforge.at_least
+        constraints.append(relation(f"q{row}", float(problem.bounds[row])))
+    result = bforge.optimize(
+        bforge.assemble(models),
+        "cost",
+        {name: (0.0, 1.0) for name in names},
+        constraints=constraints,
+        start={name: float(value) for name, value in zip(names, start, strict=True)},
+        iteration_limit=iteration_limit,
+    )
+    return result, np.array([float(result.values[name]) for name in names])

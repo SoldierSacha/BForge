@@ -21,7 +21,6 @@ violation or a lower point, and then the number of results of each kind.
 """
 
 import collections
-import inspect
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -30,6 +29,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from numpy.typing import NDArray
+from optimizer_problems import NamedModel
 from scipy.optimize import minimize
 
 import bforge
@@ -266,24 +266,14 @@ def statement(generator: np.random.Generator) -> Statement:
     return Statement(problem, lower, span, relations, start)
 
 
-class Named:
+class Named(NamedModel):
     """A model of the scaled variables that ``assemble`` sees as taking named inputs."""
 
     def __init__(
         self, names: list[str], model: Callable[[jax.Array], jax.Array], stated: Statement
     ) -> None:
-        self.__signature__ = inspect.Signature(
-            [inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD) for name in names]
-        )
-        self._names = names
-        self._model = model
-        self._lower = jnp.asarray(stated.lower)
-        self._span = jnp.asarray(stated.span)
-
-    def __call__(self, **values: jax.Array) -> jax.Array:
-        """Return the model at the scaled variables that the named inputs give."""
-        inputs = jnp.stack([values[name] for name in self._names])
-        return self._model((inputs - self._lower) / self._span)
+        lower, span = jnp.asarray(stated.lower), jnp.asarray(stated.span)
+        super().__init__(names, lambda inputs: model((inputs - lower) / span))
 
 
 def assembly_of(
