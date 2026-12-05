@@ -1051,16 +1051,19 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
         that the minimized quantity does not confirm, and `MESSAGE_UNVERIFIED`
         otherwise.
 
-    Notes ----- The members of the working set are released in groups, as `_working_set`
-    and `_release_groups` say, and every way down that the model then has is tried. A
+    Notes
+    -----
+    The members of the working set are released in groups, as `_working_set` and
+    `_release_groups` say, and every way down that the model then has is tried. A
     move that can be taken whole is preferred to part of a move, whichever group it
-    comes from: where constraints nearly touch, the model that follows the wrong one of
-    them still gets a little way at each step. Once a move has been taken in part only,
-    the moves after it are tried whole and no shorter, and if none of them can be, the
-    first part found is the step. If none is taken, the rescued moves are tried (see
-    `_rescue`), then the steps that put on its limit a variable that stops a move at
-    once, then the moves along which the model does not change. If none of those is
-    taken either, `_verified_multipliers` says whether the second-order conditions hold.
+    comes from: where constraints nearly touch, the model that follows the wrong one
+    of them still gets a little way at each step. Once a move has been taken in part
+    only, the moves after it are tried whole and no shorter, and if none of them
+    can be, the first part found is the step. If none is taken, the rescued moves are
+    tried (see `_rescue`), then the steps that put on its limit a variable that stops
+    a move at once, then the moves along which the model does not change. If none of
+    those is taken either, `_verified_multipliers` says whether the second-order
+    conditions hold.
     """
     working = _working_set(expansion)
     nothing = np.zeros(expansion.margins.size)
@@ -1465,7 +1468,8 @@ def _ways_down(
                 dependent_limits,
                 dependent_constraints,
             )
-            rescues += [] if rescue is None else [rescue]
+            if rescue is not None:
+                rescues.append(rescue)
             continue
         if _lowers_model(solution, within * allowed, is_free):
             # A limit that stops a move within tolerance counts as reached: the part
@@ -1548,9 +1552,8 @@ def _rescue(
         expansion, solution, is_free, is_active, within, directions, dependent_constraints
     )
     allowed = min(_constraint_fraction(expansion, within, ~is_active), reach)
-    if _length(within) * reach > POINT_TOLERANCE and _lowers_model(
-        solution, within * allowed, is_free
-    ):
+    is_long_enough = _length(within) * reach > POINT_TOLERANCE
+    if is_long_enough and _lowers_model(solution, within * allowed, is_free):
         return within, allowed
     return None
 
@@ -1593,6 +1596,8 @@ def _dependent_members(
     free = np.flatnonzero(is_free)
     followed = np.flatnonzero(is_active & solution.is_followed)
     kept_gradients, kept_bends, kept_scales = _gradient_rows(expansion, followed, free)
+    kept_gradients = kept_gradients / kept_scales[:, None]
+    kept_bends = kept_bends / kept_scales[:, None]
     member_gradients, member_bends, member_scales = _gradient_rows(
         expansion, np.flatnonzero(released_constraints), free
     )
@@ -1601,10 +1606,8 @@ def _dependent_members(
     bends = np.vstack([np.zeros_like(unit_rows), member_bends / member_scales[:, None]])
     is_dependent = np.zeros(gradients.shape[0], dtype=bool)
     for index, (gradient, bend) in enumerate(zip(gradients, bends, strict=True)):
-        orthogonal, triangle = qr(np.vstack([kept_gradients / kept_scales[:, None], gradient]).T)
-        count = _distinct_count(
-            orthogonal, triangle, np.vstack([kept_bends / kept_scales[:, None], bend])
-        )
+        orthogonal, triangle = qr(np.vstack([kept_gradients, gradient]).T)
+        count = _distinct_count(orthogonal, triangle, np.vstack([kept_bends, bend]))
         is_dependent[index] = count <= followed.size
     limits = np.zeros(is_free.size, dtype=bool)
     limits[released_limits] = is_dependent[: unit_rows.shape[0]]
@@ -2095,7 +2098,7 @@ def _gradient_rows(
         For each of those gradients and each free variable, how much the component of
         the gradient along that variable can change per unit move of the point: the
         sum of the magnitudes of the second derivatives of the constraint with respect
-        to that variable and every free variable.
+        to that variable and every variable, free or not.
     scales : NDArray[np.float64]
         The length of each gradient plus what a move of `POINT_TOLERANCE` can change it
         by, or 1 where both are zero. A factorization of the gradients over their scales
