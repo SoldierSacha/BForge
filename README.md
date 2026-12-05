@@ -1,4 +1,9 @@
-# BForge
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bforge-logo-dark.svg">
+    <img alt="BForge" src="docs/assets/bforge-logo-light.svg" width="280">
+  </picture>
+</h1>
 
 An open-source platform for designing and optimizing fusion reactors, starting with
 stellarators.
