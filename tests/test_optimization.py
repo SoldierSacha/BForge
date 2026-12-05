@@ -1290,7 +1290,7 @@ def test_the_iteration_limit_covers_the_optimizer_and_the_refinement(iteration_l
     assert result.converged or "iteration limit" in result.message
 
 
-@pytest.mark.parametrize("iteration_limit", [500, 4])
+@pytest.mark.parametrize("iteration_limit", [500, 5, 4])
 def test_the_refinement_is_left_iterations_where_the_optimizer_makes_no_progress(
     iteration_limit: int,
 ) -> None:
@@ -1307,9 +1307,10 @@ def test_the_refinement_is_left_iterations_where_the_optimizer_makes_no_progress
     # gradient (-3.2, 1). The step that meets both to first order is (0.375, 1.7),
     # which ends at y = 2.2, outside the limits. SLSQP, as SciPy implements it, was
     # seen to move the point by 2e-5 in 500 iterations from there, and to use every
-    # iteration it is given. It is given half of the limit, and the refinement, which
-    # brings the point to the constraints by another method, needs one step of the
-    # other half: the iterations add up to half of the limit and one.
+    # iteration it is given. It is given half of the limit, rounded down, and the
+    # refinement, which brings the point to the constraints by another method, needs
+    # one step of the rest: the iterations add up to that half and one, which is 3
+    # for a limit of 5 as for one of 4.
     crossing = assemble(
         {
             "cost": lambda x: x,
