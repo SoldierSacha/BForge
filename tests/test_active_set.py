@@ -215,7 +215,7 @@ def test_a_point_within_tolerance_of_a_constraint_that_holds_it_is_put_on_it() -
 
 def test_a_point_within_rounding_of_a_constraint_that_holds_it_is_left_there() -> None:
     # The same problem from u = 1/2 + 5e-12. The step onto the constraint is shorter
-    # than the 1e-9 within which a variable counts as on a limit: the point counts as
+    # than the 1e-9 within which a variable is put on a limit: the point counts as
     # on the constraint, and no step is taken for the 5e-12 that it would gain.
     problem = scaled_problem(
         1, lambda point: point[0], [lambda point: 100.0 * (point[0] - 0.5)], [False]
@@ -295,8 +295,9 @@ def test_a_way_down_that_leaves_a_limit_as_it_reaches_another_is_taken(gap: floa
     # is u0 - u0**2, smallest at the two ends, where the gradients (1, -1) and
     # (-1, -2) both raise u1, and on u0 = 0 it is u1**2 / 2 - u1, smallest at the
     # saddle. From a start on the limit u0 = 0 and within tolerance of the limit
-    # u1 = 1, the only way down takes u0 off its limit and is stopped at once by the
-    # limit of u1: a step that must be taken although it is shorter than the
+    # u1 = 1, the cost falls by no more than gap**2 / 2 with u0 held, and the
+    # direction of negative curvature takes u0 off its limit and is stopped at once
+    # by the limit of u1: a step that must be taken although it is shorter than the
     # tolerance, since the curvature along u1 = 1 can only be followed from there.
     problem = scaled_problem(
         2,
@@ -543,8 +544,8 @@ def test_a_saddle_on_a_curved_constraint_beside_a_limit_all_but_reached(
     # order, and takes the second inside, at the rate 43/26. Along it the Lagrangian
     # has the curvature d H d - 2 d C d = -10/13 - 2 (4/13)**2 = -162/169: a saddle.
     # The start is beside it with u0 off its limit by a gap within tolerance, where
-    # the only direction of negative curvature that keeps the first constraint
-    # lowers u0.
+    # the direction of most negative curvature that keeps the first constraint,
+    # taken the way that takes the second inside, lowers u0.
     #
     # The way out leads to (0, 1, z), on the limits of u0 and u1, where the first
     # constraint is z**2 / 2 + 2 z - 1/32 = 0, so that z = sqrt(65) / 4 - 2. The cost
@@ -680,9 +681,11 @@ def test_a_corner_of_a_ceiling_and_a_wall_beside_a_floor_the_ceiling_only_touche
     # With x = 2 u0 - 1 and y = 3 u1 - 1, minimize x - y subject to y <= x**2, to
     # x >= 1e-5 and to y >= 0, from (1e-5, 1e-10): on the first two, and 1e-10 from
     # the third. The cost rises with x and falls with y, so the start, the corner of
-    # the first two, is the minimum. There the gradient of the cost, (1, -1), is that
-    # of the first margin, (2 x, -1), plus 1 - 2 x times that of the second, (1, 0):
-    # the multipliers are 1, 1 - 2e-5 and, for the third, zero.
+    # the first two, is a minimum. It is a local one: along the first constraint the
+    # cost is x - x**2, which is lower still at x = 1. At the start the gradient of
+    # the cost, (1, -1), is that of the first margin, (2 x, -1), plus 1 - 2 x times
+    # that of the second, (1, 0): the multipliers are 1, 1 - 2e-5 and, for the third,
+    # zero.
     #
     # The first and third constraints also balance the gradient, with multipliers
     # near 1 / (2 x) = 5e4, and both are within tolerance of holding. But they are
@@ -772,8 +775,9 @@ def test_the_boundary_that_binds_is_followed_where_two_touch() -> None:
     # b + a**2 + a b - b**2 >= 0 and b + a**2 + 2 b**2 >= 0. The cost falls to the
     # left along either boundary, b = -a**2 to second order. On the boundary of the
     # second, the first is a b - 3 b**2, which is positive to the left of the
-    # start: the second is the one that binds, and following the first leaves the
-    # feasible set at third order. On the square the cost is smallest at the origin,
+    # start as far as a = -3/11, where the two cross again: beside the start the
+    # second is the one that binds, and following the first leaves the feasible set
+    # at third order. On the square the cost is smallest at the origin,
     # where it vanishes, both margins are positive (15/16 and 7/8) and u1 is held by
     # its limit: no constraint has a multiplier.
     centre = jnp.array([1.0, 0.25])
@@ -897,11 +901,11 @@ def test_a_move_that_a_limit_stops_within_tolerance_is_a_landing_and_no_way_down
     # The same cost, a**2 + 2 a b with u0 = 1 - a, u1 = b and u2 = 1 held on its
     # limit. With the lower limit of u1 released, the curvature is negative along
     # da = -db / phi, with phi = (1 + sqrt(5)) / 2: the cost changes by
-    # (1 / phi**2 - 2 / phi) db**2 = -db**2. That way raises u0, which reaches its
-    # upper limit after a rise of a. From a = 5e-8 that is within the tolerance on a
-    # step: the move, (a, phi a, 0), is worth taking, but the point counts as on the
-    # limit already, so it does not show that the point can be left. From a = 2e-7
-    # it is a way down like any other.
+    # (1 / phi**2 - 2 / phi) db**2 = (4 - 3 phi) db**2, which is -0.854 db**2. That
+    # way raises u0, which reaches its upper limit after a rise of a. From a = 5e-8
+    # the move, (a, phi a, 0), is within the tolerance on a step: it is worth taking,
+    # but the point counts as on the limit already, so it does not show that the
+    # point can be left. From a = 2e-7 it is a way down like any other.
     curvature = jnp.array([[2.0, -2.0, -2.0], [-2.0, 0.0, 4.0], [-2.0, 4.0, 0.0]])
     slope = jnp.array([0.0, -2.0, 1.0])
     problem = scaled_problem(3, lambda point: 0.5 * point @ curvature @ point + slope @ point)
@@ -971,7 +975,7 @@ def test_a_move_that_a_constraint_stops_is_preferred_to_a_short_one_taken_whole(
     # it leaves of the gradient, about (-3.56, 0, -0.36), holds u0 and u2 on their
     # upper limits. Three members hold three variables, each with a clear
     # multiplier: a minimum. The start is far from it, inside the constraint, and
-    # the first way down is stopped by the constraint at 0.38 of its length. That
+    # the first way down is stopped by the constraint at 0.39 of its length. That
     # part must be taken as it is: beside it the model also has steps of 1e-3 and
     # less that can be taken whole, and which lead nowhere in 20 steps.
     def cost(point: jax.Array) -> jax.Array:
@@ -1015,8 +1019,9 @@ def test_a_point_that_is_the_whole_feasible_set_is_not_left_and_come_back_to() -
     # 2 + u1: it is negative at every point within the limits but (1, 1), which is
     # therefore the minimum. The cost has no slope along u0 there and a negative
     # curvature, so the model has a way down, which the constraint, curved, allows
-    # as far as its rounding error hides the violation: 2.4e-7, more than the
-    # tolerance on a step, for a fall that is within the rounding error of the cost.
+    # as far as its rounding error, 5.7e-14, hides the violation: 3.4e-7. The part of
+    # the move that fits is 2.4e-7 long, more than the tolerance on a step, for a
+    # fall that is within the rounding error of the cost.
     # The step back is as long and raises the cost by as little. Neither gets
     # anywhere, so the point does not go on between the two.
     problem = scaled_problem(
@@ -1044,10 +1049,13 @@ def test_steps_that_change_nothing_between_a_limit_and_just_off_it_come_to_an_en
     # d0 + d1 + d2 >= 0, whose sum is 2 d0 >= 0: so d0 = 0 and d2 = -d1, and the cost
     # changes by -2 d1 - d2 = -d1, which is not negative. That leaves u3 alone, along
     # which the cost and the first margin do not change at all, and the second
-    # margin is -u3**2 / 2: the corner is a minimum. Along u3 the model has no
-    # slope and no curvature, and the second margin stays within its rounding error
-    # for 1.2e-7, more than the tolerance on a step: the point may go there and
-    # back, at no cost, but not for ever.
+    # margin is -u3**2 / 2: the corner is a minimum. With the limits released, the
+    # two margins balance the gradient of the cost with the multipliers 3/2 and
+    # -1/2, which give the Lagrangian the curvature -1/2 along u3. The fall that the
+    # model then predicts, u3**2 / 4, is within the rounding error of the cost,
+    # 7.1e-15, up to u3 = 1.7e-7, and the second margin within its own, 5.7e-14, up
+    # to 3.4e-7. A step of 1.2e-7, more than the tolerance on a step, is therefore
+    # taken on trust: the point may go there and back, at no cost, but not for ever.
     curvature = jnp.array(
         [
             [0.0, -1.0, -1.0, 2.0],
@@ -1105,7 +1113,11 @@ def test_a_constraint_met_beyond_the_tolerance_does_not_make_the_others_a_guide(
     # limit. Two constraints and a limit with clear multipliers hold three
     # variables: a minimum, with no multiplier for the second constraint, which
     # does not hold the point although a step within tolerance reaches it to
-    # first order.
+    # first order. The limit of u0, which the point is on as well, could take s
+    # of the first component and leave the first constraint 2.5 - s / 2, for any
+    # s up to 5: the multipliers asserted are those with nothing on that limit.
+    # The second start violates the third constraint by 3e-7, three times its
+    # tolerance, and is first brought back to the constraints.
     curvature = jnp.array([[4.0, 3.0, -1.0], [3.0, -4.0, 4.0], [-1.0, 4.0, 0.0]])
     slope = jnp.array([1.0, -1.0, -1.0])
     bend = jnp.array([[2.0, -1.0, 1.0], [-1.0, 0.0, 1.0], [1.0, 1.0, 0.0]])
@@ -1135,7 +1147,7 @@ def test_a_way_that_takes_a_released_constraint_beyond_its_bound_is_no_way_down(
     gap: float,
 ) -> None:
     # Minimize -2 u0**2 + u0 u1 - u0 - 2 u1 subject to gap - 2 u0 >= 0. At (0, 1)
-    # the gradient, (-4 u0 + u1 - 1, u0 - 2), is (0, -1): it holds u1 on its upper
+    # the gradient, (-4 u0 + u1 - 1, u0 - 2), is (0, -2): it holds u1 on its upper
     # limit and leaves u0 with no slope, on its lower limit and within tolerance of
     # the constraint, which allows it no more than gap / 2. Along u0 the curvature
     # is -4, so the model falls as u0 rises once its limit and the constraint are
@@ -1194,8 +1206,8 @@ def test_a_fall_too_small_to_be_seen_is_taken_on_trust_only_beyond_the_tolerance
 def test_the_step_that_settles_a_variable_moves_only_what_the_working_set_lets_move() -> None:
     # Three variables on the plane u0 + u1 + u2 = 3/2, at (5e-8, 1/2 - 5e-8, 1), with
     # u2 held on its upper limit. A move that lowers u0 leaves its lower limit after
-    # 5e-8. Putting u0 on that limit and keeping the plane takes 5e-8 from the other
-    # variables together: all of it from u1, the only one that is free to move.
+    # 5e-8. Putting u0 on that limit and keeping the plane gives 5e-8 to the other
+    # variables together: all of it to u1, the only one that is free to move.
     problem = scaled_problem(
         3, lambda point: point[0], [lambda point: point[0] + point[1] + point[2] - 1.5], [True]
     )
@@ -1219,8 +1231,8 @@ def test_only_a_member_that_clearly_pulls_the_point_is_closed() -> None:
     # the two gradients is independent, and that constraint takes the multiplier.
     # With the cost u the multiplier is 1: closing the margin lowers the cost, and
     # the step that does it is -4e-8. With the cost (u - 1/2)**2 / 2 the multiplier
-    # is the slope 4e-8, which a step of the tolerance, 1e-7, would cancel twice
-    # over: the constraint does not clearly pull the point, and there is no step.
+    # is the slope 4e-8, less than twice what a step of the tolerance, 1e-7, changes
+    # it by: the constraint does not clearly pull the point, and there is no step.
     margins = [lambda point: point[0] - 0.5, lambda point: point[0] - 0.5]
     is_free = np.array([True])
     is_active = np.array([True, True])
