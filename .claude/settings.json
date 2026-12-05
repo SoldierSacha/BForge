@@ -4,6 +4,10 @@
     "frontend-design@claude-plugins-official": false
   },
   "disableClaudeAiConnectors": true,
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "permissions": {
     "ask": [
       "Edit(/pyproject.toml)",
