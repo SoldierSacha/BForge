@@ -440,9 +440,9 @@ every release.
   of release 1 left open on the optimizer: `optimize` gives SLSQP half of
   `iteration_limit`, rounded down but at least one, and the refinement the rest. Where
   the constraints, taken to first order at a start that violates them, are met only
-  outside the limits, SLSQP makes no progress and uses every iteration it is given.
-  The refinement, which then needs one step, was left none: that was seed 201 of the
-  second optimizer battery. On the 2,430 problems of the twelve batteries of pull
+  outside the limits, SLSQP can make no progress, and it then uses every iteration it
+  is given. The refinement, which then needs one step, was left none: that was seed
+  201 of the second optimizer battery. On the 2,430 problems of the twelve batteries of pull
   request 12 that call `optimize`, no result that converged before fails to converge,
   two more converge, and one that converges neither way has another message (section
   13.2 of `docs/validation.md`).

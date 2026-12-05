@@ -1306,9 +1306,10 @@ def test_the_refinement_is_left_iterations_where_the_optimizer_makes_no_progress
     # bound with the gradient (-3.25, 1), and the line 0.5 below its bound with the
     # gradient (-3.2, 1). The step that meets both to first order is (0.375, 1.7),
     # which ends at y = 2.2, outside the limits. SLSQP, as SciPy implements it, was
-    # seen to move by 2e-8 at each iteration from there, and so to use every iteration
-    # it is given. Half of the limit is kept for the refinement, which brings the
-    # point to the constraints by another method and needs one step.
+    # seen to move the point by 2e-5 in 500 iterations from there, and to use every
+    # iteration it is given. It is given half of the limit, and the refinement, which
+    # brings the point to the constraints by another method, needs one step of the
+    # other half: the iterations add up to half of the limit and one.
     crossing = assemble(
         {
             "cost": lambda x: x,
@@ -1326,7 +1327,7 @@ def test_the_refinement_is_left_iterations_where_the_optimizer_makes_no_progress
     )
 
     assert result.converged
-    assert result.iteration_count <= iteration_limit
+    assert result.iteration_count == iteration_limit // 2 + 1
     assert_allclose(result.values["x"], 0.25, rtol=1e-9)
     assert_allclose(result.values["y"], 0.2, rtol=1e-9)
     assert_allclose(result.multipliers, [5.0, -5.0], rtol=1e-6)
