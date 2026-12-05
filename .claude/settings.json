@@ -6,7 +6,8 @@
   "disableClaudeAiConnectors": true,
   "attribution": {
     "commit": "",
-    "pr": ""
+    "pr": "",
+    "sessionUrl": false
   },
   "permissions": {
     "ask": [
