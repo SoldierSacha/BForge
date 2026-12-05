@@ -76,6 +76,17 @@ class QuadraticProblem:
         violations = np.where(self.is_equality, np.abs(margins), np.maximum(-margins, 0.0))
         return float(np.max(violations, initial=0.0))
 
+    def arrays(self) -> dict[str, NDArray[np.float64] | NDArray[np.bool_]]:
+        """Return the arrays of the problem, each under the letter of the module docstring."""
+        return {
+            "H": self.curvature,
+            "g": self.slope,
+            "A": self.rates,
+            "b": self.bounds,
+            "C": self.bends,
+            "is_equality": self.is_equality,
+        }
+
     def scaled(self) -> ScaledProblem:
         """Return the problem in the form that ``bforge._active_set.refine`` takes."""
         return ScaledProblem(
@@ -95,6 +106,14 @@ def _symmetric(
     """Draw a symmetric matrix of whole numbers from ``low`` to ``high - 1``."""
     drawn = generator.integers(low, high, size=(size, size)).astype(np.float64)
     return np.asarray(np.triu(drawn) + np.triu(drawn, 1).T, dtype=np.float64)
+
+
+def _curvature(generator: np.random.Generator, size: int) -> NDArray[np.float64]:
+    """Draw the second derivatives of a cost, four in ten of its diagonal terms zero."""
+    curvature = _symmetric(generator, -2, 3, size)
+    has_no_curvature = generator.random(size) < 0.4
+    curvature[np.diag_indices(size)] = np.where(has_no_curvature, 0.0, np.diag(curvature))
+    return curvature
 
 
 def _rates(generator: np.random.Generator, count: int, size: int) -> NDArray[np.float64]:
@@ -132,9 +151,7 @@ def degenerate_start_problem(
     cost there is zero or balanced by multipliers of 1 or 2 and by the limits.
     """
     size = int(generator.integers(2, 5))
-    curvature = _symmetric(generator, -2, 3, size)
-    has_no_curvature = generator.random(size) < 0.4
-    curvature[np.diag_indices(size)] = np.where(has_no_curvature, 0.0, np.diag(curvature))
+    curvature = _curvature(generator, size)
     nice_point = generator.choice(NICE_VALUES, size=size)
     count = 0 if kind == "box" else int(generator.integers(1, 3))
     rates = _rates(generator, count, size)
@@ -164,9 +181,7 @@ def shared_gradient_problem(
     equality.
     """
     size = int(generator.integers(2, 5))
-    curvature = _symmetric(generator, -2, 3, size)
-    has_no_curvature = generator.random(size) < 0.4
-    curvature[np.diag_indices(size)] = np.where(has_no_curvature, 0.0, np.diag(curvature))
+    curvature = _curvature(generator, size)
     nice_point = generator.choice(NICE_VALUES, size=size)
     count = int(generator.integers(1, 4))
     rates = _rates(generator, count, size)
