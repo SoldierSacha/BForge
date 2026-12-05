@@ -236,7 +236,8 @@ def optimize(
     SLSQP is given half of the iterations. Where the constraints, taken to first
     order at a point that violates them, are met only outside the limits, it makes
     no progress and uses every iteration it is given, and the refinement then needs
-    the others to bring the point to the constraints.
+    the others to bring the point to the constraints (section 13.2 of
+    ``docs/validation.md``).
 
     The test relies on second derivatives, on tolerances and on double precision, so
     that:
