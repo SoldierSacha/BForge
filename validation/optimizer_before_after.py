@@ -243,10 +243,9 @@ def table(comparison: str, jobs: list[str]) -> None:
     total: collections.Counter[str] = collections.Counter()
     sys.stdout.write("| Job | Calls | " + " | ".join(kind.strip() for kind in KINDS) + " |\n")
     changes = []
-    for job in [*jobs, "all"]:
-        counts = total if job == "all" else collections.Counter()
-        records = [] if job == "all" else (folder / f"{job}.calls.jsonl").read_text().splitlines()
-        for line in records:
+    for job in jobs:
+        counts: collections.Counter[str] = collections.Counter()
+        for line in (folder / f"{job}.calls.jsonl").read_text().splitlines():
             record = json.loads(line)
             kind, shift = kind_of(record)
             counts["calls"] += 1
@@ -260,11 +259,16 @@ def table(comparison: str, jobs: list[str]) -> None:
                     f"{iterations[1]}; shift {shift:.1e}; {record['before']['message']} -> "
                     f"{record['after'].get('message', record['after'].get('raised'))}\n"
                 )
-        if job != "all":
-            total.update(counts)
-        cells = " | ".join(str(counts[kind]) for kind in KINDS)
-        sys.stdout.write(f"| {job} | {counts['calls']} | {cells} |\n")
+        total.update(counts)
+        sys.stdout.write(_table_row(job, counts))
+    sys.stdout.write(_table_row("all", total))
     sys.stdout.write("".join(changes))
+
+
+def _table_row(job: str, counts: collections.Counter[str]) -> str:
+    """Return the row of the table that gives the number of pairs of each kind for a job."""
+    cells = " | ".join(str(counts[kind]) for kind in KINDS)
+    return f"| {job} | {counts['calls']} | {cells} |\n"
 
 
 COMMANDS: dict[str, Callable[[list[str]], None]] = {

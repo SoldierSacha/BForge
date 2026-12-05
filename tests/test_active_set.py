@@ -1572,9 +1572,9 @@ def test_a_saddle_within_the_room_of_an_inequality_with_the_gradient_of_an_equal
     # or 7.5e-10, less than ACTIVE_TOLERANCE, so every point the refinement stands on
     # has u2 on its limit and the way down cannot be followed. With 1.5e-9 a step along
     # p is taken first, and the refinement stops all the same. The point must not be
-    # reported as converged. The feasible point at p = 2e-5 is built here: u2 = 2e-10 meets the
-    # equality exactly and the inequality with room - 4e-10 to spare, at a cost of
-    # -4e-10.
+    # reported as converged. The feasible point at p = 2e-5 is built here: u2 = 2e-10
+    # meets the equality exactly and the inequality with room - 4e-10 to spare, at a cost
+    # of -4e-10.
     problem = shared_gradient_saddle(room)
     lower = jnp.array([0.5 + 2.0e-5, 0.5, 2.0e-10])
 
@@ -1799,11 +1799,12 @@ def test_a_rescued_move_is_tried_only_once_no_other_move_is_taken() -> None:
     )
     face_minimum = np.array([first_variable(lowest.x), 1.0, lowest.x])
     problem = scaled_problem(3, cost, [margin(0), margin(1)], [False, False])
+    face_margins = np.asarray(problem.margins(jnp.asarray(face_minimum)))
 
     result = refine(problem, np.array([0.5000000405749341, 0.75, 0.0]), 1.0, 300)
 
-    assert_allclose(np.asarray(problem.margins(jnp.asarray(face_minimum)))[1], 0.0, atol=1e-12)
-    assert np.asarray(problem.margins(jnp.asarray(face_minimum)))[0] > 0.07
+    assert_allclose(face_margins[1], 0.0, atol=1e-12)
+    assert face_margins[0] > 0.07
     assert result.converged
     assert_allclose(result.point, face_minimum, rtol=0.0, atol=1e-6)
     assert_allclose(float(cost(jnp.asarray(result.point))), lowest.fun, rtol=1e-9)
