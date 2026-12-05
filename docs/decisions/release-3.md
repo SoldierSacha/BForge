@@ -482,3 +482,31 @@ every release.
   the inequality is 1e-9 from its bound. It is to be fixed in a pull request of its
   own before pull request 9, which is also to check the 30 converged results of the
   same family for which a judge without slack found a lower point within 3e-7.
+- Added 2026-12-05, for issue 51: a released limit or inequality whose gradient depends
+  on those the model follows, within the tolerance on a step, no longer stops a move by
+  the sign of its rate, which is zero within that doubt. Such a move is rescued if,
+  followed to second order on the members the model follows, it keeps that member
+  feasible for further than 1e-7, and it then counts as a way down but is tried only
+  once no other move is taken. Seed 7962 of the differential fuzz, where the way down
+  needs a variable to rise by less than the 1e-9 within which it is put on its limit,
+  now ends not converged. The second order is needed: without it, seeds 301/1 and 301/3,
+  where an inequality isolates a point of an equality, end not converged. Trying the
+  rescued moves with the others changes where the refinement goes. On 48,000 starts of
+  the fuzz the fix turns 5 converged results into results that are not: 7962/0 to 3,
+  and 6826/5, a saddle whose falls the first radius of the judge does not see. It makes
+  5 more converge and moves 8 to a point with nothing lower within 3e-7. All 16,830
+  calls of `refine` of the other batteries give the same result (section 13.5 of
+  `docs/validation.md`).
+- Added 2026-12-05, for issue 51: two kinds of the 30 flagged results stay as they are
+  and the docstring of `optimize` states them. An inequality counts as holding the
+  point from within 1e-7 along the move that reaches it soonest, and along the way down
+  it may be 2.4 to 3 times further (seeds 466, 710 and 1059). The rule that would count
+  its room, `released_by_reach`, turns 10 converged minima into results that are not,
+  and still 5 with the condition that the fall must be seen. And an inequality within
+  1e-7 of its bound can turn a fall of third order into one of first order at a rate as
+  small as its margin (seed 111). The other 19 are minima within the tolerances.
+- Added 2026-12-05, for issue 51: the scratch batteries of pull request 12 of release 1
+  are committed as `validation/optimizer_generic.py`, `optimizer_end_to_end.py`,
+  `optimizer_stress.py` and `optimizer_before_after.py`, the last making every call of
+  a battery two ways. Rerun against commit `887ab08`, they give each of the 2,430 lines
+  of section 13.2 as the scratch scripts did.
