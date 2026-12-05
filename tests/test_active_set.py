@@ -1809,66 +1809,59 @@ def test_a_rescued_move_is_tried_only_once_no_other_move_is_taken() -> None:
 
 
 def test_a_rescued_move_that_lowers_the_quantity_is_taken() -> None:
-    # Fuzz seed 6358, start 3. Minimize u H u / 2 + g u with the two inequalities
-    # A u - b + u C u / 2 >= 0 below, each 1e-9 from its bound at s = (3/4, 0, 1/2, 1).
-    # There both have the gradient a = (3/4, 1, 3/2, 5/2), and the gradient of the cost
-    # is 2 a + (0, 1, 0, -1): multipliers that add up to 2, with the lower limit of u1
-    # and the upper limit of u3 each pulling with 1. The one direction that keeps a and
-    # both limits is d = (2, 0, -1, 0), along which H, C0 and C1 curve by 6, -8 and 3,
-    # so the Lagrangian curves by 6 + 8 l0 - 3 l1 = 22 with the multipliers (2, 0): s is
-    # a strict minimum where both inequalities hold with equality, and they do within
-    # 1e-9 of it. From the start, 2.3e-8 from s in its largest component, the moves
-    # that reach it are rescued ones: the two inequalities share a gradient, so the
-    # rate of each along a move that keeps the other is zero within doubt. Only taking
-    # them converges.
-    curvature = jnp.array(
-        [
-            [0.0, 1.0, -2.0, 1.0],
-            [1.0, 0.0, -1.0, -1.0],
-            [-2.0, -1.0, -2.0, 0.0],
-            [1.0, -1.0, 0.0, -1.0],
-        ]
-    )
-    slope = jnp.array([1.5, 3.75, 5.5, 4.25])
-    rates = jnp.array([[1.0, 2.25, 0.75, 2.5], [0.0, 0.0, 1.0, 1.0]])
-    bounds = jnp.array([3.718749999, 2.656249999])
-    bends = jnp.array(
-        [
-            [
-                [-1.0, -1.0, 1.0, 0.0],
-                [-1.0, -1.0, 1.0, -1.0],
-                [1.0, 1.0, 0.0, 0.0],
-                [0.0, -1.0, 0.0, 0.0],
-            ],
-            [
-                [1.0, 0.0, 0.0, 0.0],
-                [0.0, -1.0, 0.0, 1.0],
-                [0.0, 0.0, -1.0, 1.0],
-                [0.0, 1.0, 1.0, 1.0],
-            ],
-        ]
-    )
+    # Minimize 2 u1 subject to the inequalities u1 - 1/2 - 4 x**2 >= 0 and
+    # u1 - 1/2 + 3 x**2 / 2 >= 0, with x = u0 - t, t = 1 - x0 and x0 = 5 * 2**-25, the
+    # `offset` below. The two touch at (t, 1/2) with the common gradient (0, 1). Near
+    # it the feasible set is u1 >= 1/2 + 4 x**2, on which the cost, 1 + 8 x**2, is
+    # lowest at (t, 1/2). Any multipliers (l0, l1) that add up to 2 balance the
+    # gradient there. The Lagrangian curves along x by 8 l0 - 3 l1, which is positive
+    # only for l0 > 6/11: those multipliers show that the point is a minimum.
+    #
+    # The start, (1, 1/2 + 4 x0**2), has u0 on its upper limit, the first inequality
+    # met exactly and the second met with 11 x0**2 / 2 to spare. Every number in it is
+    # exact in binary. The gradients of the two inequalities there, (-8 x0, 1) and
+    # (3 x0, 1), count as dependent because x0 is less than twice POINT_TOLERANCE (see
+    # `_distinct_count`).
+    #
+    # Released from its limit, u0 can follow either inequality.
+    # - Along the second at its margin, u1 - 1/2 = 11 x0**2 / 2 - 3 x**2 / 2. Inside
+    #   |x| < x0 the cost is higher than at the start by 3 (x0**2 - x**2), and beyond
+    #   it the first inequality is violated by 11 (x**2 - x0**2) / 2: that way down
+    #   leads nowhere.
+    # - Along the first, the step to (t, 1/2) is d = (-x0, -8 x0**2). It changes the
+    #   second inequality at the rate 3 x0 (-x0) - 8 x0**2 = -11 x0**2 < 0, so the
+    #   sign test turns it down. Followed to second order on the first inequality,
+    #   with a correction w of second component 8 x0**2, the second changes by
+    #   d C d + a w = 3 x0**2 + 8 x0**2 = 11 x0**2 > 0, so the move is rescued.
+    #
+    # The only step to the minimum is therefore a rescued move, and it reaches the
+    # minimum in one step.
+    offset = 5.0 * 2.0**-25
+    tangency = 1.0 - offset
 
     def cost(point: jax.Array) -> jax.Array:
-        return 0.5 * point @ curvature @ point + slope @ point
+        return 2.0 * point[1]
 
-    def margin(index: int) -> ScalarFunction:
-        return lambda point: (
-            rates[index] @ point - bounds[index] + 0.5 * point @ bends[index] @ point
-        )
+    def first(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 - 4.0 * (point[0] - tangency) ** 2
 
-    problem = scaled_problem(4, cost, [margin(0), margin(1)], [False, False])
-    minimum = np.array([0.75, 0.0, 0.5, 1.0])
-    direction = jnp.array([2.0, 0.0, -1.0, 0.0])
-    gradients = np.asarray(problem.margins_jacobian(jnp.asarray(minimum)))
-    pull = np.asarray(problem.objective_and_gradient(jnp.asarray(minimum))[1]) - 2.0 * gradients[0]
-    curvatures = [float(direction @ matrix @ direction) for matrix in (curvature, *bends)]
+    def second(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 + 1.5 * (point[0] - tangency) ** 2
 
-    result = refine(problem, np.array([0.7499999767326894, 0.0, 0.5000000117765037, 1.0]), 1.0, 300)
+    problem = scaled_problem(2, cost, [first, second], [False, False])
+    start = np.array([1.0, 0.5 + 4.0 * offset**2])
 
-    assert_allclose(gradients, [[0.75, 1.0, 1.5, 2.5]] * 2, rtol=1e-15)
-    assert_allclose(pull, [0.0, 1.0, 0.0, -1.0], rtol=1e-15, atol=1e-15)
-    assert_allclose(curvatures, [6.0, -8.0, 3.0], rtol=1e-15)
+    result = refine(problem, start, 1.0, 300)
+
+    assert POINT_TOLERANCE < offset < 2.0 * POINT_TOLERANCE
+    assert_allclose(
+        np.asarray(problem.margins(jnp.asarray(start))),
+        [0.0, 5.5 * offset**2],
+        rtol=1e-15,
+        atol=1e-30,
+    )
     assert result.converged
-    assert_allclose(result.point, minimum, rtol=0.0, atol=POINT_TOLERANCE)
-    assert_allclose(float(cost(jnp.asarray(result.point))), 59.0 / 8.0, rtol=1e-9)
+    assert result.step_count == 1
+    assert_allclose(result.point, [tangency, 0.5], rtol=0.0, atol=1e-12)
+    assert_allclose(float(np.sum(result.multipliers)), 2.0, rtol=1e-12)
+    assert 8.0 * result.multipliers[0] - 3.0 * result.multipliers[1] > 0.0
