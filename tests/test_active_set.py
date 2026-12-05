@@ -1817,9 +1817,10 @@ def test_a_rescued_move_that_lowers_the_quantity_is_taken() -> None:
     # both limits is d = (2, 0, -1, 0), along which H, C0 and C1 curve by 6, -8 and 3,
     # so the Lagrangian curves by 6 + 8 l0 - 3 l1 = 22 with the multipliers (2, 0): s is
     # a strict minimum where both inequalities hold with equality, and they do within
-    # 1e-9 of it. From the start, 3e-8 from s, the moves that reach it are rescued
-    # ones: the two inequalities share a gradient, so the rate of each along a move
-    # that keeps the other is zero within doubt. Only taking them converges.
+    # 1e-9 of it. From the start, 2.3e-8 from s in its largest component, the moves
+    # that reach it are rescued ones: the two inequalities share a gradient, so the
+    # rate of each along a move that keeps the other is zero within doubt. Only taking
+    # them converges.
     curvature = jnp.array(
         [
             [0.0, 1.0, -2.0, 1.0],
