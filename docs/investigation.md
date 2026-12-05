@@ -476,7 +476,9 @@ decided.
    alone stops early where one variable matters far more than another, so its result
    is tested against the second-order conditions for a minimum, and moved until it
    passes, by an active-set Newton method of our own that uses the exact second
-   derivatives from JAX.
+   derivatives from JAX. Added 2026-12-04: SLSQP is given half of the iteration
+   limit and that method the rest, since SLSQP can make no progress from a start that
+   violates the constraints and then uses every iteration it is given.
 8. **Scope of release 1.** Decided 2026-11-24, with later additions:
    `docs/decisions/release-1.md`.
 9. **Scope of release 3.** Decided 2026-11-27: release 3 is ten pull requests, each

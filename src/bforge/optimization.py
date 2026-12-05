@@ -180,8 +180,9 @@ def optimize(
         when there are several.
     iteration_limit : int, optional
         Largest number of iterations of the optimizer and steps of the refinement
-        that follows it, together. A value below 1 returns the starting point as not
-        converged.
+        that follows it, together. The optimizer may use half of them, rounded down
+        but at least one, and the refinement the rest. A value below 1 returns the
+        starting point as not converged.
 
     Returns
     -------
@@ -231,6 +232,11 @@ def optimize(
     constraints, by the trust-region reflective method for bounded least squares
     [4]_ and then by Newton steps. The result is ``converged`` only if no move is
     left and every constraint holds, whatever SLSQP itself reports.
+
+    SLSQP is given half of the iterations. Where the constraints, taken to first
+    order at a point that violates them, are met only outside the limits, it makes
+    no progress and uses every iteration it is given, and the refinement then needs
+    the others to bring the point to the constraints.
 
     The test relies on second derivatives, on tolerances and on double precision, so
     that:
@@ -385,7 +391,7 @@ def optimize(
         )
 
     objective_scale = _free_gradient_scale(problem, point)
-    solution = _run(problem, point, objective_scale, iteration_limit)
+    solution = _run(problem, point, objective_scale, max(1, iteration_limit // 2))
     solver_iterations = int(solution.nit)
     refinement = refine(
         problem,
