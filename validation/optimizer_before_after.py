@@ -24,10 +24,13 @@ A comparison is one of:
     again with the module that is checked out.
 
 The battery is handed the first result, so that it draws the problems it always drew
-whatever the second. ``run`` runs one job of `JOBS`, ``all`` runs every job that makes
-calls of that kind, six at a time, and ``table`` counts the pairs of each job. Both
-results of every call go to ``output/optimizer_before_after/<comparison>/<job>.calls.jsonl``,
-one line of JSON per call.
+whatever the second. ``run`` runs one job of `JOBS`. Both results of every call go to
+``output/optimizer_before_after/<comparison>/<job>.calls.jsonl``, one line of JSON per
+call, and a last line ``{"finished": true}`` once the battery has returned. ``all`` runs
+every job that makes calls of that kind, six at a time, each with its output in
+``<job>.log`` beside its calls, and fails if any of them exits with an error. ``table``
+counts the pairs of each job whose battery finished, and fails naming the jobs whose
+battery did not: an error cut those short, and their calls are not counted.
 """
 
 import collections
@@ -51,6 +54,8 @@ PARALLEL_JOBS = 6
 # Two converged results are at the same point if no variable differs by more than this
 # fraction of the distance between its limits.
 SAME_POINT = 1.0e-6
+# The last line of the calls of a job whose battery returned.
+FINISHED = {"finished": True}
 # Each job: its name, the script, its arguments, and whether it calls ``optimize``.
 JOBS = [
     ("smooth_a", "optimizer_assemblies.py", ["100", "350", "smooth"], True),
@@ -197,29 +202,38 @@ def run(comparison: str, job: str) -> None:
         sys.path.insert(0, str(path.parent))
         sys.argv = [str(path), *arguments]
         runpy.run_path(str(path), run_name="__main__")
+        handle.write(json.dumps(FINISHED) + "\n")
+
+
+def _run_job(comparison: str, job: str) -> int:
+    """Run one job in a process of its own, with its output in its log, and return its exit code."""
+    with open(output_folder(comparison) / f"{job}.log", "w") as log:
+        return subprocess.run(
+            [sys.executable, "-W", "ignore", __file__, "run", comparison, job],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=False,
+        ).returncode
 
 
 def run_all(comparison: str) -> None:
-    """Run every job that makes calls of the kind compared, each in a process of its own."""
+    """Run every job that makes calls of the kind compared, and fail if any exits with an error."""
     wanted = [
         job for job, _, _, calls_optimize in JOBS if calls_optimize or comparison != "half_share"
     ]
     folder = output_folder(comparison)
     folder.mkdir(parents=True, exist_ok=True)
-
-    def one(job: str) -> str:
-        with open(folder / f"{job}.log", "w") as log:
-            subprocess.run(
-                [sys.executable, "-W", "ignore", __file__, "run", comparison, job],
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=False,
-            )
-        return job
-
+    failed = []
     with ThreadPoolExecutor(PARALLEL_JOBS) as pool:
-        for job in pool.map(one, wanted):
-            sys.stdout.write(f"done {job}\n")
+        exit_codes = pool.map(lambda job: _run_job(comparison, job), wanted)
+        for job, exit_code in zip(wanted, exit_codes, strict=True):
+            if exit_code == 0:
+                sys.stdout.write(f"done {job}\n")
+            else:
+                sys.stdout.write(f"FAILED {job}, exit code {exit_code}: see {folder / job}.log\n")
+                failed.append(job)
+    if failed:
+        raise SystemExit("failed, so the table will not count them: " + ", ".join(failed))
 
 
 def kind_of(record: dict[str, Any]) -> tuple[str, float]:
@@ -237,15 +251,23 @@ def kind_of(record: dict[str, Any]) -> tuple[str, float]:
 
 
 def table(comparison: str, jobs: list[str]) -> None:
-    """Print the number of pairs of each kind for each job, then every pair that changed."""
+    """Print the number of pairs of each kind for each finished job, then every pair that changed.
+
+    A job whose battery did not finish is left out, and the table then fails naming it.
+    """
     folder = output_folder(comparison)
     jobs = jobs or [job for job, _, _, _ in JOBS if (folder / f"{job}.calls.jsonl").exists()]
     total: collections.Counter[str] = collections.Counter()
     sys.stdout.write("| Job | Calls | " + " | ".join(kind.strip() for kind in KINDS) + " |\n")
     changes = []
+    unfinished = []
     for job in jobs:
+        lines = (folder / f"{job}.calls.jsonl").read_text().splitlines()
+        if not lines or json.loads(lines[-1]) != FINISHED:
+            unfinished.append(job)
+            continue
         counts: collections.Counter[str] = collections.Counter()
-        for line in (folder / f"{job}.calls.jsonl").read_text().splitlines():
+        for line in lines[:-1]:
             record = json.loads(line)
             kind, shift = kind_of(record)
             counts["calls"] += 1
@@ -263,6 +285,8 @@ def table(comparison: str, jobs: list[str]) -> None:
         sys.stdout.write(_table_row(job, counts))
     sys.stdout.write(_table_row("all", total))
     sys.stdout.write("".join(changes))
+    if unfinished:
+        raise SystemExit("not counted, their batteries did not finish: " + ", ".join(unfinished))
 
 
 def _table_row(job: str, counts: collections.Counter[str]) -> str:
