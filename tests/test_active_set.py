@@ -1598,9 +1598,7 @@ def test_a_saddle_whose_inequality_leaves_room_beyond_the_active_tolerance_is_le
     # The same problem with a room that lets u2 rise to room / 2, beyond
     # ACTIVE_TOLERANCE. The cost on the feasible set is -p**2 + 2 r**2 with
     # p**2 = r**2 + 2 u2 <= r**2 + room, so it is at least r**2 - room and lowest at
-    # r = 0, p = sqrt(room) either way, with u2 = room / 2 and a cost of -room. With a
-    # room of 1e-7 the first step is the move along p, which takes the inequality and
-    # the limit of u2 the wrong way only through rates that are zero within doubt.
+    # r = 0, p = sqrt(room) either way, with u2 = room / 2 and a cost of -room.
     problem = shared_gradient_saddle(room)
 
     result = refine(problem, np.array([0.5, 0.5, 0.0]), 1.0, 300)
@@ -1808,3 +1806,68 @@ def test_a_rescued_move_is_tried_only_once_no_other_move_is_taken() -> None:
     assert result.converged
     assert_allclose(result.point, face_minimum, rtol=0.0, atol=1e-6)
     assert_allclose(float(cost(jnp.asarray(result.point))), lowest.fun, rtol=1e-9)
+
+
+def test_a_rescued_move_that_lowers_the_quantity_is_taken() -> None:
+    # Fuzz seed 6358, start 3. Minimize u H u / 2 + g u with the two inequalities
+    # A u - b + u C u / 2 >= 0 below, each 1e-9 from its bound at s = (3/4, 0, 1/2, 1).
+    # There both have the gradient a = (3/4, 1, 3/2, 5/2), and the gradient of the cost
+    # is 2 a + (0, 1, 0, -1): multipliers that add up to 2, with the lower limit of u1
+    # and the upper limit of u3 each pulling with 1. The one direction that keeps a and
+    # both limits is d = (2, 0, -1, 0), along which H, C0 and C1 curve by 6, -8 and 3,
+    # so the Lagrangian curves by 6 + 8 l0 - 3 l1 = 22 with the multipliers (2, 0): s is
+    # a strict minimum where both inequalities hold with equality, and they do within
+    # 1e-9 of it. From the start, 3e-8 from s, the moves that reach it are rescued
+    # ones: the two inequalities share a gradient, so the rate of each along a move
+    # that keeps the other is zero within doubt. Only taking them converges.
+    curvature = jnp.array(
+        [
+            [0.0, 1.0, -2.0, 1.0],
+            [1.0, 0.0, -1.0, -1.0],
+            [-2.0, -1.0, -2.0, 0.0],
+            [1.0, -1.0, 0.0, -1.0],
+        ]
+    )
+    slope = jnp.array([1.5, 3.75, 5.5, 4.25])
+    rates = jnp.array([[1.0, 2.25, 0.75, 2.5], [0.0, 0.0, 1.0, 1.0]])
+    bounds = jnp.array([3.718749999, 2.656249999])
+    bends = jnp.array(
+        [
+            [
+                [-1.0, -1.0, 1.0, 0.0],
+                [-1.0, -1.0, 1.0, -1.0],
+                [1.0, 1.0, 0.0, 0.0],
+                [0.0, -1.0, 0.0, 0.0],
+            ],
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, -1.0, 0.0, 1.0],
+                [0.0, 0.0, -1.0, 1.0],
+                [0.0, 1.0, 1.0, 1.0],
+            ],
+        ]
+    )
+
+    def cost(point: jax.Array) -> jax.Array:
+        return 0.5 * point @ curvature @ point + slope @ point
+
+    def margin(index: int) -> ScalarFunction:
+        return lambda point: (
+            rates[index] @ point - bounds[index] + 0.5 * point @ bends[index] @ point
+        )
+
+    problem = scaled_problem(4, cost, [margin(0), margin(1)], [False, False])
+    minimum = np.array([0.75, 0.0, 0.5, 1.0])
+    direction = jnp.array([2.0, 0.0, -1.0, 0.0])
+    gradients = np.asarray(problem.margins_jacobian(jnp.asarray(minimum)))
+    pull = np.asarray(problem.objective_and_gradient(jnp.asarray(minimum))[1]) - 2.0 * gradients[0]
+    curvatures = [float(direction @ matrix @ direction) for matrix in (curvature, *bends)]
+
+    result = refine(problem, np.array([0.7499999767326894, 0.0, 0.5000000117765037, 1.0]), 1.0, 300)
+
+    assert_allclose(gradients, [[0.75, 1.0, 1.5, 2.5]] * 2, rtol=1e-15)
+    assert_allclose(pull, [0.0, 1.0, 0.0, -1.0], rtol=1e-15, atol=1e-15)
+    assert_allclose(curvatures, [6.0, -8.0, 3.0], rtol=1e-15)
+    assert result.converged
+    assert_allclose(result.point, minimum, rtol=0.0, atol=POINT_TOLERANCE)
+    assert_allclose(float(cost(jnp.asarray(result.point))), 59.0 / 8.0, rtol=1e-9)
