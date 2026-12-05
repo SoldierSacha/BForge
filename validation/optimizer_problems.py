@@ -1,0 +1,231 @@
+"""Random quadratic problems for the batteries of the optimizer.
+
+Section 13 of ``docs/validation.md`` says what the batteries are and what they found.
+This module is imported by ``optimizer_degenerate_starts.py`` and
+``optimizer_differential.py``, which are run from the root of the repository.
+
+A problem has variables scaled to run from 0 to 1, a cost ``u H u / 2 + g u`` and
+constraints whose margins are ``A u - b + u C u / 2``: zero for an equality and at least
+zero for an inequality. Each family draws a point on a grid of nice values, makes it a
+stationary point at which several limits and constraints hold with equality, and
+starts the refinement from points within 1e-6 of it. The order of the draws is part of
+each family: a seed gives the same problem only as long as it is kept.
+"""
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+
+from bforge._active_set import ScaledProblem
+
+NICE_VALUES = [0.0, 0.0, 0.25, 0.5, 0.75, 1.0, 1.0]
+OBJECTIVE_SCALES = [1.0, 1.0, 0.01, 100.0]
+DEGENERATE_OFFSETS = (0.0, 1e-12, 1e-10, 1e-9, 1e-8, 1e-6)
+SHARED_GRADIENT_OFFSETS = (0.0, 1e-10, 1e-8, 3e-8, 1e-7, 1e-6)
+SMALL_MARGINS = (0.0, 0.0, 1e-9, 3e-8, 1e-7, 3e-7, 1e-6)
+
+Start = tuple[float, NDArray[np.float64], float]
+
+
+@dataclass(frozen=True)
+class QuadraticProblem:
+    """A quadratic cost under quadratic constraints, in variables from 0 to 1."""
+
+    curvature: NDArray[np.float64]
+    """The second derivatives ``H`` of the cost, of shape ``(n, n)``."""
+    slope: NDArray[np.float64]
+    """The gradient ``g`` of the cost at the origin, of shape ``(n,)``."""
+    rates: NDArray[np.float64]
+    """The gradients ``A`` of the margins at the origin, of shape ``(m, n)``."""
+    bounds: NDArray[np.float64]
+    """The bounds ``b`` of the constraints, of shape ``(m,)``."""
+    bends: NDArray[np.float64]
+    """The second derivatives ``C`` of the margins, of shape ``(m, n, n)``."""
+    is_equality: NDArray[np.bool_]
+    """Which constraints are equalities, of shape ``(m,)``."""
+
+    @property
+    def variable_count(self) -> int:
+        """Return the number of variables."""
+        return int(self.slope.size)
+
+    def cost(self, point: NDArray[np.float64]) -> float:
+        """Return the cost at a point."""
+        point = np.asarray(point, dtype=np.float64)
+        return float(0.5 * point @ self.curvature @ point + self.slope @ point)
+
+    def gradient(self, point: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the gradient of the cost at a point."""
+        return self.curvature @ np.asarray(point, dtype=np.float64) + self.slope
+
+    def margins(self, point: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the margin of every constraint at a point."""
+        point = np.asarray(point, dtype=np.float64)
+        bent = 0.5 * np.einsum("i,kij,j->k", point, self.bends, point)
+        return self.rates @ point - self.bounds + bent
+
+    def jacobian(self, point: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the gradient of every margin at a point, one row per constraint."""
+        return self.rates + np.einsum("kij,j->ki", self.bends, np.asarray(point, dtype=np.float64))
+
+    def violation(self, point: NDArray[np.float64]) -> float:
+        """Return the largest violation of a constraint at a point."""
+        margins = self.margins(point)
+        violations = np.where(self.is_equality, np.abs(margins), np.maximum(-margins, 0.0))
+        return float(np.max(violations, initial=0.0))
+
+    def arrays(self) -> dict[str, NDArray[np.float64] | NDArray[np.bool_]]:
+        """Return the arrays of the problem, each under the letter of the module docstring."""
+        return {
+            "H": self.curvature,
+            "g": self.slope,
+            "A": self.rates,
+            "b": self.bounds,
+            "C": self.bends,
+            "is_equality": self.is_equality,
+        }
+
+    def scaled(self) -> ScaledProblem:
+        """Return the problem in the form that ``bforge._active_set.refine`` takes."""
+        return ScaledProblem(
+            objective_and_gradient=lambda point: (self.cost(point), self.gradient(point)),
+            objective_hessian=lambda _: self.curvature,
+            margins=self.margins,
+            margins_jacobian=self.jacobian,
+            margins_hessian=lambda _: self.bends,
+            is_equality=self.is_equality.copy(),
+            offsets=np.zeros(self.variable_count),
+        )
+
+
+def _symmetric(
+    generator: np.random.Generator, low: int, high: int, size: int
+) -> NDArray[np.float64]:
+    """Draw a symmetric matrix of whole numbers from ``low`` to ``high - 1``."""
+    drawn = generator.integers(low, high, size=(size, size)).astype(np.float64)
+    return np.asarray(np.triu(drawn) + np.triu(drawn, 1).T, dtype=np.float64)
+
+
+def _curvature(generator: np.random.Generator, size: int) -> NDArray[np.float64]:
+    """Draw the second derivatives of a cost, four in ten of its diagonal terms zero."""
+    curvature = _symmetric(generator, -2, 3, size)
+    has_no_curvature = generator.random(size) < 0.4
+    curvature[np.diag_indices(size)] = np.where(has_no_curvature, 0.0, np.diag(curvature))
+    return curvature
+
+
+def _rates(generator: np.random.Generator, count: int, size: int) -> NDArray[np.float64]:
+    """Draw the gradients of ``count`` margins, none of them zero."""
+    rates = generator.integers(-2, 3, size=(count, size)).astype(np.float64)
+    for row in range(count):
+        if not rates[row].any():
+            rates[row, generator.integers(size)] = 1.0
+    return rates
+
+
+def _cost_slope(
+    generator: np.random.Generator,
+    curvature: NDArray[np.float64],
+    gradients: NDArray[np.float64],
+    multipliers: NDArray[np.float64],
+    nice_point: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Draw the slope that makes the nice point stationary with the given multipliers."""
+    is_held = generator.random(nice_point.size) < 0.3
+    push = np.where((nice_point == 0.0) & is_held, 1.0, 0.0) - np.where(
+        (nice_point == 1.0) & is_held, 1.0, 0.0
+    )
+    return np.asarray(-curvature @ nice_point + multipliers @ gradients + push, dtype=np.float64)
+
+
+def degenerate_start_problem(
+    generator: np.random.Generator, kind: str
+) -> tuple[QuadraticProblem, NDArray[np.float64]]:
+    """Draw a problem of the degenerate-start battery, with its nice point.
+
+    ``kind`` is ``"box"`` for limits alone, ``"mixed"`` for one or two linear constraints
+    and ``"curved"`` for constraints of which about half are quadratic. Every constraint
+    passes through the nice point, one in five is an equality, and the gradient of the
+    cost there is zero or balanced by multipliers of 1 or 2 and by the limits.
+    """
+    size = int(generator.integers(2, 5))
+    curvature = _curvature(generator, size)
+    nice_point = generator.choice(NICE_VALUES, size=size)
+    count = 0 if kind == "box" else int(generator.integers(1, 3))
+    rates = _rates(generator, count, size)
+    bends = np.zeros((count, size, size))
+    if kind == "curved":
+        for row in range(count):
+            if generator.random() < 0.5:
+                bends[row] = _symmetric(generator, -1, 2, size)
+    is_equality = generator.random(count) < 0.2
+    bounds = rates @ nice_point + 0.5 * np.einsum("i,kij,j->k", nice_point, bends, nice_point)
+    is_pulling = generator.random(count) < 0.4
+    multipliers = np.where(is_pulling, generator.integers(1, 3, size=count), 0.0)
+    gradients = rates + np.einsum("kij,j->ki", bends, nice_point)
+    slope = _cost_slope(generator, curvature, gradients, multipliers, nice_point)
+    return QuadraticProblem(curvature, slope, rates, bounds, bends, is_equality), nice_point
+
+
+def shared_gradient_problem(
+    generator: np.random.Generator,
+) -> tuple[QuadraticProblem, NDArray[np.float64]]:
+    """Draw a problem of the differential fuzz, with its nice point.
+
+    As `degenerate_start_problem`, with one to three constraints of which three in ten
+    are equalities. In about a third of the problems with several constraints one of
+    them gets the gradient of another at the nice point, or minus or twice it. And an
+    inequality may hold there with a margin of 1e-9 to 1e-6 where the others hold with
+    equality.
+    """
+    size = int(generator.integers(2, 5))
+    curvature = _curvature(generator, size)
+    nice_point = generator.choice(NICE_VALUES, size=size)
+    count = int(generator.integers(1, 4))
+    rates = _rates(generator, count, size)
+    bends = np.zeros((count, size, size))
+    if generator.random() < 0.7:
+        for row in range(count):
+            if generator.random() < 0.5:
+                bends[row] = _symmetric(generator, -1, 2, size)
+    is_equality = generator.random(count) < 0.3
+    if count > 1 and generator.random() < 0.35:
+        copy, original = generator.choice(count, size=2, replace=False)
+        factor = float(generator.choice([1.0, -1.0, 2.0]))
+        rates[copy] = (
+            factor * (rates[original] + bends[original] @ nice_point) - bends[copy] @ nice_point
+        )
+    gradients = rates + np.einsum("kij,j->ki", bends, nice_point)
+    bounds = rates @ nice_point + 0.5 * np.einsum("i,kij,j->k", nice_point, bends, nice_point)
+    bounds = bounds - np.where(is_equality, 0.0, generator.choice(SMALL_MARGINS, size=count))
+    is_pulling = generator.random(count) < 0.4
+    multipliers = np.where(is_pulling, generator.integers(1, 3, size=count), 0.0)
+    slope = _cost_slope(generator, curvature, gradients, multipliers, nice_point)
+    return QuadraticProblem(curvature, slope, rates, bounds, bends, is_equality), nice_point
+
+
+def start_beside(
+    generator: np.random.Generator, nice_point: NDArray[np.float64], offset: float
+) -> tuple[NDArray[np.float64], float]:
+    """Draw a start within ``offset`` of the nice point, and the scale of the cost.
+
+    Seven variables in ten are moved, by a normal deviate times the offset, and half of
+    the time those on a limit are left on it.
+    """
+    size = nice_point.size
+    moved = generator.standard_normal(size) * (generator.random(size) < 0.7)
+    start = np.clip(nice_point + offset * moved, 0.0, 1.0)
+    if generator.random() < 0.5:
+        start = np.where((nice_point == 0.0) | (nice_point == 1.0), nice_point, start)
+    return start, float(generator.choice(OBJECTIVE_SCALES))
+
+
+def shared_gradient_starts(
+    generator: np.random.Generator, nice_point: NDArray[np.float64]
+) -> Iterator[Start]:
+    """Draw the six starts of a problem of the differential fuzz, each with its offset."""
+    for offset in SHARED_GRADIENT_OFFSETS:
+        start, objective_scale = start_beside(generator, nice_point, offset)
+        yield offset, start, objective_scale

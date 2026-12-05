@@ -2,7 +2,8 @@
 
 BForge is compared with SIMSOPT and with PROCESS. Neither is a dependency, and nothing
 here runs in the tests or in CI. `docs/validation.md` records each comparison, and the
-tests hold the numbers that the reference code printed.
+tests hold the numbers that the reference code printed. The batteries of the optimizer,
+at the end, are of another kind: they run `bforge` itself on random problems.
 
 ## Setting up
 
@@ -47,3 +48,24 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `simsopt_tape_strain.py` | SIMSOPT | 8.1 |
 | `process_rebco.py` | PROCESS | 8.2 |
 | `process_quench.py` | PROCESS | 11.3 |
+
+## Batteries of the optimizer
+
+The scripts whose names begin with `optimizer_` run `optimize` and the refinement that
+follows it on random problems, with the project's own interpreter and from the root of
+the repository, for example
+`uv run python -W ignore validation/optimizer_degenerate_starts.py curved`. Unlike the
+scripts above they import `bforge`. What they take from nowhere in `bforge` is the
+judgement of a result, which is SciPy's SLSQP from many starts. They are consistency
+checks, and section 13 of `docs/validation.md` says what each found. A seed names the
+same problem only while the order of the random draws in a script is kept.
+`optimizer_differential.py` builds variants of `src/bforge/_active_set.py` by replacing
+text, into `output/optimizer_variants/`, and stops if a text is no longer found once.
+
+| Script | What it runs | Section of `docs/validation.md` |
+|---|---|---|
+| `optimizer_assemblies.py` | `optimize` on smooth and on polynomial problems | 13.2 |
+| `optimizer_degenerate_starts.py` | The refinement from beside degenerate stationary points | 13.3 |
+| `optimizer_differential.py` | The refinement against itself with one rule changed | 13.4, 13.5 |
+| `optimizer_oracle.py` | The judges of a result, with and without feasibility slack | 13.1 |
+| `optimizer_problems.py` | The random quadratic problems of the last three | 13.1 |

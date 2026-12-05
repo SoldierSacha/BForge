@@ -6,6 +6,7 @@ chance: a hair away from a limit, from a constraint or from a saddle, and outsid
 constraints. Each expected value is derived in the test.
 """
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
@@ -214,7 +215,7 @@ def test_a_point_within_tolerance_of_a_constraint_that_holds_it_is_put_on_it() -
 
 def test_a_point_within_rounding_of_a_constraint_that_holds_it_is_left_there() -> None:
     # The same problem from u = 1/2 + 5e-12. The step onto the constraint is shorter
-    # than the 1e-9 within which a variable counts as on a limit: the point counts as
+    # than the 1e-9 within which a variable is put on a limit: the point counts as
     # on the constraint, and no step is taken for the 5e-12 that it would gain.
     problem = scaled_problem(
         1, lambda point: point[0], [lambda point: 100.0 * (point[0] - 0.5)], [False]
@@ -294,8 +295,9 @@ def test_a_way_down_that_leaves_a_limit_as_it_reaches_another_is_taken(gap: floa
     # is u0 - u0**2, smallest at the two ends, where the gradients (1, -1) and
     # (-1, -2) both raise u1, and on u0 = 0 it is u1**2 / 2 - u1, smallest at the
     # saddle. From a start on the limit u0 = 0 and within tolerance of the limit
-    # u1 = 1, the only way down takes u0 off its limit and is stopped at once by the
-    # limit of u1: a step that must be taken although it is shorter than the
+    # u1 = 1, the cost falls by no more than gap**2 / 2 with u0 held, and the
+    # direction of negative curvature takes u0 off its limit and is stopped at once
+    # by the limit of u1: a step that must be taken although it is shorter than the
     # tolerance, since the curvature along u1 = 1 can only be followed from there.
     problem = scaled_problem(
         2,
@@ -542,8 +544,8 @@ def test_a_saddle_on_a_curved_constraint_beside_a_limit_all_but_reached(
     # order, and takes the second inside, at the rate 43/26. Along it the Lagrangian
     # has the curvature d H d - 2 d C d = -10/13 - 2 (4/13)**2 = -162/169: a saddle.
     # The start is beside it with u0 off its limit by a gap within tolerance, where
-    # the only direction of negative curvature that keeps the first constraint
-    # lowers u0.
+    # the direction of most negative curvature that keeps the first constraint,
+    # taken the way that takes the second inside, lowers u0.
     #
     # The way out leads to (0, 1, z), on the limits of u0 and u1, where the first
     # constraint is z**2 / 2 + 2 z - 1/32 = 0, so that z = sqrt(65) / 4 - 2. The cost
@@ -679,9 +681,11 @@ def test_a_corner_of_a_ceiling_and_a_wall_beside_a_floor_the_ceiling_only_touche
     # With x = 2 u0 - 1 and y = 3 u1 - 1, minimize x - y subject to y <= x**2, to
     # x >= 1e-5 and to y >= 0, from (1e-5, 1e-10): on the first two, and 1e-10 from
     # the third. The cost rises with x and falls with y, so the start, the corner of
-    # the first two, is the minimum. There the gradient of the cost, (1, -1), is that
-    # of the first margin, (2 x, -1), plus 1 - 2 x times that of the second, (1, 0):
-    # the multipliers are 1, 1 - 2e-5 and, for the third, zero.
+    # the first two, is a minimum. It is a local one: along the first constraint the
+    # cost is x - x**2, which is lower still at x = 1. At the start the gradient of
+    # the cost, (1, -1), is that of the first margin, (2 x, -1), plus 1 - 2 x times
+    # that of the second, (1, 0): the multipliers are 1, 1 - 2e-5 and, for the third,
+    # zero.
     #
     # The first and third constraints also balance the gradient, with multipliers
     # near 1 / (2 x) = 5e4, and both are within tolerance of holding. But they are
@@ -771,8 +775,9 @@ def test_the_boundary_that_binds_is_followed_where_two_touch() -> None:
     # b + a**2 + a b - b**2 >= 0 and b + a**2 + 2 b**2 >= 0. The cost falls to the
     # left along either boundary, b = -a**2 to second order. On the boundary of the
     # second, the first is a b - 3 b**2, which is positive to the left of the
-    # start: the second is the one that binds, and following the first leaves the
-    # feasible set at third order. On the square the cost is smallest at the origin,
+    # start as far as a = -3/11, where the two cross again: beside the start the
+    # second is the one that binds, and following the first leaves the feasible set
+    # at third order. On the square the cost is smallest at the origin,
     # where it vanishes, both margins are positive (15/16 and 7/8) and u1 is held by
     # its limit: no constraint has a multiplier.
     centre = jnp.array([1.0, 0.25])
@@ -827,6 +832,50 @@ def test_newton_steps_that_do_not_converge_are_stopped_early() -> None:
     assert_allclose(evaluations, [0.25, 0.5, 0.25], rtol=1e-12)
 
 
+@pytest.mark.parametrize(("start", "is_given_up"), [(1.15, False), (1.30, True)])
+def test_newton_steps_go_on_only_if_two_of_them_halve_the_margin(
+    start: float, is_given_up: bool
+) -> None:
+    # Newton's method for arctan(x) = 0 goes from x to x - (1 + x**2) arctan(x). From
+    # 1.15 it goes to -0.8359 and to 0.3468, where the arctangent is 0.334: 0.39 of the
+    # 0.855 it started from, so the steps go on, and they reach the root. From 1.30 it
+    # goes to -1.1616 and to 0.8589, where the arctangent is 0.710: 0.78 of the 0.915
+    # it started from, which is more than half, so the steps stop there. Four more of
+    # them would have reached the root as well: the rule gives up a start that is slow
+    # as it does one that leads nowhere. With x = 4 u - 2 the root is u = 1/2, and
+    # every iterate is within the limits.
+    iterates = [start]
+    for _ in range(2):
+        iterates.append(iterates[-1] - (1.0 + iterates[-1] ** 2) * math.atan(iterates[-1]))
+    evaluations = []
+    problem = scaled_problem(
+        1, lambda point: point[0], [lambda point: jnp.arctan(4.0 * point[0] - 2.0)], [True]
+    )
+
+    def counted(point: jax.Array) -> jax.Array:
+        evaluations.append(float(point[0]))
+        return problem.margins(point)
+
+    restored = _restore(
+        replace(problem, margins=counted),
+        np.array([0.5 + start / 4.0]),
+        np.array([True]),
+        np.zeros(1),
+        np.zeros(1),
+        np.full(1, 1.0e-12),
+        60,
+    )
+
+    assert (math.atan(abs(iterates[2])) > 0.5 * math.atan(iterates[0])) == is_given_up
+    assert_allclose(evaluations[:3], [0.5 + iterate / 4.0 for iterate in iterates], rtol=1e-12)
+    if is_given_up:
+        assert restored is None
+        assert len(evaluations) == 3
+    else:
+        assert restored is not None
+        assert_allclose(restored, [0.5], rtol=0.0, atol=1e-12)
+
+
 def test_a_way_that_a_limit_stops_at_once_is_no_way_down() -> None:
     # Minimize u H u / 2 + g u with the H and g below and no constraint. With
     # u0 = 1 - a, u1 = b and u2 = 1 the cost is a**2 + 2 a b, which is nowhere
@@ -852,11 +901,11 @@ def test_a_move_that_a_limit_stops_within_tolerance_is_a_landing_and_no_way_down
     # The same cost, a**2 + 2 a b with u0 = 1 - a, u1 = b and u2 = 1 held on its
     # limit. With the lower limit of u1 released, the curvature is negative along
     # da = -db / phi, with phi = (1 + sqrt(5)) / 2: the cost changes by
-    # (1 / phi**2 - 2 / phi) db**2 = -db**2. That way raises u0, which reaches its
-    # upper limit after a rise of a. From a = 5e-8 that is within the tolerance on a
-    # step: the move, (a, phi a, 0), is worth taking, but the point counts as on the
-    # limit already, so it does not show that the point can be left. From a = 2e-7
-    # it is a way down like any other.
+    # (1 / phi**2 - 2 / phi) db**2 = (4 - 3 phi) db**2, which is -0.854 db**2. That
+    # way raises u0, which reaches its upper limit after a rise of a. From a = 5e-8
+    # the move, (a, phi a, 0), is within the tolerance on a step: it is worth taking,
+    # but the point counts as on the limit already, so it does not show that the
+    # point can be left. From a = 2e-7 it is a way down like any other.
     curvature = jnp.array([[2.0, -2.0, -2.0], [-2.0, 0.0, 4.0], [-2.0, 4.0, 0.0]])
     slope = jnp.array([0.0, -2.0, 1.0])
     problem = scaled_problem(3, lambda point: 0.5 * point @ curvature @ point + slope @ point)
@@ -926,7 +975,7 @@ def test_a_move_that_a_constraint_stops_is_preferred_to_a_short_one_taken_whole(
     # it leaves of the gradient, about (-3.56, 0, -0.36), holds u0 and u2 on their
     # upper limits. Three members hold three variables, each with a clear
     # multiplier: a minimum. The start is far from it, inside the constraint, and
-    # the first way down is stopped by the constraint at 0.38 of its length. That
+    # the first way down is stopped by the constraint at 0.39 of its length. That
     # part must be taken as it is: beside it the model also has steps of 1e-3 and
     # less that can be taken whole, and which lead nowhere in 20 steps.
     def cost(point: jax.Array) -> jax.Array:
@@ -970,8 +1019,9 @@ def test_a_point_that_is_the_whole_feasible_set_is_not_left_and_come_back_to() -
     # 2 + u1: it is negative at every point within the limits but (1, 1), which is
     # therefore the minimum. The cost has no slope along u0 there and a negative
     # curvature, so the model has a way down, which the constraint, curved, allows
-    # as far as its rounding error hides the violation: 2.4e-7, more than the
-    # tolerance on a step, for a fall that is within the rounding error of the cost.
+    # as far as its rounding error, 5.7e-14, hides the violation: 3.4e-7. The part of
+    # the move that fits is 2.4e-7 long, more than the tolerance on a step, for a
+    # fall that is within the rounding error of the cost.
     # The step back is as long and raises the cost by as little. Neither gets
     # anywhere, so the point does not go on between the two.
     problem = scaled_problem(
@@ -999,10 +1049,13 @@ def test_steps_that_change_nothing_between_a_limit_and_just_off_it_come_to_an_en
     # d0 + d1 + d2 >= 0, whose sum is 2 d0 >= 0: so d0 = 0 and d2 = -d1, and the cost
     # changes by -2 d1 - d2 = -d1, which is not negative. That leaves u3 alone, along
     # which the cost and the first margin do not change at all, and the second
-    # margin is -u3**2 / 2: the corner is a minimum. Along u3 the model has no
-    # slope and no curvature, and the second margin stays within its rounding error
-    # for 1.2e-7, more than the tolerance on a step: the point may go there and
-    # back, at no cost, but not for ever.
+    # margin is -u3**2 / 2: the corner is a minimum. With the limits released, the
+    # two margins balance the gradient of the cost with the multipliers 3/2 and
+    # -1/2, which give the Lagrangian the curvature -1/2 along u3. The fall that the
+    # model then predicts, u3**2 / 4, is within the rounding error of the cost,
+    # 7.1e-15, up to u3 = 1.7e-7, and the second margin within its own, 5.7e-14, up
+    # to 3.4e-7. A step of 1.2e-7, more than the tolerance on a step, is therefore
+    # taken on trust: the point may go there and back, at no cost, but not for ever.
     curvature = jnp.array(
         [
             [0.0, -1.0, -1.0, 2.0],
@@ -1060,7 +1113,11 @@ def test_a_constraint_met_beyond_the_tolerance_does_not_make_the_others_a_guide(
     # limit. Two constraints and a limit with clear multipliers hold three
     # variables: a minimum, with no multiplier for the second constraint, which
     # does not hold the point although a step within tolerance reaches it to
-    # first order.
+    # first order. The limit of u0, which the point is on as well, could take s
+    # of the first component and leave the first constraint 2.5 - s / 2, for any
+    # s up to 5: the multipliers asserted are those with nothing on that limit.
+    # The second start violates the third constraint by 3e-7, three times its
+    # tolerance, and is first brought back to the constraints.
     curvature = jnp.array([[4.0, 3.0, -1.0], [3.0, -4.0, 4.0], [-1.0, 4.0, 0.0]])
     slope = jnp.array([1.0, -1.0, -1.0])
     bend = jnp.array([[2.0, -1.0, 1.0], [-1.0, 0.0, 1.0], [1.0, 1.0, 0.0]])
@@ -1090,7 +1147,7 @@ def test_a_way_that_takes_a_released_constraint_beyond_its_bound_is_no_way_down(
     gap: float,
 ) -> None:
     # Minimize -2 u0**2 + u0 u1 - u0 - 2 u1 subject to gap - 2 u0 >= 0. At (0, 1)
-    # the gradient, (-4 u0 + u1 - 1, u0 - 2), is (0, -1): it holds u1 on its upper
+    # the gradient, (-4 u0 + u1 - 1, u0 - 2), is (0, -2): it holds u1 on its upper
     # limit and leaves u0 with no slope, on its lower limit and within tolerance of
     # the constraint, which allows it no more than gap / 2. Along u0 the curvature
     # is -4, so the model falls as u0 rises once its limit and the constraint are
@@ -1149,8 +1206,8 @@ def test_a_fall_too_small_to_be_seen_is_taken_on_trust_only_beyond_the_tolerance
 def test_the_step_that_settles_a_variable_moves_only_what_the_working_set_lets_move() -> None:
     # Three variables on the plane u0 + u1 + u2 = 3/2, at (5e-8, 1/2 - 5e-8, 1), with
     # u2 held on its upper limit. A move that lowers u0 leaves its lower limit after
-    # 5e-8. Putting u0 on that limit and keeping the plane takes 5e-8 from the other
-    # variables together: all of it from u1, the only one that is free to move.
+    # 5e-8. Putting u0 on that limit and keeping the plane gives 5e-8 to the other
+    # variables together: all of it to u1, the only one that is free to move.
     problem = scaled_problem(
         3, lambda point: point[0], [lambda point: point[0] + point[1] + point[2] - 1.5], [True]
     )
@@ -1174,8 +1231,8 @@ def test_only_a_member_that_clearly_pulls_the_point_is_closed() -> None:
     # the two gradients is independent, and that constraint takes the multiplier.
     # With the cost u the multiplier is 1: closing the margin lowers the cost, and
     # the step that does it is -4e-8. With the cost (u - 1/2)**2 / 2 the multiplier
-    # is the slope 4e-8, which a step of the tolerance, 1e-7, would cancel twice
-    # over: the constraint does not clearly pull the point, and there is no step.
+    # is the slope 4e-8, less than twice what a step of the tolerance, 1e-7, changes
+    # it by: the constraint does not clearly pull the point, and there is no step.
     margins = [lambda point: point[0] - 0.5, lambda point: point[0] - 0.5]
     is_free = np.array([True])
     is_active = np.array([True, True])
@@ -1229,3 +1286,249 @@ def test_a_variable_is_put_on_its_limit_only_at_a_cost_of_second_order() -> None
     assert trials[0] is not None
     assert_allclose(trials[0][0], [1.0], rtol=1e-15)
     assert trials[1] is None
+
+
+def test_a_saddle_beside_two_constraints_with_the_same_gradient_is_left() -> None:
+    # Minimize u H u / 2 + g u with the two margins A u - b + u C u / 2 below at least
+    # zero. At s = (3/4, 0, 0, 1/2) the second margin vanishes and the first is 3e-8,
+    # both with the gradient (-1/4, 1/4, -7/4, -5/2). The gradient of the cost there,
+    # (-1/4, 5/4, -7/4, -5/2), is that gradient plus (0, 1, 0, 0): s is stationary,
+    # with multipliers that add up to 1 and u1 held by its lower limit, and the cost
+    # is -29/32. It is no minimum: in the plane that keeps that gradient, with u1
+    # held, the Lagrangian has a negative curvature along a direction that raises u2
+    # from its limit, of -0.76 with all of the multiplier on the second margin, -0.98
+    # with half on each and -1.77 with all of it on the first.
+    #
+    # With u0 = 1 and u1 = 0 the margins are 1.09375003 - 2 u2 - 2 u3 - u3**2 / 2 and
+    # 1.03125 - 2 u2 - 2 u3 + u2**2 / 2 + u2 u3 - u3**2 / 2. Both vanish where the
+    # first does and their difference, 0.06250003 - u2**2 / 2 - u2 u3, does: Newton's
+    # method on those two gives u2 = 0.14149 and u3 = 0.37098, where the cost is
+    # -0.93873. The multipliers that balance the gradient of the cost along u2 and u3
+    # are 0.3952 and 0.9980, and what they leave of it is -0.2403 along u0 and 1.4688
+    # along u1, which hold u0 on its upper limit and u1 on its lower. Four members
+    # with independent gradients and clear multipliers hold four variables: a minimum.
+    curvature = jnp.array(
+        [
+            [-1.0, 0.0, -2.0, -1.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [-2.0, 1.0, -2.0, -2.0],
+            [-1.0, 0.0, -2.0, 1.0],
+        ]
+    )
+    slope = jnp.array([1.0, 1.25, 0.75, -2.25])
+    rates = jnp.array([[-1.0, 0.0, -1.0, -2.0], [0.5, 0.5, -3.0, -2.0]])
+    bounds = jnp.array([-1.59375003, -1.03125])
+    bends = jnp.array(
+        [
+            [
+                [1.0, 1.0, -1.0, 0.0],
+                [1.0, 0.0, -1.0, -1.0],
+                [-1.0, -1.0, 0.0, 0.0],
+                [0.0, -1.0, 0.0, -1.0],
+            ],
+            [
+                [-1.0, -1.0, 1.0, 0.0],
+                [-1.0, 0.0, -1.0, 1.0],
+                [1.0, -1.0, 1.0, 1.0],
+                [0.0, 1.0, 1.0, -1.0],
+            ],
+        ]
+    )
+
+    def cost(point: jax.Array) -> jax.Array:
+        return 0.5 * point @ curvature @ point + slope @ point
+
+    def margin(index: int) -> ScalarFunction:
+        return lambda point: (
+            rates[index] @ point - bounds[index] + 0.5 * point @ bends[index] @ point
+        )
+
+    problem = scaled_problem(4, cost, [margin(0), margin(1)], [False, False])
+    third, fourth = 0.14, 0.37
+    for _ in range(20):
+        values = np.array(
+            [
+                1.09375003 - 2.0 * third - 2.0 * fourth - 0.5 * fourth**2,
+                0.06250003 - 0.5 * third**2 - third * fourth,
+            ]
+        )
+        slopes = np.array([[-2.0, -2.0 - fourth], [-third - fourth, -third]])
+        third, fourth = np.array([third, fourth]) - np.linalg.solve(slopes, values)
+    corner = np.array([1.0, 0.0, third, fourth])
+    cost_gradient = np.asarray(curvature) @ corner + np.asarray(slope)
+    margin_gradients = np.asarray(rates) + np.asarray(bends) @ corner
+    expected_multipliers = np.linalg.solve(margin_gradients[:, 2:].T, cost_gradient[2:])
+    held = cost_gradient - expected_multipliers @ margin_gradients
+
+    result = refine(problem, np.array([0.75, 0.0, 0.0, 0.5]), 1.0, 50)
+
+    assert_allclose(expected_multipliers, [0.3952, 0.9980], rtol=1e-3)
+    assert_allclose(held[:2], [-0.2403, 1.4688], rtol=1e-3)
+    assert_allclose(float(cost(jnp.asarray(corner))), -0.93873, rtol=1e-5)
+    assert result.converged
+    assert_allclose(result.point, corner, rtol=0.0, atol=1e-9)
+    assert_allclose(result.multipliers, expected_multipliers, rtol=1e-6)
+
+
+def test_a_start_within_tolerance_of_a_feasible_set_shorter_than_the_tolerance() -> None:
+    # Minimize u0 u1 - u0 / 2 - 9 u1 / 4 on the line u0 + 3 u1 = 3/4, written as
+    # 3/16 - u0 / 4 - 3 u1 / 4 = 0, with u0 - u0**2 / 2 - u1**2 / 2 at least
+    # 0.468749999 and u0**2 / 2 - u0 u1 - u0 at least -0.468751. With u1 = t on the
+    # line, the first of those two margins is 1e-9 - 3 t / 4 - 5 t**2, which allows t
+    # up to 1.3e-9, the second is 1e-6 + 15 t**2 / 2, which allows any, and the cost
+    # is -3/8 - 3 t**2. The feasible set is that stretch of the line, 1.3e-9 long from
+    # (3/4, 0), and its far end is the minimum. The start is off the line by a margin
+    # of 3.75e-8, within the tolerance on a constraint, and within the tolerance on a
+    # step of every feasible point: it is a minimum as far as the tolerances tell.
+    # The step that would put u1 on its limit, 5e-8 away, and keep the margin of the
+    # line takes u0 three times as far from the feasible set, and is not taken.
+    problem = scaled_problem(
+        2,
+        lambda point: point[0] * point[1] - 0.5 * point[0] - 2.25 * point[1],
+        [
+            lambda point: 0.5 * point[0] ** 2 - point[0] * point[1] - point[0] + 0.468751,
+            lambda point: point[0] - 0.5 * point[0] ** 2 - 0.5 * point[1] ** 2 - 0.468749999,
+            lambda point: 0.1875 - 0.25 * point[0] - 0.75 * point[1],
+        ],
+        [False, False, True],
+    )
+
+    result = refine(problem, np.array([0.75, 5.0e-8]), 1.0, 50)
+
+    assert POINT_TOLERANCE > 5.0e-8
+    assert FEASIBILITY_TOLERANCE > 3.75e-8
+    assert result.converged
+    assert_allclose(result.point, [0.75, 0.0], rtol=0.0, atol=POINT_TOLERANCE)
+
+
+def test_a_minimum_on_an_equality_beside_two_inequalities_that_do_not_hold_it() -> None:
+    # Minimize u0 u1 + u1**2 / 2 - 2 u1 u2 + 5 u0 / 2 - 13 u1 / 2 - 3 u2 subject to
+    # u0 - 2 u1 - 2 u2 + 1 - u0**2 / 2 - u0 u2 + u1 u2 - u2**2 / 2 = 0, to
+    # u0 - 2 u1 - 2 u2 + 1.0000003 >= 0 and to 1.000000001 - 2 u1 >= 0. At
+    # (0, 1/2, 0) the equality holds, the two inequalities have margins of 3e-7 and
+    # 1e-9, and u0 and u2 are on their lower limits. The gradient of the cost there,
+    # (3, -6, -4), is 3 times that of the equality, (1, -2, -3/2), plus (0, 0, 1/2):
+    # the multiplier of the equality is 3, the limit of u2 holds it with 1/2, and
+    # neither the limit of u0 nor an inequality is needed. The one direction left is
+    # (2, 1, 0), which keeps the equality to first order and takes u0 inside. Along
+    # it the Lagrangian, with the second derivatives H of the cost and C of the
+    # equality, has the curvature d (H - 3 C) d = 12 + 4 + 1 = 17: a minimum.
+    #
+    # The first inequality has the gradient of the equality without its curvature,
+    # and the second is 1e-9 from its bound: a step of the tolerance reaches both, and
+    # neither holds the point. The start is 1.3e-7 away, where the equality is off by
+    # 1.1e-7, more than its tolerance.
+    problem = scaled_problem(
+        3,
+        lambda point: (
+            point[0] * point[1]
+            + 0.5 * point[1] ** 2
+            - 2.0 * point[1] * point[2]
+            + 2.5 * point[0]
+            - 6.5 * point[1]
+            - 3.0 * point[2]
+        ),
+        [
+            lambda point: (
+                point[0]
+                - 2.0 * point[1]
+                - 2.0 * point[2]
+                + 1.0
+                - 0.5 * point[0] ** 2
+                - point[0] * point[2]
+                + point[1] * point[2]
+                - 0.5 * point[2] ** 2
+            ),
+            lambda point: point[0] - 2.0 * point[1] - 2.0 * point[2] + 1.0000003,
+            lambda point: 1.000000001 - 2.0 * point[1],
+        ],
+        [True, False, False],
+    )
+
+    result = refine(problem, np.array([1.3e-7, 0.5, 1.0e-8]), 1.0, 50)
+
+    assert FEASIBILITY_TOLERANCE < 1.1e-7
+    assert result.converged
+    assert_allclose(result.point, [0.0, 0.5, 0.0], rtol=0.0, atol=1e-9)
+    assert_allclose(result.multipliers, [3.0, 0.0, 0.0], rtol=1e-9, atol=1e-9)
+
+
+def test_a_squared_equality_is_left_no_further_than_its_rounding_error_hides() -> None:
+    # Minimize u H u / 2 + g u subject to the two equalities A u - b + u C u / 2 = 0
+    # below. The first margin is -(u1 + u3 - u0 - 1)**2 / 2 - 2 u2 - u2**2 / 2: within
+    # the limits it is never positive, and it vanishes only where u2 = 0 and
+    # u1 + u3 - u0 = 1. There the second is -2 u0 - (3 u0**2 - 2 u0 u1 + u1**2) / 2,
+    # which vanishes only where u0 = u1 = 0. The start, (0, 0, 0, 1), is the only
+    # feasible point and so the minimum, with a cost of 1.
+    #
+    # It cannot be verified. The gradient of the cost there, (-3, 1, 0, 1), is that of
+    # the second margin, and the first, whose gradient is (0, 0, -2, 0), may have any
+    # multiplier that is not negative. Whatever it is, the Lagrangian has the
+    # curvature -2 along (0, 1, 0, -1), which the limits and both gradients allow.
+    #
+    # And it may be left. The gradient of the first margin vanishes with the margin
+    # along u1 and u3, so a point with u1 + u3 - 1 = e is infeasible by e**2 / 2 only.
+    # The rounding error allowed to a margin is 64 rounding errors of the sum of the
+    # magnitudes of its terms, which is 1/2 for the first margin near the start and
+    # 1 + 2 u1 for the second: 7.1e-15 hides e up to 1.2e-7. The second margin
+    # vanishes along that band where e = u1**2 / 2, to second order, so the point
+    # can go no further than u1 = 4.9e-4, where the cost is 1 - u1**2 = 1 - 2.4e-7.
+    # The refinement is run until it stops, with its functions compiled since that
+    # takes several hundred steps, and no number of steps makes the result converged.
+    curvature = jnp.array(
+        [
+            [0.0, 0.0, -2.0, -2.0],
+            [0.0, -1.0, 1.0, 1.0],
+            [-2.0, 1.0, -2.0, -1.0],
+            [-2.0, 1.0, -1.0, 0.0],
+        ]
+    )
+    slope = jnp.array([-1.0, 0.0, 1.0, 1.0])
+    rates = jnp.array([[-1.0, 1.0, -2.0, 1.0], [-2.0, 0.0, 0.0, 1.0]])
+    bounds = jnp.array([0.5, 1.0])
+    bends = jnp.array(
+        [
+            [
+                [-1.0, 1.0, 0.0, 1.0],
+                [1.0, -1.0, 0.0, -1.0],
+                [0.0, 0.0, -1.0, 0.0],
+                [1.0, -1.0, 0.0, -1.0],
+            ],
+            [
+                [-1.0, -1.0, 1.0, -1.0],
+                [-1.0, 1.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0, 0.0],
+                [-1.0, 1.0, 0.0, 0.0],
+            ],
+        ]
+    )
+
+    def cost(point: jax.Array) -> jax.Array:
+        return 0.5 * point @ curvature @ point + slope @ point
+
+    def margin(index: int) -> ScalarFunction:
+        return lambda point: (
+            rates[index] @ point - bounds[index] + 0.5 * point @ bends[index] @ point
+        )
+
+    problem = scaled_problem(4, cost, [margin(0), margin(1)], [True, True])
+    compiled = replace(
+        problem,
+        objective_and_gradient=jax.jit(problem.objective_and_gradient),
+        objective_hessian=jax.jit(problem.objective_hessian),
+        margins=jax.jit(problem.margins),
+        margins_jacobian=jax.jit(problem.margins_jacobian),
+        margins_hessian=jax.jit(problem.margins_hessian),
+    )
+    start = np.array([0.0, 0.0, 0.0, 1.0])
+
+    result = refine(compiled, start, 1.0, 1000)
+
+    final_cost = float(cost(jnp.asarray(result.point)))
+    final_margins = np.asarray(problem.margins(jnp.asarray(result.point)))
+    allowed = 64.0 * np.finfo(np.float64).eps * np.array([0.5001, 1.001])
+    assert not result.converged
+    assert result.message != MESSAGE_LIMIT
+    assert_allclose(result.point, start, rtol=0.0, atol=4.9e-4)
+    assert np.all(np.abs(final_margins) <= allowed)
+    assert 1.0 - 2.4e-7 <= final_cost <= 1.0
