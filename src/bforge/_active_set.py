@@ -193,7 +193,10 @@ class _Record:
     """What releasing one group of members of the working set showed."""
 
     has_way_down: bool
-    """Whether the model then falls along a move that keeps the released members feasible."""
+    """Whether the model then falls along a move that keeps the released members feasible.
+
+    Such a move is a way down or a rescued move (see `_ways_down`).
+    """
     has_move: bool
     """Whether the model then has any move at all."""
     is_ambiguous: bool
@@ -248,6 +251,8 @@ class _Release:
     """The short steps that put the point on a limit or on a constraint that holds it."""
     settlings: list[_Way]
     """The steps that put on its limit a variable that stops a way down at once."""
+    rescues: list[_Way]
+    """The moves that only the sign of a rate zero within doubt stopped (see `_rescue`)."""
     candidates: list[_Candidate]
     """The remaining members, if they balance the gradient with no wrong sign."""
     record: _Record
@@ -332,7 +337,14 @@ def refine(
     curvature, or of no curvature and a slope. The limits and inequalities of the
     set whose multipliers are not clearly positive are then released, in every
     combination, and the model is minimized again: only a move that takes each
-    released member into its feasible side counts [2]_.
+    released member into its feasible side counts [2]_. A released member whose
+    gradient depends on those the model follows, as far as can be told within
+    `POINT_TOLERANCE`, changes along every move at a rate that is zero within that
+    doubt, and the sign of the rate says nothing. A move that only such a member
+    stops is rescued if, followed to second order on the members the model follows,
+    it keeps that member feasible for further than `POINT_TOLERANCE` (see `_rescue`).
+    A rescued move counts as a way down, but is tried only once no other move is
+    taken, so that it leads the point nowhere the others would not.
 
     Constraints whose gradients depend on one another, as far as can be told within
     `POINT_TOLERANCE`, are not all followed (see `_factor_gradients`). And a working
@@ -1039,18 +1051,16 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
         that the minimized quantity does not confirm, and `MESSAGE_UNVERIFIED`
         otherwise.
 
-    Notes
-    -----
-    The members of the working set are released in groups, as `_working_set` and
-    `_release_groups` say, and every way down that the model then has is tried. A
+    Notes ----- The members of the working set are released in groups, as `_working_set`
+    and `_release_groups` say, and every way down that the model then has is tried. A
     move that can be taken whole is preferred to part of a move, whichever group it
-    comes from: where constraints nearly touch, the model that follows the wrong one
-    of them still gets a little way at each step. Once a move has been taken in part
-    only, the moves after it are tried whole and no shorter, and if none of them
-    can be, the first part found is the step. If none is taken, the steps that
-    put on its limit a variable that stops a move at once are tried, then the moves
-    along which the model does not change. If none of those is taken either,
-    `_verified_multipliers` says whether the second-order conditions hold.
+    comes from: where constraints nearly touch, the model that follows the wrong one of
+    them still gets a little way at each step. Once a move has been taken in part only,
+    the moves after it are tried whole and no shorter, and if none of them can be, the
+    first part found is the step. If none is taken, the rescued moves are tried (see
+    `_rescue`), then the steps that put on its limit a variable that stops a move at
+    once, then the moves along which the model does not change. If none of those is
+    taken either, `_verified_multipliers` says whether the second-order conditions hold.
     """
     working = _working_set(expansion)
     nothing = np.zeros(expansion.margins.size)
@@ -1060,9 +1070,11 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
     records: dict[int, _Record] = {}
     candidates: list[_Candidate] = []
     settlings: list[_Way] = []
+    rescued: list[tuple[_Way, _Release]] = []
     parts: list[NDArray[np.float64]] = []
     for group in _release_groups(member_count, is_exhaustive):
         release = _release(expansion, working, group)
+        rescued += [(way, release) for way in release.rescues]
         for move, allowed in release.ways + release.landings:
             trial = try_move(
                 move, allowed, release.solution, release.is_free, release.is_active, bool(parts)
@@ -1075,6 +1087,12 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
         records[group] = release.record
     if parts:
         return _Assessment(parts[0], nothing, MESSAGE_LIMIT)
+    for (move, allowed), rescuing in rescued:
+        trial = try_move(
+            move, allowed, rescuing.solution, rescuing.is_free, rescuing.is_active, False
+        )
+        if trial is not None:
+            return _Assessment(trial[0], nothing, MESSAGE_LIMIT)
 
     for move, allowed in settlings + (_level_moves(expansion, working) if is_exploring else []):
         trial = try_move(move, allowed, working.base, working.is_free, working.is_active, False)
@@ -1187,7 +1205,7 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
     is_active = working.is_active & ~released_constraints
     solution = working.base if group == 0 else _solve(expansion, is_free, is_active)
 
-    ways, landings, settlings = _ways_down(
+    ways, landings, settlings, rescues = _ways_down(
         expansion,
         solution,
         is_free,
@@ -1218,8 +1236,10 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
         )
         weakly_held = sum(1 << int(member) for member in np.flatnonzero(is_weak))
         candidates.append(_Candidate(group, weakly_held, solution.multipliers))
-    record = _Record(bool(ways), bool(solution.moves), solution.is_ambiguous)
-    return _Release(solution, is_free, is_active, ways, landings, settlings, candidates, record)
+    record = _Record(bool(ways or rescues), bool(solution.moves), solution.is_ambiguous)
+    return _Release(
+        solution, is_free, is_active, ways, landings, settlings, rescues, candidates, record
+    )
 
 
 def _level_moves(expansion: _Expansion, working: _WorkingSet) -> list[_Way]:
@@ -1371,7 +1391,7 @@ def _ways_down(
     released_limits: NDArray[np.float64],
     released_constraints: NDArray[np.bool_],
     is_either_way: bool,
-) -> tuple[list[_Way], list[_Way], list[_Way]]:
+) -> tuple[list[_Way], list[_Way], list[_Way], list[_Way]]:
     """Find the moves of a model that lower it without leaving the feasible set.
 
     Parameters
@@ -1414,10 +1434,19 @@ def _ways_down(
         stops it within `POINT_TOLERANCE`, the step that puts on their limits the
         variables that stop it (see `_settling_step`). They count as on those limits
         already, and being there may show the way that they hid.
+    rescues : list of tuple[NDArray[np.float64], float]
+        The moves that take a released member out of its feasible side only through a
+        rate that is zero within doubt, and that are ways down once that member is
+        followed to second order (see `_rescue`), with the fraction of each at which a
+        constraint stops it.
     """
     ways: list[_Way] = []
     landings: list[_Way] = []
     settlings: list[_Way] = []
+    rescues: list[_Way] = []
+    dependent_limits, dependent_constraints = _dependent_members(
+        expansion, solution, is_free, is_active, released_limits != 0.0, released_constraints
+    )
     reversed_moves = [-move for move in solution.moves] if is_either_way else []
     for move in solution.moves + reversed_moves:
         within = move * _limit_fraction(expansion.point, move)
@@ -1425,6 +1454,18 @@ def _ways_down(
         keeps_constraints = bool(np.all((expansion.jacobian @ within)[released_constraints] >= 0.0))
         allowed = _constraint_fraction(expansion, within, ~is_active)
         if not (keeps_limits and keeps_constraints):
+            rescue = _rescue(
+                expansion,
+                solution,
+                is_free,
+                is_active,
+                move,
+                released_limits,
+                released_constraints,
+                dependent_limits,
+                dependent_constraints,
+            )
+            rescues += [] if rescue is None else [rescue]
             continue
         if _lowers_model(solution, within * allowed, is_free):
             # A limit that stops a move within tolerance counts as reached: the part
@@ -1437,7 +1478,210 @@ def _ways_down(
     is_whole_set = not (np.any(released_limits) or np.any(released_constraints))
     if is_whole_set and not solution.moves and landing_fraction < 1.0:
         landings.append((solution.step * landing_fraction, 1.0))
-    return ways, landings, settlings
+    return ways, landings, settlings, rescues
+
+
+def _rescue(
+    expansion: _Expansion,
+    solution: _Solution,
+    is_free: NDArray[np.bool_],
+    is_active: NDArray[np.bool_],
+    move: NDArray[np.float64],
+    released_limits: NDArray[np.float64],
+    released_constraints: NDArray[np.bool_],
+    dependent_limits: NDArray[np.bool_],
+    dependent_constraints: NDArray[np.bool_],
+) -> _Way | None:
+    """Give a second chance to a move that a released member stops by a rate zero within doubt.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    solution : _Solution
+        The model the move comes from.
+    is_free : NDArray[np.bool_]
+        Which variables its working set lets move.
+    is_active : NDArray[np.bool_]
+        Which constraints are in that working set.
+    move : NDArray[np.float64]
+        A move of the model, in scaled variables, that takes a released member out of
+        its feasible side to first order.
+    released_limits : NDArray[np.float64]
+        For each variable, the direction it may move in if its limit was released, +1
+        or -1, and zero otherwise.
+    released_constraints : NDArray[np.bool_]
+        Which constraints were released.
+    dependent_limits, dependent_constraints : NDArray[np.bool_]
+        Which released limits and constraints have gradients that depend on those the
+        model follows, within doubt (see `_dependent_members`).
+
+    Returns
+    -------
+    tuple[NDArray[np.float64], float] or None
+        The move, cut where it meets a limit, with the fraction of it that the
+        constraints outside the working set allow to first order and the dependent
+        members allow to second order (see `_second_order_reach`). None unless a
+        released member is dependent, the move keeps every other released member, the
+        dependent members let it go further than `POINT_TOLERANCE`, and the model falls
+        along that part by more than its rounding error.
+
+    Notes
+    -----
+    Along every move of the model the rate of a dependent member is zero within the
+    doubt that made its gradient count as dependent, and the sign of that rate says
+    nothing. A component of the move that takes the variable of a dependent limit
+    beyond it is such a rate: it is left out, which changes the move by less than
+    that doubt. Whether the move keeps the member is then decided by its curvature
+    along the move once the followed members are kept to second order.
+    """
+    if not (dependent_limits.any() or dependent_constraints.any()):
+        return None
+    directions = released_limits * dependent_limits
+    kept = np.where(directions * move < 0.0, 0.0, move)
+    within = kept * _limit_fraction(expansion.point, kept)
+    keeps_limits = bool(np.all((released_limits * ~dependent_limits) * within >= 0.0))
+    rates = (expansion.jacobian @ within)[released_constraints & ~dependent_constraints]
+    if not (keeps_limits and bool(np.all(rates >= 0.0))):
+        return None
+    reach = _second_order_reach(
+        expansion, solution, is_free, is_active, within, directions, dependent_constraints
+    )
+    allowed = min(_constraint_fraction(expansion, within, ~is_active), reach)
+    if _length(within) * reach > POINT_TOLERANCE and _lowers_model(
+        solution, within * allowed, is_free
+    ):
+        return within, allowed
+    return None
+
+
+def _dependent_members(
+    expansion: _Expansion,
+    solution: _Solution,
+    is_free: NDArray[np.bool_],
+    is_active: NDArray[np.bool_],
+    released_limits: NDArray[np.bool_],
+    released_constraints: NDArray[np.bool_],
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    """Find the released members whose gradients depend on those a model follows.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    solution : _Solution
+        The model minimized on the remaining members.
+    is_free : NDArray[np.bool_]
+        Which variables that model lets move.
+    is_active : NDArray[np.bool_]
+        Which constraints are in its working set.
+    released_limits : NDArray[np.bool_]
+        Which variables had their limit released.
+    released_constraints : NDArray[np.bool_]
+        Which constraints were released.
+
+    Returns
+    -------
+    limits : NDArray[np.bool_]
+        For each variable, whether its limit was released and its gradient, a unit
+        vector, depends on the gradients of the followed members, for the free
+        variables and within what a move of `POINT_TOLERANCE` can change them by (see
+        `_distinct_count`).
+    constraints : NDArray[np.bool_]
+        The same for each released constraint.
+    """
+    free = np.flatnonzero(is_free)
+    followed = np.flatnonzero(is_active & solution.is_followed)
+    kept_gradients, kept_bends, kept_scales = _gradient_rows(expansion, followed, free)
+    member_gradients, member_bends, member_scales = _gradient_rows(
+        expansion, np.flatnonzero(released_constraints), free
+    )
+    unit_rows = np.eye(is_free.size)[np.ix_(np.flatnonzero(released_limits), free)]
+    gradients = np.vstack([unit_rows, member_gradients / member_scales[:, None]])
+    bends = np.vstack([np.zeros_like(unit_rows), member_bends / member_scales[:, None]])
+    is_dependent = np.zeros(gradients.shape[0], dtype=bool)
+    for index, (gradient, bend) in enumerate(zip(gradients, bends, strict=True)):
+        orthogonal, triangle = qr(np.vstack([kept_gradients / kept_scales[:, None], gradient]).T)
+        count = _distinct_count(
+            orthogonal, triangle, np.vstack([kept_bends / kept_scales[:, None], bend])
+        )
+        is_dependent[index] = count <= followed.size
+    limits = np.zeros(is_free.size, dtype=bool)
+    limits[released_limits] = is_dependent[: unit_rows.shape[0]]
+    constraints = np.zeros(is_active.size, dtype=bool)
+    constraints[released_constraints] = is_dependent[unit_rows.shape[0] :]
+    return limits, constraints
+
+
+def _second_order_reach(
+    expansion: _Expansion,
+    solution: _Solution,
+    is_free: NDArray[np.bool_],
+    is_active: NDArray[np.bool_],
+    move: NDArray[np.float64],
+    limit_directions: NDArray[np.float64],
+    constraints: NDArray[np.bool_],
+) -> float:
+    """Find how much of a move some members allow when it is followed to second order.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    solution : _Solution
+        The model the move comes from.
+    is_free : NDArray[np.bool_]
+        Which variables its working set lets move.
+    is_active : NDArray[np.bool_]
+        Which constraints are in that working set.
+    move : NDArray[np.float64]
+        The move ``d``, in scaled variables, which keeps the followed members to first
+        order.
+    limit_directions : NDArray[np.float64]
+        For each variable whose limit is one of the members, the direction it may move
+        in, +1 or -1, and zero for every other variable.
+    constraints : NDArray[np.bool_]
+        Which constraints are members.
+
+    Returns
+    -------
+    float
+        The largest fraction of the move, between 0 and 1, over which the margin of
+        every member stays at zero or above along the path ``u + t d + t**2 w / 2``.
+        Here ``w`` is the shortest correction that keeps the followed members to second
+        order, ``A w = -(d C_i d)`` for each of them with ``A`` their gradients for the
+        free variables and ``C_i`` their second derivatives. Each member is taken to
+        change at no rate along the move: its margin is ``m + s t**2 / 2``, with ``m``
+        its margin at the point, zero for a limit, and ``s`` equal to ``d C d + a w``
+        for a constraint of gradient ``a`` and to the direction times the component of
+        ``w`` for a limit. A member with ``s < 0`` stops the path at
+        ``t = sqrt(2 m / -s)``.
+
+    References
+    ----------
+    .. [1] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
+       (2006), Section 15.6, eq. (15.36) (second-order correction).
+       DOI 10.1007/978-0-387-40065-5
+    """
+    free = np.flatnonzero(is_free)
+    followed = np.flatnonzero(is_active & solution.is_followed)
+    bends = np.einsum("j,kjl,l->k", move, expansion.margins_hessian, move)
+    correction = np.zeros(is_free.size)
+    correction[free] = np.linalg.lstsq(
+        expansion.jacobian[np.ix_(followed, free)], -bends[followed], rcond=None
+    )[0]
+    is_limit = limit_directions != 0.0
+    curvatures = np.concatenate(
+        [
+            (limit_directions * correction)[is_limit],
+            (bends + expansion.jacobian @ correction)[constraints],
+        ]
+    )
+    rooms = np.concatenate(
+        [np.zeros(int(np.count_nonzero(is_limit))), np.maximum(expansion.margins[constraints], 0.0)]
+    )
+    is_closing = curvatures < 0.0
+    return float(np.min(np.sqrt(2.0 * rooms[is_closing] / -curvatures[is_closing]), initial=1.0))
 
 
 def _length(step: NDArray[np.float64]) -> float:
@@ -1622,11 +1866,13 @@ def _verified_multipliers(
     Returns
     -------
     NDArray[np.float64] or None
-        The multipliers of the first candidate around which the model has no way
-        down: neither with some of its released members held again, nor with some of
-        its weakly held members released. Working sets whose multipliers are one
-        choice among several are passed over, since each of them shares its
-        directions with a smaller set. Where not every group was released, only the
+        The multipliers of the first candidate around which the model has no way down:
+        neither with some of its released members held again, nor with some of its
+        weakly held members released. Working sets whose multipliers are one choice
+        among several are passed over, since each of them shares its directions with a
+        smaller set: one whose released members have gradients that depend on those it
+        follows, and whose moves along those directions are rescued where the sign of a
+        rate says nothing (see `_rescue`). Where not every group was released, only the
         whole working set can qualify, and only if releasing every member leaves the
         model with no move at all. None if no candidate qualifies.
     """
@@ -1755,14 +2001,7 @@ def _solve(
     free = np.flatnonzero(is_free)
     active = np.flatnonzero(is_active)
     gradient = expansion.gradient[free]
-    jacobian = expansion.jacobian[np.ix_(active, free)]
-    bends = np.sum(np.abs(expansion.margins_hessian[np.ix_(active, free)]), axis=2)
-    # Each gradient is scaled by its length plus what a move within tolerance can
-    # change it by, so that the factorization takes the best known gradients first.
-    row_sizes = np.linalg.norm(jacobian, axis=1) + 2.0 * POINT_TOLERANCE * np.linalg.norm(
-        bends, axis=1
-    )
-    row_scales = np.where(row_sizes > 0.0, row_sizes, 1.0)
+    jacobian, bends, row_scales = _gradient_rows(expansion, active, free)
     curvatures = expansion.margins_hessian[np.ix_(active, free, free)] / row_scales[:, None, None]
 
     # Null-space method: the gradients of the independent active constraints span the
@@ -1832,6 +2071,42 @@ def _solve(
         hessian=hessian,
         multiplier_map=multiplier_map,
     )
+
+
+def _gradient_rows(
+    expansion: _Expansion, rows: NDArray[np.intp], free: NDArray[np.intp]
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Take the gradients of some constraints for the free variables, with their scales.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    rows : NDArray[np.intp]
+        The constraints.
+    free : NDArray[np.intp]
+        The free variables.
+
+    Returns
+    -------
+    gradients : NDArray[np.float64]
+        One row per constraint: its gradient for the free variables.
+    bends : NDArray[np.float64]
+        For each of those gradients and each free variable, how much the component of
+        the gradient along that variable can change per unit move of the point: the
+        sum of the magnitudes of the second derivatives of the constraint with respect
+        to that variable and every free variable.
+    scales : NDArray[np.float64]
+        The length of each gradient plus what a move of `POINT_TOLERANCE` can change it
+        by, or 1 where both are zero. A factorization of the gradients over their scales
+        takes the best known gradients first.
+    """
+    gradients = expansion.jacobian[np.ix_(rows, free)]
+    bends = np.sum(np.abs(expansion.margins_hessian[np.ix_(rows, free)]), axis=2)
+    sizes = np.linalg.norm(gradients, axis=1) + 2.0 * POINT_TOLERANCE * np.linalg.norm(
+        bends, axis=1
+    )
+    return gradients, bends, np.where(sizes > 0.0, sizes, 1.0)
 
 
 def _factor_gradients(

@@ -248,7 +248,10 @@ def optimize(
       ``-x**4``. A level stretch is followed only to the nearest point where a limit
       or an inequality stops holding the point. Along a curved constraint, a
       negative curvature counts as none if moving the point by 1e-7 of the distance
-      between the limits would cancel it by changing the multipliers;
+      between the limits would cancel it by changing the multipliers. An inequality
+      that holds the point from within 1e-7 of its bound can turn a fall of higher
+      order into one of first order, at a rate as small as its margin, which then
+      passes too;
     - a minimum is kept however small the region around it in which nothing is
       lower, down to 1e-7 of the distance between the limits of a variable. A
       variable closer to a limit than 1e-9 of that distance is put on the limit,
@@ -263,7 +266,9 @@ def optimize(
     - a limit or a constraint counts as holding the point from within that 1e-7,
       but several of them only if they are all met within it of the point: beside
       the place where two constraints touch, the point is not taken for a corner of
-      the feasible set;
+      the feasible set. The distance is that of the move that reaches the
+      constraint soonest: along the way down that it stops, it may be several times
+      further, and the result as far from the minimum it holds;
     - a point may violate a constraint by up to 1e-7 of its scale. Apart from
       putting such a variable on its limit, the refinement does not add to a
       violation, beyond the rounding error of the constraint, to lower the minimized
