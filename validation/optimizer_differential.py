@@ -9,9 +9,10 @@ and the variants to compare with the module as it is::
 A variant is ``src/bforge/_active_set.py`` with one rule changed, built by replacing
 text that must be found exactly once: `VARIANTS` lists them. The three rules that
 commit ``7ab42bd`` removed are restored one at a time, the factor of the stall rule of
-``_restore`` is changed, and two rules that were tried for issues 13 and 51 and not
-adopted are there to be tried again. The built modules go to
-``output/optimizer_variants/``.
+``_restore`` is changed, and three rules that were tried for issues 13 and 51 and not
+adopted are there to be tried again. A variant named ``git:`` and a revision is the
+module as it was at that commit: ``git:d42627c`` is the module before the fix of issue
+51. The built modules go to ``output/optimizer_variants/``.
 
 Each seed draws one problem of `optimizer_problems.shared_gradient_problem` and six
 starts. Where a variant ends otherwise than the module, in whether it converges, in its
@@ -27,11 +28,17 @@ To see one start in full, with the arrays of its problem::
 To judge every converged result of the module itself, with no variant::
 
     uv run python -W ignore validation/optimizer_differential.py --judge 0 1200
+
+To look closer at some results of the module, given as seed/start, with the falls of
+the judge without slack at more radii and against the cost of the result itself::
+
+    uv run python -W ignore validation/optimizer_differential.py --examine 466/0 791/5
 """
 
 import collections
 import importlib.util
 import os
+import subprocess
 import sys
 from multiprocessing import Pool
 from pathlib import Path
@@ -39,7 +46,7 @@ from types import ModuleType
 
 import numpy as np
 from numpy.typing import NDArray
-from optimizer_oracle import judge
+from optimizer_oracle import cost_noise, judge, lowest_exactly_feasible, onto_constraints
 from optimizer_problems import (
     QuadraticProblem,
     Start,
@@ -51,7 +58,9 @@ import bforge
 from bforge import _active_set
 
 SOURCE = Path(bforge.__file__).parent / "_active_set.py"
-BUILD = Path(__file__).resolve().parent.parent / "output" / "optimizer_variants"
+ROOT = Path(__file__).resolve().parent.parent
+BUILD = ROOT / "output" / "optimizer_variants"
+EXAMINED_RADII = (1.0e-7, 2.0e-7, 3.0e-7, 1.0e-6, 3.0e-6, 1.0e-5, 1.0e-4)
 STEP_LIMIT = 300
 PROCESS_COUNT = 8
 
@@ -94,7 +103,7 @@ PROJECTED_REACH = """\
 CURRENT_SETTLINGS = (
     """\
     settlings: list[_Way] = []
-    parts: list[NDArray[np.float64]] = []
+    rescued: list[tuple[_Way, _Release]] = []
 """,
     """\
         settlings += release.settlings
@@ -107,7 +116,7 @@ CURRENT_SETTLINGS = (
 SETTLINGS_WITH_THEIR_MODELS = (
     """\
     lasts: list[tuple[_Way, _Solution, NDArray[np.bool_], NDArray[np.bool_]]] = []
-    parts: list[NDArray[np.float64]] = []
+    rescued: list[tuple[_Way, _Release]] = []
 """,
     """\
         lasts += [
@@ -159,6 +168,17 @@ RELEASED_BY_REACH = """\
             released_fraction >= 1.0 or _length(within) * released_fraction > POINT_TOLERANCE
         )
 """
+RELEASED_BY_REACH_IF_SEEN = """\
+        keeps_constraints = bool(np.all((expansion.jacobian @ within)[released_constraints] >= 0.0))
+        if not keeps_constraints:
+            released_fraction = _constraint_fraction(expansion, within, released_constraints)
+            part = within * _constraint_fraction(expansion, within, ~is_active)
+            change = float(solution.slope @ part + 0.5 * part @ solution.hessian @ part)
+            noise = _VALUE_NOISE * (2.0 * abs(expansion.value) + expansion.value_terms)
+            keeps_constraints = (
+                _length(within) * released_fraction > POINT_TOLERANCE and change < -noise
+            )
+"""
 
 
 def stall(factor: float) -> tuple[tuple[str, str], ...]:
@@ -173,6 +193,7 @@ VARIANTS: dict[str, tuple[tuple[str, str], ...]] = {
     "per_settling": tuple(zip(CURRENT_SETTLINGS, SETTLINGS_WITH_THEIR_MODELS, strict=True)),
     "met_margin_kept": ((CURRENT_CORRECTION, CORRECTION_THAT_KEEPS_A_MET_MARGIN),),
     "released_by_reach": ((CURRENT_RELEASED, RELEASED_BY_REACH),),
+    "released_by_reach_if_seen": ((CURRENT_RELEASED, RELEASED_BY_REACH_IF_SEEN),),
     "stall_0.2": stall(0.2),
     "stall_0.9": stall(0.9),
     "stall_0.99": stall(0.99),
@@ -185,13 +206,9 @@ def load(name: str) -> ModuleType:
     if name == "main":
         return _active_set
     if name not in LOADED:
-        text = SOURCE.read_text()
-        for old, new in VARIANTS[name]:
-            if text.count(old) != 1:
-                raise ValueError(f"{name}: text found {text.count(old)} times: {old[:60]!r}")
-            text = text.replace(old, new)
+        text = source_of(name)
         BUILD.mkdir(parents=True, exist_ok=True)
-        module_name = "active_set_" + name.replace(".", "_")
+        module_name = "active_set_" + name.replace(".", "_").replace(":", "_")
         path = BUILD / f"{module_name}.py"
         scratch = BUILD / f"{module_name}.{os.getpid()}.part"
         scratch.write_text(text)
@@ -202,6 +219,25 @@ def load(name: str) -> ModuleType:
         LOADED[name] = importlib.util.module_from_spec(specification)
         specification.loader.exec_module(LOADED[name])
     return LOADED[name]
+
+
+def source_of(name: str) -> str:
+    """Return the text of a variant: the module at a revision, or the module with text replaced."""
+    if name.startswith("git:"):
+        revision = name.removeprefix("git:")
+        return subprocess.run(
+            ["git", "show", f"{revision}:src/bforge/_active_set.py"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    text = SOURCE.read_text()
+    for old, new in VARIANTS[name]:
+        if text.count(old) != 1:
+            raise ValueError(f"{name}: text found {text.count(old)} times: {old[:60]!r}")
+        text = text.replace(old, new)
+    return text
 
 
 def drawn(seed: int) -> tuple[QuadraticProblem, list[Start]]:
@@ -326,12 +362,53 @@ def compare(first: int, last: int, names: tuple[str, ...]) -> None:
             sys.stdout.write(f"  {number:5d}  {kind}   (seed/start: {shown})\n")
 
 
+def examined(case: str) -> str:
+    """Describe one result of the module by the falls around it, at more radii than the judge.
+
+    The falls are measured from the exactly feasible point nearest the result, and also
+    against the cost of the result itself, which may violate a constraint within the
+    tolerance: a negative fall there means that every exactly feasible point found is
+    higher than the result.
+    """
+    seed, index = map(int, case.split("/"))
+    problem, starts = drawn(seed)
+    _, start, objective_scale = starts[index]
+    end = end_of("main", problem, start, objective_scale)
+    point = end.point
+    lines = [f"{case}: {judged(problem, end, seed)}; {end.step_count} steps; {end.message}"]
+    reference = onto_constraints(
+        problem, point, np.maximum(point - 1.0e-6, 0.0), np.minimum(point + 1.0e-6, 1.0)
+    )
+    margins = problem.margins(point)
+    violation = np.where(problem.is_equality, np.abs(margins), np.maximum(-margins, 0.0))
+    lines.append(
+        f"  violation {np.max(violation, initial=0.0):.1e}, "
+        f"rounding error of the cost {cost_noise(problem, point):.1e}"
+    )
+    generator = np.random.default_rng(seed + 7)
+    for name, base in (("nearest feasible", reference), ("result", point)):
+        if base is None:
+            lines.append(f"  from the {name}: no exactly feasible point within 1e-6")
+            continue
+        falls = []
+        for radius in EXAMINED_RADII:
+            lowest, where = lowest_exactly_feasible(problem, base, radius, generator, 16, 800)
+            distance = np.nan if where is None else float(np.max(np.abs(where - base)))
+            falls.append(f"{radius:.0e}: {problem.cost(base) - lowest:+.1e} at {distance:.1e}")
+        lines.append(f"  falls from the {name}: " + ", ".join(falls))
+    return "\n".join(lines) + "\n"
+
+
 def main() -> None:
-    """Do what the command line asks: a replay, a judgement of the module, or a comparison."""
+    """Do what the command line asks: a replay, a judgement, a closer look or a comparison."""
     if sys.argv[1] == "--replay":
         replay(int(sys.argv[2]), int(sys.argv[3]), tuple(sys.argv[4:]))
     elif sys.argv[1] == "--judge":
         judge_alone(int(sys.argv[2]), int(sys.argv[3]))
+    elif sys.argv[1] == "--examine":
+        with Pool(PROCESS_COUNT) as pool:
+            for text in pool.imap(examined, sys.argv[2:]):
+                sys.stdout.write(text)
     else:
         compare(int(sys.argv[1]), int(sys.argv[2]), tuple(sys.argv[3:]))
 

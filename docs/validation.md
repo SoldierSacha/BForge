@@ -2000,8 +2000,8 @@ coils are no farther apart than the gap.
 tested on problems whose optimum is derived by hand, in `tests/test_optimization.py` and
 `tests/test_active_set.py`. Those cases came from batteries of random problems, which
 pull request 12 of release 1 ran from scratch scripts. This section is about the
-batteries that produced a case of the tests or settled a question of issues 13 and 38.
-They are committed as the scripts of section 13.1.
+batteries that produced a case of the tests or settled a question of issues 13, 38 and
+51. They are committed as the scripts of section 13.1.
 
 Nothing here is a validation. No reference code is run, the judge of a result is SciPy's
 SLSQP started from many points, and every threshold below was chosen after results had
@@ -2011,7 +2011,8 @@ Where it does not say otherwise, a number below was produced on 2026-12-04 by th
 committed scripts, on the code of the pull request that added this section. Its
 `src/bforge/_active_set.py` differs from that of commit `12454e2` in docstrings only,
 and its `src/bforge/optimization.py` gives SLSQP half of the iteration limit (section
-13.2).
+13.2). The numbers of section 13.5 were produced on 2026-12-05, on the code of the pull
+request for issue 51.
 
 ### 13.1 The scripts and the two judges
 
@@ -2021,7 +2022,11 @@ and its `src/bforge/optimization.py` gives SLSQP half of the iteration limit (se
 | `validation/optimizer_oracle.py` | The two judges of a point |
 | `validation/optimizer_assemblies.py` | Two batteries of `optimize` on problems with nothing degenerate engineered in: `smooth` and `polynomial` |
 | `validation/optimizer_degenerate_starts.py` | `refine` from six starts within 1e-6 of a degenerate stationary point, 1200 problems of a kind |
-| `validation/optimizer_differential.py` | `refine` against the same module with one rule changed, on problems where constraints share a gradient and inequalities hold with a small margin |
+| `validation/optimizer_differential.py` | `refine` against the same module with one rule changed, or as it was at a revision, on problems where constraints share a gradient and inequalities hold with a small margin |
+| `validation/optimizer_generic.py` | Two batteries of `optimize` on random quadratic problems: `generic`, and `steep` with one variable whose cost is 1e5 to 1e12 times steeper |
+| `validation/optimizer_end_to_end.py` | `optimize` on convex problems in physical units, against the minimum found by solving the conditions for one on every set of limits and constraints |
+| `validation/optimizer_stress.py` | `optimize` on nonlinear problems: `convex`, `nonconvex`, `degenerate` and `large` |
+| `validation/optimizer_before_after.py` | Every battery with each call of `optimize` or of `refine` made two ways, and the table of the pairs |
 
 Each says in its docstring how to run it. The order in which a script draws its random
 numbers is part of it: a seed names the same problem only while that order is kept.
@@ -2067,8 +2072,14 @@ the half share, and the battery was given the first result, so that it drew the
 problems it always drew. Five of the twelve are runs of the two families of
 `optimizer_assemblies.py`: `smooth` on seeds 100 to 349 and 2000 to 2149, `polynomial`
 on 1000 to 1149, 2050 to 2199 and 5000 to 5149. The other seven are runs of four
-scratch scripts of pull request 12, which are not committed, no more than the script
-that makes each call twice.
+scratch scripts of pull request 12, committed by the pull request for issue 51 with the
+order of their random draws kept: `optimizer_generic.py` with `generic 3 240` and
+`steep 3 200`, `optimizer_end_to_end.py 3 100`, and `optimizer_stress.py` with each of
+its four families on seeds 0 to 149. `optimizer_before_after.py all half_share` makes
+each call twice, with `bforge` as on commit `887ab08`, as its docstring says, and
+`optimizer_before_after.py table half_share` gives the table below. With the committed
+scripts, every one of the 2,430 calls gives a line identical to the one the scratch
+scripts gave, both results included.
 
 | Of 2,430 calls | Number |
 |---|---|
@@ -2215,27 +2226,117 @@ that the margin term avoids (seed 1317) and of five that the reach projection av
 start 4, where the module does not. None of those was checked by hand, and section 13.1
 says why a fall within 3e-7 does not settle one.
 
-### 13.5 What is open: a point beside a saddle reported as converged
+### 13.5 Issue 51: a point beside a saddle reported as converged, and the rescued moves
 
-Seed 7962, start 0, of the same family was checked by hand, and is issue 51. An equality
-and an inequality have the same gradient at the start, the inequality is 1e-9 from its
-bound, and the gradient of the equality vanishes there along the two free variables.
-The module ends 1e-7 from the start and reports it as converged. Feasible points built
-by solving the equality for the fourth variable are lower than that result by 0.31
-times the square of their distance from the start, from 3e-7 to at least 1e-5: the
-start is a saddle. With the reach projection restored the same start ends "not
-converged". Neither that rule nor another that was tried is a fix. The other is the
-variant `released_by_reach`: it counts a move as a way down unless the move reaches a
-released inequality within the tolerance on a step. Seed 7962 then ends "not
-converged" too, and of the 14,400 starts 20 results of the module that have a lower
-point within 3e-7 become results that have none. But 10 that converge with nothing
-lower within 3e-7 end not converged, and 4 converge at a point that has a lower one
-within 3e-7 or that cannot be brought onto the constraints.
+Seed 7962, start 0, of the family of section 13.4 is issue 51. An equality and an
+inequality have the same gradient at the start, the inequality is 1e-9 from its bound,
+and the gradient of the equality vanishes there along the two free variables. Commit
+`d42627c` ends 1e-7 from the start and reports it as converged, although exactly
+feasible points are lower than that result by 6e-13 at 1e-6, 5e-11 at 1e-5 and 5e-10 at
+3.2e-5, about half the square of their distance (`--examine 7962/0`): the start is a
+saddle.
 
-`optimizer_differential.py --judge 0 1200` judges the module alone on 7,200 starts of
-the family. It converges on 7,159. The judge without slack finds a lower point within
-3e-7 of 25 of them and no exactly feasible point within 1e-6 of 79. A scratch version
-of the judge had found a lower point for 30: the same 25, and five more starts of seed
-791, where the falls are between 1e-17 and 1e-15 and turn on what SLSQP happens to
-find. None of the 30 has been checked by hand. Issue 51 lists them and is to be closed
-by a pull request of its own, before pull request 9 of release 3.
+**Why it was reported as converged.** Two things happen together.
+
+- The way down needs the fourth variable, on its lower limit, to rise as about 0.46 t**2
+  along the path, and the inequality leaves it 5e-10 of room, less than the 1e-9 within
+  which a variable is put on its limit. Each Newton correction that raises it is undone
+  by `_on_limits`, so no point the refinement stands on is off that limit, and on it
+  the feasible points form two lines along which the cost rises.
+- The test that should then report the point as not converged discarded the way down.
+  Only one working set was a candidate at the final point: the equality alone, with
+  the limit and the inequality released. Its model has the negative curvature both
+  ways, but `_ways_down` threw out both moves on a sign: the one cut to nothing by the
+  limit of the fourth variable, along which it moves by -9.1e-8 for a unit move of the
+  first, the other because it takes the inequality the wrong way, by -7.4e-8 over the
+  part of it within the limits. Both numbers come from
+  the components of the gradient of the equality along the free variables, -1.6e-7 and
+  3.3e-8, which are zero within what a move of 1e-7 changes them by: that is why the
+  equality counts as dependent on the limits there. The other working sets that show
+  the way down have multipliers that are one choice among several, and
+  `_verified_multipliers` passes them over on the premise that a smaller set shares
+  their directions. The candidate was that smaller set, and had lost them.
+
+**The fix.** A released member whose gradient depends on those the model follows, as
+far as can be told within the tolerance on a step, changes along every move at a rate
+that is zero within that doubt, and the sign of the rate says nothing. A move that only
+such a member stops is now rescued if, followed to second order on the members the
+model follows, it keeps that member feasible for further than 1e-7 (`_rescue` and
+`_second_order_reach`). A rescued move counts as a way down, but is tried only once no
+other move is taken. Seed 7962 then ends "no step that the derivatives point to lowers
+the minimized quantity". The second order is what tells 7962 from a minimum such as
+seed 301, start 1, where an inequality with the opposite of the gradient of an equality
+isolates the point: there the move takes the inequality below its bound at once, at the
+second-order rate -35/36. Without it, 301/1 and 301/3 would end not converged.
+
+Three rules were tried before and not adopted. `released_by_reach` counts a move as a
+way down unless the released inequality stops it within 1e-7, whatever the sign of its
+rate. On the 14,400 starts of section 13.4 it gives 20 results with nothing lower within
+3e-7 that have a lower point with the module, but turns 10 results that converge with
+nothing lower within 3e-7 into results that do not. `released_by_reach_if_seen` adds
+that the model must fall over the room by more than the rounding error of the cost:
+seed 770, start 0, is then kept, where that fall is 5e-16 and the rounding error 9e-14,
+but 5 are still lost. At seed 1317, start 3, the model falls by 3e-15 over the room and
+the cost, once the constraints are restored at the end of the room, rises by 1.5e-14.
+
+**Before and after.** `optimizer_differential.py 0 8000 git:d42627c` compares the fix
+with commit `d42627c` on 48,000 starts of the family:
+
+| Change, from `d42627c` to the fix | Results | Seed/start |
+|---|---|---|
+| Converged with a lower point within 3e-7, then not converged | 4 | 7962/0 to 7962/3 |
+| Converged with nothing lower within 3e-7, then not converged | 1 | 6826/5 |
+| Converged with a lower point within 3e-7, then with nothing lower | 8 | 2737/0 to 2737/5, 5507/4, 7247/4 |
+| Not converged, then converged with nothing lower within 3e-7 | 5 | 1574/1, 6358/2 to 6358/5 |
+| Converged at another point, nothing lower within 3e-7 either way | 8 | 2475/1, 2772/5, 3769/4, 7491/1, 7491/5, 7974/3 to 7974/5 |
+| Number of steps only | 5 | 2665/1, 5067/0, 5067/2 to 5067/4 |
+
+Seed 6826, start 5, has an inequality with the gradient of an equality and 6.5e-10 of
+room, as 7962 has. It is a saddle that the first radius of the judge does not see.
+`--examine 6826/5` finds, from the nearest exactly feasible point, a fall of 4.2e-11
+within 3e-6, which is that of moving onto the equality, then 6.4e-11 at 1e-5 and 4.4e-10
+at 4.6e-5: beyond the first, the falls grow as 0.2 times the square of the distance.
+Within 3e-7 that is 2e-14, less than the 1.2e-13 the judge needs to see a fall.
+
+The runs of this section were made on macOS on arm64. A unit test that copied seed
+6358, start 3, with its derivatives taken by JAX, converged there. On the Linux runners
+of CI it stopped after two steps, about 2.3e-7 from (3/4, 0, 1/2, 1), not converged,
+with "no step that the derivatives point to lowers the minimized quantity". Beside
+that point two inequalities share a gradient, and their multipliers are not unique
+(issue 55).
+
+`optimizer_before_after.py all refinement:d42627c` makes every call of `refine` of the
+other batteries with the module of `d42627c` and with the fix: the twelve runs of
+section 13.2 and `optimizer_degenerate_starts.py` with `curved` and `mixed`. All 16,830
+give the same result, in the same number of steps:
+
+| Calls | Converged before, not after | Converged only after | Same point | Another point | Neither converged, same message | Neither, another message |
+|---|---|---|---|---|---|---|
+| 16,830 | 0 | 0 | 16,664 | 0 | 166 | 0 |
+
+**The 30 results that a scratch judge had flagged** on seeds 0 to 1199, as issue 51 lists
+them, are judged by `optimizer_differential.py --examine`, which gives the falls of the
+judge without slack from 1e-7 to 1e-4 both from the nearest exactly feasible point and
+against the cost of the result itself. The fix changes none of them. The committed
+judge flags 25: all but starts 0 to 4 of seed 791.
+
+| Seed/start | What they are |
+|---|---|
+| 134/4, 211/0, 211/1, 211/4, 422/4, 862/1, 862/5 | Within 1e-7 of the lowest point found, which is at most 9.4e-8 from the result and at most 1.1e-13 lower, or 8e-11 lower at 862, whose results violate an equality by 2e-10 and 3.4e-10 |
+| 43/4, 347/5, 524/3, 643/4, 922/2, 922/4 | The result violates a constraint within the tolerance, by 1.3e-12 to 1e-7, and every exactly feasible point found within 1e-4 is higher than it. The judge measures from the nearest such point, which for 347/5, whose three equalities have a singular value of 1.1e-6, is 4.6e-7 away |
+| 791/0 to 791/5 | A minimum 4e-13 to 5e-13 inside an inequality that holds it, with nothing else lower within 1e-6 and a lower point first between 1e-6 and 3e-6 |
+| 466/0 to 466/5, 710/5, 1059/5 | A lower point 2.4e-7 to 3e-7 away, 4e-14 to 9e-14 lower, where an inequality that the working set counts as holding the point is reached along the way down. The fall grows with the distance up to it, as its square at 466, and stops there |
+| 111/0, 111/2, 111/3 | A fall of 3e-8 times the distance, from 3e-15 at 1e-7 to 3e-13 at 1e-5. With u0 = a, u1 = 0 and u2 = 1/2 + 1.5e-8 + a**2 / 4 the inequality holds exactly and the cost changes by -3e-8 a - a**3 / 2: with the inequality on its bound the fall would be of third order, which passes, and its margin of 3e-8 makes it one of first order at that rate |
+
+The docstring of `optimize` says both of the last two: an inequality counts as holding
+the point from within 1e-7 along the move that reaches it soonest, and may be further
+along the way down; and an inequality within 1e-7 of its bound can turn a fall of
+higher order into one of first order at a rate as small as its margin.
+
+**The second finding of issue 51**, seed 2122, start 1, is one of the 79 results with no
+exactly feasible point within 1e-6: two equalities that meet at (0, 1/4), with
+opposite gradients there, and a start 1e-10 from it. The violation of the second
+equality rises from 2.5e-11 to 3.4e-11 when the first variable of the start, 3.5e-11, is
+put on its limit, before any step: that is the exception the docstring of `optimize`
+states. The step of 9.8e-6 that follows keeps the second margin at 3.4e-11 and brings
+the first from -3.4e-11 to 1e-15.

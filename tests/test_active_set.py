@@ -16,6 +16,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.optimize import minimize_scalar
 
 from bforge._active_set import (
     ACTIVE_TOLERANCE,
@@ -29,10 +30,13 @@ from bforge._active_set import (
     _assess,
     _closest_step,
     _closing_step,
+    _dependent_members,
     _expand,
     _kept_ranges,
     _Leeway,
+    _rescue,
     _restore,
+    _second_order_reach,
     _settling_step,
     _solve,
     _try_move,
@@ -928,7 +932,7 @@ def test_a_move_that_a_limit_stops_within_tolerance_is_a_landing_and_no_way_down
         )
 
     assert 5.0e-8 * golden_ratio < POINT_TOLERANCE < 2.0e-7
-    (near_ways, near_landings, _), (far_ways, far_landings, _) = found
+    (near_ways, near_landings, _, _), (far_ways, far_landings, _, _) = found
     assert near_ways == []
     assert far_landings == []
     for (move, allowed), gap in ((near_landings[0], 5.0e-8), (far_ways[0], 2.0e-7)):
@@ -1532,3 +1536,334 @@ def test_a_squared_equality_is_left_no_further_than_its_rounding_error_hides() -
     assert_allclose(result.point, start, rtol=0.0, atol=4.9e-4)
     assert np.all(np.abs(final_margins) <= allowed)
     assert 1.0 - 2.4e-7 <= final_cost <= 1.0
+
+
+def shared_gradient_saddle(room: float, bend: float = 0.0) -> ScaledProblem:
+    """Build the saddle of issue 51 in closed form, with an inequality of a given room.
+
+    With p = u0 - 1/2 and r = u1 - 1/2, the cost is -p**2 + 2 r**2, the equality is
+    p**2 - r**2 - 2 u2 = 0 and the inequality is room - 2 u2 + bend p**2 >= 0. At
+    (1/2, 1/2, 0) both constraints have the gradient (0, 0, -2) and u2 is on its lower
+    limit.
+    """
+
+    def cost(point: jax.Array) -> jax.Array:
+        return -((point[0] - 0.5) ** 2) + 2.0 * (point[1] - 0.5) ** 2
+
+    def equality(point: jax.Array) -> jax.Array:
+        return (point[0] - 0.5) ** 2 - (point[1] - 0.5) ** 2 - 2.0 * point[2]
+
+    def inequality(point: jax.Array) -> jax.Array:
+        return room - 2.0 * point[2] + bend * (point[0] - 0.5) ** 2
+
+    return scaled_problem(3, cost, [equality, inequality], [True, False])
+
+
+@pytest.mark.parametrize("room", [1.0e-9, 1.5e-9])
+def test_a_saddle_within_the_room_of_an_inequality_with_the_gradient_of_an_equality(
+    room: float,
+) -> None:
+    # The problem of `shared_gradient_saddle`. The equality puts u2 at (p**2 - r**2) / 2,
+    # which its limit keeps at zero or more and the inequality at room / 2 or less. With
+    # u2 on its limit only p = r and p = -r are feasible, along which the cost is r**2:
+    # there the start is a minimum. But with u2 above its limit and r = 0, the points
+    # (1/2 + p, 1/2, p**2 / 2) are feasible up to p = sqrt(room), and their cost, -p**2,
+    # is lower: the start is a saddle. A room of 1e-9 or 1.5e-9 leaves u2 at most 5e-10
+    # or 7.5e-10, less than ACTIVE_TOLERANCE, so every point the refinement stands on
+    # has u2 on its limit and the way down cannot be followed. With 1.5e-9 a step along
+    # p is taken first, and the refinement stops all the same. The point must not be
+    # reported as converged. The feasible point at p = 2e-5 is built here: u2 = 2e-10
+    # meets the equality exactly and the inequality with room - 4e-10 to spare, at a cost
+    # of -4e-10.
+    problem = shared_gradient_saddle(room)
+    lower = jnp.array([0.5 + 2.0e-5, 0.5, 2.0e-10])
+
+    result = refine(problem, np.array([0.5, 0.5, 0.0]), 1.0, 300)
+
+    assert room / 2.0 < ACTIVE_TOLERANCE
+    assert_allclose(
+        np.asarray(problem.margins(lower)), [0.0, room - 4.0e-10], rtol=1e-6, atol=1e-18
+    )
+    assert float(problem.objective_and_gradient(lower)[0]) < float(
+        problem.objective_and_gradient(jnp.asarray(result.point))[0]
+    )
+    assert not result.converged
+    assert result.message == MESSAGE_NO_DECREASE
+
+
+@pytest.mark.parametrize("room", [4.0e-9, 1.0e-7])
+def test_a_saddle_whose_inequality_leaves_room_beyond_the_active_tolerance_is_left(
+    room: float,
+) -> None:
+    # The same problem with a room that lets u2 rise to room / 2, beyond
+    # ACTIVE_TOLERANCE. The cost on the feasible set is -p**2 + 2 r**2 with
+    # p**2 = r**2 + 2 u2 <= r**2 + room, so it is at least r**2 - room and lowest at
+    # r = 0, p = sqrt(room) either way, with u2 = room / 2 and a cost of -room.
+    problem = shared_gradient_saddle(room)
+
+    result = refine(problem, np.array([0.5, 0.5, 0.0]), 1.0, 300)
+
+    assert room / 2.0 > ACTIVE_TOLERANCE
+    assert result.converged
+    assert_allclose(abs(result.point[0] - 0.5), math.sqrt(room), rtol=1e-6)
+    assert_allclose(result.point[1:], [0.5, room / 2.0], rtol=1e-6)
+    final_cost = problem.objective_and_gradient(jnp.asarray(result.point))[0]
+    assert_allclose(float(final_cost), -room, rtol=1e-6)
+
+
+def test_the_reach_of_a_move_followed_to_second_order() -> None:
+    # The problem of `shared_gradient_saddle` at its start, with the equality followed
+    # and the inequality and the limit of u2 released. Both have the gradient of the
+    # equality, so the move d = (1, 0, 0) changes neither to first order. Followed to
+    # second order on the equality, the path is u + t d + t**2 w / 2 with
+    # -2 w2 = -d C d = -2, the least such w being (0, 0, 1): u2 = t**2 / 2, which
+    # leaves its limit. The inequality then falls as room - t**2 and is met at
+    # t = sqrt(room). With a room of 1e-9 that is 3.16e-5 of the move. Bent by
+    # p**2 / 2 of its own, the inequality falls as room - t**2 / 2 and is met at
+    # t = sqrt(2 room).
+    room = 1.0e-9
+    start = np.array([0.5, 0.5, 0.0])
+    is_free = np.ones(3, dtype=bool)
+    is_active = np.array([True, False])
+    reaches = []
+    for bend in (0.0, 0.5):
+        expansion = _expand(shared_gradient_saddle(room, bend), start, 1.0)
+        reaches.append(
+            _second_order_reach(
+                expansion,
+                _solve(expansion, is_free, is_active),
+                is_free,
+                is_active,
+                np.array([1.0, 0.0, 0.0]),
+                np.array([0.0, 0.0, 1.0]),
+                np.array([False, True]),
+            )
+        )
+    expansion = _expand(shared_gradient_saddle(room), start, 1.0)
+    solution = _solve(expansion, is_free, is_active)
+    unbounded = _second_order_reach(
+        expansion,
+        solution,
+        is_free,
+        is_active,
+        np.array([1.0, 0.0, 0.0]),
+        np.array([0.0, 0.0, 1.0]),
+        np.array([False, False]),
+    )
+
+    assert_allclose(reaches, [math.sqrt(room), math.sqrt(2.0 * room)], rtol=1e-9)
+    assert unbounded == 1.0
+
+
+def test_a_rescued_move_leaves_out_its_step_beyond_a_dependent_limit() -> None:
+    # The problem of `shared_gradient_saddle` with a room of 1e-9, at p = 3e-8 beside
+    # the saddle: the equality has the gradient (6e-8, 0, -2), which the limit of u2
+    # matches within what a move of the tolerance on a step can change it by, 2e-7 times
+    # its second derivatives. The move (-1, 0, -3e-8) keeps the equality to first order
+    # and would take u2 below its limit by its last component, which says nothing: left
+    # out, the move along p is cut by the lower limit of u0 at 1/2 + 3e-8. To second
+    # order the inequality is met at sqrt(room) = 3.16e-5 along p, and the model,
+    # -p**2 + 2 r**2 with the equality's multiplier zero, falls there from the cost at
+    # p = 3e-8 by 1e-9 - 6e-8 * 3.16e-5.
+    room = 1.0e-9
+    offset = 3.0e-8
+    expansion = _expand(shared_gradient_saddle(room), np.array([0.5 + offset, 0.5, 0.0]), 1.0)
+    is_free = np.ones(3, dtype=bool)
+    is_active = np.array([True, False])
+    released_limits = np.array([0.0, 0.0, 1.0])
+    released_constraints = np.array([False, True])
+    solution = _solve(expansion, is_free, is_active)
+    dependent_limits, dependent_constraints = _dependent_members(
+        expansion, solution, is_free, is_active, released_limits != 0.0, released_constraints
+    )
+
+    rescue = _rescue(
+        expansion,
+        solution,
+        is_free,
+        is_active,
+        np.array([-1.0, 0.0, -offset]),
+        released_limits,
+        released_constraints,
+        dependent_limits,
+        dependent_constraints,
+    )
+
+    assert dependent_limits.tolist() == [False, False, True]
+    assert dependent_constraints.tolist() == [False, True]
+    assert rescue is not None
+    move, allowed = rescue
+    assert_allclose(move, [-(0.5 + offset), 0.0, 0.0], rtol=1e-12)
+    assert_allclose(allowed * (0.5 + offset), math.sqrt(room), rtol=1e-3)
+
+
+def test_a_point_that_an_inequality_with_the_gradient_of_an_equality_isolates_is_kept() -> None:
+    # Minimize 5 u0 / 4 + 2 u1 - 2 u0 u1 subject to the equality
+    # 29/32 - 2 u1 + (u1**2 - u0**2) / 2 = 0 and the inequalities u0 - 2 u1 >= -3/4 and
+    # u0 / 4 + 3 u1 / 2 >= 13/16, from fuzz seed 301, start 1. With e0 = u0 - 1/4 and
+    # e1 = u1 - 1/2 the equality is exactly -e0 / 4 - 3 e1 / 2 + (e1**2 - e0**2) / 2 = 0
+    # and the second inequality is e0 / 4 + 3 e1 / 2 >= 0: on the equality it is
+    # (e1**2 - e0**2) / 2, and near (1/4, 1/2), where the equality runs along
+    # e1 = -e0 / 6, that is negative. (1/4, 1/2), where all three hold with equality, is
+    # the only feasible point nearby, and so a minimum.
+    #
+    # The gradients of the equality and of the second inequality there are opposite,
+    # (-1/4, -3/2) and (1/4, 3/2), so with the inequality released its rate along
+    # d = (1, -1/6), the move of the model along the equality, is zero within doubt. To
+    # second order the equality takes -(1/4) w0 - (3/2) w1 = -d C d = 35/36, and the
+    # inequality, which has no second derivatives, then changes at the rate
+    # (1/4, 3/2) w = -35/36. With no room at the point it stops the move at once: that
+    # move is no way down.
+    #
+    # Along the equality the second inequality is violated by (35/72) e0**2 to second
+    # order, which the 64 rounding errors of its terms, u0 / 4 + 3 u1 / 2 = 13/16,
+    # allowed to its margin hide up to e0 = 1.5e-7: the point may end that far away.
+    def cost(point: jax.Array) -> jax.Array:
+        return 1.25 * point[0] + 2.0 * point[1] - 2.0 * point[0] * point[1]
+
+    def equality(point: jax.Array) -> jax.Array:
+        return 29.0 / 32.0 - 2.0 * point[1] + 0.5 * (point[1] ** 2 - point[0] ** 2)
+
+    def first(point: jax.Array) -> jax.Array:
+        return point[0] - 2.0 * point[1] + 0.75
+
+    def second(point: jax.Array) -> jax.Array:
+        return 0.25 * point[0] + 1.5 * point[1] - 13.0 / 16.0
+
+    problem = scaled_problem(2, cost, [equality, first, second], [True, False, False])
+    corner = np.array([0.25, 0.5])
+    expansion = _expand(problem, corner, 1.0)
+    is_free = np.ones(2, dtype=bool)
+    is_active = np.array([True, False, False])
+
+    reach = _second_order_reach(
+        expansion,
+        _solve(expansion, is_free, is_active),
+        is_free,
+        is_active,
+        np.array([1.0, -1.0 / 6.0]),
+        np.zeros(2),
+        np.array([False, False, True]),
+    )
+    result = refine(problem, np.array([0.250000000005803, 0.5]), 1.0, 50)
+
+    assert_allclose(np.asarray(expansion.margins), [0.0, 0.0, 0.0], rtol=0.0, atol=1e-15)
+    hidden = math.sqrt(64.0 * np.finfo(np.float64).eps * 13.0 / 16.0 / (35.0 / 72.0))
+    assert reach == 0.0
+    assert result.converged
+    assert 1.5e-7 < hidden < 1.6e-7
+    assert_allclose(result.point, corner, rtol=0.0, atol=hidden)
+
+
+def test_a_rescued_move_is_tried_only_once_no_other_move_is_taken() -> None:
+    # Fuzz seed 2235, start 5. Minimize u H u / 2 + g u with the two inequalities
+    # A u - b + u C u / 2 >= 0 below, from a point beside (1/2, 3/4, 0) where the second
+    # inequality and the first, violated by 5e-8, have nearly the same gradient. A move
+    # whose step on the second is zero within doubt is rescued there. Tried before the
+    # others, it leads the point to stop beside the start, near where the cost is
+    # -43/16. The other moves lead further: to the face u1 = 1 along the second
+    # inequality, on which
+    # -u0 + 3 u2 - u0 u2 - 0.0937499 = 0 gives u0 = (3 u2 - 0.0937499) / (1 + u2) and the
+    # cost is u0 (u2 - 1) + 2 u2 + u2**2 / 2 - 11/4. Its lowest point on 0 <= u2 <= 1 is
+    # found here, at u2 = 0.1013 and u0 = 0.1909, with a cost of -2.7138 and the first
+    # inequality 0.079 from its bound.
+    curvature = jnp.array([[0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0]])
+    slope = jnp.array([-2.0, -2.75, 1.0])
+    rates = jnp.array([[-2.5, -3.5, 1.5], [-2.0, -2.0, 2.0]])
+    bounds = jnp.array([-3.09375, -2.4062501])
+    bends = jnp.array(
+        [
+            [[1.0, 1.0, 0.0], [1.0, 1.0, 1.0], [0.0, 1.0, 0.0]],
+            [[0.0, 1.0, -1.0], [1.0, -1.0, 1.0], [-1.0, 1.0, 0.0]],
+        ]
+    )
+
+    def cost(point: jax.Array) -> jax.Array:
+        return 0.5 * point @ curvature @ point + slope @ point
+
+    def margin(index: int) -> ScalarFunction:
+        return lambda point: (
+            rates[index] @ point - bounds[index] + 0.5 * point @ bends[index] @ point
+        )
+
+    def first_variable(third: float) -> float:
+        return (3.0 * third - 0.0937499) / (1.0 + third)
+
+    def on_the_face(third: float) -> float:
+        return first_variable(third) * (third - 1.0) + 2.0 * third + 0.5 * third**2 - 2.75
+
+    lowest = minimize_scalar(
+        on_the_face, bounds=(0.0, 1.0), method="bounded", options={"xatol": 1e-12}
+    )
+    face_minimum = np.array([first_variable(lowest.x), 1.0, lowest.x])
+    problem = scaled_problem(3, cost, [margin(0), margin(1)], [False, False])
+    face_margins = np.asarray(problem.margins(jnp.asarray(face_minimum)))
+
+    result = refine(problem, np.array([0.5000000405749341, 0.75, 0.0]), 1.0, 300)
+
+    assert_allclose(face_margins[1], 0.0, atol=1e-12)
+    assert face_margins[0] > 0.07
+    assert result.converged
+    assert_allclose(result.point, face_minimum, rtol=0.0, atol=1e-6)
+    assert_allclose(float(cost(jnp.asarray(result.point))), lowest.fun, rtol=1e-9)
+
+
+def test_a_rescued_move_that_lowers_the_quantity_is_taken() -> None:
+    # Minimize 2 u1 subject to the inequalities u1 - 1/2 - 4 x**2 >= 0 and
+    # u1 - 1/2 + 3 x**2 / 2 >= 0, with x = u0 - t, t = 1 - x0 and x0 = 5 * 2**-25, the
+    # `offset` below. The two touch at (t, 1/2) with the common gradient (0, 1). Near
+    # it the feasible set is u1 >= 1/2 + 4 x**2, on which the cost, 1 + 8 x**2, is
+    # lowest at (t, 1/2). Any multipliers (l0, l1) that add up to 2 balance the
+    # gradient there. The Lagrangian curves along x by 8 l0 - 3 l1, which is positive
+    # only for l0 > 6/11: those multipliers show that the point is a minimum.
+    #
+    # The start, (1, 1/2 + 4 x0**2), has u0 on its upper limit, the first inequality
+    # met exactly and the second met with 11 x0**2 / 2 to spare. Every number in it is
+    # exact in binary. A start closer to the minimum than POINT_TOLERANCE would be
+    # taken for it without a step. The gradients of the two inequalities
+    # there, (-8 x0, 1) and (3 x0, 1), count as dependent because x0 is less than
+    # twice POINT_TOLERANCE (see `_distinct_count`).
+    #
+    # Released from its limit, u0 can follow either inequality.
+    # - Along the second at its margin, u1 - 1/2 = 11 x0**2 / 2 - 3 x**2 / 2. Inside
+    #   |x| < x0 the cost is higher than at the start by 3 (x0**2 - x**2), and beyond
+    #   it the first inequality is violated by 11 (x**2 - x0**2) / 2: that way down
+    #   leads nowhere.
+    # - Along the first, the move towards (t, 1/2) is d = (-x0, -8 x0**2) to first
+    #   order. It changes the second inequality at the rate 3 x0 (-x0) - 8 x0**2 =
+    #   -11 x0**2 < 0, so the sign test turns it down. Followed to second order on the
+    #   first inequality, with a correction w of second component 8 x0**2, the second
+    #   curves along the path by d C d + a w = 3 x0**2 + 8 x0**2 = 11 x0**2 > 0, so
+    #   the move is rescued.
+    #
+    # The only step to the minimum is therefore a rescued move, and it reaches the
+    # minimum in one step.
+    offset = 5.0 * 2.0**-25
+    tangency = 1.0 - offset
+
+    def cost(point: jax.Array) -> jax.Array:
+        return 2.0 * point[1]
+
+    def first(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 - 4.0 * (point[0] - tangency) ** 2
+
+    def second(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 + 1.5 * (point[0] - tangency) ** 2
+
+    problem = scaled_problem(2, cost, [first, second], [False, False])
+    start = np.array([1.0, 0.5 + 4.0 * offset**2])
+
+    result = refine(problem, start, 1.0, 300)
+
+    assert POINT_TOLERANCE < offset < 2.0 * POINT_TOLERANCE
+    assert_allclose(
+        np.asarray(problem.margins(jnp.asarray(start))),
+        [0.0, 5.5 * offset**2],
+        rtol=1e-15,
+        atol=1e-30,
+    )
+    assert result.converged
+    assert result.step_count == 1
+    assert_allclose(result.point, [tangency, 0.5], rtol=0.0, atol=1e-12)
+    assert_allclose(float(np.sum(result.multipliers)), 2.0, rtol=1e-12)
+    assert 8.0 * result.multipliers[0] - 3.0 * result.multipliers[1] > 0.0

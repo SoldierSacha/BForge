@@ -1,0 +1,282 @@
+r"""Run the batteries of the optimizer with every call made two ways, and tabulate the pairs.
+
+Section 13.2 of ``docs/validation.md`` compares two shares of the iteration limit, and
+section 13.5 two versions of the refinement. Run it from the root of the repository::
+
+    uv run python -W ignore validation/optimizer_before_after.py all refinement:d42627c
+    uv run python -W ignore validation/optimizer_before_after.py table refinement:d42627c
+
+A comparison is one of:
+
+``half_share``
+    Each call of ``optimize`` is made with SLSQP given the whole iteration limit, as on
+    commit ``887ab08``, and again with ``max(1, iteration_limit // 2)``. It needs
+    ``bforge`` as it was on that commit, which no longer has the whole share::
+
+        mkdir -p output/bforge_887ab08
+        git archive 887ab08 src | tar -x -C output/bforge_887ab08
+        PYTHONPATH=output/bforge_887ab08/src uv run python -W ignore \
+            validation/optimizer_before_after.py all half_share
+
+``refinement:`` and a revision
+    Each call of ``refine``, from ``optimize`` or from a battery of the refinement
+    itself, is made with ``src/bforge/_active_set.py`` as it was at that revision and
+    again with the module that is checked out.
+
+The battery is handed the first result, so that it draws the problems it always drew
+whatever the second. ``run`` runs one job of `JOBS`, ``all`` runs every job that makes
+calls of that kind, six at a time, and ``table`` counts the pairs of each job. Both
+results of every call go to ``output/optimizer_before_after/<comparison>/<job>.calls.jsonl``,
+one line of JSON per call.
+"""
+
+import collections
+import json
+import runpy
+import subprocess
+import sys
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+import bforge
+from bforge import _active_set, optimization
+
+ROOT = Path(__file__).resolve().parent.parent
+OUTPUT = ROOT / "output" / "optimizer_before_after"
+PARALLEL_JOBS = 6
+# Two converged results are at the same point if no variable differs by more than this
+# fraction of the distance between its limits.
+SAME_POINT = 1.0e-6
+# Each job: its name, the script, its arguments, and whether it calls ``optimize``.
+JOBS = [
+    ("smooth_a", "optimizer_assemblies.py", ["100", "350", "smooth"], True),
+    ("smooth_b", "optimizer_assemblies.py", ["2000", "2150", "smooth"], True),
+    ("poly_a", "optimizer_assemblies.py", ["1000", "1150", "polynomial"], True),
+    ("poly_b", "optimizer_assemblies.py", ["2050", "2200", "polynomial"], True),
+    ("poly_c", "optimizer_assemblies.py", ["5000", "5150", "polynomial"], True),
+    ("generic", "optimizer_generic.py", ["generic", "3", "240"], True),
+    ("steep", "optimizer_generic.py", ["steep", "3", "200"], True),
+    ("e2e", "optimizer_end_to_end.py", ["3", "100"], True),
+    ("st_convex", "optimizer_stress.py", ["convex", "0", "150"], True),
+    ("st_nonconvex", "optimizer_stress.py", ["nonconvex", "0", "150"], True),
+    ("st_degenerate", "optimizer_stress.py", ["degenerate", "0", "150"], True),
+    ("st_large", "optimizer_stress.py", ["large", "0", "150"], True),
+    ("curved", "optimizer_degenerate_starts.py", ["curved"], False),
+    ("mixed", "optimizer_degenerate_starts.py", ["mixed"], False),
+]
+KINDS = [
+    "converged before, not after",
+    "converged only after",
+    "converged both, at the same point",
+    "  of which in another number of iterations",
+    "converged both, at another point",
+    "converged neither, with the same message",
+    "converged neither, with another message",
+    "raised the second time",
+]
+
+
+def output_folder(comparison: str) -> Path:
+    """Return the folder of the lines of a comparison."""
+    return OUTPUT / comparison.replace(":", "_")
+
+
+def _optimize_summary(
+    result: bforge.OptimizationResult, minimize: str, names: list[str]
+) -> dict[str, Any]:
+    """Return what the table needs of a result of ``optimize``."""
+    return {
+        "converged": bool(result.converged),
+        "message": result.message,
+        "iterations": int(result.iteration_count),
+        "cost": float(result.values[minimize]),
+        "values": [float(result.values[name]) for name in names],
+        "multipliers": [float(multiplier) for multiplier in result.multipliers],
+    }
+
+
+def _refinement_summary(result: _active_set.Refinement) -> dict[str, Any]:
+    """Return what the table needs of a result of ``refine``."""
+    return {
+        "converged": bool(result.converged),
+        "message": result.message,
+        "iterations": int(result.step_count),
+        "values": [float(value) for value in np.asarray(result.point)],
+        "multipliers": [float(value) for value in np.asarray(result.multipliers)],
+    }
+
+
+def _half_share(handle: Any) -> None:
+    """Make every call of ``optimize`` with the whole share of SLSQP, then with half."""
+    if "iteration_limit // 2" in Path(optimization.__file__).read_text():
+        raise SystemExit("half_share needs bforge as on commit 887ab08: see the docstring")
+    original_optimize, original_run = optimization.optimize, optimization._run
+    state = {"split": False, "calls": 0}
+
+    def run(problem: Any, point: Any, objective_scale: float, iteration_limit: int) -> Any:
+        limit = max(1, iteration_limit // 2) if state["split"] else iteration_limit
+        return original_run(problem, point, objective_scale, limit)
+
+    def both(assembly: Any, minimize: str, variables: Any, **options: Any) -> Any:
+        names = list(variables)
+        before = original_optimize(assembly, minimize, variables, **options)
+        state["split"] = True
+        try:
+            after = _optimize_summary(
+                original_optimize(assembly, minimize, variables, **options), minimize, names
+            )
+        except Exception as error:  # the second call must not stop the battery
+            after = {"raised": repr(error)[:300]}
+        finally:
+            state["split"] = False
+        record = {
+            "call": state["calls"],
+            "limits": [[float(low), float(high)] for low, high in variables.values()],
+            "iteration_limit": options.get("iteration_limit"),
+            "before": _optimize_summary(before, minimize, names),
+            "after": after,
+        }
+        handle.write(json.dumps(record) + "\n")
+        handle.flush()
+        state["calls"] += 1
+        return before
+
+    optimization._run = run
+    optimization.optimize = both
+    bforge.optimize = both
+
+
+def _refinement(handle: Any, revision: str) -> None:
+    """Make every call of ``refine`` with the module of a revision, then with the current one."""
+    sys.path.insert(0, str(ROOT / "validation"))
+    # Imported once validation/ is on the path, as the batteries are.
+    from optimizer_differential import load
+
+    before_refine = load(f"git:{revision}").refine
+    after_refine = _active_set.refine
+    calls = {"count": 0}
+
+    def both(problem: Any, point: Any, objective_scale: float, step_limit: int) -> Any:
+        before = before_refine(
+            problem, np.array(point, dtype=np.float64), objective_scale, step_limit
+        )
+        after = after_refine(
+            problem, np.array(point, dtype=np.float64), objective_scale, step_limit
+        )
+        record = {
+            "call": calls["count"],
+            "limits": [[0.0, 1.0]] * int(np.asarray(point).size),
+            "iteration_limit": step_limit,
+            "before": _refinement_summary(before),
+            "after": _refinement_summary(after),
+        }
+        handle.write(json.dumps(record) + "\n")
+        handle.flush()
+        calls["count"] += 1
+        return before
+
+    _active_set.refine = both
+    optimization.refine = both
+
+
+def run(comparison: str, job: str) -> None:
+    """Run one job with every call made both ways, in this process."""
+    _, script, arguments, _ = next(entry for entry in JOBS if entry[0] == job)
+    folder = output_folder(comparison)
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / f"{job}.calls.jsonl", "w") as handle:
+        if comparison == "half_share":
+            _half_share(handle)
+        else:
+            _refinement(handle, comparison.removeprefix("refinement:"))
+        path = ROOT / "validation" / script
+        sys.path.insert(0, str(path.parent))
+        sys.argv = [str(path), *arguments]
+        runpy.run_path(str(path), run_name="__main__")
+
+
+def run_all(comparison: str) -> None:
+    """Run every job that makes calls of the kind compared, each in a process of its own."""
+    wanted = [
+        job for job, _, _, calls_optimize in JOBS if calls_optimize or comparison != "half_share"
+    ]
+    folder = output_folder(comparison)
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def one(job: str) -> str:
+        with open(folder / f"{job}.log", "w") as log:
+            subprocess.run(
+                [sys.executable, "-W", "ignore", __file__, "run", comparison, job],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        return job
+
+    with ThreadPoolExecutor(PARALLEL_JOBS) as pool:
+        for job in pool.map(one, wanted):
+            sys.stdout.write(f"done {job}\n")
+
+
+def kind_of(record: dict[str, Any]) -> tuple[str, float]:
+    """Return the kind of a pair of results and how far apart their points are."""
+    before, after = record["before"], record["after"]
+    if "raised" in after:
+        return KINDS[7], float("nan")
+    spans = np.array([high - low for low, high in record["limits"]])
+    shift = float(np.max(np.abs(np.subtract(before["values"], after["values"])) / spans))
+    if before["converged"] != after["converged"]:
+        return (KINDS[0] if before["converged"] else KINDS[1]), shift
+    if before["converged"]:
+        return (KINDS[2] if shift <= SAME_POINT else KINDS[4]), shift
+    return (KINDS[5] if before["message"] == after["message"] else KINDS[6]), shift
+
+
+def table(comparison: str, jobs: list[str]) -> None:
+    """Print the number of pairs of each kind for each job, then every pair that changed."""
+    folder = output_folder(comparison)
+    jobs = jobs or [job for job, _, _, _ in JOBS if (folder / f"{job}.calls.jsonl").exists()]
+    total: collections.Counter[str] = collections.Counter()
+    sys.stdout.write("| Job | Calls | " + " | ".join(kind.strip() for kind in KINDS) + " |\n")
+    changes = []
+    for job in jobs:
+        counts: collections.Counter[str] = collections.Counter()
+        for line in (folder / f"{job}.calls.jsonl").read_text().splitlines():
+            record = json.loads(line)
+            kind, shift = kind_of(record)
+            counts["calls"] += 1
+            counts[kind] += 1
+            iterations = record["before"]["iterations"], record["after"].get("iterations")
+            if kind == KINDS[2] and iterations[0] != iterations[1]:
+                counts[KINDS[3]] += 1
+            if kind not in (KINDS[2], KINDS[5]):
+                changes.append(
+                    f"{job} call {record['call']}: {kind}; iterations {iterations[0]} -> "
+                    f"{iterations[1]}; shift {shift:.1e}; {record['before']['message']} -> "
+                    f"{record['after'].get('message', record['after'].get('raised'))}\n"
+                )
+        total.update(counts)
+        sys.stdout.write(_table_row(job, counts))
+    sys.stdout.write(_table_row("all", total))
+    sys.stdout.write("".join(changes))
+
+
+def _table_row(job: str, counts: collections.Counter[str]) -> str:
+    """Return the row of the table that gives the number of pairs of each kind for a job."""
+    cells = " | ".join(str(counts[kind]) for kind in KINDS)
+    return f"| {job} | {counts['calls']} | {cells} |\n"
+
+
+COMMANDS: dict[str, Callable[[list[str]], None]] = {
+    "run": lambda arguments: run(arguments[0], arguments[1]),
+    "all": lambda arguments: run_all(arguments[0]),
+    "table": lambda arguments: table(arguments[0], arguments[1:]),
+}
+
+
+if __name__ == "__main__":
+    COMMANDS[sys.argv[1]](sys.argv[2:])
