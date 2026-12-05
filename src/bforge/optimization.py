@@ -284,6 +284,12 @@ def optimize(
     - where curved constraints that hold with equality have gradients that vanish,
       or that depend on one another or on the limits, at the point or within 1e-7 of
       it, the test may be inconclusive, and the result is then not converged;
+    - where the gradient of an equality vanishes wherever the equality holds, as for
+      ``(x - 1)**2 = 0``, a point violates it only by the square of its distance
+      from where it holds, which the rounding error of the constraint hides up to
+      about 1e-7 of the distance between the limits. The refinement can move
+      within that band, for hundreds of steps, and the result is not converged:
+      write such a constraint as ``x = 1``;
     - a point where a quantity or one of its derivatives is not finite is never
       converged.
 

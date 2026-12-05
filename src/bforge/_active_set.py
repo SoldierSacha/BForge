@@ -724,11 +724,15 @@ def _restore(
 
     Notes
     -----
-    The steps stop as soon as two of them in a row do not halve the largest distance
-    of a margin from its range. Newton steps approach a root of multiplicity ``m``
-    with the distance to it multiplied by ``(m - 1) / m`` at each step, and so the
-    margin by ``((m - 1) / m)**m``, which is less than ``1 / e``: steps that are
-    slower than that are not converging.
+    The steps stop as soon as the largest distance of a margin from its range is
+    more than half of what it was two steps before. Close to a root of multiplicity
+    ``m``, a Newton step multiplies the distance to it by ``(m - 1) / m``, and so the
+    margin by ``((m - 1) / m)**m``, which is less than ``1 / e``: steps slower than
+    that are not converging, or are still far from the root. Any factor between
+    ``1 / e**2``, the most that two such steps leave of the margin, and 1 would stop
+    the steps that lead nowhere. One half also gives up a start that is slow, as
+    Newton's method for ``arctan(x) = 0`` is from ``x = 1.3``, where six steps would
+    reach the root: the caller then tries a shorter move.
     """
     current = _on_limits(point)
     movable = np.flatnonzero(is_movable)
