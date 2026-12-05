@@ -1294,7 +1294,10 @@ def test_a_saddle_beside_two_constraints_with_the_same_gradient_is_left() -> Non
     # both with the gradient (-1/4, 1/4, -7/4, -5/2). The gradient of the cost there,
     # (-1/4, 5/4, -7/4, -5/2), is that gradient plus (0, 1, 0, 0): s is stationary,
     # with multipliers that add up to 1 and u1 held by its lower limit, and the cost
-    # is -29/32. It is no minimum, since the cost is lower at the point below.
+    # is -29/32. It is no minimum: in the plane that keeps that gradient, with u1
+    # held, the Lagrangian has a negative curvature along a direction that raises u2
+    # from its limit, of -0.76 with all of the multiplier on the second margin, -0.98
+    # with half on each and -1.77 with all of it on the first.
     #
     # With u0 = 1 and u1 = 0 the margins are 1.09375003 - 2 u2 - 2 u3 - u3**2 / 2 and
     # 1.03125 - 2 u2 - 2 u3 + u2**2 / 2 + u2 u3 - u3**2 / 2. Both vanish where the
@@ -1450,7 +1453,7 @@ def test_a_minimum_on_an_equality_beside_two_inequalities_that_do_not_hold_it() 
     assert_allclose(result.multipliers, [3.0, 0.0, 0.0], rtol=1e-9, atol=1e-9)
 
 
-def test_the_only_feasible_point_of_a_squared_equality_is_left_as_far_as_rounding_hides() -> None:
+def test_a_squared_equality_is_left_no_further_than_its_rounding_error_hides() -> None:
     # Minimize u H u / 2 + g u subject to the two equalities A u - b + u C u / 2 = 0
     # below. The first margin is -(u1 + u3 - u0 - 1)**2 / 2 - 2 u2 - u2**2 / 2: within
     # the limits it is never positive, and it vanishes only where u2 = 0 and
@@ -1463,12 +1466,15 @@ def test_the_only_feasible_point_of_a_squared_equality_is_left_as_far_as_roundin
     # multiplier that is not negative. Whatever it is, the Lagrangian has the
     # curvature -2 along (0, 1, 0, -1), which the limits and both gradients allow.
     #
-    # And it is left. The gradient of the first margin vanishes with the margin along
-    # u1 and u3, so a point with u1 + u3 - 1 = e is infeasible by e**2 / 2 only, which
-    # the rounding error of that margin, 64 * 2.2e-16 / 2 = 7.1e-15, hides up to
-    # e = 1.2e-7. The second margin vanishes along that band where e = u1**2 / 2, to
-    # second order, so the point can go as far as u1 = 4.9e-4, where the cost is
-    # 1 - u1**2 = 1 - 2.4e-7. No number of steps makes the result converged.
+    # And it may be left. The gradient of the first margin vanishes with the margin
+    # along u1 and u3, so a point with u1 + u3 - 1 = e is infeasible by e**2 / 2 only.
+    # The rounding error allowed to a margin is 64 rounding errors of the sum of the
+    # magnitudes of its terms, which is 1/2 for the first margin near the start and
+    # 1 + 2 u1 for the second: 7.1e-15 hides e up to 1.2e-7. The second margin
+    # vanishes along that band where e = u1**2 / 2, to second order, so the point
+    # can go no further than u1 = 4.9e-4, where the cost is 1 - u1**2 = 1 - 2.4e-7.
+    # The refinement is run until it stops, with its functions compiled since that
+    # takes several hundred steps, and no number of steps makes the result converged.
     curvature = jnp.array(
         [
             [0.0, 0.0, -2.0, -2.0],
@@ -1506,14 +1512,23 @@ def test_the_only_feasible_point_of_a_squared_equality_is_left_as_far_as_roundin
         )
 
     problem = scaled_problem(4, cost, [margin(0), margin(1)], [True, True])
+    compiled = replace(
+        problem,
+        objective_and_gradient=jax.jit(problem.objective_and_gradient),
+        objective_hessian=jax.jit(problem.objective_hessian),
+        margins=jax.jit(problem.margins),
+        margins_jacobian=jax.jit(problem.margins_jacobian),
+        margins_hessian=jax.jit(problem.margins_hessian),
+    )
     start = np.array([0.0, 0.0, 0.0, 1.0])
 
-    result = refine(problem, start, 1.0, 40)
+    result = refine(compiled, start, 1.0, 1000)
 
     final_cost = float(cost(jnp.asarray(result.point)))
+    final_margins = np.asarray(problem.margins(jnp.asarray(result.point)))
+    allowed = 64.0 * np.finfo(np.float64).eps * np.array([0.5001, 1.001])
     assert not result.converged
-    assert_allclose(result.point, start, rtol=0.0, atol=5.0e-4)
-    assert_allclose(
-        np.asarray(problem.margins(jnp.asarray(result.point))), [0.0, 0.0], rtol=0.0, atol=3e-14
-    )
-    assert 1.0 - 2.5e-7 <= final_cost <= 1.0
+    assert result.message != MESSAGE_LIMIT
+    assert_allclose(result.point, start, rtol=0.0, atol=4.9e-4)
+    assert np.all(np.abs(final_margins) <= allowed)
+    assert 1.0 - 2.4e-7 <= final_cost <= 1.0

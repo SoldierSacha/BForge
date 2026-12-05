@@ -2083,7 +2083,7 @@ that makes each call twice.
 Seed 5030 ended "the iteration limit was reached" and now ends, after 252 iterations,
 "the constraints cannot all be met near the final point". SLSQP finds feasible points
 of that problem in scaled variables, but one of its three variables has limits 1e-9
-apart at -1e6, where neighbouring doubles are 1.2e-10 apart, so that it can take nine
+apart at -1e6, where neighbouring doubles are 1.2e-10 apart, so that it can take ten
 values. The batteries already had that message for problems of which SLSQP finds a
 feasible point: 21 of the 850 results of the two families on commit `887ab08`. The
 refinement brings a point back from where SLSQP left it, and does not find every
@@ -2145,8 +2145,9 @@ The refinement leaves it all the same. A point with `u1 + u3 - 1 = e` violates t
 margin by `e**2 / 2`, which the rounding error allowed to that margin, 7.1e-15, hides up
 to `e = 1.2e-7`, and the second margin vanishes along that band where `e = u1**2 / 2`.
 The point can therefore reach `u1 = 4.9e-4`, where the cost is 2.4e-7 below that of the
-only feasible point. From the exact start it takes 593 steps, ends at `u1 = 4.46e-4`
-with "no step that the derivatives point to lowers the minimized quantity", and is
+only feasible point. From the exact start, as the battery poses the problem, it takes
+593 steps, ends at `u1 = 4.46e-4` with "no step that the derivatives point to lowers
+the minimized quantity", and is
 never reported as converged. The first 13 steps take it to `u1 = 1.75e-4`, while the
 first margin as computed is zero or one rounding error. After that nearly every step
 is a part of a move between 3e-8 and 1.2e-7 long that needs no correction: a
@@ -2159,15 +2160,15 @@ One rule was tried to end this sooner, and is the variant `met_margin_kept` of
 its rounding error of its range only to stay so. The case then ends in 19 steps, at the
 end of the band, and the 241 tests that the optimizer had before this pull request
 pass. But on the 14,400 starts of section 13.4 it turns 17 results that converge into
-results that do not, 11 of them at points with nothing lower within 3e-7, and makes 4
-converge that did not. Where two equalities meet at one point (seed 2122) the start,
-which is that point, is then left and the result is not converged. Commit `7ab42bd`
+results that do not, 13 of them results of the module with nothing lower within 3e-7,
+and makes 4 converge that did not. Where two equalities meet at one point (seed 2122)
+the start, which is that point, is then left and the result is not converged. Commit `7ab42bd`
 removed a slack of the Newton corrections for doing the same to the only feasible point
 of `test_a_point_that_is_the_whole_feasible_set_is_not_left_and_come_back_to`. The rule
 was not adopted, and no other was found.
-`test_the_only_feasible_point_of_a_squared_equality_is_left_as_far_as_rounding_hides`
-holds what the refinement does, and the docstring of `optimize` says to write such a
-constraint without the square.
+`test_a_squared_equality_is_left_no_further_than_its_rounding_error_hides` holds how far
+the refinement may go and that it does not report the end as converged, and the docstring
+of `optimize` says to write such a constraint without the square.
 
 **The stall factor of `_restore`**, item 4, is one half: the Newton corrections stop
 when the largest distance of a margin from its range is more than half of what it was
