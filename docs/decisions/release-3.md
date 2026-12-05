@@ -436,3 +436,49 @@ every release.
   section 12.6, was measured after the functions existed and is a consistency check.
   Between coils that cross, the points along the coils must be no farther apart than
   the gap for the gap to be known to an eighth of itself.
+- Added 2026-12-04, before pull request 9, for issues 13 and 38, which pull request 12
+  of release 1 left open on the optimizer: `optimize` gives SLSQP half of
+  `iteration_limit`, rounded down but at least one, and the refinement the rest. Where
+  the constraints, taken to first order at a start that violates them, are met only
+  outside the limits, SLSQP makes no progress and uses every iteration it is given.
+  The refinement, which then needs one step, was left none: that was seed 201 of the
+  second optimizer battery. On the 2,430 problems of the twelve batteries of pull
+  request 12 that call `optimize`, no result that converged before fails to converge,
+  two more converge, and one that converges neither way has another message (section
+  13.2 of `docs/validation.md`).
+- Added 2026-12-04, for issue 13: the seven results that the degenerate-start
+  batteries flagged are minima. The judge of those batteries allowed a violation of
+  1e-9, which lowers the cost it finds by that times a multiplier. A judge without
+  that slack finds nothing lower within 1e-7 of any of the seven, and the nearest lower
+  point between 3e-7 and 1e-4 away. The batteries and both judges are committed under
+  `validation/`, as scripts whose names begin with `optimizer_`.
+- Added 2026-12-04, for issue 13: the curved two-equality case is not verified and
+  will not be. Its start is the only feasible point, and no multipliers give the
+  Lagrangian a curvature there that is not negative along a direction the constraints
+  allow to first order. The refinement still leaves that point, by up to 4.9e-4, through
+  the points where the rounding error of a margin hides a violation that is the square
+  of a distance, and takes 593 steps over it. No rule was adopted to end that sooner:
+  the one tried, which lets a Newton correction leave alone a margin already within its
+  rounding error, ends the case in 19 steps and makes 17 results of the differential
+  fuzz that converge end not converged. The docstring of `optimize` says to write an
+  equality whose gradient vanishes where it holds without its square.
+- Added 2026-12-04, for issue 13: the factor of one half in the stall rule of
+  `_restore` stays, and a test now holds it from both sides, between 0.39 and 0.78. It
+  is not what makes Newton steps that lead nowhere stop, which any factor below 1
+  does: it decides how soon a start that is slow is given up for a shorter move.
+- Added 2026-12-04, for issue 38: the three rules that commit `7ab42bd` removed stay
+  removed. On problems where constraints share a gradient at a stationary point, each
+  of them changes results, and for each a case in which the code without it is right
+  and the code with it is not is now a test. Each also has results where it did
+  better, none of them checked by hand: they are listed with issue 51.
+- Added 2026-12-04, for issue 38: the derivations of the 21 tests of
+  `tests/test_active_set.py` that were added or changed since commit `6050022` were
+  made again, without `bforge`, by two reviewers. Every asserted value holds. Two
+  wrong numbers, one wrong sentence and ten loose or incomplete statements of their
+  comments are corrected, and so are the docstrings of five functions of
+  `_active_set.py` that did not state a rule on which a test relies.
+- Added 2026-12-04: left open, as issue 51. The refinement reports a point 1e-7 from a
+  saddle as converged where an equality and an inequality have the same gradient and
+  the inequality is 1e-9 from its bound. It is to be fixed in a pull request of its
+  own before pull request 9, which is also to check the 30 converged results of the
+  same family for which a judge without slack found a lower point within 3e-7.
