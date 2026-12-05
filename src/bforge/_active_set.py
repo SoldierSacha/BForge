@@ -263,7 +263,11 @@ class _Assessment:
     multipliers: NDArray[np.float64]
     """The multiplier of each constraint for the scaled problem, if the point is verified."""
     message: str
-    """Why the point is not left: `MESSAGE_VERIFIED` if it was shown to be a minimum."""
+    """Why the point is not left: `MESSAGE_VERIFIED` if it was shown to be a minimum.
+
+    With a point to move to, `MESSAGE_LIMIT`, which is what the refinement reports if
+    no step is left to take.
+    """
     is_level: bool = False
     """Whether the move leaves the model unchanged."""
 
@@ -724,11 +728,15 @@ def _restore(
 
     Notes
     -----
-    The steps stop as soon as two of them in a row do not halve the largest distance
-    of a margin from its range. Newton steps approach a root of multiplicity ``m``
-    with the distance to it multiplied by ``(m - 1) / m`` at each step, and so the
-    margin by ``((m - 1) / m)**m``, which is less than ``1 / e``: steps that are
-    slower than that are not converging.
+    The steps stop as soon as the largest distance of a margin from its range is
+    more than half of what it was two steps before. Close to a root of multiplicity
+    ``m``, a Newton step multiplies the distance to it by ``(m - 1) / m``, and so the
+    margin by ``((m - 1) / m)**m``, which is less than ``1 / e``: steps slower than
+    that are not converging, or are still far from the root. Any factor between
+    ``1 / e**2``, the most that two such steps leave of the margin, and 1 would stop
+    the steps that lead nowhere. One half also gives up a start that is slow, as
+    Newton's method for ``arctan(x) = 0`` is from ``x = 1.3``, where six steps would
+    reach the root: the caller then tries a shorter move.
     """
     current = _on_limits(point)
     movable = np.flatnonzero(is_movable)
@@ -1024,10 +1032,12 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
     Returns
     -------
     _Assessment
-        The point a move led to. If no move was taken, the multipliers of the
-        constraints and `MESSAGE_VERIFIED` where the point is shown to be a minimum,
-        `MESSAGE_NO_DECREASE` where the model has a way down that the minimized
-        quantity does not confirm, and `MESSAGE_UNVERIFIED` otherwise.
+        The point a move led to, with `MESSAGE_LIMIT`: only the limit on the number
+        of steps keeps such a point from being left. If no move was taken, the
+        multipliers of the constraints and `MESSAGE_VERIFIED` where the point is
+        shown to be a minimum, `MESSAGE_NO_DECREASE` where the model has a way down
+        that the minimized quantity does not confirm, and `MESSAGE_UNVERIFIED`
+        otherwise.
 
     Notes
     -----
@@ -1035,7 +1045,9 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
     `_release_groups` say, and every way down that the model then has is tried. A
     move that can be taken whole is preferred to part of a move, whichever group it
     comes from: where constraints nearly touch, the model that follows the wrong one
-    of them still gets a little way at each step. If none is taken, the steps that
+    of them still gets a little way at each step. Once a move has been taken in part
+    only, the moves after it are tried whole and no shorter, and if none of them
+    can be, the first part found is the step. If none is taken, the steps that
     put on its limit a variable that stops a move at once are tried, then the moves
     along which the model does not change. If none of those is taken either,
     `_verified_multipliers` says whether the second-order conditions hold.
@@ -1155,9 +1167,12 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
 
     Notes
     -----
-    The members released because their multipliers are weak give the model a slope
-    that is within tolerance of zero, which says nothing of which way along a
-    direction is down: the moves of the model are then considered both ways.
+    Where the multipliers of the whole working set are a guide, the members released
+    are those whose multipliers are weak. They give the model a slope that is within
+    tolerance of zero, which says nothing of which way along a direction is down:
+    the moves of the model are then considered both ways. Where those multipliers
+    are no guide, every limit and inequality may be released, the slope they give
+    the model counts, and each move is considered the way the model gives it.
     """
     limit_count = working.member_limits.size
     member_count = limit_count + working.member_constraints.size
@@ -2020,6 +2035,13 @@ def _tangent_moves(
     is_stationary : bool
         Whether that stationary point is within `POINT_TOLERANCE` and no direction
         has a slope without curvature.
+
+    Notes
+    -----
+    The directions are the eigenvectors of the quadratic along the tangent
+    directions, once its rows and columns are scaled by `_row_scales`, taken back to
+    the free variables. Among the directions of negative curvature, which fill a
+    cone, those are the ones a move is made along.
     """
     if tangent.shape[1] == 0:
         return np.zeros(tangent.shape[0]), [], [], True
@@ -2095,6 +2117,9 @@ def _row_scales(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
         the scales of its row and of its column, has a largest magnitude of 1 in
         every row that is not zero. A direction then stands on the same footing
         whether its own curvature or its coupling to another is large, small or zero.
+        Several sets of scales do that. These are the ones that `_SCALING_SWEEPS`
+        sweeps of the algorithm of Ruiz [1]_ give from scales of one, each sweep
+        multiplying the scale of a row by the square root of its largest magnitude.
 
     References
     ----------

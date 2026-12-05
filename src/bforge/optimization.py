@@ -180,8 +180,9 @@ def optimize(
         when there are several.
     iteration_limit : int, optional
         Largest number of iterations of the optimizer and steps of the refinement
-        that follows it, together. A value below 1 returns the starting point as not
-        converged.
+        that follows it, together. The optimizer may use half of them, rounded down
+        but at least one, and the refinement the rest. A value below 1 returns the
+        starting point as not converged.
 
     Returns
     -------
@@ -232,6 +233,12 @@ def optimize(
     [4]_ and then by Newton steps. The result is ``converged`` only if no move is
     left and every constraint holds, whatever SLSQP itself reports.
 
+    SLSQP is given half of the iterations. Where the constraints, taken to first
+    order at a point that violates them, are met only outside the limits, it can
+    make no progress, and it then uses every iteration it is given: the refinement
+    needs the others to bring the point to the constraints (section 13.2 of
+    ``docs/validation.md``).
+
     The test relies on second derivatives, on tolerances and on double precision, so
     that:
 
@@ -278,6 +285,12 @@ def optimize(
     - where curved constraints that hold with equality have gradients that vanish,
       or that depend on one another or on the limits, at the point or within 1e-7 of
       it, the test may be inconclusive, and the result is then not converged;
+    - where the gradient of an equality vanishes wherever the equality holds, as for
+      ``(x - 1)**2 = 0``, a point violates it only by the square of its distance
+      from where it holds, which the rounding error of the constraint hides up to
+      about 1e-7 of the distance between the limits. The refinement can move
+      within that band, for hundreds of steps, and the result is not converged:
+      write such a constraint as ``x = 1``;
     - a point where a quantity or one of its derivatives is not finite is never
       converged.
 
@@ -385,7 +398,7 @@ def optimize(
         )
 
     objective_scale = _free_gradient_scale(problem, point)
-    solution = _run(problem, point, objective_scale, iteration_limit)
+    solution = _run(problem, point, objective_scale, max(1, iteration_limit // 2))
     solver_iterations = int(solution.nit)
     refinement = refine(
         problem,

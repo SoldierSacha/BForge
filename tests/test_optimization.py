@@ -1290,6 +1290,56 @@ def test_the_iteration_limit_covers_the_optimizer_and_the_refinement(iteration_l
     assert result.converged or "iteration limit" in result.message
 
 
+@pytest.mark.parametrize(
+    ("iteration_limit", "iteration_count", "is_converged"),
+    [(500, 251, True), (7, 4, True), (5, 3, True), (4, 3, True), (1, 1, False)],
+)
+def test_the_refinement_is_left_iterations_where_the_optimizer_makes_no_progress(
+    iteration_limit: int, iteration_count: int, is_converged: bool
+) -> None:
+    # Minimize x on the curve y - 3 d - d**2 / 2 = 1/5 and on the line y - 3.2 d = 1/5,
+    # with d = x - 1/4 and both variables between 0 and 1. The two left sides differ by
+    # d (1/5 - d / 2), so the curve and the line meet at d = 0, which is (1/4, 1/5),
+    # and at d = 2/5, where y = 1.48 is beyond its limit: (1/4, 1/5) is the only
+    # feasible point, and so the minimum. A bound of the curve raised by e moves that
+    # point to d = 5 e, to first order, and a bound of the line raised by e moves it to
+    # d = -5 e: the multipliers are 5 and -5.
+    #
+    # At the start, the middle of the limits, d = 1/4: the curve is 0.48125 below its
+    # bound with the gradient (-3.25, 1), and the line 0.5 below its bound with the
+    # gradient (-3.2, 1). The step that meets both to first order is (0.375, 1.7),
+    # which ends at y = 2.2, outside the limits. SLSQP, as SciPy implements it, was
+    # seen to move the point by 2e-5 in 500 iterations from there, and to use every
+    # iteration it is given. It is given half of the limit, rounded down but at least
+    # one, and the refinement, which brings the point to the constraints by another
+    # method, needs one step of the rest. The iterations add up to that half and
+    # one: 251 for a limit of 500, 4 for a limit of 7, and 3 for a limit of 5 as for
+    # one of 4. With a limit of 1 SLSQP has its one iteration and the refinement has
+    # none, so the point is still where SLSQP left it and the result is not converged.
+    crossing = assemble(
+        {
+            "cost": lambda x: x,
+            "curve": lambda x, y: y - 3.0 * (x - 0.25) - 0.5 * (x - 0.25) ** 2,
+            "line": lambda x, y: y - 3.2 * (x - 0.25),
+        }
+    )
+
+    result = optimize(
+        crossing,
+        "cost",
+        {"x": (0.0, 1.0), "y": (0.0, 1.0)},
+        constraints=[equal_to("curve", 0.2), equal_to("line", 0.2)],
+        iteration_limit=iteration_limit,
+    )
+
+    assert result.converged == is_converged
+    assert result.iteration_count == iteration_count
+    if is_converged:
+        assert_allclose(result.values["x"], 0.25, rtol=1e-9)
+        assert_allclose(result.values["y"], 0.2, rtol=1e-9)
+        assert_allclose(result.multipliers, [5.0, -5.0], rtol=1e-6)
+
+
 def test_the_message_says_why_the_optimization_stopped() -> None:
     converged = optimize(
         PLANE, "squared_distance", PLANE_VARIABLES, constraints=[at_least("total", 1.0)]

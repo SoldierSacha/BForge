@@ -28,7 +28,10 @@ before PROCESS was run. Section 12 is about the clearances between coils and to 
 plasma and about the smallest bend radius: closed forms, the boxes that stand for a
 winding pack against the pack itself, and the exact minimum on the same samples, all at
 tolerances that were committed before the functions and their tests were written. Its
-section 12.6, on the points that are sampled, is a consistency check.
+section 12.6, on the points that are sampled, is a consistency check. Section 13 is
+about the optimizer of release 1: the batteries of random problems that its tests came
+from, a judge of their results that has no feasibility slack, and what they settle of
+issues 13 and 38. They are consistency checks.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -1990,3 +1993,249 @@ with `l = 1e-9 m` the distance of the centre lines is too large by 1.20e-3, 3.0e
 7.5e-5 m for points of the plasma 0.098, 0.049 and 0.025 m apart. A gap between coils
 that cross is therefore known to an eighth of itself only where the points along the
 coils are no farther apart than the gap.
+
+## 13. The optimizer: its batteries, a judge without feasibility slack, and what they settle
+
+`optimize` and the refinement that follows SLSQP, `refine` of `bforge._active_set`, are
+tested on problems whose optimum is derived by hand, in `tests/test_optimization.py` and
+`tests/test_active_set.py`. Those cases came from batteries of random problems, which
+pull request 12 of release 1 ran from scratch scripts. This section is about the
+batteries that produced a case of the tests or settled a question of issues 13 and 38.
+They are committed as the scripts of section 13.1.
+
+Nothing here is a validation. No reference code is run, the judge of a result is SciPy's
+SLSQP started from many points, and every threshold below was chosen after results had
+been seen. The batteries are consistency checks, and the tests hold what they led to.
+
+Where it does not say otherwise, a number below was produced on 2026-12-04 by the
+committed scripts, on the code of the pull request that added this section. Its
+`src/bforge/_active_set.py` differs from that of commit `12454e2` in docstrings only,
+and its `src/bforge/optimization.py` gives SLSQP half of the iteration limit (section
+13.2).
+
+### 13.1 The scripts and the two judges
+
+| Script | What it runs |
+|---|---|
+| `validation/optimizer_problems.py` | The random quadratic problems of the two batteries of `refine`: a cost `u H u / 2 + g u` and margins `A u - b + u C u / 2`, around a stationary point where several limits and constraints hold with equality |
+| `validation/optimizer_oracle.py` | The two judges of a point |
+| `validation/optimizer_assemblies.py` | Two batteries of `optimize` on problems with nothing degenerate engineered in: `smooth` and `polynomial` |
+| `validation/optimizer_degenerate_starts.py` | `refine` from six starts within 1e-6 of a degenerate stationary point, 1200 problems of a kind |
+| `validation/optimizer_differential.py` | `refine` against the same module with one rule changed, on problems where constraints share a gradient and inequalities hold with a small margin |
+
+Each says in its docstring how to run it. The order in which a script draws its random
+numbers is part of it: a seed names the same problem only while that order is kept.
+
+**The judge with slack** is the one the batteries of pull request 12 used: SLSQP from
+the point and from random starts in a box around it, where a candidate counts as
+feasible if it violates no constraint by more than 1e-9. A converged result is flagged
+if that finds lower points within 1e-2, 1e-3 and 1e-4. The slack lowers the cost it
+finds by up to 1e-9 times a multiplier, which is enough to flag a true minimum.
+
+**The judge without slack** counts a candidate only if every inequality margin is at
+least zero as computed and every equality margin is zero to four rounding errors of its
+terms. The point judged is first brought onto the constraints, by the shortest Newton
+steps and no further than 1e-6, and then to the lowest such candidate within 1e-7,
+since a constraint counts as holding a point from within the tolerance on a step. The
+falls are measured from there. This judge can show that a point is no minimum. It
+cannot prove that one is: it sees the candidates that SLSQP and a random sample give.
+And a fall within 3e-7 is a flag and not a verdict, since a minimum whose basin is
+narrower than that, and wider than the 1e-7 that `optimize` documents, has one too.
+
+### 13.2 The iteration limit: SLSQP is given half
+
+Seed 201 of the `smooth` battery (`optimizer_assemblies.py 100 350 smooth`) ended "the
+iteration limit was reached" on the code of pull request 12, which was item 2 of issue
+13. It has two variables, two equalities and an inequality, and starts from the middle
+of its limits. There the equalities are 0.615 and 0.122 short of their bounds, with
+the gradients (-1.251, 0.396) and (-2.170, 0.665) in the variables scaled to their
+limits, and the step that meets both to first order is (12.6, 41.5), far outside the
+limits. SLSQP moved the point by 2e-4 in 500 iterations and never lowered the violation.
+`optimize` had given it the whole iteration limit, so the refinement was left no step.
+With one step the refinement converges at (0.27010, 0.02458), where the two equalities
+meet. It brings a point to the constraints by bounded least squares and Newton steps,
+which do not need the first-order constraints to have a solution within the limits.
+
+`optimize` now gives SLSQP `max(1, iteration_limit // 2)` iterations and the refinement
+the rest. `test_the_refinement_is_left_iterations_where_the_optimizer_makes_no_progress`
+holds a case of the same kind in closed form: a curve and a line that meet at (1/4, 1/5),
+whose first-order step from the middle of the limits ends at `y = 2.2`.
+
+**Before and after, on the twelve batteries of pull request 12 that call `optimize`.**
+Every call of `optimize` was made twice in one process, as on commit `887ab08` and with
+the half share, and the battery was given the first result, so that it drew the
+problems it always drew. Five of the twelve are runs of the two families of
+`optimizer_assemblies.py`: `smooth` on seeds 100 to 349 and 2000 to 2149, `polynomial`
+on 1000 to 1149, 2050 to 2199 and 5000 to 5149. The other seven are runs of four
+scratch scripts of pull request 12, which are not committed, no more than the script
+that makes each call twice.
+
+| Of 2,430 calls | Number |
+|---|---|
+| Converged before, not with the half share | 0 |
+| Converged both ways, at the same point to 1e-6 of the distance between the limits | 2,287 |
+| Of those, in fewer iterations (`smooth` seed 188: 250 for 281, `polynomial` seed 2117: 250 for 500) | 2 |
+| Converged only with the half share (`smooth` seed 201, `polynomial` seed 2157) | 2 |
+| Converged neither way, with the same message | 140 |
+| Of those, stopped after 250 iterations for more | 30 |
+| Converged neither way, with another message (`polynomial` seed 5030) | 1 |
+
+Seed 5030 ended "the iteration limit was reached" and now ends, after 252 iterations,
+"the constraints cannot all be met near the final point". SLSQP finds feasible points
+of that problem in scaled variables, but one of its three variables has limits 1e-9
+apart at -1e6, where neighbouring doubles are 1.2e-10 apart, so that it can take ten
+values. The batteries already had that message for problems of which SLSQP finds a
+feasible point: 21 of the 850 results of the two families on commit `887ab08`. The
+refinement brings a point back from where SLSQP left it, and does not find every
+feasible point. Issue 53 tracks it.
+
+The `polynomial` family marks six results of commit `887ab08` as converged where a
+lower point is near or with a violation: seeds 1023, 1042, 2100, 2117, 5063 and 5145.
+Each has a variable with limits 1e-9 apart at -1e6, as seed 5030 has. The script reads
+the scaled variables back from the values `optimize` returns, which hold such a
+variable to about a ninth of the distance between its limits, so those marks cannot
+be told from an effect of that reading. They were not looked at further.
+
+### 13.3 Issue 13: the seven flagged minima, and the only feasible point of a squared equality
+
+`optimizer_degenerate_starts.py` with `curved` and with `mixed` gives, of 7,200 starts
+each:
+
+| Kind | Converged | Not converged | Flagged by the judge with slack |
+|---|---|---|---|
+| `mixed` | 7,198 | 2 "too many or too dependent to verify" | 2 |
+| `curved` | 7,177 | 17 "no step ... lowers", 6 at the limit of 300 steps | 5 |
+
+**The seven flagged results are minima with small basins.** The judge without slack
+finds nothing lower within 1e-7 of any of them, and the first lower exactly feasible
+point at:
+
+| Kind, problem, start | Lower point first found within | Fall there |
+|---|---|---|
+| `curved` 309, 5 | 1e-6 | 4.3e-13 |
+| `curved` 382, 5 | 1e-6 | 6.0e-13 |
+| `curved` 386, 4 | 3e-7 | 7.8e-14 |
+| `curved` 1050, 5 | 1e-6 | 7.8e-13 |
+| `curved` 1139, 5 | 3e-6 | 3.2e-12 |
+| `mixed` 1067, 5 | 3e-6 | 3.2e-13 |
+| `mixed` 1099, 5 | 1e-4 | 3.8e-9 |
+
+Each started within 1e-6 of the degenerate stationary point of its problem. Two were
+worked by hand. In `curved` 309 the lower limit of the first variable holds the point
+with a pull of 2.6e-6, and raising that variable by `d0` while lowering the second by
+`d1` changes the cost by `2.6e-6 d0 - 3 d0 d1` to second order, so nothing is lower
+within 8.6e-7. In `curved` 1139 the cost on the feasible set is `1/2 + e (u0 - 1/2)`,
+with `e` the distance of the second variable below its upper limit, and the point has
+`u0 - 1/2 = 2.0e-6`. For `curved` 309 the judge with slack had found a fall of 1.5e-9
+at every radius from 1e-7 to 1e-6, which is of the size of its slack times the
+multiplier of the constraint, 2. `optimize` documents that a minimum is kept however
+small its basin, down to 1e-7 of the distance between the limits.
+
+**The six runs at the limit of steps are one problem**, the curved two-equality case
+of item 1, from six starts. The script prints its arrays. Its first margin is
+`-(u1 + u3 - u0 - 1)**2 / 2 - 2 u2 - u2**2 / 2`: within the limits it is never positive,
+and it vanishes only where `u2 = 0` and `u1 + u3 - u0 = 1`. There the second margin is
+`-2 u0 - (3 u0**2 - 2 u0 u1 + u1**2) / 2`, which vanishes only where `u0 = u1 = 0`. So
+the start, (0, 0, 0, 1), is the only feasible point, and the minimum. It cannot be
+verified by second derivatives: for every set of multipliers that balances the gradient,
+the Lagrangian has the curvature -2 along (0, 1, 0, -1), which the limits and the
+gradients of both margins allow.
+
+The refinement leaves it all the same. A point with `u1 + u3 - 1 = e` violates the first
+margin by `e**2 / 2`, which the rounding error allowed to that margin, 7.1e-15, hides up
+to `e = 1.2e-7`, and the second margin vanishes along that band where `e = u1**2 / 2`.
+The point can therefore reach `u1 = 4.9e-4`, where the cost is 2.4e-7 below that of the
+only feasible point. From the exact start, as the battery poses the problem, it takes
+593 steps, ends at `u1 = 4.46e-4` with "no step that the derivatives point to lowers
+the minimized quantity", and is
+never reported as converged. The first 13 steps take it to `u1 = 1.75e-4`, while the
+first margin as computed is zero or one rounding error. After that nearly every step
+is a part of a move between 3e-8 and 1.2e-7 long that needs no correction: a
+correction asks every margin back into its range exactly, and for the first margin,
+whose gradient there is about 1e-7, that is a step back of half the way to where it
+vanishes.
+
+One rule was tried to end this sooner, and is the variant `met_margin_kept` of
+`optimizer_differential.py`: a Newton correction asks a margin that is already within
+its rounding error of its range only to stay so. The case then ends in 19 steps, at the
+end of the band, and the 241 tests that the optimizer had before this pull request
+pass. But on the 14,400 starts of section 13.4 it turns 17 results that converge into
+results that do not, 13 of them results of the module with nothing lower within 3e-7,
+and makes 4 converge that did not. Where two equalities meet at one point (seed 2122)
+the start, which is that point, is then left and the result is not converged. Commit `7ab42bd`
+removed a slack of the Newton corrections for doing the same to the only feasible point
+of `test_a_point_that_is_the_whole_feasible_set_is_not_left_and_come_back_to`. The rule
+was not adopted, and no other was found.
+`test_a_squared_equality_is_left_no_further_than_its_rounding_error_hides` holds how far
+the refinement may go and that it does not report the end as converged, and the docstring
+of `optimize` says to write such a constraint without the square.
+
+**The stall factor of `_restore`**, item 4, is one half: the Newton corrections stop
+when the largest distance of a margin from its range is more than half of what it was
+two steps before. `test_newton_steps_go_on_only_if_two_of_them_halve_the_margin` holds
+Newton's method for `arctan(x) = 0`: from 1.15 two steps leave 0.39 of the margin and
+the steps go on to the root, from 1.30 they leave 0.78 and the steps stop, although
+four more would reach the root. A factor of 0.2 fails the first and one of 0.9 the
+second. On the 14,400 starts of section 13.4, factors of 0.2, 0.9 and 0.99 change 2, 1
+and 1 results, none in whether it converges: the factor decides only how soon a slow
+start is given up for a shorter move.
+
+### 13.4 Issue 38: the three rules that commit `7ab42bd` removed
+
+Commit `7ab42bd` removed three rules of `refine` because no test needed them: the
+margin term of the predicted fall of a move, the projection onto the equalities of the
+reach of an inequality, and a model of its own for each settling step. Restoring one
+alone failed no test and brought back none of the battery results that the commit lost.
+`optimizer_differential.py 0 2400` compares the module with each rule restored, on
+14,400 starts of problems in which constraints share a gradient at the stationary point
+and inequalities hold with a margin of 1e-9 to 1e-6:
+
+| Rule restored | Results that differ | Of those, in the number of steps only | In whether it converges |
+|---|---|---|---|
+| Margin term (`margin_term`) | 88 | 45 | 1 |
+| The term without the zeroing of small rates (`margin_term_alone`) | 81 | 41 | 1 |
+| Reach projection (`reach_projection`) | 121 | 50 | 7 |
+| Model of each settling step (`per_settling`) | 23 | 0 | 1 |
+
+So each rule matters on such problems, and none is simply right. For each there is a
+case where the module is right and the rule restored is not. Those are tests, found
+on seeds 4777 (start 0), 2839 (start 4) and 7937 (start 4) of a first run on seeds 64 to
+7999, and `--replay` prints each:
+
+| Test | The module | With the rule restored |
+|---|---|---|
+| `test_a_saddle_beside_two_constraints_with_the_same_gradient_is_left` | Leaves the saddle and converges at the minimum, where the cost is 0.0325 lower | Margin term: stops at the saddle, not converged |
+| `test_a_start_within_tolerance_of_a_feasible_set_shorter_than_the_tolerance` | Converges within 6e-8 of a feasible set 1.3e-9 long | Margin term, and model of each settling step: ends 1.5e-7 from it, not converged |
+| `test_a_minimum_on_an_equality_beside_two_inequalities_that_do_not_hold_it` | Converges at (0, 1/2, 0) | Reach projection: stops 3e-8 from it, not converged |
+
+For each rule there are also results where restoring it does better. In the run above
+the judge without slack finds a lower point within 3e-7 of four results of the module
+that the margin term avoids (seed 1317) and of five that the reach projection avoids
+(seeds 710, 1059 and 1206), and the model of each settling step converges on seed 1874,
+start 4, where the module does not. None of those was checked by hand, and section 13.1
+says why a fall within 3e-7 does not settle one.
+
+### 13.5 What is open: a point beside a saddle reported as converged
+
+Seed 7962, start 0, of the same family was checked by hand, and is issue 51. An equality
+and an inequality have the same gradient at the start, the inequality is 1e-9 from its
+bound, and the gradient of the equality vanishes there along the two free variables.
+The module ends 1e-7 from the start and reports it as converged. Feasible points built
+by solving the equality for the fourth variable are lower than that result by 0.31
+times the square of their distance from the start, from 3e-7 to at least 1e-5: the
+start is a saddle. With the reach projection restored the same start ends "not
+converged". Neither that rule nor another that was tried is a fix. The other is the
+variant `released_by_reach`: it counts a move as a way down unless the move reaches a
+released inequality within the tolerance on a step. Seed 7962 then ends "not
+converged" too, and of the 14,400 starts 20 results of the module that have a lower
+point within 3e-7 become results that have none. But 10 that converge with nothing
+lower within 3e-7 end not converged, and 4 converge at a point that has a lower one
+within 3e-7 or that cannot be brought onto the constraints.
+
+`optimizer_differential.py --judge 0 1200` judges the module alone on 7,200 starts of
+the family. It converges on 7,159. The judge without slack finds a lower point within
+3e-7 of 25 of them and no exactly feasible point within 1e-6 of 79. A scratch version
+of the judge had found a lower point for 30: the same 25, and five more starts of seed
+791, where the falls are between 1e-17 and 1e-15 and turn on what SLSQP happens to
+find. None of the 30 has been checked by hand. Issue 51 lists them and is to be closed
+by a pull request of its own, before pull request 9 of release 3.
