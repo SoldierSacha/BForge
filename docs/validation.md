@@ -2087,7 +2087,7 @@ apart at -1e6, where neighbouring doubles are 1.2e-10 apart, so that it can take
 values. The batteries already had that message for problems of which SLSQP finds a
 feasible point: 21 of the 850 results of the two families on commit `887ab08`. The
 refinement brings a point back from where SLSQP left it, and does not find every
-feasible point. This is not tracked by an issue.
+feasible point. Issue 53 tracks it.
 
 The `polynomial` family marks six results of commit `887ab08` as converged where a
 lower point is near or with a violation: seeds 1023, 1042, 2100, 2117, 5063 and 5145.
