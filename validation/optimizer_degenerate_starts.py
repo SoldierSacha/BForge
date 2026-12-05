@@ -71,15 +71,7 @@ def has_other_multipliers(
 
 def describe(problem: QuadraticProblem, start: NDArray[np.float64]) -> str:
     """Return the arrays of a problem and a start, as text that can be pasted."""
-    parts = {
-        "H": problem.curvature,
-        "g": problem.slope,
-        "A": problem.rates,
-        "b": problem.bounds,
-        "C": problem.bends,
-        "is_equality": problem.is_equality,
-        "start": start,
-    }
+    parts = {**problem.arrays(), "start": start}
     return "\n".join(f"    {name} = {values.tolist()}" for name, values in parts.items())
 
 

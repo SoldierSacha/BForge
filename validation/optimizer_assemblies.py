@@ -184,10 +184,7 @@ def polynomial_statement(generator: np.random.Generator) -> Statement:
         is_equality,
     )
     lower, span = _polynomial_limits(generator, size)
-    relations = [
-        "equal_to" if equality else str(generator.choice(["at_least", "at_most"]))
-        for equality in is_equality
-    ]
+    relations = _relations(generator, is_equality)
     return Statement(problem, lower, span, relations, start if generator.random() < 0.6 else None)
 
 
@@ -219,6 +216,14 @@ def _polynomial_limits(
         return lower, generator.choice([1.0, 10.0, 0.01, 1.0e3], size=size)
     lower = generator.choice([-1.0e6, 0.0, 3.0e-9], size=size)
     return lower, generator.choice([1.0e-9, 1.0e6, 1.0], size=size)
+
+
+def _relations(generator: np.random.Generator, is_equality: NDArray[np.bool_]) -> list[str]:
+    """Draw the relation of every constraint that is not an equality."""
+    return [
+        "equal_to" if equality else str(generator.choice(["at_least", "at_most"]))
+        for equality in is_equality
+    ]
 
 
 def statement(generator: np.random.Generator) -> Statement:
@@ -256,10 +261,7 @@ def statement(generator: np.random.Generator) -> Statement:
     )
     lower = generator.choice(LOWER_LIMITS, size=size)
     span = generator.choice(SPANS, size=size)
-    relations = [
-        "equal_to" if equality else str(generator.choice(["at_least", "at_most"]))
-        for equality in is_equality
-    ]
+    relations = _relations(generator, is_equality)
     start = generator.random(size) if generator.random() < 0.5 else None
     return Statement(problem, lower, span, relations, start)
 

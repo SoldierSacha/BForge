@@ -40,7 +40,12 @@ from types import ModuleType
 import numpy as np
 from numpy.typing import NDArray
 from optimizer_oracle import judge
-from optimizer_problems import QuadraticProblem, shared_gradient_problem, shared_gradient_starts
+from optimizer_problems import (
+    QuadraticProblem,
+    Start,
+    shared_gradient_problem,
+    shared_gradient_starts,
+)
 
 import bforge
 from bforge import _active_set
@@ -199,7 +204,7 @@ def load(name: str) -> ModuleType:
     return LOADED[name]
 
 
-def drawn(seed: int) -> tuple[QuadraticProblem, list[tuple[float, NDArray[np.float64], float]]]:
+def drawn(seed: int) -> tuple[QuadraticProblem, list[Start]]:
     """Return the problem of a seed and its six starts."""
     generator = np.random.default_rng(seed)
     problem, nice_point = shared_gradient_problem(generator)
@@ -260,15 +265,7 @@ def replay(seed: int, index: int, names: tuple[str, ...]) -> None:
     """Print the problem of a seed, one of its starts and where each variant ends from it."""
     problem, starts = drawn(seed)
     offset, start, objective_scale = starts[index]
-    parts = {
-        "H": problem.curvature,
-        "g": problem.slope,
-        "A": problem.rates,
-        "b": problem.bounds,
-        "C": problem.bends,
-        "is_equality": problem.is_equality,
-        "start": start,
-    }
+    parts = {**problem.arrays(), "start": start}
     sys.stdout.write(f"seed {seed}, start {index}: offset {offset:g}, scale {objective_scale:g}\n")
     sys.stdout.write("".join(f"  {name} = {values.tolist()}\n" for name, values in parts.items()))
     for name in ("main", *names):

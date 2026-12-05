@@ -280,13 +280,11 @@ def judge(
     )
     if polished is None or cost > problem.cost(reference):
         cost, polished = problem.cost(reference), reference
-    falls = tuple(
-        cost
-        - lowest_exactly_feasible(problem, polished, radius, generator, start_count, sample_count)[
-            0
-        ]
+    lowest_costs = [
+        lowest_exactly_feasible(problem, polished, radius, generator, start_count, sample_count)[0]
         for radius in radii
-    )
+    ]
+    falls = tuple(cost - lowest_cost for lowest_cost in lowest_costs)
     return Verdict(
         moved=float(np.max(np.abs(reference - point))),
         polish=problem.cost(reference) - cost,
