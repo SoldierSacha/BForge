@@ -1819,20 +1819,22 @@ def test_a_rescued_move_that_lowers_the_quantity_is_taken() -> None:
     #
     # The start, (1, 1/2 + 4 x0**2), has u0 on its upper limit, the first inequality
     # met exactly and the second met with 11 x0**2 / 2 to spare. Every number in it is
-    # exact in binary. The gradients of the two inequalities there, (-8 x0, 1) and
-    # (3 x0, 1), count as dependent because x0 is less than twice POINT_TOLERANCE (see
-    # `_distinct_count`).
+    # exact in binary. A start closer to the minimum than POINT_TOLERANCE would be
+    # taken for it without a step. The gradients of the two inequalities
+    # there, (-8 x0, 1) and (3 x0, 1), count as dependent because x0 is less than
+    # twice POINT_TOLERANCE (see `_distinct_count`).
     #
     # Released from its limit, u0 can follow either inequality.
     # - Along the second at its margin, u1 - 1/2 = 11 x0**2 / 2 - 3 x**2 / 2. Inside
     #   |x| < x0 the cost is higher than at the start by 3 (x0**2 - x**2), and beyond
     #   it the first inequality is violated by 11 (x**2 - x0**2) / 2: that way down
     #   leads nowhere.
-    # - Along the first, the step to (t, 1/2) is d = (-x0, -8 x0**2). It changes the
-    #   second inequality at the rate 3 x0 (-x0) - 8 x0**2 = -11 x0**2 < 0, so the
-    #   sign test turns it down. Followed to second order on the first inequality,
-    #   with a correction w of second component 8 x0**2, the second changes by
-    #   d C d + a w = 3 x0**2 + 8 x0**2 = 11 x0**2 > 0, so the move is rescued.
+    # - Along the first, the move towards (t, 1/2) is d = (-x0, -8 x0**2) to first
+    #   order. It changes the second inequality at the rate 3 x0 (-x0) - 8 x0**2 =
+    #   -11 x0**2 < 0, so the sign test turns it down. Followed to second order on the
+    #   first inequality, with a correction w of second component 8 x0**2, the second
+    #   curves along the path by d C d + a w = 3 x0**2 + 8 x0**2 = 11 x0**2 > 0, so
+    #   the move is rescued.
     #
     # The only step to the minimum is therefore a rescued move, and it reaches the
     # minimum in one step.

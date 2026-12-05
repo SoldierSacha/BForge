@@ -2298,11 +2298,12 @@ within 3e-6, which is that of moving onto the equality, then 6.4e-11 at 1e-5 and
 at 4.6e-5: beyond the first, the falls grow as 0.2 times the square of the distance.
 Within 3e-7 that is 2e-14, less than the 1.2e-13 the judge needs to see a fall.
 
-The results of seed 6358 depend on rounding. The runs of this section were made on
-macOS on arm64. On the Linux runners of CI, start 3 stops after two steps, about 2.3e-7
-from the minimum (3/4, 0, 1/2, 1), and is not converged, with "no step that the
-derivatives point to lowers the minimized quantity". At that minimum two inequalities
-share a gradient, so their multipliers are not unique (issue 55).
+The runs of this section were made on macOS on arm64. A unit test that copied seed
+6358, start 3, with its derivatives taken by JAX, converged there. On the Linux runners
+of CI it stopped after two steps, about 2.3e-7 from (3/4, 0, 1/2, 1), not converged,
+with "no step that the derivatives point to lowers the minimized quantity". Beside
+that point two inequalities share a gradient, and their multipliers are not unique
+(issue 55).
 
 `optimizer_before_after.py all refinement:d42627c` makes every call of `refine` of the
 other batteries with the module of `d42627c` and with the fix: the twelve runs of
