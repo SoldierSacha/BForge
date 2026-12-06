@@ -2179,17 +2179,16 @@ def test_a_program_that_no_unknowns_meet_has_no_furthest_value() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "value", "expected"),
-    [(1, None, math.nan), (2, None, math.nan), (3, None, math.inf), (4, None, math.nan)],
+    ("status", "expected"), [(1, math.nan), (2, math.nan), (3, math.inf), (4, math.nan)]
 )
 def test_only_an_unbounded_program_has_an_infinite_furthest_value(
-    monkeypatch: pytest.MonkeyPatch, status: int, value: float | None, expected: float
+    monkeypatch: pytest.MonkeyPatch, status: int, expected: float
 ) -> None:
     # The statuses of `scipy.optimize.linprog`: 1 is an iteration limit, 2 an
     # infeasible program, 3 an unbounded one and 4 numerical difficulties. Only 3
     # says that the value has no end.
     monkeypatch.setattr(
-        active_set, "linprog", lambda *_, **__: SimpleNamespace(status=status, fun=value)
+        active_set, "linprog", lambda *_, **__: SimpleNamespace(status=status, fun=None)
     )
 
     furthest = _furthest(np.array([1.0]), np.array([[1.0]]), np.array([1.0]))
