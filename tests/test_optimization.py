@@ -7,6 +7,7 @@ that any constrained optimum must satisfy.
 """
 
 import inspect
+import itertools
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +16,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from numpy.typing import NDArray
 
 from bforge import (
     DT_FUSION_ENERGY,
@@ -31,13 +33,22 @@ from bforge import (
     fusion_power,
     iss04_loss_power,
     line_averaged_density,
+    optimization,
     optimize,
     plasma_beta,
     sudo_density_limit,
     thermal_energy,
     torus_volume,
 )
-from bforge.optimization import _constraint_scale, _margin_sizes
+from bforge._active_set import ScaledProblem
+from bforge.optimization import (
+    _constraint_scale,
+    _first_derivatives,
+    _margin_sizes,
+    _remember_last,
+    _run,
+    _second_derivatives,
+)
 
 
 def squared_distance(first: jax.Array, second: jax.Array) -> jax.Array:
@@ -1967,3 +1978,588 @@ def test_a_constraint_that_cuts_a_corner_of_the_limits_within_tolerance(
     ends = sorted([float(result.values["x"]), float(result.values["y"])])
     assert_allclose(ends, [1.0 - gap, 1.0], rtol=1e-12)
     assert_allclose(result.multipliers, [2.0 * bending * gap - 1.0], rtol=1e-9)
+
+
+GRID_TARGET = jnp.array([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]])
+GRID = assemble(
+    {
+        "cost": lambda grid: jnp.sum((grid - GRID_TARGET) ** 2),
+        "total": lambda grid: jnp.sum(grid),
+    }
+)
+
+
+def test_a_variable_may_be_an_array() -> None:
+    # Minimize the sum of (x - t)**2 over the six entries of a 2 by 3 array subject to
+    # sum(x) <= c, with sum(t) = 2.1 and c = 1.8. The Lagrange condition
+    # 2 (x - t) = -m for every entry gives x = t - m / 2, and the six of them add up
+    # to c for m = (2.1 - c) / 3 = 0.1: every entry is 0.05 below its target and the
+    # cost is 6 * 0.05**2 = 0.015. As a function of the bound the cost is
+    # (2.1 - c)**2 / 6, whose derivative is -(2.1 - c) / 3 = -0.1.
+    result = optimize(
+        GRID,
+        "cost",
+        {"grid": (np.full((2, 3), -1.0), np.full((2, 3), 2.0))},
+        constraints=[at_most("total", 1.8)],
+    )
+
+    assert result.converged
+    assert result.values["grid"].shape == (2, 3)
+    assert_allclose(result.values["grid"], np.asarray(GRID_TARGET) - 0.05, rtol=1e-6)
+    assert_allclose(result.values["cost"], 0.015, rtol=1e-6)
+    assert_allclose(result.multipliers, [-0.1], rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("limits", "start"),
+    [
+        ((np.full((2, 3), -1.0), 2.0), None),
+        ((-1.0, np.full((2, 3), 2.0)), None),
+        ((np.full((1, 3), -1.0), np.full((2, 1), 2.0)), {"grid": 0.3}),
+        ((np.full((2, 3), -1.0), 2.0), {"grid": np.array([0.1, 0.9, -0.5])}),
+        (np.array([[-1.0] * 3, [2.0] * 3])[:, None, :] * np.ones((2, 2, 3)), None),
+    ],
+)
+def test_the_shape_of_a_variable_is_that_to_which_its_limits_broadcast(
+    limits: Any, start: dict[str, Any] | None
+) -> None:
+    # The problem of `test_a_variable_may_be_an_array`, with the shape of the variable
+    # given by one limit, by two limits that broadcast, with a start that broadcasts
+    # to it, and by one array whose two rows are the limits.
+    result = optimize(
+        GRID, "cost", {"grid": limits}, constraints=[at_most("total", 1.8)], start=start
+    )
+
+    assert result.converged
+    assert_allclose(result.values["grid"], np.asarray(GRID_TARGET) - 0.05, rtol=1e-6)
+
+
+def test_an_entry_whose_limits_are_equal_is_held() -> None:
+    # The same problem with the first entry held at 0.5 by equal limits, where its
+    # target is 0.1. The other five are each m / 2 below their targets, which add up
+    # to 2.0, and the six add up to c = 1.8 for 0.5 + 2.0 - 5 m / 2 = 1.8: m = 0.28.
+    # The cost is (0.5 - 0.1)**2 + 5 * 0.14**2 = 0.258. As a function of the bound it
+    # is 0.16 + (2.5 - c)**2 / 5, whose derivative is -2 (2.5 - c) / 5 = -0.28.
+    lower = np.full((2, 3), -1.0)
+    upper = np.full((2, 3), 2.0)
+    lower[0, 0] = upper[0, 0] = 0.5
+    expected = np.asarray(GRID_TARGET) - 0.14
+    expected[0, 0] = 0.5
+
+    result = optimize(GRID, "cost", {"grid": (lower, upper)}, constraints=[at_most("total", 1.8)])
+
+    assert result.converged
+    assert float(result.values["grid"][0, 0]) == 0.5
+    assert_allclose(result.values["grid"], expected, rtol=1e-6)
+    assert_allclose(result.values["cost"], 0.258, rtol=1e-6)
+    assert_allclose(result.multipliers, [-0.28], rtol=1e-6)
+
+
+def test_a_scalar_whose_limits_are_equal_is_held() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1 with x held at 0.8 by equal limits:
+    # y = 0.2 meets the constraint, and the cost is 0.64 + 0.04 = 0.68. With the
+    # bound at b the cost is 0.64 + (b - 0.8)**2, whose derivative is 2 (b - 0.8) = 0.4.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        {"first": (0.8, 0.8), "second": (-5.0, 5.0)},
+        constraints=[at_least("total", 1.0)],
+    )
+
+    assert result.converged
+    assert float(result.values["first"]) == 0.8
+    assert_allclose(result.values["second"], 0.2, rtol=1e-6)
+    assert_allclose(result.values["squared_distance"], 0.68, rtol=1e-6)
+    assert_allclose(result.multipliers, [0.4], rtol=1e-6)
+
+
+def test_arrays_may_be_fixed_and_started() -> None:
+    # Minimize the sum of (x - t)**2 with the target t a fixed input of the shape of
+    # x, from a start given for every entry: the minimum is x = t.
+    assembly = assemble({"cost": lambda grid, target: jnp.sum((grid - target) ** 2)})
+    target = np.array([[0.3, -0.2], [0.1, 0.7]])
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"grid": (np.full((2, 2), -1.0), np.full((2, 2), 1.0))},
+        fixed={"target": target},
+        start={"grid": np.array([[0.9, 0.9], [-0.9, -0.9]])},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["grid"], target, rtol=1e-6)
+    assert_allclose(result.values["target"], target, rtol=0.0, atol=0.0)
+
+
+MANY_COUNT = 40
+MANY_WEIGHTS = jnp.asarray(1.0 + 0.25 * np.arange(MANY_COUNT))
+MANY_TARGET = jnp.asarray(np.linspace(-0.4, 0.4, MANY_COUNT))
+MANY = assemble(
+    {
+        "cost": lambda row: jnp.sum(MANY_WEIGHTS * (row - MANY_TARGET) ** 2),
+        "total": lambda row: jnp.sum(row),
+    }
+)
+
+
+def test_more_variables_than_the_forward_mode_is_kept_for() -> None:
+    # Minimize sum(w (x - t)**2) over 40 variables subject to sum(x) >= c. The targets
+    # add up to zero, so with c = 2 the constraint holds with equality. The Lagrange
+    # condition 2 w (x - t) = m gives x = t + m / (2 w), and the sum is c for
+    # m = c / sum(1 / (2 w)). The cost is then m**2 sum(1 / (4 w)) = c m / 2, and its
+    # derivative with respect to the bound is m.
+    weights = np.asarray(MANY_WEIGHTS)
+    multiplier = 2.0 / np.sum(0.5 / weights)
+    expected = np.asarray(MANY_TARGET) + 0.5 * multiplier / weights
+
+    result = optimize(
+        MANY,
+        "cost",
+        {"row": (np.full(MANY_COUNT, -3.0), np.full(MANY_COUNT, 3.0))},
+        constraints=[at_least("total", 2.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.values["row"], expected, rtol=1e-6)
+    assert_allclose(result.values["cost"], multiplier, rtol=1e-6)
+    assert_allclose(result.multipliers, [multiplier], rtol=1e-6)
+
+
+def test_many_variables_without_a_constraint() -> None:
+    # The same cost without the constraint has its minimum at the targets.
+    result = optimize(MANY, "cost", {"row": (np.full(MANY_COUNT, -3.0), np.full(MANY_COUNT, 3.0))})
+
+    assert result.converged
+    assert_allclose(result.values["row"], MANY_TARGET, rtol=0.0, atol=1e-6)
+
+
+def ball_problem(variable_count: int) -> tuple[Assembly, dict[str, tuple[Any, Any]]]:
+    """The cost, the constrained quantity and the limits of the ball of the tests below."""
+    ball = assemble(
+        {
+            "cost": lambda row: jnp.sum((row - 0.5) ** 2),
+            "squared_norm": lambda row: jnp.sum(row**2),
+        }
+    )
+    return ball, {"row": (np.full(variable_count, -1.0), np.full(variable_count, 1.0))}
+
+
+@pytest.mark.parametrize("variable_count", [32, 33])
+def test_the_second_derivatives_are_the_same_either_side_of_the_change_of_mode(
+    variable_count: int,
+) -> None:
+    # Up to 32 variables the second derivatives of the constraints are taken forward
+    # over forward, and beyond that forward over reverse in batches of 32, so that 33
+    # variables need a second batch of one. Minimize sum((x - 1/2)**2) subject to
+    # sum(x**2) <= r**2 with r**2 = n / 16: the ball of radius r stops the point on the
+    # way to the target, at x = 1/4 in every variable, where the cost is n / 16. With
+    # the bound at q the point is at distance sqrt(q) along the diagonal and the cost
+    # is (sqrt(n) / 2 - sqrt(q))**2, whose derivative is 1 - sqrt(n / q) / 2 = -1.
+    squared_radius = variable_count / 16.0
+    ball, variables = ball_problem(variable_count)
+
+    result = optimize(
+        ball, "cost", variables, constraints=[at_most("squared_norm", squared_radius)]
+    )
+
+    assert result.converged
+    assert_allclose(result.values["row"], np.full(variable_count, 0.25), rtol=1e-6)
+    assert_allclose(result.values["cost"], variable_count / 16.0, rtol=1e-6)
+    assert_allclose(result.multipliers, [-1.0], rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("variables", "start", "message"),
+    [
+        ({"grid": (np.zeros(2), np.ones(3))}, None, "grid"),
+        ({"grid": (np.zeros((2, 3)), np.array([[1.0, 1.0, 1.0], [1.0, -1.0, 1.0]]))}, None, "grid"),
+        (
+            {"grid": (np.zeros((2, 3)), np.array([[1.0, 1.0, np.inf], [1.0, 1.0, 1.0]]))},
+            None,
+            "grid",
+        ),
+        ({"grid": (np.zeros((2, 3)), np.ones((2, 3), dtype=bool))}, None, "grid"),
+        ({"grid": (np.zeros((2, 3)), np.ones((2, 3)))}, {"grid": np.full((2, 3), 2.0)}, "grid"),
+        ({"grid": (np.zeros((2, 3)), np.ones((2, 3)))}, {"grid": np.full((3, 2), 0.5)}, "grid"),
+        ({"grid": (np.zeros((2, 3)), np.ones((2, 3)))}, {"grid": np.full((2, 3), np.nan)}, "grid"),
+        ({"grid": (0.0, 1.0)}, {"grid": np.full((2, 3), 0.5)}, "grid"),
+        ({"grid": np.asarray(0.5)}, None, "grid"),
+        ({"grid": jnp.asarray(0.5)}, None, "grid"),
+        ({"grid": (np.full((2, 3), 0.25), np.full((2, 3), 0.25))}, None, "variable"),
+    ],
+)
+def test_limits_and_starts_of_an_array_that_do_not_fit_are_refused(
+    variables: Any, start: Any, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        optimize(GRID, "cost", variables, start=start)
+
+
+def test_a_start_must_be_on_a_held_entry() -> None:
+    # An entry that is held has one value, and a start elsewhere is outside its limits.
+    with pytest.raises(ValueError, match="first"):
+        optimize(
+            PLANE,
+            "squared_distance",
+            {"first": (0.8, 0.8), "second": (-5.0, 5.0)},
+            start={"first": 0.7},
+        )
+
+
+def test_constraints_read_one_evaluation_at_each_point() -> None:
+    # The optimizer asks for each constraint in turn at the same point. The values of
+    # all of them are computed once for a point, and again only for another point.
+    calls = []
+
+    def every_margin(point: jax.Array) -> jax.Array:
+        calls.append(np.asarray(point).copy())
+        return jnp.stack([point[0] + point[1], point[0] - point[1]])
+
+    remembered = _remember_last(every_margin)
+    here, there = np.array([0.25, 0.5]), np.array([0.25, 0.75])
+
+    values = [remembered(here), remembered(here), remembered(there), remembered(here)]
+
+    assert_allclose(values[0], [0.75, -0.25], rtol=1e-15)
+    assert_allclose(values[1], [0.75, -0.25], rtol=1e-15)
+    assert_allclose(values[2], [1.0, -0.5], rtol=1e-15)
+    assert_allclose(values[3], [0.75, -0.25], rtol=1e-15)
+    assert len(calls) == 3
+
+
+def test_the_range_of_a_multiplier_that_is_unique_is_the_multiplier() -> None:
+    # The half-plane problem has one constraint with a gradient that nothing else
+    # shares, and the problem of two bounds one that is inactive: each multiplier is
+    # the only one, and the two ends of its range are that number.
+    half_plane = optimize(
+        PLANE, "squared_distance", PLANE_VARIABLES, constraints=[at_least("total", 1.0)]
+    )
+    inactive = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_most("total", 3.0)],
+    )
+
+    assert half_plane.converged
+    assert half_plane.multiplier_ranges == ((half_plane.multipliers[0],) * 2,)
+    assert_allclose(half_plane.multipliers, [1.0], rtol=1e-6)
+    assert inactive.converged
+    assert inactive.multiplier_ranges == ((inactive.multipliers[0],) * 2, (0.0, 0.0))
+
+
+def test_the_range_of_a_multiplier_through_a_corner_of_the_limits() -> None:
+    # The problem of `test_multiplier_of_a_constraint_through_a_corner_of_the_limits`:
+    # at the corner (1, 1) the gradient of the cost, (-1, 1/2), is m (-1, 1) for the
+    # constraint plus what the two upper limits hold, (m - 1, 1/2 - m), neither of
+    # which may be positive. So m is anything from 1/2 to 1: the two derivatives of
+    # the cost with respect to the bound, on its two sides.
+    assembly = assemble(
+        {
+            "cost": lambda first, second: -first + 0.5 * second,
+            "gap": lambda first, second: second - first,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (0.0, 1.0), "second": (0.0, 1.0)},
+        constraints=[at_least("gap", 0.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.multiplier_ranges, [(0.5, 1.0)], rtol=1e-9)
+
+
+@pytest.mark.parametrize("is_upper_first", [True, False])
+def test_the_ranges_of_two_inequalities_that_pin_a_variable(is_upper_first: bool) -> None:
+    # The problem of `test_multipliers_of_two_inequalities_that_pin_a_variable`:
+    # the gradient of the cost, 1, is that of x >= 1/2 times l less that of x <= 1/2
+    # times u, with neither negative: l = 1 + u for any u from zero on. The multiplier
+    # of the lower bound is 1 or more, and that of the upper bound, the derivative
+    # with respect to a bound that is an upper one, is zero or less. Neither has an end.
+    line = assemble({"cost": lambda position: position, "copy": lambda position: position})
+    lower, upper = at_least("copy", 0.5), at_most("copy", 0.5)
+
+    result = optimize(
+        line,
+        "cost",
+        {"position": (0.0, 1.0)},
+        constraints=[upper, lower] if is_upper_first else [lower, upper],
+        start={"position": 0.5},
+    )
+
+    ranges = result.multiplier_ranges if is_upper_first else result.multiplier_ranges[::-1]
+    assert result.converged
+    assert ranges[0][0] == -np.inf
+    assert_allclose(ranges[0][1], 0.0, rtol=0.0, atol=1e-9)
+    assert_allclose(ranges[1][0], 1.0, rtol=1e-9)
+    assert ranges[1][1] == np.inf
+
+
+def test_the_ranges_of_the_same_equality_given_twice() -> None:
+    # The problem of `test_the_same_equality_given_twice`: the two multipliers add up
+    # to -0.2, and neither has a sign to keep, so each may be any number.
+    assembly = assemble(
+        {"cost": lambda first, second: (first - 0.3) ** 2 + (second - 0.9) ** 2, "total": total}
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (-2.0, 2.0), "second": (-2.0, 2.0)},
+        constraints=[equal_to("total", 1.0), equal_to("total", 1.0)],
+    )
+
+    assert result.converged
+    assert result.multiplier_ranges == ((-np.inf, np.inf), (-np.inf, np.inf))
+
+
+def test_the_ranges_of_the_same_inequality_given_twice() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1, given twice. The multiplier of the
+    # one constraint, 1, is shared by the two in any way that leaves neither negative:
+    # each may be anything from 0 to 1.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_least("total", 1.0)],
+    )
+
+    assert result.converged
+    assert_allclose(sum(result.multipliers), 1.0, rtol=1e-6)
+    assert_allclose(result.multiplier_ranges, [(0.0, 1.0), (0.0, 1.0)], rtol=0.0, atol=1e-6)
+
+
+def test_the_ranges_of_one_inequality_given_at_two_lengths() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1 and to 3 (x + y) + 1 >= 4, which is
+    # the same half plane. At the optimum (1/2, 1/2) the gradient of the cost, (1, 1),
+    # is m (1, 1) + n (3, 3) wherever m + 3 n = 1. With neither negative, m goes from
+    # 0 to 1 and n from 0 to 1/3.
+    assembly = assemble(
+        {
+            "squared_distance": squared_distance,
+            "total": total,
+            "stretched_total": lambda total: 3.0 * total + 1.0,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_least("stretched_total", 4.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.multipliers[0] + 3.0 * result.multipliers[1], 1.0, rtol=1e-6)
+    assert_allclose(result.multiplier_ranges, [(0.0, 1.0), (0.0, 1.0 / 3.0)], rtol=0.0, atol=1e-6)
+
+
+def test_the_range_of_a_multiplier_beside_two_that_share_a_gradient() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1, given twice, and x >= 0.6. The
+    # optimum is (0.6, 0.4), where the gradient of the cost, (1.2, 0.8), is 0.8 times
+    # (1, 1) plus 0.4 times (1, 0). The two copies share the 0.8 in any way that
+    # leaves neither negative. The third gradient depends on neither of them, so its
+    # multiplier is the only one: 0.4.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_least("first", 0.6), at_least("total", 1.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.6, rtol=1e-6)
+    assert_allclose(result.values["second"], 0.4, rtol=1e-6)
+    assert_allclose(result.multipliers[1], 0.4, rtol=1e-6)
+    assert result.multiplier_ranges[1] == (result.multipliers[1], result.multipliers[1])
+    assert_allclose(result.multiplier_ranges[0], (0.0, 0.8), rtol=0.0, atol=1e-6)
+    assert_allclose(result.multiplier_ranges[2], (0.0, 0.8), rtol=0.0, atol=1e-6)
+
+
+def test_the_range_of_a_multiplier_is_in_the_units_of_the_multiplier() -> None:
+    # The corner problem with a cost a thousand times larger and a constrained
+    # quantity four times larger: minimize 1000 (-x + y / 2) subject to 4 (y - x) >= 0.
+    # At the corner (1, 1) the gradient of the cost, (-1000, 500), is m (-4, 4) plus
+    # what the two upper limits hold, (4 m - 1000, 500 - 4 m), neither of which may be
+    # positive: m goes from 125 to 250, in units of the cost per unit of the bound.
+    assembly = assemble(
+        {
+            "cost": lambda first, second: 1000.0 * (-first + 0.5 * second),
+            "gap": lambda first, second: 4.0 * (second - first),
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (0.0, 1.0), "second": (0.0, 1.0)},
+        constraints=[at_least("gap", 0.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.multiplier_ranges, [(125.0, 250.0)], rtol=1e-9)
+    assert 125.0 * (1.0 - 1e-9) <= result.multipliers[0] <= 250.0 * (1.0 + 1e-9)
+
+
+@pytest.mark.parametrize("iteration_limit", [0, 500])
+def test_a_result_that_did_not_converge_has_no_ranges(iteration_limit: int) -> None:
+    # x + y >= 1 and x + y <= 0 cannot both hold, and their gradients are opposite:
+    # at a minimum, the multiplier of either could rise without end. No point is
+    # verified, with no iteration or with many, so every end is zero.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_most("total", 0.0)],
+        iteration_limit=iteration_limit,
+    )
+
+    assert not result.converged
+    assert result.multipliers == (0.0, 0.0)
+    assert result.multiplier_ranges == ((0.0, 0.0), (0.0, 0.0))
+
+
+@pytest.mark.parametrize(
+    ("variable_count", "has_constraint", "expected_count"),
+    [(32, True, 0), (33, True, 2), (33, False, 1)],
+)
+def test_second_derivatives_are_taken_in_batches_of_32_only_beyond_32_variables(
+    monkeypatch: pytest.MonkeyPatch, variable_count: int, has_constraint: bool, expected_count: int
+) -> None:
+    # Beyond 32 variables the second derivatives of the minimized quantity and of the
+    # constraints are both taken forward over reverse, 32 directions at a time. Without
+    # a constraint only those of the minimized quantity are.
+    taken: list[Callable[[jax.Array], jax.Array]] = []
+    batch_sizes: list[int | None] = []
+    forward_over_reverse = optimization._second_derivatives
+    original_map = jax.lax.map
+
+    def recording_second_derivatives(
+        function: Callable[[jax.Array], jax.Array],
+    ) -> Callable[[jax.Array], jax.Array]:
+        taken.append(function)
+        return forward_over_reverse(function)
+
+    def recording_map(function: Any, values: Any, *, batch_size: int | None = None) -> Any:
+        batch_sizes.append(batch_size)
+        return original_map(function, values, batch_size=batch_size)
+
+    monkeypatch.setattr(optimization, "_second_derivatives", recording_second_derivatives)
+    monkeypatch.setattr(jax.lax, "map", recording_map)
+    ball, variables = ball_problem(variable_count)
+    constraints = [at_most("squared_norm", variable_count / 16.0)] if has_constraint else []
+
+    result = optimize(ball, "cost", variables, constraints=constraints)
+
+    assert result.converged
+    assert len(taken) == expected_count
+    assert set(batch_sizes) == ({32} if expected_count else set())
+
+
+def test_the_second_derivatives_of_several_functions_are_one_matrix_for_each() -> None:
+    # With S the sum of the x and w the weights 1 to 33, the second derivatives of
+    # (w . x)**2 are 2 w_i w_j, and those of S sum(x**3) are 3 x_i**2 + 3 x_j**2, plus
+    # 6 S x_i where i is j. Neither matrix has a zero entry, and 33 variables is more
+    # than one batch.
+    variable_count = 33
+    point = np.linspace(0.1, 0.9, variable_count)
+    weights = np.arange(1.0, variable_count + 1.0)
+
+    second_derivatives = _second_derivatives(
+        lambda row: jnp.stack([(jnp.asarray(weights) @ row) ** 2, jnp.sum(row) * jnp.sum(row**3)])
+    )(jnp.asarray(point))
+
+    squares = 3.0 * point**2
+    assert second_derivatives.shape == (2, variable_count, variable_count)
+    assert_allclose(second_derivatives[0], 2.0 * np.outer(weights, weights), rtol=1e-13)
+    assert_allclose(
+        second_derivatives[1],
+        squares[:, None] + squares[None, :] + np.diag(6.0 * np.sum(point) * point),
+        rtol=1e-13,
+    )
+
+
+@pytest.mark.parametrize(("variable_count", "expected_mode"), [(32, "forward"), (33, "reverse")])
+def test_first_derivatives_are_taken_forward_up_to_32_variables_and_in_reverse_beyond(
+    monkeypatch: pytest.MonkeyPatch, variable_count: int, expected_mode: str
+) -> None:
+    # The derivatives of sum(x**2) and of sum(x) are 2 x and 1 in either mode.
+    modes: list[str] = []
+    forward, reverse = jax.jacfwd, jax.jacrev
+
+    def recording_forward(function: Any) -> Any:
+        modes.append("forward")
+        return forward(function)
+
+    def recording_reverse(function: Any) -> Any:
+        modes.append("reverse")
+        return reverse(function)
+
+    monkeypatch.setattr(jax, "jacfwd", recording_forward)
+    monkeypatch.setattr(jax, "jacrev", recording_reverse)
+    point = jnp.linspace(0.1, 0.9, variable_count)
+
+    derivatives = _first_derivatives(
+        lambda row: jnp.stack([jnp.sum(row**2), jnp.sum(row)]), variable_count
+    )(point)
+
+    assert modes == [expected_mode]
+    assert_allclose(derivatives, [2.0 * np.asarray(point), np.ones(variable_count)], rtol=1e-14)
+
+
+def test_the_optimizer_evaluates_the_constraints_once_at_each_point() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1 and x >= 0.2, in variables that run
+    # from 0 to 1: the optimum is (1/2, 1/2). SLSQP asks for the two constraints one
+    # after the other at each point, and both read the same evaluation, so the
+    # constraints are never evaluated twice running at one point.
+    points: list[NDArray[np.float64]] = []
+
+    def cost(point: jax.Array) -> jax.Array:
+        return jnp.sum(point**2)
+
+    def margins(point: jax.Array) -> jax.Array:
+        return jnp.stack([point[0] + point[1] - 1.0, point[0] - 0.2])
+
+    def counted_margins(point: jax.Array) -> jax.Array:
+        points.append(np.array(point))
+        return margins(point)
+
+    problem = ScaledProblem(
+        objective_and_gradient=jax.value_and_grad(cost),
+        objective_hessian=jax.hessian(cost),
+        margins=counted_margins,
+        margins_jacobian=jax.jacfwd(margins),
+        margins_hessian=jax.jacfwd(jax.jacfwd(margins)),
+        is_equality=np.array([False, False]),
+        offsets=np.zeros(2),
+    )
+
+    solution = _run(problem, np.array([0.9, 0.8]), 1.0, 50)
+
+    assert solution.success
+    assert_allclose(solution.x, [0.5, 0.5], rtol=1e-6)
+    assert len(points) > 2
+    assert all(not np.array_equal(earlier, later) for earlier, later in itertools.pairwise(points))
+
+
+def test_an_array_starts_in_the_middle_of_its_limits_or_where_its_start_says() -> None:
+    # With no iteration allowed the result is the start. Without a start every entry
+    # is in the middle of its own limits, and a start of one row is repeated for each.
+    lower = np.array([[-1.0, 0.0, 0.5], [-2.0, 0.5, 0.25]])
+    upper = np.array([[1.0, 4.0, 0.5], [0.0, 0.5, 0.75]])
+
+    middle = optimize(GRID, "cost", {"grid": (lower, upper)}, iteration_limit=0)
+    started = optimize(
+        GRID,
+        "cost",
+        {"grid": (lower, upper)},
+        start={"grid": np.array([-0.5, 0.5, 0.5])},
+        iteration_limit=0,
+    )
+
+    assert np.asarray(middle.values["grid"]).tolist() == [[0.0, 2.0, 0.5], [-1.0, 0.5, 0.5]]
+    assert np.asarray(started.values["grid"]).tolist() == [[-0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]]

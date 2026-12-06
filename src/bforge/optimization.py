@@ -1,6 +1,6 @@
 """Constrained optimization of an assembly of models."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import NonlinearConstraint, OptimizeResult
 from scipy.optimize import minimize as scipy_minimize
 
@@ -19,6 +19,11 @@ from bforge.assembly import Assembly
 # scaled objective changes by less than this.
 _OBJECTIVE_TOLERANCE = 1.0e-12
 _DEFAULT_ITERATION_LIMIT = 500
+# Up to this many variables the derivatives of the constraints are taken in forward
+# mode, one pass for each variable. Beyond it their first derivatives are taken in
+# reverse mode, one pass for each constraint, and every second derivative forward over
+# reverse, this many directions at a time.
+_FORWARD_VARIABLE_LIMIT = 32
 _MESSAGE_NO_ITERATION = "no iteration was allowed"
 _RELATIONS = ("at_least", "at_most", "equal_to")
 
@@ -131,7 +136,21 @@ class OptimizationResult:
         gradient: it need not be either of the two. Where the gradient of such a
         constraint vanishes at the optimum, as for a constraint that a single point
         satisfies, the derivative does not exist and the value given means nothing.
-        All are zero unless ``converged`` is true.
+        ``multiplier_ranges`` tells which of these a constraint is in. All are zero
+        unless ``converged`` is true.
+    multiplier_ranges : tuple of tuple of float
+        For each constraint, in the order given, the smallest and the largest value of
+        its multiplier among the sets of multipliers that balance the gradient of the
+        minimized quantity at the optimum, in the units of ``multipliers``. A set
+        balances it if every limit that holds a variable pulls the right way and no
+        inequality has a multiplier of the wrong sign. Where the two ends are the same
+        number, the multiplier is the only one and is the derivative that
+        ``multipliers`` describes. Where they differ, the value in ``multipliers`` is
+        one choice between them, and the multiplier of that constraint cannot be read
+        on its own. An end is infinite where nothing bounds the multiplier on that
+        side. Gradients count as depending on one another as the refinement counts
+        them, within its tolerance on a step. Both ends are zero unless ``converged``
+        is true.
     iteration_count : int
         Number of iterations of the optimizer plus the number of steps of the
         refinement that follows it.
@@ -142,18 +161,37 @@ class OptimizationResult:
     values: dict[str, Array]
     converged: bool
     multipliers: tuple[float, ...]
+    multiplier_ranges: tuple[tuple[float, float], ...]
     iteration_count: int
     message: str
+
+
+@dataclass(frozen=True)
+class _Layout:
+    """Where the entries of the variables are in the vector that is optimized."""
+
+    shapes: Mapping[str, tuple[int, ...]]
+    """The shape of each variable, by its name."""
+    held: Mapping[str, NDArray[np.float64]]
+    """Every entry of each variable at its lower limit, in the units of the input, flat."""
+    varied: Mapping[str, NDArray[np.intp]]
+    """The places, in each flat variable, of the entries whose limits differ."""
+    lower: NDArray[np.float64]
+    """The lower limit of every varied entry, variable after variable."""
+    span: NDArray[np.float64]
+    """The distance between the limits of every varied entry."""
+    start: NDArray[np.float64]
+    """Where every varied entry starts, in the units of the input."""
 
 
 def optimize(
     assembly: Assembly,
     minimize: str,
-    variables: Mapping[str, tuple[float, float]],
+    variables: Mapping[str, tuple[ArrayLike, ArrayLike]],
     *,
-    fixed: Mapping[str, float] | None = None,
+    fixed: Mapping[str, ArrayLike] | None = None,
     constraints: Sequence[Constraint] = (),
-    start: Mapping[str, float] | None = None,
+    start: Mapping[str, ArrayLike] | None = None,
     iteration_limit: int = _DEFAULT_ITERATION_LIMIT,
 ) -> OptimizationResult:
     """Minimize one quantity of an assembly, subject to constraints.
@@ -165,19 +203,23 @@ def optimize(
     minimize : str
         Name of the quantity to minimize, which must be a scalar. To maximize a
         quantity, add a model that returns its negative and minimize that.
-    variables : Mapping[str, tuple[float, float]]
+    variables : Mapping[str, tuple[ArrayLike, ArrayLike]]
         The inputs to vary, each with its lower and upper limit in the units of the
-        input. Both limits are required and must be finite: they also set the scale
-        of the variable. At least one variable is needed.
-    fixed : Mapping[str, float], optional
+        input. A limit is a number or an array, and the variable has the shape to
+        which its two limits broadcast. Both limits are required and must be finite:
+        they also set the scale of each entry. An entry whose two limits are equal is
+        held at that value and is not varied. At least one entry of one variable must
+        vary.
+    fixed : Mapping[str, ArrayLike], optional
         The value of every other input, in the units of the input.
     constraints : Sequence[Constraint], optional
         Relations the optimum must satisfy, made with `at_least`, `at_most` and
         `equal_to`. The quantities they relate must be scalars.
-    start : Mapping[str, float], optional
-        Where to start each variable, in the units of the input. The default is the
-        middle of its limits. The method finds a local optimum, so the start matters
-        when there are several.
+    start : Mapping[str, ArrayLike], optional
+        Where to start each variable, in the units of the input: a number, or an
+        array that broadcasts to the shape of the variable. The default is the middle
+        of the limits of each entry. The method finds a local optimum, so the start
+        matters when there are several.
     iteration_limit : int, optional
         Largest number of iterations of the optimizer and steps of the refinement
         that follows it, together. The optimizer may use half of them, rounded down
@@ -194,25 +236,28 @@ def optimize(
     ------
     ValueError
         If a name is not a quantity of the assembly, the variables and fixed inputs
-        are not exactly its inputs, there is no variable, the limits of a variable are
-        not two finite numbers with the lower below the upper, a start is not a number
-        within its limits, a constraint has an unknown relation or a bound that is
-        neither a finite number nor a name, or the minimized quantity or a constrained
-        one is not a scalar. An optimization that fails to converge raises nothing:
-        see ``converged``.
+        are not exactly its inputs, no entry of a variable varies, the limits of a
+        variable are not two finite numbers, or arrays of them that broadcast, with
+        the lower nowhere above the upper, a start is not finite, does not broadcast
+        to the shape of its variable or is not within its limits, a constraint has an
+        unknown relation or a bound that is neither a finite number nor a name, or
+        the minimized quantity or a constrained one is not a scalar. An optimization
+        that fails to converge raises nothing: see ``converged``.
 
     Notes
     -----
-    Each variable is scaled to run from 0 to 1 between its limits, the minimized
-    quantity by the size of its gradient in those variables, and each constraint by
-    the size of its bound, so that quantities of very different sizes can be
-    optimized together. A bound that is zero or another quantity has no size of its
-    own: the constraint is then scaled by the size, around the start, of the
-    difference between the constrained quantity and its bound, which is the larger
-    of its value there and of its largest change across the limits of one variable,
-    to first order. The scaled problem is first solved by sequential least-squares
-    quadratic programming, SLSQP [1]_, as implemented in SciPy, with the gradients
-    of the minimized quantity and of the constraints computed exactly by JAX.
+    The entries of the variables whose limits differ are optimized together, as one
+    vector, and "a variable" below is one such entry. An entry that equal limits hold
+    is none: it has no scale and is on no limit. Each variable is scaled to run from 0
+    to 1 between its limits, the minimized quantity by the size of its gradient in
+    those variables, and each constraint by the size of its bound, so that quantities
+    of very different sizes can be optimized together. A bound that is zero or another
+    quantity has no size of its own: the constraint is then scaled by the size, around
+    the start, of the difference between the constrained quantity and its bound, which
+    is the larger of its value there and of its largest change across the limits of
+    one variable, to first order. The scaled problem is first solved by sequential
+    least-squares quadratic programming, SLSQP [1]_, as implemented in SciPy, with the
+    gradients of the minimized quantity and of the constraints computed exactly by JAX.
 
     That method can stop early, at a point that is not an optimum, when the minimized
     quantity varies much more steeply in some directions than in others. Its result
@@ -238,6 +283,23 @@ def optimize(
     make no progress, and it then uses every iteration it is given: the refinement
     needs the others to bring the point to the constraints (section 13.2 of
     ``docs/validation.md``).
+
+    With more than 32 variables the first derivatives of the constraints are taken in
+    reverse mode, one pass for each constraint, and every second derivative forward
+    over reverse, 32 variables at a time: the time then grows with the number of
+    variables and the memory does not. Up to 32 variables the first and the second
+    derivatives of the constraints are taken in forward mode. The two give the same
+    derivatives to rounding. The second derivatives are a matrix for the minimized
+    quantity and one for each constraint, each with as many rows and columns as there
+    are variables, and the refinement takes them again at every step (section 13.6 of
+    ``docs/validation.md`` has times for a set of coils).
+
+    Where the minimized quantity and the constraints are the same along some direction
+    of the variables, as for a curve whose coefficients change with the origin of its
+    parameter while the curve does not, the direction has no curvature but what
+    rounding and the sums of the models leave. The test below cannot verify a minimum
+    there, and the result is not converged. Hold one entry that the direction changes,
+    with equal limits, to take it away.
 
     The test relies on second derivatives, on tolerances and on double precision, so
     that:
@@ -339,19 +401,23 @@ def optimize(
     start_values = dict(start or {})
     _check_problem(assembly, minimize, variables, fixed_values, constraints, start_values)
 
-    names = tuple(variables)
-    lower = np.array([variables[name][0] for name in names], dtype=np.float64)
-    span = np.array([variables[name][1] for name in names], dtype=np.float64) - lower
-    start_point = np.array(
-        [start_values.get(name, 0.5 * sum(variables[name])) for name in names], dtype=np.float64
-    )
-    point = (start_point - lower) / span
+    layout = _layout(variables, start_values)
+    lower, span = layout.lower, layout.span
+    point = (layout.start - lower) / span
 
     def _quantities(scaled_variables: Array) -> dict[str, Array]:
         """Evaluate the assembly at a point given in scaled variables."""
         physical = jnp.asarray(lower) + scaled_variables * jnp.asarray(span)
-        inputs: dict[str, Array | float] = dict(fixed_values)
-        inputs.update({name: physical[index] for index, name in enumerate(names)})
+        inputs: dict[str, ArrayLike] = dict(fixed_values)
+        first = 0
+        for name, shape in layout.shapes.items():
+            places = layout.varied[name]
+            if shape == () and places.size == 1:
+                inputs[name] = physical[first]
+            else:
+                entries = physical[first : first + places.size]
+                inputs[name] = jnp.asarray(layout.held[name]).at[places].set(entries).reshape(shape)
+            first += places.size
         return assembly.evaluate(inputs)
 
     start_quantities = _quantities(jnp.asarray(point))
@@ -381,12 +447,20 @@ def optimize(
         """Return the margin of every constraint over its scale."""
         return _margins(scaled_variables) / jnp.asarray(constraint_scales)
 
+    is_forward = point.size <= _FORWARD_VARIABLE_LIMIT
     problem = ScaledProblem(
         objective_and_gradient=jax.jit(jax.value_and_grad(_objective)),
-        objective_hessian=jax.jit(jax.hessian(_objective)),
+        objective_hessian=jax.jit(
+            jax.hessian(_objective) if is_forward else _second_derivatives(_objective)
+        ),
         margins=jax.jit(_scaled_margins),
-        margins_jacobian=jax.jit(jax.jacfwd(_scaled_margins)),
-        margins_hessian=jax.jit(jax.jacfwd(jax.jacfwd(_scaled_margins))),
+        margins_jacobian=jax.jit(_first_derivatives(_scaled_margins, point.size)),
+        # Without a constraint there is nothing to take in batches, which need an entry.
+        margins_hessian=jax.jit(
+            jax.jacfwd(jax.jacfwd(_scaled_margins))
+            if is_forward or not constraints
+            else _second_derivatives(_scaled_margins)
+        ),
         is_equality=np.array(
             [constraint.relation == "equal_to" for constraint in constraints], dtype=bool
         ),
@@ -398,6 +472,7 @@ def optimize(
             values=start_quantities,
             converged=False,
             multipliers=(0.0,) * len(constraints),
+            multiplier_ranges=((0.0, 0.0),) * len(constraints),
             iteration_count=0,
             message=_MESSAGE_NO_ITERATION,
         )
@@ -417,11 +492,20 @@ def optimize(
     )
     # Adding zero turns the negative zero of an inactive upper bound into zero.
     multipliers = bound_signs * refinement.multipliers * objective_scale / constraint_scales + 0.0
+    # The sign of an upper bound exchanges the two ends of the range of its multiplier.
+    ends = (
+        bound_signs[:, None]
+        * refinement.multiplier_ranges
+        * objective_scale
+        / constraint_scales[:, None]
+        + 0.0
+    )
 
     return OptimizationResult(
         values=_quantities(jnp.asarray(refinement.point)),
         converged=refinement.converged,
         multipliers=tuple(float(multiplier) for multiplier in multipliers),
+        multiplier_ranges=tuple((float(min(pair)), float(max(pair))) for pair in ends),
         iteration_count=solver_iterations + refinement.step_count,
         message=refinement.message,
     )
@@ -518,12 +602,15 @@ def _run(
             np.asarray(gradient, dtype=np.float64) / objective_scale,
         )
 
+    # SLSQP asks for each constraint in turn at the same point.
+    margins = _remember_last(problem.margins)
+    margins_jacobian = _remember_last(problem.margins_jacobian)
     solver_constraints = [
         NonlinearConstraint(
-            _component(problem.margins, index),
+            _component(margins, index),
             0.0,
             0.0 if is_equality else np.inf,
-            jac=_component(problem.margins_jacobian, index),
+            jac=_component(margins_jacobian, index),
         )
         for index, is_equality in enumerate(problem.is_equality)
     ]
@@ -541,10 +628,10 @@ def _run(
 def _check_problem(
     assembly: Assembly,
     minimize: str,
-    variables: Mapping[str, tuple[float, float]],
-    fixed: Mapping[str, float],
+    variables: Mapping[str, tuple[ArrayLike, ArrayLike]],
+    fixed: Mapping[str, ArrayLike],
     constraints: Sequence[Constraint],
-    start: Mapping[str, float],
+    start: Mapping[str, ArrayLike],
 ) -> None:
     """Refuse an optimization problem that does not fit its assembly.
 
@@ -554,24 +641,26 @@ def _check_problem(
         The models to optimize.
     minimize : str
         Name of the quantity to minimize.
-    variables : Mapping[str, tuple[float, float]]
+    variables : Mapping[str, tuple[ArrayLike, ArrayLike]]
         The inputs to vary, each with its lower and upper limit, in the units of the
         input.
-    fixed : Mapping[str, float]
+    fixed : Mapping[str, ArrayLike]
         The values of the other inputs, in the units of each input.
     constraints : Sequence[Constraint]
         The constraints.
-    start : Mapping[str, float]
+    start : Mapping[str, ArrayLike]
         Where to start each variable, in the units of the input.
 
     Raises
     ------
     ValueError
         If the problem names something that is not a quantity of the assembly, does
-        not give every input exactly once, has no variable, has limits that are not
-        two finite numbers in order or a start that is not a number within them, or
-        has a constraint with an unknown relation or a bound that is neither a finite
-        number nor a name.
+        not give every input exactly once, has no entry of a variable that varies, has
+        limits that are not two finite numbers, or arrays of them that broadcast, with
+        the lower nowhere above the upper, has a start that is not finite, does not
+        broadcast to the shape of its limits or is not within them, or has a
+        constraint with an unknown relation or a bound that is neither a finite number
+        nor a name.
     """
     known = {*assembly.inputs, *assembly.outputs}
     named = [minimize, *(constraint.quantity for constraint in constraints)]
@@ -591,22 +680,7 @@ def _check_problem(
     if extra:
         raise ValueError(f"not inputs of this assembly: {', '.join(extra)}")
 
-    if not variables:
-        raise ValueError("there is no variable to optimize")
-    unordered = [name for name, limits in variables.items() if not _are_ordered_limits(limits)]
-    if unordered:
-        raise ValueError(
-            f"limits not two finite numbers with the lower below the upper: {', '.join(unordered)}"
-        )
-    outside = [
-        name
-        for name, value in start.items()
-        if name not in variables
-        or not _is_finite_number(value)
-        or not variables[name][0] <= value <= variables[name][1]
-    ]
-    if outside:
-        raise ValueError(f"start is not a variable within its limits: {', '.join(outside)}")
+    _check_limits(variables, start)
 
     relations = [str(c.relation) for c in constraints if c.relation not in _RELATIONS]
     if relations:
@@ -620,8 +694,100 @@ def _check_problem(
         raise ValueError(f"bound is neither a finite number nor a name, for: {', '.join(bounds)}")
 
 
-def _are_ordered_limits(limits: object) -> bool:
-    """Tell whether a value can serve as the limits of a variable.
+def _check_limits(
+    variables: Mapping[str, tuple[ArrayLike, ArrayLike]], start: Mapping[str, ArrayLike]
+) -> None:
+    """Refuse limits and starts that cannot be those of variables.
+
+    Parameters
+    ----------
+    variables : Mapping[str, tuple[ArrayLike, ArrayLike]]
+        The inputs to vary, each with its lower and upper limit, in the units of the
+        input.
+    start : Mapping[str, ArrayLike]
+        Where to start each variable, in the units of the input.
+
+    Raises
+    ------
+    ValueError
+        If there is no variable, the limits of one are not two finite numbers, or
+        arrays of them that broadcast, with the lower nowhere above the upper, a
+        start is not that of a variable, is not finite, does not broadcast to the
+        shape of its limits or is not within them, or every entry of every variable
+        is held by equal limits.
+    """
+    if not variables:
+        raise ValueError("there is no variable to optimize")
+    limits = {name: _limits_of(pair) for name, pair in variables.items()}
+    unordered = [name for name, pair in limits.items() if pair is None]
+    if unordered:
+        raise ValueError(
+            "limits not two finite numbers, or arrays of them that broadcast, with the lower "
+            f"not above the upper: {', '.join(unordered)}"
+        )
+    outside = [
+        name
+        for name, value in start.items()
+        if name not in variables or _start_of(limits[name], value) is None
+    ]
+    if outside:
+        raise ValueError(f"start is not a variable within its limits: {', '.join(outside)}")
+    if not any(pair is not None and bool(np.any(pair[0] < pair[1])) for pair in limits.values()):
+        raise ValueError("there is no variable to optimize: every entry is held by equal limits")
+
+
+def _layout(
+    variables: Mapping[str, tuple[ArrayLike, ArrayLike]], start: Mapping[str, ArrayLike]
+) -> _Layout:
+    """Lay the varied entries of the variables out in one vector.
+
+    Parameters
+    ----------
+    variables : Mapping[str, tuple[ArrayLike, ArrayLike]]
+        The inputs to vary, each with its lower and upper limit, in the units of the
+        input. `_check_problem` has accepted them.
+    start : Mapping[str, ArrayLike]
+        Where to start each variable, in the units of the input, which
+        `_check_problem` has accepted.
+
+    Returns
+    -------
+    _Layout
+        The shape of each variable, its entries at their lower limits, the places of
+        those whose limits differ, and the lower limit, the distance between the
+        limits and the start of every such entry, variable after variable. An entry
+        without a start is started in the middle of its limits.
+    """
+    shapes: dict[str, tuple[int, ...]] = {}
+    held: dict[str, NDArray[np.float64]] = {}
+    varied: dict[str, NDArray[np.intp]] = {}
+    lowers, spans, starts = [], [], []
+    for name, pair in variables.items():
+        lower, upper = np.broadcast_arrays(*(np.asarray(limit, dtype=np.float64) for limit in pair))
+        shapes[name] = lower.shape
+        lower, upper = np.array(lower).ravel(), np.array(upper).ravel()
+        beginning = (
+            np.ravel(np.broadcast_to(np.asarray(start[name], dtype=np.float64), shapes[name]))
+            if name in start
+            else 0.5 * (lower + upper)
+        )
+        places = np.flatnonzero(lower < upper)
+        held[name], varied[name] = lower, places
+        lowers.append(lower[places])
+        spans.append(upper[places] - lower[places])
+        starts.append(beginning[places])
+    return _Layout(
+        shapes=shapes,
+        held=held,
+        varied=varied,
+        lower=np.concatenate(lowers),
+        span=np.concatenate(spans),
+        start=np.concatenate(starts),
+    )
+
+
+def _limits_of(limits: object) -> tuple[NDArray[np.float64], NDArray[np.float64]] | None:
+    """Read the two limits of a variable, or tell that a value cannot serve as them.
 
     Parameters
     ----------
@@ -630,14 +796,81 @@ def _are_ordered_limits(limits: object) -> bool:
 
     Returns
     -------
-    bool
-        Whether it is a pair of finite real numbers, neither of them a boolean, with
-        the first below the second.
+    tuple[NDArray[np.float64], NDArray[np.float64]] or None
+        The lower and the upper limit, broadcast to one shape, in the units of the
+        variable. None unless the value holds two items, each a finite real number or
+        an array of them and not a boolean, that broadcast together, with the first
+        nowhere above the second.
     """
-    pair = np.asarray(limits, dtype=object)
-    if pair.shape != (2,) or not all(_is_finite_number(limit) for limit in pair):
-        return False
-    return bool(pair[0] < pair[1])
+    if isinstance(limits, str) or not isinstance(limits, Iterable):
+        return None
+    try:
+        items = tuple(limits)
+    except TypeError:
+        # An array without dimensions has the method of an iterable and no items.
+        return None
+    if len(items) != 2:
+        return None
+    lower, upper = _finite_array(items[0]), _finite_array(items[1])
+    if lower is None or upper is None:
+        return None
+    try:
+        lower, upper = np.broadcast_arrays(lower, upper)
+    except ValueError:
+        return None
+    return (lower, upper) if bool(np.all(lower <= upper)) else None
+
+
+def _start_of(
+    limits: tuple[NDArray[np.float64], NDArray[np.float64]] | None, start: object
+) -> NDArray[np.float64] | None:
+    """Read the start of a variable, or tell that a value cannot serve as it.
+
+    Parameters
+    ----------
+    limits : tuple[NDArray[np.float64], NDArray[np.float64]] or None
+        The lower and the upper limit of the variable, of one shape, in its units, or
+        None if its limits were refused.
+    start : object
+        The value given as its start.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        The start of every entry, in the units of the variable. None unless the limits
+        are given and the value is a finite real number, or an array of them that
+        broadcasts to the shape of the limits, and not a boolean, with every entry
+        within its limits.
+    """
+    beginning = _finite_array(start)
+    if limits is None or beginning is None:
+        return None
+    lower, upper = limits
+    try:
+        beginning = np.broadcast_to(beginning, lower.shape)
+    except ValueError:
+        return None
+    return beginning if bool(np.all((lower <= beginning) & (beginning <= upper))) else None
+
+
+def _finite_array(values: object) -> NDArray[np.float64] | None:
+    """Convert a value to an array of finite real numbers, or tell that it is not one.
+
+    Parameters
+    ----------
+    values : object
+        A value given as a limit or as a start.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        The value as a ``float64`` array, in the units it was given in. None unless it
+        is a real number or an array of them, all finite and none a boolean.
+    """
+    as_array = np.asarray(values)
+    if not _is_real(as_array) or not bool(np.all(np.isfinite(as_array))):
+        return None
+    return np.asarray(as_array, dtype=np.float64)
 
 
 def _is_finite_number(value: object) -> bool:
@@ -746,7 +979,8 @@ def _margin_sizes(
     stationary point of the constrained quantity, such as the centre of a circle.
     """
     values = np.abs(np.asarray(margins(scaled_variables), dtype=np.float64))
-    rates = np.abs(np.asarray(jax.jacfwd(margins)(scaled_variables), dtype=np.float64))
+    jacobian = _first_derivatives(margins, int(scaled_variables.size))(scaled_variables)
+    rates = np.abs(np.asarray(jacobian, dtype=np.float64))
     return np.asarray(np.maximum(values, np.max(rates, axis=1, initial=0.0)), dtype=np.float64)
 
 
@@ -823,14 +1057,100 @@ def _bound_value(constraint: Constraint, quantities: Mapping[str, Array]) -> Arr
     return constraint.bound
 
 
-def _component(
-    vector_function: Callable[[Array], Array], index: int
-) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
-    """Wrap one component of a JAX function for the optimizer, which works in NumPy.
+def _first_derivatives(
+    vector_function: Callable[[Array], Array], variable_count: int
+) -> Callable[[Array], Array]:
+    """Differentiate a function of the scaled variables once, in the mode that suits its size.
 
     Parameters
     ----------
     vector_function : Callable[[Array], Array]
+        A function of the scaled variables with one entry per constraint.
+    variable_count : int
+        The number of scaled variables.
+
+    Returns
+    -------
+    Callable[[Array], Array]
+        A function of the scaled variables that returns the derivatives, one row per
+        constraint: in forward mode, one pass for each variable, up to
+        `_FORWARD_VARIABLE_LIMIT` variables, and in reverse mode, one pass for each
+        constraint, beyond it. The two modes give the same derivatives to rounding.
+    """
+    if variable_count <= _FORWARD_VARIABLE_LIMIT:
+        return jax.jacfwd(vector_function)
+    return jax.jacrev(vector_function)
+
+
+def _second_derivatives(function: Callable[[Array], Array]) -> Callable[[Array], Array]:
+    """Differentiate a function of many scaled variables twice, forward over reverse.
+
+    Parameters
+    ----------
+    function : Callable[[Array], Array]
+        A function of the scaled variables: a scalar, or one entry per constraint.
+
+    Returns
+    -------
+    Callable[[Array], Array]
+        A function of the scaled variables that returns the second derivatives, with
+        two axes over the variables after those of the result of ``function``. The
+        first derivatives are taken in reverse mode and differentiated along
+        `_FORWARD_VARIABLE_LIMIT` variables at a time, so that the memory needed does
+        not grow with the number of variables.
+    """
+    first_derivatives = jax.jacrev(function)
+
+    def _differentiate_twice(scaled_variables: Array) -> Array:
+        """Differentiate the first derivatives along every variable, a batch at a time."""
+        along_each_variable = jax.lax.map(
+            lambda direction: jax.jvp(first_derivatives, (scaled_variables,), (direction,))[1],
+            jnp.eye(scaled_variables.size),
+            batch_size=_FORWARD_VARIABLE_LIMIT,
+        )
+        return jnp.moveaxis(along_each_variable, 0, -1)
+
+    return _differentiate_twice
+
+
+def _remember_last(
+    vector_function: Callable[[Array], Array],
+) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+    """Wrap a JAX function so that asking again at the same point costs nothing.
+
+    Parameters
+    ----------
+    vector_function : Callable[[Array], Array]
+        A function of the scaled variables, dimensionless.
+
+    Returns
+    -------
+    Callable[[NDArray[np.float64]], NDArray[np.float64]]
+        A function of the scaled variables that returns the same values as a NumPy
+        array. It evaluates ``vector_function`` only where the point differs from that
+        of the call before, and otherwise returns what that call found.
+    """
+    last: dict[bytes, NDArray[np.float64]] = {}
+
+    def _remembered(scaled_variables: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the values at a point, from the call before if it was at that point."""
+        key = np.asarray(scaled_variables, dtype=np.float64).tobytes()
+        if key not in last:
+            last.clear()
+            last[key] = np.asarray(vector_function(jnp.asarray(scaled_variables)), dtype=np.float64)
+        return last[key]
+
+    return _remembered
+
+
+def _component(
+    vector_function: Callable[[NDArray[np.float64]], NDArray[np.float64]], index: int
+) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+    """Take one component of a function for the optimizer, which asks for each in turn.
+
+    Parameters
+    ----------
+    vector_function : Callable[[NDArray[np.float64]], NDArray[np.float64]]
         A function of the scaled variables whose result has one entry per constraint
         along its first axis, dimensionless.
     index : int
@@ -839,11 +1159,11 @@ def _component(
     Returns
     -------
     Callable[[NDArray[np.float64]], NDArray[np.float64]]
-        A function of the scaled variables that returns that entry as a NumPy array.
+        A function of the scaled variables that returns a copy of that entry.
     """
 
     def _component_for_solver(scaled_variables: NDArray[np.float64]) -> NDArray[np.float64]:
         """Evaluate the wrapped function and return one of its entries."""
-        return np.asarray(vector_function(jnp.asarray(scaled_variables))[index], dtype=np.float64)
+        return np.array(vector_function(scaled_variables)[index], dtype=np.float64)
 
     return _component_for_solver

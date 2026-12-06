@@ -23,6 +23,14 @@ A comparison is one of:
     itself, is made with ``src/bforge/_active_set.py`` as it was at that revision and
     again with the module that is checked out.
 
+``package:`` and a revision
+    Each call of ``optimize`` is made with the package ``bforge`` as it was at that
+    revision, which ``git archive`` writes below ``output/optimizer_before_after/``,
+    and again with the package that is checked out::
+
+        uv run python -W ignore validation/optimizer_before_after.py all package:a6ce0d4
+        uv run python -W ignore validation/optimizer_before_after.py table package:a6ce0d4
+
 The battery is handed the first result, so that it draws the problems it always drew
 whatever the second. ``run`` runs one job of `JOBS`. Both results of every call go to
 ``output/optimizer_before_after/<comparison>/<job>.calls.jsonl``, one line of JSON per
@@ -30,10 +38,13 @@ call, and a last line ``{"finished": true}`` once the battery has returned. ``al
 every job that makes calls of that kind, six at a time, each with its output in
 ``<job>.log`` beside its calls, and fails if any of them exits with an error. ``table``
 counts the pairs of each job whose battery finished, and fails naming the jobs whose
-battery did not: an error cut those short, and their calls are not counted.
+battery did not: an error cut those short, and their calls are not counted. Its last
+column counts the pairs whose two results are the same in every number: the point, the
+multipliers, the number of iterations and the message.
 """
 
 import collections
+import importlib
 import json
 import runpy
 import subprocess
@@ -41,6 +52,7 @@ import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import numpy as np
@@ -82,6 +94,7 @@ KINDS = [
     "converged neither, with the same message",
     "converged neither, with another message",
     "raised the second time",
+    "the same in every number",
 ]
 
 
@@ -155,6 +168,68 @@ def _half_share(handle: Any) -> None:
     bforge.optimize = both
 
 
+def package_at(revision: str) -> ModuleType:
+    """Import ``bforge.optimization`` as it was at a revision, beside the package checked out.
+
+    The package of the revision is written below `OUTPUT` once. It is imported under its
+    own name, ``bforge``, with the modules of the package that is checked out set aside,
+    and those are put back before this returns: the functions of the module returned keep
+    to the modules of their revision, and every later import finds the package checked out.
+    """
+    folder = OUTPUT / f"bforge_{revision}"
+    if not (folder / "src" / "bforge").is_dir():
+        folder.mkdir(parents=True, exist_ok=True)
+        archive = subprocess.run(
+            ["git", "archive", revision, "src/bforge"], cwd=ROOT, check=True, capture_output=True
+        ).stdout
+        subprocess.run(["tar", "-x", "-C", str(folder)], input=archive, check=True)
+
+    def of_the_package() -> list[str]:
+        return [name for name in sys.modules if name == "bforge" or name.startswith("bforge.")]
+
+    source = str(folder / "src")
+    checked_out = {name: sys.modules.pop(name) for name in of_the_package()}
+    sys.path.insert(0, source)
+    try:
+        return importlib.import_module("bforge.optimization")
+    finally:
+        sys.path.remove(source)
+        for name in of_the_package():
+            del sys.modules[name]
+        sys.modules.update(checked_out)
+
+
+def _package(handle: Any, revision: str) -> None:
+    """Make every call of ``optimize`` with the package of a revision, then with the current one."""
+    before_optimize = package_at(revision).optimize
+    after_optimize = optimization.optimize
+    calls = {"count": 0}
+
+    def both(assembly: Any, minimize: str, variables: Any, **options: Any) -> Any:
+        names = list(variables)
+        before = before_optimize(assembly, minimize, variables, **options)
+        try:
+            after = _optimize_summary(
+                after_optimize(assembly, minimize, variables, **options), minimize, names
+            )
+        except Exception as error:  # the second call must not stop the battery
+            after = {"raised": repr(error)[:300]}
+        record = {
+            "call": calls["count"],
+            "limits": [[float(low), float(high)] for low, high in variables.values()],
+            "iteration_limit": options.get("iteration_limit"),
+            "before": _optimize_summary(before, minimize, names),
+            "after": after,
+        }
+        handle.write(json.dumps(record) + "\n")
+        handle.flush()
+        calls["count"] += 1
+        return before
+
+    optimization.optimize = both
+    bforge.optimize = both
+
+
 def _refinement(handle: Any, revision: str) -> None:
     """Make every call of ``refine`` with the module of a revision, then with the current one."""
     sys.path.insert(0, str(ROOT / "validation"))
@@ -196,6 +271,8 @@ def run(comparison: str, job: str) -> None:
     with open(folder / f"{job}.calls.jsonl", "w") as handle:
         if comparison == "half_share":
             _half_share(handle)
+        elif comparison.startswith("package:"):
+            _package(handle, comparison.removeprefix("package:"))
         else:
             _refinement(handle, comparison.removeprefix("refinement:"))
         path = ROOT / "validation" / script
@@ -219,10 +296,15 @@ def _run_job(comparison: str, job: str) -> int:
 def run_all(comparison: str) -> None:
     """Run every job that makes calls of the kind compared, and fail if any exits with an error."""
     wanted = [
-        job for job, _, _, calls_optimize in JOBS if calls_optimize or comparison != "half_share"
+        job
+        for job, _, _, calls_optimize in JOBS
+        if calls_optimize or comparison.startswith("refinement:")
     ]
     folder = output_folder(comparison)
     folder.mkdir(parents=True, exist_ok=True)
+    if comparison.startswith("package:"):
+        # Written once here, so that the jobs do not write it at the same time.
+        package_at(comparison.removeprefix("package:"))
     failed = []
     with ThreadPoolExecutor(PARALLEL_JOBS) as pool:
         exit_codes = pool.map(lambda job: _run_job(comparison, job), wanted)
@@ -275,6 +357,9 @@ def table(comparison: str, jobs: list[str]) -> None:
             iterations = record["before"]["iterations"], record["after"].get("iterations")
             if kind == KINDS[2] and iterations[0] != iterations[1]:
                 counts[KINDS[3]] += 1
+            # As text, so that two results that are not numbers count as the same.
+            if json.dumps(record["before"]) == json.dumps(record["after"]):
+                counts[KINDS[8]] += 1
             if kind not in (KINDS[2], KINDS[5]):
                 changes.append(
                     f"{job} call {record['call']}: {kind}; iterations {iterations[0]} -> "

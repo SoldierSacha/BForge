@@ -32,8 +32,11 @@ from bforge._active_set import (
     _closing_step,
     _dependent_members,
     _expand,
+    _has_valid_signs,
     _kept_ranges,
     _Leeway,
+    _multiplier_ranges,
+    _multiplier_tolerances,
     _rescue,
     _restore,
     _second_order_reach,
@@ -41,6 +44,7 @@ from bforge._active_set import (
     _solve,
     _try_move,
     _ways_down,
+    _working_set,
     refine,
 )
 
@@ -1867,3 +1871,215 @@ def test_a_rescued_move_that_lowers_the_quantity_is_taken() -> None:
     assert_allclose(result.point, [tangency, 0.5], rtol=0.0, atol=1e-12)
     assert_allclose(float(np.sum(result.multipliers)), 2.0, rtol=1e-12)
     assert 8.0 * result.multipliers[0] - 3.0 * result.multipliers[1] > 0.0
+
+
+@pytest.mark.parametrize("split", [(0.0, 2.0), (2.0, 0.0), (0.5, 1.5)])
+def test_the_ranges_of_two_inequalities_with_one_gradient_beside_two_limits(
+    split: tuple[float, float],
+) -> None:
+    # Seed 6358 of the differential fuzz, as issue 55 states it. Minimize
+    # u H u / 2 + g u with the two margins A u - b + u C u / 2 below at least zero. At
+    # s = (3/4, 0, 1/2, 1) both margins are 1e-9 and both have the gradient
+    # a = (3/4, 1, 3/2, 5/2): for the first, A + C s with
+    # C s = (-1/4, -5/4, 3/4, 0), and for the second with C s = (3/4, 1, 1/2, 3/2).
+    # The gradient of the cost, H s + g = (3/2, 3, 3, 4), is 2 a + (0, 1, 0, -1): the
+    # lower limit of u1 and the upper limit of u3 each hold it with 1, whatever the
+    # two multipliers are, since both margins have the same gradient along u1 and u3
+    # too. So the multipliers are any two that add up to 2 with neither negative:
+    # each goes from 0 to 2, whichever of them the point was verified with.
+    curvature = jnp.array(
+        [
+            [0.0, 1.0, -2.0, 1.0],
+            [1.0, 0.0, -1.0, -1.0],
+            [-2.0, -1.0, -2.0, 0.0],
+            [1.0, -1.0, 0.0, -1.0],
+        ]
+    )
+    slope = jnp.array([1.5, 3.75, 5.5, 4.25])
+    rates = jnp.array([[1.0, 2.25, 0.75, 2.5], [0.0, 0.0, 1.0, 1.0]])
+    bounds = jnp.array([3.718749999, 2.656249999])
+    bends = jnp.array(
+        [
+            [
+                [-1.0, -1.0, 1.0, 0.0],
+                [-1.0, -1.0, 1.0, -1.0],
+                [1.0, 1.0, 0.0, 0.0],
+                [0.0, -1.0, 0.0, 0.0],
+            ],
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, -1.0, 0.0, 1.0],
+                [0.0, 0.0, -1.0, 1.0],
+                [0.0, 1.0, 1.0, 1.0],
+            ],
+        ]
+    )
+
+    def cost(point: jax.Array) -> jax.Array:
+        return 0.5 * point @ curvature @ point + slope @ point
+
+    def margin(index: int) -> ScalarFunction:
+        return lambda point: (
+            rates[index] @ point - bounds[index] + 0.5 * point @ bends[index] @ point
+        )
+
+    problem = scaled_problem(4, cost, [margin(0), margin(1)], [False, False])
+    expansion = _expand(problem, np.array([0.75, 0.0, 0.5, 1.0]), 1.0)
+
+    ranges = _multiplier_ranges(expansion, np.array(split))
+
+    assert_allclose(expansion.margins, [1.0e-9, 1.0e-9], rtol=1e-5)
+    assert_allclose(expansion.jacobian, [[0.75, 1.0, 1.5, 2.5]] * 2, rtol=1e-15)
+    assert_allclose(expansion.gradient, [1.5, 3.0, 3.0, 4.0], rtol=1e-15)
+    assert_allclose(ranges, [[0.0, 2.0], [0.0, 2.0]], rtol=0.0, atol=1e-9)
+
+
+def three_margins_in_a_plane(tilt: float) -> ScaledProblem:
+    """A corner of three inequalities in two variables, the third nearly along the first.
+
+    The cost is u0 + u1 + |u - (1/2, 1/2)|**2 / 2 and the margins are u0 - 1/2,
+    u1 - 1/2 and (u0 - 1/2) + tilt (u1 - 1/2). At (1/2, 1/2) all three vanish, with
+    the gradients (1, 0), (0, 1) and (1, tilt), and the gradient of the cost is (1, 1).
+    """
+    centre = jnp.array([0.5, 0.5])
+    return scaled_problem(
+        2,
+        lambda point: jnp.sum(point) + 0.5 * jnp.sum((point - centre) ** 2),
+        [
+            lambda point: point[0] - 0.5,
+            lambda point: point[1] - 0.5,
+            lambda point: (point[0] - 0.5) + tilt * (point[1] - 0.5),
+        ],
+        [False, False, False],
+    )
+
+
+@pytest.mark.parametrize(("factor", "is_one_number"), [(1.5, True), (2.5, False)])
+def test_ends_closer_than_twice_the_tolerance_of_a_multiplier_are_the_multiplier(
+    factor: float, is_one_number: bool
+) -> None:
+    # With the multipliers (1, 1, 0) the gradient of the cost is balanced. Any t from 0
+    # to 1 may go to the third margin, which takes t from the first and tilt * t from
+    # the second: the first and the third go from 0 to 1, and the second from
+    # 1 - tilt to 1. With tilt at 1.5 times the tolerance within which the second
+    # multiplier is known, its two ends are given as the multiplier itself, and with
+    # tilt at 2.5 times that tolerance they are not.
+    base = np.array([1.0, 1.0, 0.0])
+    centre = np.array([0.5, 0.5])
+    rough = _expand(three_margins_in_a_plane(1.0e-9), centre, 1.0)
+    tilt = factor * float(_multiplier_tolerances(rough, _working_set(rough).base)[1][1])
+    expansion = _expand(three_margins_in_a_plane(tilt), centre, 1.0)
+    tolerance = float(_multiplier_tolerances(expansion, _working_set(expansion).base)[1][1])
+
+    ranges = _multiplier_ranges(expansion, base)
+
+    assert_allclose(tilt, factor * tolerance, rtol=1e-3)
+    assert_allclose(ranges[0], [0.0, 1.0], rtol=0.0, atol=1e-12)
+    assert_allclose(ranges[2], [0.0, 1.0], rtol=0.0, atol=1e-12)
+    if is_one_number:
+        assert ranges[1].tolist() == [1.0, 1.0]
+    else:
+        assert_allclose(ranges[1], [1.0 - tilt, 1.0], rtol=1e-12)
+
+
+def one_margin_at_two_lengths(pull: float) -> ScaledProblem:
+    """A margin and four times that margin, under a cost that pulls weakly across them.
+
+    The cost is pull (u0 + u1) + |u - (1/2, 1/2)|**2 / 2 and the margins are
+    u0 + u1 - 1 and 4 (u0 + u1 - 1). At (1/2, 1/2) both vanish, with the gradients
+    (1, 1) and (4, 4), and the gradient of the cost is pull (1, 1).
+    """
+    centre = jnp.array([0.5, 0.5])
+    return scaled_problem(
+        2,
+        lambda point: pull * jnp.sum(point) + 0.5 * jnp.sum((point - centre) ** 2),
+        [lambda point: jnp.sum(point) - 1.0, lambda point: 4.0 * (jnp.sum(point) - 1.0)],
+        [False, False],
+    )
+
+
+@pytest.mark.parametrize(("factor", "is_one_number"), [(1.5, True), (2.5, False)])
+def test_ends_closer_than_twice_the_tolerance_are_the_multiplier_for_a_dependent_gradient(
+    factor: float, is_one_number: bool
+) -> None:
+    # With the multipliers (m, n) the gradient of the cost is balanced where
+    # m + 4 n = pull with neither negative: m goes from 0 to pull and n from 0 to
+    # pull / 4. One of the two gradients depends on the other and has no tolerance of
+    # its own. Its multiplier is known as well as the other, which it moves: where
+    # the first is known within a tolerance, the second is within a quarter of it. With
+    # pull at 1.5 times the tolerance of the first, the ends of both are given as the
+    # multipliers themselves, and with pull at 2.5 times that tolerance they are not.
+    centre = np.array([0.5, 0.5])
+
+    def tolerance_of_first(pull: float) -> float:
+        expansion = _expand(one_margin_at_two_lengths(pull), centre, 1.0)
+        known = _multiplier_tolerances(expansion, _working_set(expansion).base)[1]
+        return float(max(known[0], 4.0 * known[1]))
+
+    pull = factor * tolerance_of_first(1.0e-9)
+    expansion = _expand(one_margin_at_two_lengths(pull), centre, 1.0)
+
+    ranges = _multiplier_ranges(expansion, np.array([pull, 0.0]))
+
+    assert_allclose(pull, factor * tolerance_of_first(pull), rtol=1e-3)
+    if is_one_number:
+        assert ranges.tolist() == [[pull, pull], [0.0, 0.0]]
+    else:
+        assert_allclose(ranges, [[0.0, pull], [0.0, 0.25 * pull]], rtol=0.0, atol=1e-9 * pull)
+
+
+@pytest.mark.parametrize(("factor", "is_one_number"), [(1.5, True), (2.5, False)])
+def test_ends_closer_than_twice_the_tolerance_of_the_pull_on_a_limit_are_the_multiplier(
+    factor: float, is_one_number: bool
+) -> None:
+    # The cost pull u + u**2 / 2 has its minimum over u >= 0 at u = 0, where the lower
+    # limit holds the slope, pull. The margin u vanishes there. With no free variable
+    # no gradient fixes its multiplier, which may take any part of the pull: it goes
+    # from 0 to pull. The upper end is where the pull on the limit reaches zero, and is
+    # known as well as that pull. With pull at 1.5 times the tolerance of the pull on
+    # the limit both ends are given as the multiplier, and with 2.5 times they are not.
+    def cost_with(pull: float) -> ScaledProblem:
+        return scaled_problem(
+            1,
+            lambda point: pull * point[0] + 0.5 * point[0] ** 2,
+            [lambda point: point[0]],
+            [False],
+        )
+
+    def tolerance_of_limit(pull: float) -> float:
+        expansion = _expand(cost_with(pull), np.array([0.0]), 1.0)
+        return float(_multiplier_tolerances(expansion, _working_set(expansion).base)[0][0])
+
+    pull = factor * tolerance_of_limit(1.0e-9)
+    expansion = _expand(cost_with(pull), np.array([0.0]), 1.0)
+
+    ranges = _multiplier_ranges(expansion, np.zeros(1))
+
+    assert_allclose(pull, factor * tolerance_of_limit(pull), rtol=1e-3)
+    if is_one_number:
+        assert ranges.tolist() == [[0.0, 0.0]]
+    else:
+        assert_allclose(ranges, [[0.0, pull]], rtol=0.0, atol=1e-9 * pull)
+
+
+def test_a_limit_that_pulls_the_wrong_way_within_tolerance_leaves_no_room() -> None:
+    # The cost -1e-3 u + 5e4 u**2 has its minimum at u = 1e-8, within the tolerance on
+    # a step of the lower limit, so that u = 0 counts as the minimum although the slope
+    # there, -1e-3, pulls the variable off its limit. The margin u, given twice,
+    # vanishes there. With no free variable neither margin is tied to the other. A
+    # multiplier of either may not fall below zero, and their sum may not rise above
+    # what the limit holds, which is taken as zero and not as -1e-3: both stay at zero.
+    problem = scaled_problem(
+        1,
+        lambda point: -1.0e-3 * point[0] + 5.0e4 * point[0] ** 2,
+        [lambda point: point[0], lambda point: point[0]],
+        [False, False],
+    )
+    expansion = _expand(problem, np.array([0.0]), 1.0)
+    working = _working_set(expansion)
+
+    ranges = _multiplier_ranges(expansion, np.zeros(2))
+
+    assert _has_valid_signs(expansion, working.limit_sign, working.base, ~working.is_free)
+    assert float(working.limit_sign[0] * working.base.pull[0]) == -1.0e-3
+    assert ranges.tolist() == [[0.0, 0.0], [0.0, 0.0]]
