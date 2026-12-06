@@ -2190,54 +2190,151 @@ def test_the_furthest_value_where_the_function_is_a_condition_to_rounding(
     assert_allclose(furthest, 0.15, rtol=1e-12)
 
 
-@pytest.mark.parametrize(("offset", "expected"), [(1.0e-6, math.inf), (2.0**-28, math.inf)])
+@pytest.mark.parametrize("offset", [1.0e-6, 2.0**-28, 2.0**-31])
 def test_the_furthest_value_of_a_function_that_is_no_condition_by_more_than_the_tolerance(
-    offset: float, expected: float
+    offset: float,
 ) -> None:
     # Maximize t0 + (1 + offset) t1 where t0 + t1 <= 1. Along (-1, 1) the condition
-    # does not change and the function rises by the offset, a part in a million or
-    # 3.7e-9, which is more than 1e-10 of its rates: nothing bounds it.
+    # does not change and the function rises by the offset: a part in a million,
+    # 3.7e-9 or 4.7e-10. The function would be the condition times a share if its two
+    # rates and the two of the condition were each changed by a quarter of the offset.
+    # That is 1.2e-10 at the least, more than the 1e-10 of itself within which a rate
+    # is known: nothing bounds the function.
     furthest = _furthest(np.array([1.0, 1.0 + offset]), np.array([[1.0, 1.0]]), np.array([1.0]))
 
-    assert furthest == expected
+    assert furthest == np.inf
 
 
-def test_the_furthest_value_of_a_function_that_is_a_condition_within_the_tolerance() -> None:
-    # Maximize t0 + (1 + 2**-35) t1 where t0 + t1 <= 1. The rates of the function are
-    # those of the condition to 2.9e-11, which is less than 1e-10 of them: the function
-    # counts as the condition, and the value is 1 to that accuracy.
-    furthest = _furthest(np.array([1.0, 1.0 + 2.0**-35]), np.array([[1.0, 1.0]]), np.array([1.0]))
+@pytest.mark.parametrize("power", [32, 35])
+def test_the_furthest_value_of_a_function_that_is_a_condition_within_the_tolerance(
+    power: int,
+) -> None:
+    # Maximize t0 + (1 + d) t1 where t0 + t1 <= 1, with d = 2**-32 or 2**-35. A quarter
+    # of d is 5.8e-11 at the most, less than the 1e-10 of itself within which a rate is
+    # known: the function counts as the condition, and the value is 1 to within d.
+    furthest = _furthest(
+        np.array([1.0, 1.0 + 2.0**-power]), np.array([[1.0, 1.0]]), np.array([1.0])
+    )
 
     assert_allclose(furthest, 1.0, rtol=1e-9)
 
 
-@pytest.mark.parametrize("power", [20, 28])
+@pytest.mark.parametrize(("power", "expected"), [(31, 4.0), (32, 1.0)])
+def test_a_part_of_a_function_below_the_tolerance_of_its_rates_is_not_seen(
+    power: int, expected: float
+) -> None:
+    # Maximize t0 + (1 + d) t1 where t0 + t1 <= 1 and d t1 <= 3, with d = 2**-31 or
+    # 2**-32. The function is the first condition plus the second, so that to the
+    # letter it is at most 1 + 3 = 4, which it reaches at t1 = 3 / d and t0 = 1 - 3 / d.
+    # With d = 2**-32 the function also counts as the first condition alone, as in the
+    # test above, which bounds it by 1: the search gives the least bound, and what the
+    # second condition adds is not seen.
+    furthest = _furthest(
+        np.array([1.0, 1.0 + 2.0**-power]),
+        np.array([[1.0, 1.0], [0.0, 2.0**-power]]),
+        np.array([1.0, 3.0]),
+    )
+
+    assert_allclose(furthest, expected, rtol=1e-9)
+
+
+@pytest.mark.parametrize("power", [20, 28, 31])
 def test_the_furthest_value_at_a_corner_of_two_conditions_that_are_nearly_opposite(
     power: int,
 ) -> None:
-    # Maximize t1 where t0 + t1 <= 1 and -t0 - (1 - d) t1 <= 0, with d = 2**-20 or
-    # 2**-28. The two conditions, each times 1 / d, add up to t1 <= 1 / d, which is
-    # reached at t0 = 1 - 1 / d: the value is 1 / d. Their rates are opposite to a part
-    # in a million or to 3.7e-9, which is more than 1e-10 of them. The value is known
-    # as well as the rates are told apart at that angle, 1e-16 / d.
+    # Maximize t1 where t0 + t1 <= 1 and -t0 - (1 - d) t1 <= 0, with d = 2**-20, 2**-28
+    # or 2**-31. The two conditions, each times 1 / d, add up to t1 <= 1 / d, which is
+    # reached at t0 = 1 - 1 / d: the value is 1 / d. The two would be opposite if each
+    # of their four rates were changed by a quarter of d, which is 1.2e-10 at the
+    # least, more than the 1e-10 of itself within which a rate is known. The value is
+    # known as well as the rates are told apart at that angle, a few times 1e-16 / d.
     furthest = _furthest(
         np.array([0.0, 1.0]),
         np.array([[1.0, 1.0], [-1.0, -(1.0 - 2.0**-power)]]),
         np.array([1.0, 0.0]),
     )
 
-    assert_allclose(furthest, 2.0**power, rtol=1e-6)
+    assert_allclose(furthest, 2.0**power, rtol=1e-14 * 2.0**power)
 
 
-def test_the_furthest_value_beside_two_conditions_that_are_opposite_within_the_tolerance() -> None:
-    # The same with d = 2**-35: the rates of the two conditions are opposite to 2.9e-11,
-    # which is less than 1e-10 of them. The shares that would bound t1, 1 / d each,
-    # cancel one another to that accuracy: the two count as opposite, and nothing
-    # bounds t1.
+@pytest.mark.parametrize("power", [32, 35])
+def test_the_furthest_value_beside_two_conditions_that_are_opposite_within_the_tolerance(
+    power: int,
+) -> None:
+    # The same with d = 2**-32 or 2**-35. A quarter of d is 5.8e-11 at the most, less
+    # than the 1e-10 of itself within which a rate is known: the two conditions count
+    # as opposite, and nothing bounds t1.
     furthest = _furthest(
         np.array([0.0, 1.0]),
-        np.array([[1.0, 1.0], [-1.0, -(1.0 - 2.0**-35)]]),
+        np.array([[1.0, 1.0], [-1.0, -(1.0 - 2.0**-power)]]),
         np.array([1.0, 0.0]),
+    )
+
+    assert furthest == np.inf
+
+
+@pytest.mark.parametrize(
+    ("gains", "third", "expected"),
+    [
+        ([0.0, 2.0, 1.0], ([1.0, 1.0, 0.0], [0.0, 1.0, 1.0], 1.0), 2.0**31 + 1.0),
+        ([0.0, 1.0, 0.0], ([1.0, 1.0, 1.0], [0.0, 0.0, -1.0], 0.0), 2.0**31),
+    ],
+)
+def test_two_conditions_are_nearly_opposite_whatever_else_is_in_their_set(
+    gains: list[float], third: tuple[list[float], list[float], float], expected: float
+) -> None:
+    # The two conditions of the tests above with d = 2**-31, which do not count as
+    # opposite, in a set of three conditions and three unknowns.
+    #
+    # In the first program a third condition shares t1 with them: maximize 2 t1 + t2
+    # where t0 + t1 <= 1, -t0 - (1 - d) t1 <= 0 and t1 + t2 <= 1. The function is the
+    # three conditions times 1 / d, 1 / d and 1, so that the value is 1 / d + 1.
+    #
+    # In the second the first condition feels t2 as well, which a third condition
+    # keeps from falling below zero: maximize t1 where t0 + t1 + t2 <= 1,
+    # -t0 - (1 - d) t1 <= 0 and -t2 <= 0. The function is the three conditions times
+    # 1 / d each, so that the value is 1 / d.
+    #
+    # The three conditions depend on one another only where the two do, and the two
+    # would be opposite only if each of their four rates were changed by a quarter of
+    # d, 1.2e-10 of itself. A measure of dependence that grows with what else is in
+    # the set counts the three as dependent, and gives infinity: the largest sum over
+    # a row of the matrix whose spectral radius is taken does so in the first program,
+    # and the largest sum over a column in the second.
+    first, last, last_room = third
+
+    furthest = _furthest(
+        np.array(gains),
+        np.array([first, [-1.0, -(1.0 - 2.0**-31), 0.0], last]),
+        np.array([1.0, 0.0, last_room]),
+    )
+
+    assert_allclose(furthest, expected, rtol=1e-14 * 2.0**31)
+
+
+def test_the_furthest_value_beside_opposite_conditions_and_an_unknown_they_do_not_feel() -> None:
+    # Maximize t1 + t2 where t0 + t1 <= 1, -t0 - (1 - 2**-35) t1 <= 0 and t2 <= 1. The
+    # first two conditions count as opposite, as in the test above, and do not feel
+    # t2: nothing bounds t1, whatever the third condition does to t2.
+    furthest = _furthest(
+        np.array([0.0, 1.0, 1.0]),
+        np.array([[1.0, 1.0, 0.0], [-1.0, -(1.0 - 2.0**-35), 0.0], [0.0, 0.0, 1.0]]),
+        np.array([1.0, 0.0, 1.0]),
+    )
+
+    assert furthest == np.inf
+
+
+def test_the_furthest_value_beside_opposite_conditions_and_one_that_shares_an_unknown() -> None:
+    # Maximize t2 - t0 where 2 t2 <= t0, t0 + 3 t1 <= 0 and -t0 - 3 (1 - 2**-35) t1 <= 0.
+    # The last two count as opposite and hold t0 + 3 t1 at zero. With t1 = -t0 / 3 and
+    # t2 = t0 / 2 every condition holds and the function is -t0 / 2, which rises
+    # without end as t0 falls. Taken to the letter the last two would hold t0 at zero
+    # or above, and the value would be zero.
+    furthest = _furthest(
+        np.array([-1.0, 0.0, 1.0]),
+        np.array([[-1.0, 0.0, 2.0], [1.0, 3.0, 0.0], [-1.0, -3.0 * (1.0 - 2.0**-35), 0.0]]),
+        np.array([0.0, 0.0, 0.0]),
     )
 
     assert furthest == np.inf
@@ -2261,6 +2358,35 @@ def test_the_furthest_value_is_the_same_in_other_units(is_in_other_units: bool) 
     )
 
     assert_allclose(furthest, 30.0 / 13.0, rtol=1e-12)
+
+
+def test_the_furthest_value_in_other_units_needs_more_than_one_sweep_of_the_scaling() -> None:
+    # Maximize 2 t0 + 2 t1 + t2 where -2 t0 - 3 t2 <= 2, -t0 + 2 t2 <= 3, t1 + 3 t2 <= 2,
+    # 3 t0 + 3 t1 + t2 <= 2 and t0 + t2 <= 1. The function is the last three conditions
+    # times 1/11, 7/11 and 1/11, so that it is at most (2 + 14 + 1) / 11 = 17/11, which
+    # it reaches at t = (4/11, 1/11, 7/11), where the first two conditions hold as
+    # -29/11 <= 2 and 10/11 <= 3. The conditions and the unknowns are in units of their
+    # own, powers of two up to 2**49 apart, which round no rate. With one sweep of the
+    # scaling of a set in the place of `_SCALING_SWEEPS`, the search gives 16/9.
+    rates = np.array(
+        [
+            [-2.0, 0.0, -3.0],
+            [-1.0, 0.0, 2.0],
+            [0.0, 1.0, 3.0],
+            [3.0, 3.0, 1.0],
+            [1.0, 0.0, 1.0],
+        ]
+    )
+    of_conditions = 2.0 ** np.array([21.0, -25.0, -26.0, 23.0, 18.0])
+    of_unknowns = 2.0 ** np.array([-25.0, 23.0, -12.0])
+
+    furthest = _furthest(
+        np.array([2.0, 2.0, 1.0]) * of_unknowns,
+        rates * of_conditions[:, None] * of_unknowns[None, :],
+        np.array([2.0, 3.0, 2.0, 2.0, 1.0]) * of_conditions,
+    )
+
+    assert_allclose(furthest, 17.0 / 11.0, rtol=1e-12)
 
 
 def test_the_furthest_value_beside_two_conditions_that_are_opposite_to_rounding() -> None:
@@ -2306,6 +2432,23 @@ def test_the_furthest_value_beside_three_conditions_that_feel_two_unknowns_as_on
     furthest = _furthest(
         np.array([2.0, 0.0, -2.0]) * units,
         np.array([[0.0, 2.0, -2.0], [1.0, 1.0, -1.0], [0.0, -1.0, 1.0]]) * units[None, :],
+        np.array([1.0, 2.0, 0.0]),
+    )
+
+    assert furthest == np.inf
+
+
+def test_the_furthest_value_beside_three_conditions_that_depend_within_the_tolerance() -> None:
+    # The program of the test above in the units of its statement, with the rate of t2
+    # in the third condition 2**-35 short of 1: maximize 2 t0 - 2 t2 where
+    # 2 (t1 - t2) <= 1, t0 + t1 - t2 <= 2 and (1 - 2**-35) t2 - t1 <= 0. The third
+    # condition is the opposite of half the first but for that rate, which is off by
+    # 2.9e-11 of itself, less than the 1e-10 within which a rate is known: the three
+    # count as feeling t1 and t2 through their difference alone, and nothing bounds
+    # the function.
+    furthest = _furthest(
+        np.array([2.0, 0.0, -2.0]),
+        np.array([[0.0, 2.0, -2.0], [1.0, 1.0, -1.0], [0.0, -1.0, 1.0 - 2.0**-35]]),
         np.array([1.0, 2.0, 0.0]),
     )
 

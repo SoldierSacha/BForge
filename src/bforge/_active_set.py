@@ -51,8 +51,8 @@ _SLOPE_NOISE = 16.0 * _EPSILON
 _MODEL_NOISE = 16.0 * _EPSILON
 _VALUE_NOISE = 8.0 * _EPSILON
 _MARGIN_NOISE = 64.0 * _EPSILON
-# A set of rates has no shares of its own where its smallest singular value is below
-# this multiple of the largest.
+# A set of rates is passed over where its smallest singular value is below this
+# multiple of the largest.
 _SINGULAR_NOISE = 64.0 * _EPSILON
 # The scales of a matrix are found in this many sweeps.
 _SCALING_SWEEPS = 20
@@ -2159,44 +2159,86 @@ def _least_bound(
     A set bounds the function where its rates are independent and its shares, the
     ones for which the rates times the shares add up to the gains for every unknown,
     exist and are not negative (see `_furthest`). The rates and the gains come from
-    gradients that are known to rounding, and that count as the same where they agree
-    to `_RANK_TOLERANCE`. So, for each set:
+    gradients that are told apart to `_RANK_TOLERANCE`, and each of them is taken as
+    known within that fraction of itself. So, for each set:
 
     - the shares are those of least squares, corrected `_SHARE_CORRECTIONS` times by
       the shares of what they leave of the gains. The set is first scaled on its own,
       every unknown and every condition, until the largest rate of each is close to 1
-      (see `_set_scales`), and it has no shares where its smallest singular value is
-      then below `_SINGULAR_NOISE` of the largest;
-    - the rates times the shares count as adding up to a gain where they miss it by
-      less than `_RANK_TOLERANCE` of the magnitudes of the terms of that sum;
-    - the rates count as depending on one another where every gain is less than
-      `_RANK_TOLERANCE` of the magnitudes of the rates times the shares that add up
-      to it: the shares then cancel one another, and rates that differed by that
-      fraction would give other shares. Neither this test nor that of the sums
-      depends on the units of the unknowns and of the conditions. The shares
-      themselves are computed in floating point, and the same program in other units
-      can give another value where the units are a factor of 2**40 or more either
-      way of one another (section 13.6 of ``docs/validation.md``).
+      (see `_set_scales`), and it is passed over where its smallest singular value is
+      then below `_SINGULAR_NOISE` of the largest, as a set whose shares the
+      corrections may not bring to rounding (section 13.6 of ``docs/validation.md``
+      has what that changes);
+    - the rates times the shares count as adding up to the gains where, for every
+      unknown, they miss the gain by no more than `_RANK_TOLERANCE` of the magnitudes
+      of the terms of the sum and of the gain. Each rate of that unknown and its gain,
+      raised or lowered by that fraction of itself at the most, then close the miss:
+      the shares add up, with nothing missed, for rates and gains that are each
+      within `_RANK_TOLERANCE` of the ones given. With as many conditions as unknowns
+      this is the condition of Oettli and Prager, as [2]_ gives it in section 10.6;
+    - the rates count as depending on one another unless the spectral radius of
+      ``|P| |R|`` is below ``1 / _RANK_TOLERANCE``, where ``R`` holds the scaled
+      rates, one column for each condition, ``P`` is the matrix that gives the shares
+      from the gains, the pseudo-inverse of ``R``, and the bars take the magnitude of
+      each entry. Below it, no change of every rate by up to
+      `_RANK_TOLERANCE` of itself makes the rates dependent: a change ``D`` with
+      ``(R + D) v = 0`` for some shares ``v`` would make -1 an eigenvalue of ``P D``,
+      whose spectral radius is at most that of ``|P| |D|``, and so at most
+      `_RANK_TOLERANCE` times that of ``|P| |R|`` (the argument of [1]_ for the lower
+      bound of its equation 4, which has the inverse where this has ``P``). With as
+      many conditions as unknowns, ``n`` of each, the rates of a set that counts as
+      dependent are made dependent by some change of every rate by less than
+      ``5.83 n`` times `_RANK_TOLERANCE` of itself (the upper bound of that
+      equation). Two conditions that are opposite but for one rate, which is off by a
+      fraction ``d`` of itself, are made opposite by changing each of their rates by
+      ``d / 4`` of itself, and alone they count as opposite up to a ``d`` of
+      ``4 * _RANK_TOLERANCE``. In every larger set that holds them they do so too,
+      and such a set can count as dependent for a larger ``d``, within that bound.
+
+    With as many conditions as unknowns, the units of the unknowns and of the
+    conditions change neither that radius ([1]_, equation 2) nor, given the shares,
+    the test of the sums. With fewer conditions the pseudo-inverse depends on the
+    units that the scaling leaves the unknowns in, and with it the radius and, where
+    the gains are not a sum of the rates to the letter, the shares. The shares are
+    computed in floating point besides, and the same program in other units can give
+    another value: one of small integers where the units are a factor of 2**40 or
+    more either way of one another, and one with two conditions that are opposite to
+    a part in a million from a factor of 2**20 (section 13.6 of
+    ``docs/validation.md``).
 
     A share counts as negative as it is computed. Where rounding alone puts it below
     zero, the other conditions of the set give the gains without it, within that
     tolerance, and they are a set of their own.
 
-    A share that is many orders of magnitude smaller than another of its set may not
-    be found to that tolerance. The set is then passed over, which can only make the
-    least bound larger (the same section has counts).
+    A set that gives the gains within the tolerance bounds the function as one that
+    gives them to the letter does. So a part of the function that is below
+    `_RANK_TOLERANCE` of its rates is not seen, and the least bound can be below the
+    value of the program to the letter, by what the conditions that hold that part
+    would add (the same section has counts).
+
+    A set that bounds the function can be passed over: by its singular values, or by
+    the test of the sums where a share is many orders of magnitude smaller than
+    another and is not found to that tolerance. That can only make the least bound
+    larger (the same section has counts).
+
+    References
+    ----------
+    .. [1] S. M. Rump, "Ill-conditioned matrices are componentwise near to
+       singularity", SIAM Review 41 (1999) 102-112. DOI 10.1137/S0036144598323216
+    .. [2] S. M. Rump, "Verification methods: Rigorous results using floating-point
+       arithmetic", Acta Numerica 19 (2010) 287-449. DOI 10.1017/S096249291000005X
     """
     unknown_scales, condition_scales = _set_scales(rates)
     scaled = rates / (unknown_scales[:, :, None] * condition_scales[:, None, :])
     left, lengths, right = np.linalg.svd(scaled, full_matrices=False)
-    is_independent = lengths[:, -1] > _SINGULAR_NOISE * lengths[:, 0]
-    scaled = scaled[is_independent]
-    targets = gains / unknown_scales[is_independent]
+    is_invertible = lengths[:, -1] > _SINGULAR_NOISE * lengths[:, 0]
+    scaled = scaled[is_invertible]
+    targets = gains / unknown_scales[is_invertible]
     inverse = np.einsum(
         "sjc,sj,suj->scu",
-        right[is_independent],
-        1.0 / lengths[is_independent],
-        left[is_independent],
+        right[is_invertible],
+        1.0 / lengths[is_invertible],
+        left[is_invertible],
     )
     shares = np.einsum("scu,su->sc", inverse, targets)
     for _ in range(_SHARE_CORRECTIONS):
@@ -2204,13 +2246,14 @@ def _least_bound(
         shares = shares + np.einsum("scu,su->sc", inverse, left_over)
     share_terms = np.einsum("suc,sc->su", np.abs(scaled), np.abs(shares))
     missed = np.abs(np.einsum("suc,sc->su", scaled, shares) - targets)
-    is_cancelled = np.all(np.abs(targets) <= _RANK_TOLERANCE * share_terms, axis=1)
+    growth = np.einsum("scu,sud->scd", np.abs(inverse), np.abs(scaled))
+    spectral_radius = np.max(np.abs(np.linalg.eigvals(growth)), axis=1)
     is_bounding = (
         np.all(missed <= _RANK_TOLERANCE * (share_terms + np.abs(targets)), axis=1)
         & np.all(shares >= 0.0, axis=1)
-        & ~is_cancelled
+        & (_RANK_TOLERANCE * spectral_radius < 1.0)
     )
-    bounds = np.sum(rooms[is_independent] * shares / condition_scales[is_independent], axis=1)
+    bounds = np.sum(rooms[is_invertible] * shares / condition_scales[is_invertible], axis=1)
     return float(np.min(bounds[is_bounding], initial=np.inf))
 
 
@@ -2233,10 +2276,9 @@ def _set_scales(
         One positive scale for each set and condition, of shape ``(S, C)``. The rates
         of a set, each divided by the scales of its unknown and of its condition,
         have a largest magnitude close to 1 for every unknown and every condition
-        that has a rate at all. These are the scales that `_SCALING_SWEEPS` sweeps of
-        the algorithm of Ruiz give from scales of one (see `_row_scales`). Each sweep
-        brings the largest magnitudes nearer to 1, and several sets of scales do that
-        where a set has rates of zero.
+        that has a rate at all. More than one set of scales does that: these are the
+        ones that `_SCALING_SWEEPS` sweeps of the algorithm of Ruiz give from scales
+        of one (see `_row_scales`).
     """
     sizes = np.abs(rates)
     unknown_scales = np.ones(rates.shape[:2])

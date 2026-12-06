@@ -573,21 +573,32 @@ every release.
   where no set bounds it. It is `nan` where there are more than 100,000 sets to try:
   the end is then not looked for, and `nan` says so where a number would be a guess.
 - Decided 2026-12-06, with that change: the sets are tried in floating point, and
-  what is zero is told within 1e-10 (`_RANK_TOLERANCE`) of the terms it comes from:
-  whether the shares of a set give the multiplier its rates, and whether they do so
-  only by cancelling one another, in which case the rates of the set count as
-  depending on one another. Neither depends on the units of the conditions and of
-  the multipliers. The review of a first version, which judged dependence from the
-  singular values of a set after scaling it, found a program of three conditions
-  whose value changed from 30/13 to 8/3 with its units. A share counts as negative
-  as it is computed. The
-  maintainer was first offered exact rational arithmetic, and chose it. It takes the
-  rates to the letter, and they come from a factorization and carry its rounding: on
-  the 206 random problems it gave 5 wrong sets of ranges, where a rate that is one
-  rounding off made a bound vanish or appear. With the tolerance all 206 agree with
-  linear programs solved from the multipliers themselves. Rates that agree to 1e-10
-  count as the same in the refinement too: that is the accuracy to which the
-  gradients of two constraints are told apart.
+  each rate of a program is taken as known within 1e-10 of itself
+  (`_RANK_TOLERANCE`), the accuracy to which the refinement tells the gradients of
+  two constraints apart. The shares of a set count as giving the multiplier its
+  rates where they do so for some rates within that of the ones given. The rates of
+  a set count as depending on one another unless a spectral radius computed from
+  them is below 1e10, in which case no change of the rates within that makes them
+  dependent (the docstring of `_least_bound` has the matrix and the argument, after
+  S. M. Rump, SIAM Review 41 (1999) 102-112). With as many conditions as unknowns
+  in a set, neither depends on the units of the conditions and of the unknowns. Two
+  conditions that are opposite but for one rate count as opposite where that rate
+  is off by up to 4e-10 of itself, alone and in every larger set. A share counts as
+  negative as it is computed.
+- Added 2026-12-06, from the review of that change: two earlier rules for
+  dependence were found wanting. The first read it from the singular values of a
+  set after scaling it, and gave a program of four conditions and three unknowns
+  the value 30/13 in one set of units and 8/3 in another. The second read it from
+  shares that cancel one another for every unknown, and an unknown that the nearly
+  dependent conditions do not feel switched it off: two conditions that are
+  opposite to 2.9e-11 counted as opposite alone, and beside a third condition on
+  another unknown they bounded, at 3.4e10, a function that nothing bounds.
+- Added 2026-12-06, with that change: the maintainer was first offered exact
+  rational arithmetic for the search, and chose it. It takes the rates to the
+  letter, and they come from a factorization and carry its rounding: on the 206
+  random problems it gave 5 wrong sets of ranges, where a rate that is one rounding
+  off made a bound vanish or appear. With the tolerance all 206 agree with linear
+  programs solved from the multipliers themselves.
 - Decided 2026-12-06, with that change: a rate that is rounding counts as zero. A
   coefficient of one scaled gradient along another counts as zero below 1e-10, and
   so does a change of the pull on a limit below that fraction of the magnitudes of

@@ -2466,10 +2466,18 @@ has the search itself, each case with its value in closed form: conditions of si
 condition 1.7e7 to 1e8 times looser than the one that binds; a rate of 1e-8 to 1e-12
 beside one of 1; a share that is 8e-11 of another, and one 28 orders smaller; three
 unknowns at a corner of three conditions, and three that nothing bounds; two conditions
-that are opposite to a part in a million and to 3.7e-9, which bound the function, and to
-2.9e-11, which do not; a function that is off a condition by the same three amounts; a
-program of three unknowns in two sets of units; a function that is a condition to one
-rounding, and two conditions that are opposite to one rounding; and the limit on the
+that are opposite but for one rate, which is off by a part in a million, by 3.7e-9 and
+by 4.7e-10, and they bound the function, or by 2.3e-10 and 2.9e-11, and they do not; a
+function that is off a condition by the same five amounts; those two conditions at
+4.7e-10 in a set of three, once beside a condition that shares an unknown with them and
+once where one of them feels a third unknown as well, where they still bound the
+function; the two at 2.9e-11 beside an unknown that they do not feel, beside a condition
+that shares an unknown with them, and among three conditions that feel two unknowns
+through their difference, where nothing bounds it; a program of three unknowns in two
+sets of units, one of two unknowns in other units of the unknowns alone, and one of
+three unknowns in units up to 2**49 apart, which one sweep of the scaling of a set gets
+wrong; three conditions that feel two unknowns as one; a function that is a condition to
+one rounding, and two conditions that are opposite to one rounding; and the limit on the
 number of sets, of every size, beyond which the value is `nan`.
 
 Reported only, from scratch scripts of the review that are not in the repository. On 206
@@ -2491,6 +2499,47 @@ each put into other units by powers of two, which round no rate, the value is th
 the integers whatever the units of the conditions, of the unknowns or of both, up to
 units 2**30 apart either way. With both 2**40 apart, 2 of the 5,000 values differ. At
 2**60 it is 12, 11 and 19 for the three, and at 2**90 it is 46, 41 and 70.
+
+Reported only, from scratch scripts of the same review: the rule that tells dependent
+conditions apart. To each of 1,000 programs of small integers with 2 to 4 unknowns a
+condition was added that is opposite to one of its own but for one rate, off by a
+fraction d of itself, and the program was kept where the value with the condition
+exactly opposite, in exact rational arithmetic, is not the value to the letter. With d
+of 2**-33, 2**-35 and 2**-40 the search gives the value with the condition exactly
+opposite in all 1,000. With d of 2**-20 it gives the value to the letter in all 1,000,
+and with 2**-28 in 998, the other 2 being the value with the condition opposite. With
+2**-30, where the two conditions alone do not count as opposite and a larger set that
+holds them can, 958 are to the letter, 35 are the value with the condition opposite and
+7 are neither. Of 500 such programs put into other units by powers of two up to 2**40
+either way, of the conditions, of the unknowns and of both, all 500 keep the value with
+the condition exactly opposite at 2**-35 and at 2**-40. At 2**-20, where the value is to
+the letter, none differs with units up to 2**10 either way, 1 with both up to 2**20, 1
+and 4 with the conditions and with both up to 2**30, and 3, 5 and 3 for the three up to
+2**40. Every one of those is too large.
+
+Reported only, from a scratch script of the same review: what the tolerance costs. A
+function counts as made of a set of conditions where it is so within 1e-10 of its rates,
+so that a part of it below that is not seen, and the value found can then be below that
+of the program to the letter. Random programs of 1 to 3 unknowns and 1 to 6 conditions
+were drawn with a function that is a sum of up to as many conditions as unknowns, each
+times a share that is not negative, as the programs of the ranges are, and compared at
+1e-6 with the exact rational value for that sum without its rounding. With rates, rooms
+and shares that span up to 1e4 either way of 1, all agree (1,754 programs with no span,
+1,798 at each of 1e1, 1e2, 1e3 and 1e4). At 1e5 either way 3 of 1,798 do not: 2 are too
+small and 1 is positive where it is zero. At 1e6 it is 10 (8 too small), and at 1e8 it
+is 25 (21 too small). In the two that are too small at 1e5, a condition whose part of
+the function is about 1e-12 of the rates is left out, and with it what its room adds to
+the bound.
+
+Reported only, from the same scripts: the gate on the singular values of a set
+(`_SINGULAR_NOISE`). With the gate at zero every test passes, and the batteries above
+change at their far ends alone. Of the 3,000 programs that span 1e30 either way 28 miss
+in the place of 29. Of the 5,000 in other units 10, 9 and 17 differ at 2**60 and 40, 36
+and 56 at 2**90, in the place of 12, 11 and 19 and of 46, 41 and 70. Of the 500 with a
+condition opposite to another to 2**-20, 3 differ with both units up to 2**30 in the
+place of 4, and 2, 3 and none up to 2**40 in the place of 3, 5 and 3. One of those, with
+the units of the conditions up to 2**40 either way, is 1.8e-5 too small, where the gate
+gives infinity: the gate turns a value that is found poorly into one that is not found.
 
 The 2,430 calls of the batteries, made again with this change and with the package of
 `a6ce0d4`, are the same in every number. The comparison does not record the ranges: it
