@@ -148,9 +148,11 @@ class OptimizationResult:
         ``multipliers`` describes. Where they differ, the value in ``multipliers`` is
         one choice between them, and the multiplier of that constraint cannot be read
         on its own. An end is infinite where nothing bounds the multiplier on that
-        side. Gradients count as depending on one another as the refinement counts
-        them, within its tolerance on a step. Both ends are zero unless ``converged``
-        is true.
+        side. It is ``nan`` where it was not looked for, because the constraints and
+        the limits that hold at the optimum are too many to try in sets (more than
+        100,000 sets): nothing is then known of the multiplier on that side. Gradients
+        count as depending on one another as the refinement counts them, within its
+        tolerance on a step. Both ends are zero unless ``converged`` is true.
     iteration_count : int
         Number of iterations of the optimizer plus the number of steps of the
         refinement that follows it.
@@ -492,7 +494,6 @@ def optimize(
     )
     # Adding zero turns the negative zero of an inactive upper bound into zero.
     multipliers = bound_signs * refinement.multipliers * objective_scale / constraint_scales + 0.0
-    # The sign of an upper bound exchanges the two ends of the range of its multiplier.
     ends = (
         bound_signs[:, None]
         * refinement.multiplier_ranges
@@ -500,12 +501,14 @@ def optimize(
         / constraint_scales[:, None]
         + 0.0
     )
+    # The sign of an upper bound exchanges the two ends of the range of its multiplier.
+    ends = np.where(bound_signs[:, None] < 0.0, ends[:, ::-1], ends)
 
     return OptimizationResult(
         values=_quantities(jnp.asarray(refinement.point)),
         converged=refinement.converged,
         multipliers=tuple(float(multiplier) for multiplier in multipliers),
-        multiplier_ranges=tuple((float(min(pair)), float(max(pair))) for pair in ends),
+        multiplier_ranges=tuple((float(lowest), float(highest)) for lowest, highest in ends),
         iteration_count=solver_iterations + refinement.step_count,
         message=refinement.message,
     )

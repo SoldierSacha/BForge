@@ -2447,3 +2447,51 @@ the rule for ends that are close together, each side of twice the tolerance: for
 multiplier that the refinement gives, for one whose gradient depends on another, and for
 one that only the pull on a limit bounds. The notebook of `examples/` asserts that the
 six multipliers it reads have ranges of one number each.
+
+**The ends of the ranges.** The review of the pull request that added the ranges found
+ends that were wrong where the numbers of a problem differ much in size: with x + y >= 1
+given twice beside 1e8 (x + y - 1) + 1 >= 1, the first two ranges came out as 0 to
+infinity where they are 0 to 1. The ends were then linear programs given to HiGHS as
+they stood. Scaling the programs mended that problem and broke another, a corner with
+one constraint far looser than the others, and the ends are now found without a solver,
+by trying sets of conditions with no tolerance that is absolute (the entries of
+2026-12-06 in `docs/decisions/release-3.md`). The tests hold three problems in closed
+form: the one above at 1e8 and at 1e12, with ranges of 0 to 1, 0 to 1 and 0 to the
+inverse of the factor; the corner of y >= 1, x >= 1, z >= 1 and x + y + 1e-8 z >= 2 +
+1e-8 under x**2 / 2 + 3 y**2 / 2 + z**2 / 2, with ranges of 2 to 3, 0 to 1, 1 and 0 to
+1; and two constraints whose gradients differ along a variable on its limit, where the
+pull on the limit ends one range at 0.2 and the other at 0.8. `tests/test_active_set.py`
+has the search itself, each case with its value in closed form: conditions of sizes from
+1e-20 to 1e20; rooms of 1e-8, beside a condition that holds whatever the unknowns are; a
+condition 1.7e7 to 1e8 times looser than the one that binds; a rate of 1e-8 to 1e-12
+beside one of 1; a share that is 8e-11 of another, and one 28 orders smaller; three
+unknowns at a corner of three conditions, and three that nothing bounds; two conditions
+that are opposite to a part in a million and to 3.7e-9, which bound the function, and to
+2.9e-11, which do not; a function that is off a condition by the same three amounts; a
+program of three unknowns in two sets of units; a function that is a condition to one
+rounding, and two conditions that are opposite to one rounding; and the limit on the
+number of sets, of every size, beyond which the value is `nan`.
+
+Reported only, from scratch scripts of the review that are not in the repository. On 206
+random problems with a degenerate optimum, of 2 to 5 variables and as many constraints
+of every kind with variables on both limits, the ranges of `optimize` agree to 1e-5 with
+linear programs written from the multipliers and solved apart, in all 206. On random
+corners of 2 or 3 variables with one or two dependent gradients, the ranges were
+compared at 1e-3 with programs solved in exact rational arithmetic: all 900 corners
+whose gradients span up to 1e4 either way of 1 agree, and 990 of 1,000 whose gradients
+span 1e5 and 1e6 either way. In the other 10, every range that differs is narrower than
+twice the tolerance of its multiplier and is given as one number. On random programs of
+1 to 3 unknowns and 1 to 6 conditions, the search was compared with the solution of each
+program in exact rational arithmetic, at 1e-6. All 15,000 programs whose rates and rooms
+span up to 1e10 either way of 1 agree. Of 3,000 programs each whose rates and rooms span
+1e20 and 1e30 either way, 13 and 29 do not. Every one of those 42 values is too large or
+infinite, and none is too small. The docstring of `_least_bound` says where a set of
+conditions is passed over. On 5,000 programs of small integers with 3 or 4 unknowns,
+each put into other units by powers of two, which round no rate, the value is that of
+the integers whatever the units of the conditions, of the unknowns or of both, up to
+units 2**30 apart either way. With both 2**40 apart, 2 of the 5,000 values differ. At
+2**60 it is 12, 11 and 19 for the three, and at 2**90 it is 46, 41 and 70.
+
+The 2,430 calls of the batteries, made again with this change and with the package of
+`a6ce0d4`, are the same in every number. The comparison does not record the ranges: it
+shows that nothing else of a result has changed.
