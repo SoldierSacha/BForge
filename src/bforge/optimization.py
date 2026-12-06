@@ -19,6 +19,11 @@ from bforge.assembly import Assembly
 # scaled objective changes by less than this.
 _OBJECTIVE_TOLERANCE = 1.0e-12
 _DEFAULT_ITERATION_LIMIT = 500
+# Up to this many variables the derivatives of the constraints are taken in forward
+# mode, one pass for each variable. Beyond it their first derivatives are taken in
+# reverse mode, one pass for each constraint, and every second derivative forward over
+# reverse, this many directions at a time.
+_FORWARD_VARIABLE_LIMIT = 32
 _MESSAGE_NO_ITERATION = "no iteration was allowed"
 _RELATIONS = ("at_least", "at_most", "equal_to")
 
@@ -264,6 +269,16 @@ def optimize(
     needs the others to bring the point to the constraints (section 13.2 of
     ``docs/validation.md``).
 
+    With more than 32 variables the first derivatives of the constraints are taken in
+    reverse mode, one pass for each constraint, and every second derivative forward
+    over reverse, 32 variables at a time: the time then grows with the number of
+    variables and the memory does not. Up to 32 they are taken in forward mode
+    throughout. The two give the same derivatives to rounding. The second
+    derivatives are a matrix for the minimized quantity and one for each constraint,
+    each with as many rows and columns as there are variables, and the refinement
+    takes them again at every step (section 13.6 of ``docs/validation.md`` has times
+    for a set of coils).
+
     Where the minimized quantity and the constraints are the same along some direction
     of the variables, as for a curve whose coefficients change with the origin of its
     parameter while the curve does not, the direction has no curvature but what
@@ -417,12 +432,20 @@ def optimize(
         """Return the margin of every constraint over its scale."""
         return _margins(scaled_variables) / jnp.asarray(constraint_scales)
 
+    is_forward = point.size <= _FORWARD_VARIABLE_LIMIT
     problem = ScaledProblem(
         objective_and_gradient=jax.jit(jax.value_and_grad(_objective)),
-        objective_hessian=jax.jit(jax.hessian(_objective)),
+        objective_hessian=jax.jit(
+            jax.hessian(_objective) if is_forward else _second_derivatives(_objective)
+        ),
         margins=jax.jit(_scaled_margins),
-        margins_jacobian=jax.jit(jax.jacfwd(_scaled_margins)),
-        margins_hessian=jax.jit(jax.jacfwd(jax.jacfwd(_scaled_margins))),
+        margins_jacobian=jax.jit(_first_derivatives(_scaled_margins, point.size)),
+        # Without a constraint there is nothing to take in batches, which need an entry.
+        margins_hessian=jax.jit(
+            jax.jacfwd(jax.jacfwd(_scaled_margins))
+            if is_forward or not constraints
+            else _second_derivatives(_scaled_margins)
+        ),
         is_equality=np.array(
             [constraint.relation == "equal_to" for constraint in constraints], dtype=bool
         ),
@@ -554,12 +577,15 @@ def _run(
             np.asarray(gradient, dtype=np.float64) / objective_scale,
         )
 
+    # SLSQP asks for each constraint in turn at the same point.
+    margins = _remember_last(problem.margins)
+    margins_jacobian = _remember_last(problem.margins_jacobian)
     solver_constraints = [
         NonlinearConstraint(
-            _component(problem.margins, index),
+            _component(margins, index),
             0.0,
             0.0 if is_equality else np.inf,
-            jac=_component(problem.margins_jacobian, index),
+            jac=_component(margins_jacobian, index),
         )
         for index, is_equality in enumerate(problem.is_equality)
     ]
@@ -928,7 +954,8 @@ def _margin_sizes(
     stationary point of the constrained quantity, such as the centre of a circle.
     """
     values = np.abs(np.asarray(margins(scaled_variables), dtype=np.float64))
-    rates = np.abs(np.asarray(jax.jacfwd(margins)(scaled_variables), dtype=np.float64))
+    jacobian = _first_derivatives(margins, int(scaled_variables.size))(scaled_variables)
+    rates = np.abs(np.asarray(jacobian, dtype=np.float64))
     return np.asarray(np.maximum(values, np.max(rates, axis=1, initial=0.0)), dtype=np.float64)
 
 
@@ -1005,14 +1032,100 @@ def _bound_value(constraint: Constraint, quantities: Mapping[str, Array]) -> Arr
     return constraint.bound
 
 
-def _component(
-    vector_function: Callable[[Array], Array], index: int
-) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
-    """Wrap one component of a JAX function for the optimizer, which works in NumPy.
+def _first_derivatives(
+    vector_function: Callable[[Array], Array], variable_count: int
+) -> Callable[[Array], Array]:
+    """Differentiate a function of the scaled variables once, in the mode that suits its size.
 
     Parameters
     ----------
     vector_function : Callable[[Array], Array]
+        A function of the scaled variables with one entry per constraint.
+    variable_count : int
+        The number of scaled variables.
+
+    Returns
+    -------
+    Callable[[Array], Array]
+        A function of the scaled variables that returns the derivatives, one row per
+        constraint: in forward mode, one pass for each variable, up to
+        `_FORWARD_VARIABLE_LIMIT` variables, and in reverse mode, one pass for each
+        constraint, beyond it. The two modes give the same derivatives to rounding.
+    """
+    if variable_count <= _FORWARD_VARIABLE_LIMIT:
+        return jax.jacfwd(vector_function)
+    return jax.jacrev(vector_function)
+
+
+def _second_derivatives(function: Callable[[Array], Array]) -> Callable[[Array], Array]:
+    """Differentiate a function of many scaled variables twice, forward over reverse.
+
+    Parameters
+    ----------
+    function : Callable[[Array], Array]
+        A function of the scaled variables: a scalar, or one entry per constraint.
+
+    Returns
+    -------
+    Callable[[Array], Array]
+        A function of the scaled variables that returns the second derivatives, with
+        two axes over the variables after those of the result of ``function``. The
+        first derivatives are taken in reverse mode and differentiated along
+        `_FORWARD_VARIABLE_LIMIT` variables at a time, so that the memory needed does
+        not grow with the number of variables.
+    """
+    first_derivatives = jax.jacrev(function)
+
+    def _differentiate_twice(scaled_variables: Array) -> Array:
+        """Differentiate the first derivatives along every variable, a batch at a time."""
+        along_each_variable = jax.lax.map(
+            lambda direction: jax.jvp(first_derivatives, (scaled_variables,), (direction,))[1],
+            jnp.eye(scaled_variables.size),
+            batch_size=_FORWARD_VARIABLE_LIMIT,
+        )
+        return jnp.moveaxis(along_each_variable, 0, -1)
+
+    return _differentiate_twice
+
+
+def _remember_last(
+    vector_function: Callable[[Array], Array],
+) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+    """Wrap a JAX function so that asking again at the same point costs nothing.
+
+    Parameters
+    ----------
+    vector_function : Callable[[Array], Array]
+        A function of the scaled variables, dimensionless.
+
+    Returns
+    -------
+    Callable[[NDArray[np.float64]], NDArray[np.float64]]
+        A function of the scaled variables that returns the same values as a NumPy
+        array. It evaluates ``vector_function`` only where the point differs from that
+        of the call before, and otherwise returns what that call found.
+    """
+    last: dict[bytes, NDArray[np.float64]] = {}
+
+    def _remembered(scaled_variables: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the values at a point, from the call before if it was at that point."""
+        key = np.asarray(scaled_variables, dtype=np.float64).tobytes()
+        if key not in last:
+            last.clear()
+            last[key] = np.asarray(vector_function(jnp.asarray(scaled_variables)), dtype=np.float64)
+        return last[key]
+
+    return _remembered
+
+
+def _component(
+    vector_function: Callable[[NDArray[np.float64]], NDArray[np.float64]], index: int
+) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+    """Take one component of a function for the optimizer, which asks for each in turn.
+
+    Parameters
+    ----------
+    vector_function : Callable[[NDArray[np.float64]], NDArray[np.float64]]
         A function of the scaled variables whose result has one entry per constraint
         along its first axis, dimensionless.
     index : int
@@ -1021,11 +1134,11 @@ def _component(
     Returns
     -------
     Callable[[NDArray[np.float64]], NDArray[np.float64]]
-        A function of the scaled variables that returns that entry as a NumPy array.
+        A function of the scaled variables that returns a copy of that entry.
     """
 
     def _component_for_solver(scaled_variables: NDArray[np.float64]) -> NDArray[np.float64]:
         """Evaluate the wrapped function and return one of its entries."""
-        return np.asarray(vector_function(jnp.asarray(scaled_variables))[index], dtype=np.float64)
+        return np.array(vector_function(scaled_variables)[index], dtype=np.float64)
 
     return _component_for_solver

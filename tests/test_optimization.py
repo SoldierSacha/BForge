@@ -7,6 +7,7 @@ that any constrained optimum must satisfy.
 """
 
 import inspect
+import itertools
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +16,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from numpy.typing import NDArray
 
 from bforge import (
     DT_FUSION_ENERGY,
@@ -31,15 +33,20 @@ from bforge import (
     fusion_power,
     iss04_loss_power,
     line_averaged_density,
+    optimization,
     optimize,
     plasma_beta,
     sudo_density_limit,
     thermal_energy,
     torus_volume,
 )
+from bforge._active_set import ScaledProblem
 from bforge.optimization import (
     _constraint_scale,
+    _first_derivatives,
     _margin_sizes,
+    _remember_last,
+    _run,
 )
 
 
@@ -2084,6 +2091,80 @@ def test_arrays_may_be_fixed_and_started() -> None:
     assert_allclose(result.values["target"], target, rtol=0.0, atol=0.0)
 
 
+MANY_COUNT = 40
+MANY_WEIGHTS = jnp.asarray(1.0 + 0.25 * np.arange(MANY_COUNT))
+MANY_TARGET = jnp.asarray(np.linspace(-0.4, 0.4, MANY_COUNT))
+MANY = assemble(
+    {
+        "cost": lambda row: jnp.sum(MANY_WEIGHTS * (row - MANY_TARGET) ** 2),
+        "total": lambda row: jnp.sum(row),
+    }
+)
+
+
+def test_more_variables_than_the_forward_mode_is_kept_for() -> None:
+    # Minimize sum(w (x - t)**2) over 40 variables subject to sum(x) >= c. The targets
+    # add up to zero, so with c = 2 the constraint holds with equality. The Lagrange
+    # condition 2 w (x - t) = m gives x = t + m / (2 w), and the sum is c for
+    # m = c / sum(1 / (2 w)). The cost is then m**2 sum(1 / (4 w)) = c m / 2, and its
+    # derivative with respect to the bound is m.
+    weights = np.asarray(MANY_WEIGHTS)
+    multiplier = 2.0 / np.sum(0.5 / weights)
+    expected = np.asarray(MANY_TARGET) + 0.5 * multiplier / weights
+
+    result = optimize(
+        MANY,
+        "cost",
+        {"row": (np.full(MANY_COUNT, -3.0), np.full(MANY_COUNT, 3.0))},
+        constraints=[at_least("total", 2.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.values["row"], expected, rtol=1e-6)
+    assert_allclose(result.values["cost"], multiplier, rtol=1e-6)
+    assert_allclose(result.multipliers, [multiplier], rtol=1e-6)
+
+
+def test_many_variables_without_a_constraint() -> None:
+    # The same cost without the constraint has its minimum at the targets.
+    result = optimize(MANY, "cost", {"row": (np.full(MANY_COUNT, -3.0), np.full(MANY_COUNT, 3.0))})
+
+    assert result.converged
+    assert_allclose(result.values["row"], MANY_TARGET, rtol=0.0, atol=1e-6)
+
+
+@pytest.mark.parametrize("variable_count", [32, 33])
+def test_the_second_derivatives_are_the_same_either_side_of_the_change_of_mode(
+    variable_count: int,
+) -> None:
+    # Up to 32 variables the second derivatives of the constraints are taken forward
+    # over forward, and beyond that forward over reverse in batches of 32, so that 33
+    # variables need a second batch of one. Minimize sum((x - 1/2)**2) subject to
+    # sum(x**2) <= r**2 with r**2 = n / 16: the ball of radius r stops the point on the
+    # way to the target, at x = 1/4 in every variable, where the cost is n / 16. With
+    # the bound at q the point is at distance sqrt(q) along the diagonal and the cost
+    # is (sqrt(n) / 2 - sqrt(q))**2, whose derivative is 1 - sqrt(n / q) / 2 = -1.
+    squared_radius = variable_count / 16.0
+    ball = assemble(
+        {
+            "cost": lambda row: jnp.sum((row - 0.5) ** 2),
+            "squared_norm": lambda row: jnp.sum(row**2),
+        }
+    )
+
+    result = optimize(
+        ball,
+        "cost",
+        {"row": (np.full(variable_count, -1.0), np.full(variable_count, 1.0))},
+        constraints=[at_most("squared_norm", squared_radius)],
+    )
+
+    assert result.converged
+    assert_allclose(result.values["row"], np.full(variable_count, 0.25), rtol=1e-6)
+    assert_allclose(result.values["cost"], variable_count / 16.0, rtol=1e-6)
+    assert_allclose(result.multipliers, [-1.0], rtol=1e-6)
+
+
 @pytest.mark.parametrize(
     ("variables", "start", "message"),
     [
@@ -2120,6 +2201,138 @@ def test_a_start_must_be_on_a_held_entry() -> None:
             {"first": (0.8, 0.8), "second": (-5.0, 5.0)},
             start={"first": 0.7},
         )
+
+
+def test_constraints_read_one_evaluation_at_each_point() -> None:
+    # The optimizer asks for each constraint in turn at the same point. The values of
+    # all of them are computed once for a point, and again only for another point.
+    calls = []
+
+    def every_margin(point: jax.Array) -> jax.Array:
+        calls.append(np.asarray(point).copy())
+        return jnp.stack([point[0] + point[1], point[0] - point[1]])
+
+    remembered = _remember_last(every_margin)
+    here, there = np.array([0.25, 0.5]), np.array([0.25, 0.75])
+
+    values = [remembered(here), remembered(here), remembered(there), remembered(here)]
+
+    assert_allclose(values[0], [0.75, -0.25], rtol=1e-15)
+    assert_allclose(values[1], [0.75, -0.25], rtol=1e-15)
+    assert_allclose(values[2], [1.0, -0.5], rtol=1e-15)
+    assert_allclose(values[3], [0.75, -0.25], rtol=1e-15)
+    assert len(calls) == 3
+
+
+def ball_problem(variable_count: int) -> tuple[Assembly, dict[str, tuple[Any, Any]]]:
+    """The cost, the constrained quantity and the limits of the ball of the test above."""
+    ball = assemble(
+        {
+            "cost": lambda row: jnp.sum((row - 0.5) ** 2),
+            "squared_norm": lambda row: jnp.sum(row**2),
+        }
+    )
+    return ball, {"row": (np.full(variable_count, -1.0), np.full(variable_count, 1.0))}
+
+
+@pytest.mark.parametrize(
+    ("variable_count", "has_constraint", "expected_count"),
+    [(32, True, 0), (33, True, 2), (33, False, 1)],
+)
+def test_second_derivatives_are_taken_in_batches_of_32_only_beyond_32_variables(
+    monkeypatch: pytest.MonkeyPatch, variable_count: int, has_constraint: bool, expected_count: int
+) -> None:
+    # Beyond 32 variables the second derivatives of the minimized quantity and of the
+    # constraints are both taken forward over reverse, 32 directions at a time. Without
+    # a constraint only those of the minimized quantity are.
+    taken: list[Callable[[jax.Array], jax.Array]] = []
+    batch_sizes: list[int | None] = []
+    forward_over_reverse = optimization._second_derivatives
+    original_map = jax.lax.map
+
+    def recording_second_derivatives(
+        function: Callable[[jax.Array], jax.Array],
+    ) -> Callable[[jax.Array], jax.Array]:
+        taken.append(function)
+        return forward_over_reverse(function)
+
+    def recording_map(function: Any, values: Any, *, batch_size: int | None = None) -> Any:
+        batch_sizes.append(batch_size)
+        return original_map(function, values, batch_size=batch_size)
+
+    monkeypatch.setattr(optimization, "_second_derivatives", recording_second_derivatives)
+    monkeypatch.setattr(jax.lax, "map", recording_map)
+    ball, variables = ball_problem(variable_count)
+    constraints = [at_most("squared_norm", variable_count / 16.0)] if has_constraint else []
+
+    result = optimize(ball, "cost", variables, constraints=constraints)
+
+    assert result.converged
+    assert len(taken) == expected_count
+    assert set(batch_sizes) == ({32} if expected_count else set())
+
+
+@pytest.mark.parametrize(("variable_count", "expected_mode"), [(32, "forward"), (33, "reverse")])
+def test_first_derivatives_are_taken_forward_up_to_32_variables_and_in_reverse_beyond(
+    monkeypatch: pytest.MonkeyPatch, variable_count: int, expected_mode: str
+) -> None:
+    # The derivatives of sum(x**2) and of sum(x) are 2 x and 1 in either mode.
+    modes: list[str] = []
+    forward, reverse = jax.jacfwd, jax.jacrev
+
+    def recording_forward(function: Any) -> Any:
+        modes.append("forward")
+        return forward(function)
+
+    def recording_reverse(function: Any) -> Any:
+        modes.append("reverse")
+        return reverse(function)
+
+    monkeypatch.setattr(jax, "jacfwd", recording_forward)
+    monkeypatch.setattr(jax, "jacrev", recording_reverse)
+    point = jnp.linspace(0.1, 0.9, variable_count)
+
+    derivatives = _first_derivatives(
+        lambda row: jnp.stack([jnp.sum(row**2), jnp.sum(row)]), variable_count
+    )(point)
+
+    assert modes == [expected_mode]
+    assert_allclose(derivatives, [2.0 * np.asarray(point), np.ones(variable_count)], rtol=1e-14)
+
+
+def test_the_optimizer_evaluates_the_constraints_once_at_each_point() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1 and x >= 0.2, in variables that run
+    # from 0 to 1: the optimum is (1/2, 1/2). SLSQP asks for the two constraints one
+    # after the other at each point, and both read the same evaluation, so the
+    # constraints are never evaluated twice running at one point.
+    points: list[NDArray[np.float64]] = []
+
+    def cost(point: jax.Array) -> jax.Array:
+        return jnp.sum(point**2)
+
+    def margins(point: jax.Array) -> jax.Array:
+        return jnp.stack([point[0] + point[1] - 1.0, point[0] - 0.2])
+
+    def counted_margins(point: jax.Array) -> jax.Array:
+        points.append(np.array(point))
+        return margins(point)
+
+    problem = ScaledProblem(
+        objective_and_gradient=jax.value_and_grad(cost),
+        objective_hessian=jax.hessian(cost),
+        margins=counted_margins,
+        margins_jacobian=jax.jacfwd(margins),
+        margins_hessian=jax.jacfwd(jax.jacfwd(margins)),
+        is_equality=np.array([False, False]),
+        offsets=np.zeros(2),
+    )
+
+    solution = _run(problem, np.array([0.9, 0.8]), 1.0, 50)
+
+    assert solution.success
+    assert_allclose(solution.x, [0.5, 0.5], rtol=1e-6)
+    assert len(points) > 2
+    assert all(not np.array_equal(earlier, later) for earlier, later in itertools.pairwise(points))
 
 
 def test_an_array_starts_in_the_middle_of_its_limits_or_where_its_start_says() -> None:
