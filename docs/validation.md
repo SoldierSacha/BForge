@@ -2429,8 +2429,8 @@ along the directions that keep the sum of the lengths and the bend radius, the s
 is 1.1e-5, where the largest is 49. At 132 variables, one evaluation of the second
 derivatives of the flux took 1.6 s, of the distance between coils 8.7 s and of the
 largest force 12 s, forward over reverse and without batches, with 6.7 GB in use at
-most. Forward over forward, as for up to 32 variables, they would be taken along 17,424
-pairs of directions.
+most. Forward over forward, as for the constraints up to 32 variables, they would be
+taken along 17,424 pairs of directions.
 
 **The ranges of the multipliers.** The tests hold them in closed form: the corner of the
 limits where a multiplier goes from 1/2 to 1, the two derivatives of the optimum on the

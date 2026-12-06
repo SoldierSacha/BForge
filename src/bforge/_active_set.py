@@ -1955,8 +1955,7 @@ def _multiplier_ranges(
     factorization follows, that is the tolerance of `_multiplier_tolerances`. A member
     it does not follow has none of its own, and is given the smallest change of its
     multiplier that moves a followed multiplier, or the pull on a limit, by the
-    tolerance of that one (see `_carried_tolerances`): its ends are where one of those
-    reaches zero, and are known no better.
+    tolerance of that one (see `_carried_tolerances`).
 
     References
     ----------

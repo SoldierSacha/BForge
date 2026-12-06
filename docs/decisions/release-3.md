@@ -553,4 +553,5 @@ every release.
   the others has no tolerance of its own, since the refinement gives it no multiplier.
   It is given the smallest change of its multiplier that moves another multiplier, or
   the pull on a limit, by the tolerance of that one. Without it a constraint that is
-  given twice and holds nothing at the optimum had ends that differed by rounding.
+  given twice and holds nothing at the optimum had ends that differed, by the error
+  left in the multiplier of its other copy.
