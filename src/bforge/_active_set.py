@@ -1951,7 +1951,12 @@ def _multiplier_ranges(
     ends of the range of each multiplier are found by linear programming over them.
 
     Ends that are closer together than twice the tolerance within which a multiplier
-    is known (see `_multiplier_tolerances`) are both given as the multiplier itself.
+    is known are both given as the multiplier itself. For a member whose gradient the
+    factorization follows, that is the tolerance of `_multiplier_tolerances`. A member
+    it does not follow has none of its own, and is given the smallest change of its
+    multiplier that moves a followed multiplier, or the pull on a limit, by the
+    tolerance of that one (see `_carried_tolerances`): its ends are where one of those
+    reaches zero, and are known no better.
 
     References
     ----------
@@ -1981,22 +1986,56 @@ def _multiplier_ranges(
     limit_sign = working.limit_sign[fixed]
     # The multiplier of an inequality may fall by no more than itself, and the pull on
     # a limit, which falls as the multipliers rise, by no more than itself.
-    conditions = np.vstack(
-        [
-            -shifts[is_inequality],
-            limit_sign[:, None] * (expansion.jacobian[np.ix_(active, fixed)].T @ shifts),
-        ]
-    )
+    pull_rates = expansion.jacobian[np.ix_(active, fixed)].T @ shifts
+    conditions = np.vstack([-shifts[is_inequality], limit_sign[:, None] * pull_rates])
     room = np.maximum(
         np.concatenate([multipliers[active][is_inequality], limit_sign * pull[fixed]]), 0.0
     )
-    tolerances = _multiplier_tolerances(expansion, working.base)[1]
-    for shift, constraint in zip(shifts, active, strict=True):
+    limit_tolerances, constraint_tolerances = _multiplier_tolerances(expansion, working.base)
+    tolerances = constraint_tolerances[active]
+    tolerances[order[rank:]] = _carried_tolerances(
+        np.concatenate([tolerances[order[:rank]], limit_tolerances[fixed]]),
+        np.abs(np.vstack([shifts[order[:rank]], pull_rates])),
+        1.0 / scales[order[rank:]],
+    )
+    for shift, constraint, tolerance in zip(shifts, active, tolerances, strict=True):
         fall = _furthest(-shift, conditions, room)
         rise = _furthest(shift, conditions, room)
-        if fall + rise > 2.0 * tolerances[constraint]:
+        if fall + rise > 2.0 * tolerance:
             ranges[constraint] = multipliers[constraint] - fall, multipliers[constraint] + rise
     return ranges
+
+
+def _carried_tolerances(
+    known_tolerances: NDArray[np.float64],
+    known_rates: NDArray[np.float64],
+    own_rates: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Give each multiplier that no gradient fixes the tolerance of what bounds it.
+
+    Parameters
+    ----------
+    known_tolerances : NDArray[np.float64]
+        The tolerance within which each known quantity is known: the multipliers of
+        the members whose gradients the factorization follows, then the pulls on the
+        limits of the fixed variables.
+    known_rates : NDArray[np.float64]
+        For each of those quantities, in one row, the size of its change for a unit of
+        each unknown, none negative.
+    own_rates : NDArray[np.float64]
+        For each unknown, the change of the multiplier it stands for.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        For each unknown, the smallest change of its multiplier that changes one of
+        the known quantities by the tolerance of that quantity, and zero where it
+        changes none of them.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        reaches = np.where(known_rates > 0.0, known_tolerances[:, None] / known_rates, np.inf)
+    reach = np.min(reaches, axis=0, initial=np.inf)
+    return np.asarray(np.where(np.isfinite(reach), reach * own_rates, 0.0), dtype=np.float64)
 
 
 def _furthest(

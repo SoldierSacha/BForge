@@ -547,3 +547,10 @@ every release.
   depending on the others, so that no result of the refinement changes. Which set of
   multipliers `multipliers` reports where there are several is left as it was: changing
   it would change which results the second-order test verifies.
+- Decided 2026-12-06, in the review of the pull request: two ends of a range that are
+  closer together than twice the tolerance within which the multiplier is known are
+  both given as the multiplier. A member of the working set whose gradient depends on
+  the others has no tolerance of its own, since the refinement gives it no multiplier.
+  It is given the smallest change of its multiplier that moves another multiplier, or
+  the pull on a limit, by the tolerance of that one. Without it a constraint that is
+  given twice and holds nothing at the optimum had ends that differed by rounding.

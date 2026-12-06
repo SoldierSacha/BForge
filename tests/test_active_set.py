@@ -1982,6 +1982,86 @@ def test_ends_closer_than_twice_the_tolerance_of_a_multiplier_are_the_multiplier
         assert_allclose(ranges[1], [1.0 - tilt, 1.0], rtol=1e-12)
 
 
+def one_margin_at_two_lengths(pull: float) -> ScaledProblem:
+    """A margin and four times that margin, under a cost that pulls weakly across them.
+
+    The cost is pull (u0 + u1) + |u - (1/2, 1/2)|**2 / 2 and the margins are
+    u0 + u1 - 1 and 4 (u0 + u1 - 1). At (1/2, 1/2) both vanish, with the gradients
+    (1, 1) and (4, 4), and the gradient of the cost is pull (1, 1).
+    """
+    centre = jnp.array([0.5, 0.5])
+    return scaled_problem(
+        2,
+        lambda point: pull * jnp.sum(point) + 0.5 * jnp.sum((point - centre) ** 2),
+        [lambda point: jnp.sum(point) - 1.0, lambda point: 4.0 * (jnp.sum(point) - 1.0)],
+        [False, False],
+    )
+
+
+@pytest.mark.parametrize(("factor", "is_one_number"), [(1.5, True), (2.5, False)])
+def test_ends_closer_than_twice_the_tolerance_are_the_multiplier_for_a_dependent_gradient(
+    factor: float, is_one_number: bool
+) -> None:
+    # With the multipliers (m, n) the gradient of the cost is balanced where
+    # m + 4 n = pull with neither negative: m goes from 0 to pull and n from 0 to
+    # pull / 4. One of the two gradients depends on the other and has no tolerance of
+    # its own. Its multiplier is known as well as the other, which it moves: where
+    # the first is known within a tolerance, the second is within a quarter of it. With
+    # pull at 1.5 times the tolerance of the first, the ends of both are given as the
+    # multipliers themselves, and with pull at 2.5 times that tolerance they are not.
+    centre = np.array([0.5, 0.5])
+
+    def tolerance_of_first(pull: float) -> float:
+        expansion = _expand(one_margin_at_two_lengths(pull), centre, 1.0)
+        known = _multiplier_tolerances(expansion, _working_set(expansion).base)[1]
+        return float(max(known[0], 4.0 * known[1]))
+
+    pull = factor * tolerance_of_first(1.0e-9)
+    expansion = _expand(one_margin_at_two_lengths(pull), centre, 1.0)
+
+    ranges = _multiplier_ranges(expansion, np.array([pull, 0.0]))
+
+    assert_allclose(pull, factor * tolerance_of_first(pull), rtol=1e-3)
+    if is_one_number:
+        assert ranges.tolist() == [[pull, pull], [0.0, 0.0]]
+    else:
+        assert_allclose(ranges, [[0.0, pull], [0.0, 0.25 * pull]], rtol=0.0, atol=1e-9 * pull)
+
+
+@pytest.mark.parametrize(("factor", "is_one_number"), [(1.5, True), (2.5, False)])
+def test_ends_closer_than_twice_the_tolerance_of_the_pull_on_a_limit_are_the_multiplier(
+    factor: float, is_one_number: bool
+) -> None:
+    # The cost pull u + u**2 / 2 has its minimum over u >= 0 at u = 0, where the lower
+    # limit holds the slope, pull. The margin u vanishes there. With no free variable
+    # no gradient fixes its multiplier, which may take any part of the pull: it goes
+    # from 0 to pull. The upper end is where the pull on the limit reaches zero, and is
+    # known as well as that pull. With pull at 1.5 times the tolerance of the pull on
+    # the limit both ends are given as the multiplier, and with 2.5 times they are not.
+    def cost_with(pull: float) -> ScaledProblem:
+        return scaled_problem(
+            1,
+            lambda point: pull * point[0] + 0.5 * point[0] ** 2,
+            [lambda point: point[0]],
+            [False],
+        )
+
+    def tolerance_of_limit(pull: float) -> float:
+        expansion = _expand(cost_with(pull), np.array([0.0]), 1.0)
+        return float(_multiplier_tolerances(expansion, _working_set(expansion).base)[0][0])
+
+    pull = factor * tolerance_of_limit(1.0e-9)
+    expansion = _expand(cost_with(pull), np.array([0.0]), 1.0)
+
+    ranges = _multiplier_ranges(expansion, np.zeros(1))
+
+    assert_allclose(pull, factor * tolerance_of_limit(pull), rtol=1e-3)
+    if is_one_number:
+        assert ranges.tolist() == [[0.0, 0.0]]
+    else:
+        assert_allclose(ranges, [[0.0, pull]], rtol=0.0, atol=1e-9 * pull)
+
+
 def test_a_limit_that_pulls_the_wrong_way_within_tolerance_leaves_no_room() -> None:
     # The cost -1e-3 u + 5e4 u**2 has its minimum at u = 1e-8, within the tolerance on
     # a step of the lower limit, so that u = 0 counts as the minimum although the slope
