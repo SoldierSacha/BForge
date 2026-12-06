@@ -2224,6 +2224,176 @@ def test_constraints_read_one_evaluation_at_each_point() -> None:
     assert len(calls) == 3
 
 
+def test_the_range_of_a_multiplier_that_is_unique_is_the_multiplier() -> None:
+    # The half-plane problem has one constraint with a gradient that nothing else
+    # shares, and the problem of two bounds one that is inactive: each multiplier is
+    # the only one, and the two ends of its range are that number.
+    half_plane = optimize(
+        PLANE, "squared_distance", PLANE_VARIABLES, constraints=[at_least("total", 1.0)]
+    )
+    inactive = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_most("total", 3.0)],
+    )
+
+    assert half_plane.converged
+    assert half_plane.multiplier_ranges == ((half_plane.multipliers[0],) * 2,)
+    assert_allclose(half_plane.multipliers, [1.0], rtol=1e-6)
+    assert inactive.converged
+    assert inactive.multiplier_ranges == ((inactive.multipliers[0],) * 2, (0.0, 0.0))
+
+
+def test_the_range_of_a_multiplier_through_a_corner_of_the_limits() -> None:
+    # The problem of `test_multiplier_of_a_constraint_through_a_corner_of_the_limits`:
+    # at the corner (1, 1) the gradient of the cost, (-1, 1/2), is m (-1, 1) for the
+    # constraint plus what the two upper limits hold, (m - 1, 1/2 - m), neither of
+    # which may be positive. So m is anything from 1/2 to 1: the two derivatives of
+    # the cost with respect to the bound, on its two sides.
+    assembly = assemble(
+        {
+            "cost": lambda first, second: -first + 0.5 * second,
+            "gap": lambda first, second: second - first,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (0.0, 1.0), "second": (0.0, 1.0)},
+        constraints=[at_least("gap", 0.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.multiplier_ranges, [(0.5, 1.0)], rtol=1e-9)
+
+
+@pytest.mark.parametrize("is_upper_first", [True, False])
+def test_the_ranges_of_two_inequalities_that_pin_a_variable(is_upper_first: bool) -> None:
+    # The problem of `test_multipliers_of_two_inequalities_that_pin_a_variable`:
+    # the gradient of the cost, 1, is that of x >= 1/2 times l less that of x <= 1/2
+    # times u, with neither negative: l = 1 + u for any u from zero on. The multiplier
+    # of the lower bound is 1 or more, and that of the upper bound, the derivative
+    # with respect to a bound that is an upper one, is zero or less. Neither has an end.
+    line = assemble({"cost": lambda position: position, "copy": lambda position: position})
+    lower, upper = at_least("copy", 0.5), at_most("copy", 0.5)
+
+    result = optimize(
+        line,
+        "cost",
+        {"position": (0.0, 1.0)},
+        constraints=[upper, lower] if is_upper_first else [lower, upper],
+        start={"position": 0.5},
+    )
+
+    ranges = result.multiplier_ranges if is_upper_first else result.multiplier_ranges[::-1]
+    assert result.converged
+    assert ranges[0][0] == -np.inf
+    assert_allclose(ranges[0][1], 0.0, rtol=0.0, atol=1e-9)
+    assert_allclose(ranges[1][0], 1.0, rtol=1e-9)
+    assert ranges[1][1] == np.inf
+
+
+def test_the_ranges_of_the_same_equality_given_twice() -> None:
+    # The problem of `test_the_same_equality_given_twice`: the two multipliers add up
+    # to -0.2, and neither has a sign to keep, so each may be any number.
+    assembly = assemble(
+        {"cost": lambda first, second: (first - 0.3) ** 2 + (second - 0.9) ** 2, "total": total}
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (-2.0, 2.0), "second": (-2.0, 2.0)},
+        constraints=[equal_to("total", 1.0), equal_to("total", 1.0)],
+    )
+
+    assert result.converged
+    assert result.multiplier_ranges == ((-np.inf, np.inf), (-np.inf, np.inf))
+
+
+def test_the_ranges_of_the_same_inequality_given_twice() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1, given twice. The multiplier of the
+    # one constraint, 1, is shared by the two in any way that leaves neither negative:
+    # each may be anything from 0 to 1.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_least("total", 1.0)],
+    )
+
+    assert result.converged
+    assert_allclose(sum(result.multipliers), 1.0, rtol=1e-6)
+    assert_allclose(result.multiplier_ranges, [(0.0, 1.0), (0.0, 1.0)], rtol=0.0, atol=1e-6)
+
+
+def test_the_range_of_a_multiplier_beside_two_that_share_a_gradient() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1, given twice, and x >= 0.6. The
+    # optimum is (0.6, 0.4), where the gradient of the cost, (1.2, 0.8), is 0.8 times
+    # (1, 1) plus 0.4 times (1, 0). The two copies share the 0.8 in any way that
+    # leaves neither negative. The third gradient depends on neither of them, so its
+    # multiplier is the only one: 0.4.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_least("first", 0.6), at_least("total", 1.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.values["first"], 0.6, rtol=1e-6)
+    assert_allclose(result.values["second"], 0.4, rtol=1e-6)
+    assert_allclose(result.multipliers[1], 0.4, rtol=1e-6)
+    assert result.multiplier_ranges[1] == (result.multipliers[1], result.multipliers[1])
+    assert_allclose(result.multiplier_ranges[0], (0.0, 0.8), rtol=0.0, atol=1e-6)
+    assert_allclose(result.multiplier_ranges[2], (0.0, 0.8), rtol=0.0, atol=1e-6)
+
+
+def test_the_range_of_a_multiplier_is_in_the_units_of_the_multiplier() -> None:
+    # The corner problem with a cost a thousand times larger and a constrained
+    # quantity four times larger: minimize 1000 (-x + y / 2) subject to 4 (y - x) >= 0.
+    # At the corner (1, 1) the gradient of the cost, (-1000, 500), is m (-4, 4) plus
+    # what the two upper limits hold, (4 m - 1000, 500 - 4 m), neither of which may be
+    # positive: m goes from 125 to 250, in units of the cost per unit of the bound.
+    assembly = assemble(
+        {
+            "cost": lambda first, second: 1000.0 * (-first + 0.5 * second),
+            "gap": lambda first, second: 4.0 * (second - first),
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (0.0, 1.0), "second": (0.0, 1.0)},
+        constraints=[at_least("gap", 0.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.multiplier_ranges, [(125.0, 250.0)], rtol=1e-9)
+    assert 125.0 * (1.0 - 1e-9) <= result.multipliers[0] <= 250.0 * (1.0 + 1e-9)
+
+
+@pytest.mark.parametrize("iteration_limit", [0, 500])
+def test_a_result_that_did_not_converge_has_no_ranges(iteration_limit: int) -> None:
+    # x + y >= 1 and x + y <= 0 cannot both hold, and their gradients are opposite:
+    # at a minimum, the multiplier of either could rise without end. No point is
+    # verified, with no iteration or with many, so every end is zero.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_most("total", 0.0)],
+        iteration_limit=iteration_limit,
+    )
+
+    assert not result.converged
+    assert result.multipliers == (0.0, 0.0)
+    assert result.multiplier_ranges == ((0.0, 0.0), (0.0, 0.0))
+
+
 def ball_problem(variable_count: int) -> tuple[Assembly, dict[str, tuple[Any, Any]]]:
     """The cost, the constrained quantity and the limits of the ball of the test above."""
     ball = assemble(

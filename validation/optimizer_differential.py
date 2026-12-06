@@ -252,12 +252,16 @@ def end_of(
 ) -> _active_set.Refinement:
     """Return where a variant, or the module itself as ``"main"``, ends from a start."""
     result = load(name).refine(problem.scaled(), start.copy(), objective_scale, STEP_LIMIT)
+    multipliers = np.asarray(result.multipliers) * objective_scale
+    # A variant from before the ranges of the multipliers has none: each is its multiplier.
+    ranges = getattr(result, "multiplier_ranges", np.stack([result.multipliers] * 2, axis=1))
     return _active_set.Refinement(
-        np.asarray(result.point),
-        np.asarray(result.multipliers) * objective_scale,
-        bool(result.converged),
-        int(result.step_count),
-        result.message,
+        point=np.asarray(result.point),
+        multipliers=multipliers,
+        multiplier_ranges=np.asarray(ranges) * objective_scale,
+        converged=bool(result.converged),
+        step_count=int(result.step_count),
+        message=result.message,
     )
 
 

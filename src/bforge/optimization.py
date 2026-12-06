@@ -136,7 +136,21 @@ class OptimizationResult:
         gradient: it need not be either of the two. Where the gradient of such a
         constraint vanishes at the optimum, as for a constraint that a single point
         satisfies, the derivative does not exist and the value given means nothing.
-        All are zero unless ``converged`` is true.
+        ``multiplier_ranges`` tells which of these a constraint is in. All are zero
+        unless ``converged`` is true.
+    multiplier_ranges : tuple of tuple of float
+        For each constraint, in the order given, the smallest and the largest value of
+        its multiplier among the sets of multipliers that balance the gradient of the
+        minimized quantity at the optimum, in the units of ``multipliers``. A set
+        balances it if every limit that holds a variable pulls the right way and no
+        inequality has a multiplier of the wrong sign. Where the two ends are the same
+        number, the multiplier is the only one and is the derivative that
+        ``multipliers`` describes. Where they differ, the value in ``multipliers`` is
+        one choice between them, and the multiplier of that constraint cannot be read
+        on its own. An end is infinite where nothing bounds the multiplier on that
+        side. Gradients count as depending on one another as the refinement counts
+        them, within its tolerance on a step. Both ends are zero unless ``converged``
+        is true.
     iteration_count : int
         Number of iterations of the optimizer plus the number of steps of the
         refinement that follows it.
@@ -147,6 +161,7 @@ class OptimizationResult:
     values: dict[str, Array]
     converged: bool
     multipliers: tuple[float, ...]
+    multiplier_ranges: tuple[tuple[float, float], ...]
     iteration_count: int
     message: str
 
@@ -457,6 +472,7 @@ def optimize(
             values=start_quantities,
             converged=False,
             multipliers=(0.0,) * len(constraints),
+            multiplier_ranges=((0.0, 0.0),) * len(constraints),
             iteration_count=0,
             message=_MESSAGE_NO_ITERATION,
         )
@@ -476,11 +492,20 @@ def optimize(
     )
     # Adding zero turns the negative zero of an inactive upper bound into zero.
     multipliers = bound_signs * refinement.multipliers * objective_scale / constraint_scales + 0.0
+    # The sign of an upper bound exchanges the two ends of the range of its multiplier.
+    ends = (
+        bound_signs[:, None]
+        * refinement.multiplier_ranges
+        * objective_scale
+        / constraint_scales[:, None]
+        + 0.0
+    )
 
     return OptimizationResult(
         values=_quantities(jnp.asarray(refinement.point)),
         converged=refinement.converged,
         multipliers=tuple(float(multiplier) for multiplier in multipliers),
+        multiplier_ranges=tuple((float(min(pair)), float(max(pair))) for pair in ends),
         iteration_count=solver_iterations + refinement.step_count,
         message=refinement.message,
     )

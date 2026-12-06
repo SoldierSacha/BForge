@@ -28,7 +28,7 @@ import numpy as np
 from jax import Array
 from numpy.typing import NDArray
 from scipy.linalg import qr, solve_triangular
-from scipy.optimize import least_squares, nnls
+from scipy.optimize import least_squares, linprog, nnls
 
 _EPSILON = float(np.finfo(np.float64).eps)
 # A point counts as feasible if no scaled constraint is violated by more than this.
@@ -113,6 +113,12 @@ class Refinement:
     """The scaled variables after the last step, dimensionless."""
     multipliers: NDArray[np.float64]
     """The multiplier of each constraint, for the scaled problem: zeros if not converged."""
+    multiplier_ranges: NDArray[np.float64]
+    """The smallest and the largest multiplier of each constraint, one row for each.
+
+    They are taken over the sets of multipliers that balance the gradient at the point
+    (see `_multiplier_ranges`), for the scaled problem: zeros if not converged.
+    """
     converged: bool
     """Whether the point is feasible and passed the second-order test."""
     step_count: int
@@ -433,10 +439,16 @@ def refine(
                 is_exploring,
             )
         if assessment.moved_to is None:
+            is_verified = assessment.message == MESSAGE_VERIFIED
             return Refinement(
                 point=point,
                 multipliers=assessment.multipliers,
-                converged=assessment.message == MESSAGE_VERIFIED,
+                multiplier_ranges=(
+                    _multiplier_ranges(expansion, assessment.multipliers)
+                    if is_verified
+                    else np.zeros((expansion.margins.size, 2))
+                ),
+                converged=is_verified,
                 step_count=step_count,
                 message=assessment.message,
             )
@@ -463,11 +475,13 @@ def _unconverged(expansion: _Expansion, step_count: int, message: str) -> Refine
     Returns
     -------
     Refinement
-        The point as not converged, with a zero for every multiplier.
+        The point as not converged, with a zero for every multiplier and for both
+        ends of its range.
     """
     return Refinement(
         point=expansion.point,
         multipliers=np.zeros(expansion.margins.size),
+        multiplier_ranges=np.zeros((expansion.margins.size, 2)),
         converged=False,
         step_count=step_count,
         message=message,
@@ -1899,6 +1913,119 @@ def _verified_multipliers(
         if not has_way_down:
             return candidate.multipliers
     return None
+
+
+def _multiplier_ranges(
+    expansion: _Expansion, multipliers: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Find how far each multiplier of a verified point can go with the gradient still balanced.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    multipliers : NDArray[np.float64]
+        The multipliers that the point was verified with, one for each constraint.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        For each constraint, in one row, the smallest and the largest value of its
+        multiplier among the sets of multipliers that balance the gradient of the
+        minimized quantity at the point. Both are the multiplier given where it is
+        the only one, and one of them is infinite where nothing bounds the
+        multiplier on that side.
+
+    Notes
+    -----
+    The limits the variables are on and the constraints of the working set balance the
+    gradient: on the free variables it is the sum of the gradients of those
+    constraints, each times its multiplier, and on a variable held by a limit what
+    is left of it, the pull on that limit, must point into the limit [1]_. The
+    multiplier of an inequality must not be negative. Where the gradients of the
+    working set, taken for the free variables, are independent, one set of multipliers
+    does that. Where one of them depends on the others, as far as can be told within
+    `POINT_TOLERANCE` (see `_factor_gradients`), its multiplier may rise by any amount
+    while those of the others fall by that amount times its coefficients, and the
+    balance on the free variables is kept. The two signs bound those amounts, and the
+    ends of the range of each multiplier are found by linear programming over them.
+
+    Ends that are closer together than twice the tolerance within which a multiplier
+    is known (see `_multiplier_tolerances`) are both given as the multiplier itself.
+
+    References
+    ----------
+    .. [1] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
+       (2006), Theorem 12.1. DOI 10.1007/978-0-387-40065-5
+    """
+    working = _working_set(expansion)
+    ranges = np.stack([multipliers, multipliers], axis=1)
+    free = np.flatnonzero(working.is_free)
+    fixed = np.flatnonzero(~working.is_free)
+    active = np.flatnonzero(working.is_active)
+    gradients, bends, scales = _gradient_rows(expansion, active, free)
+    _, triangle, order, rank = _factor_gradients(
+        gradients / scales[:, None], bends / scales[:, None], expansion.is_equality[active]
+    )
+    if rank == active.size:
+        return ranges
+
+    # One column for each dependent gradient: what a unit rise of its multiplier, with
+    # the balance on the free variables kept, does to every multiplier of the set.
+    shifts = np.zeros((active.size, active.size - rank))
+    shifts[order[:rank]] = -solve_triangular(triangle[:rank, :rank], triangle[:rank, rank:])
+    shifts[order[rank:]] = np.eye(active.size - rank)
+    shifts /= scales[:, None]
+    is_inequality = ~expansion.is_equality[active]
+    pull = expansion.gradient - multipliers @ expansion.jacobian
+    limit_sign = working.limit_sign[fixed]
+    # The multiplier of an inequality may fall by no more than itself, and the pull on
+    # a limit, which falls as the multipliers rise, by no more than itself.
+    conditions = np.vstack(
+        [
+            -shifts[is_inequality],
+            limit_sign[:, None] * (expansion.jacobian[np.ix_(active, fixed)].T @ shifts),
+        ]
+    )
+    room = np.maximum(
+        np.concatenate([multipliers[active][is_inequality], limit_sign * pull[fixed]]), 0.0
+    )
+    tolerances = _multiplier_tolerances(expansion, working.base)[1]
+    for shift, constraint in zip(shifts, active, strict=True):
+        fall = _furthest(-shift, conditions, room)
+        rise = _furthest(shift, conditions, room)
+        if fall + rise > 2.0 * tolerances[constraint]:
+            ranges[constraint] = multipliers[constraint] - fall, multipliers[constraint] + rise
+    return ranges
+
+
+def _furthest(
+    direction: NDArray[np.float64], conditions: NDArray[np.float64], room: NDArray[np.float64]
+) -> float:
+    """Find the largest value of a linear function under linear conditions.
+
+    Parameters
+    ----------
+    direction : NDArray[np.float64]
+        The rate at which each unknown raises the function.
+    conditions : NDArray[np.float64]
+        One row for each condition: the rate at which each unknown raises a quantity.
+    room : NDArray[np.float64]
+        The most by which each of those quantities may rise, none negative.
+
+    Returns
+    -------
+    float
+        The largest value that ``direction`` gives over the unknowns that meet every
+        condition, and infinity where the conditions do not bound it. It is zero or
+        more, to rounding: with every unknown zero no condition is broken.
+    """
+    found = linprog(-direction, A_ub=conditions, b_ub=room, bounds=(None, None), method="highs")
+    # A program that is solved has a value, and one that is not is unbounded, since
+    # the unknowns that are all zero meet every condition.
+    if found.status != 0 or found.fun is None:
+        return np.inf
+    return -float(found.fun)
 
 
 def _lowers_model(
