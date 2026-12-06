@@ -37,7 +37,10 @@ from bforge import (
     thermal_energy,
     torus_volume,
 )
-from bforge.optimization import _constraint_scale, _margin_sizes
+from bforge.optimization import (
+    _constraint_scale,
+    _margin_sizes,
+)
 
 
 def squared_distance(first: jax.Array, second: jax.Array) -> jax.Array:
@@ -1967,3 +1970,172 @@ def test_a_constraint_that_cuts_a_corner_of_the_limits_within_tolerance(
     ends = sorted([float(result.values["x"]), float(result.values["y"])])
     assert_allclose(ends, [1.0 - gap, 1.0], rtol=1e-12)
     assert_allclose(result.multipliers, [2.0 * bending * gap - 1.0], rtol=1e-9)
+
+
+GRID_TARGET = jnp.array([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]])
+GRID = assemble(
+    {
+        "cost": lambda grid: jnp.sum((grid - GRID_TARGET) ** 2),
+        "total": lambda grid: jnp.sum(grid),
+    }
+)
+
+
+def test_a_variable_may_be_an_array() -> None:
+    # Minimize the sum of (x - t)**2 over the six entries of a 2 by 3 array subject to
+    # sum(x) <= c, with sum(t) = 2.1 and c = 1.8. The Lagrange condition
+    # 2 (x - t) = -m for every entry gives x = t - m / 2, and the six of them add up
+    # to c for m = (2.1 - c) / 3 = 0.1: every entry is 0.05 below its target and the
+    # cost is 6 * 0.05**2 = 0.015. As a function of the bound the cost is
+    # (2.1 - c)**2 / 6, whose derivative is -(2.1 - c) / 3 = -0.1.
+    result = optimize(
+        GRID,
+        "cost",
+        {"grid": (np.full((2, 3), -1.0), np.full((2, 3), 2.0))},
+        constraints=[at_most("total", 1.8)],
+    )
+
+    assert result.converged
+    assert result.values["grid"].shape == (2, 3)
+    assert_allclose(result.values["grid"], np.asarray(GRID_TARGET) - 0.05, rtol=1e-6)
+    assert_allclose(result.values["cost"], 0.015, rtol=1e-6)
+    assert_allclose(result.multipliers, [-0.1], rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("limits", "start"),
+    [
+        ((np.full((2, 3), -1.0), 2.0), None),
+        ((-1.0, np.full((2, 3), 2.0)), None),
+        ((np.full((1, 3), -1.0), np.full((2, 1), 2.0)), {"grid": 0.3}),
+        ((np.full((2, 3), -1.0), 2.0), {"grid": np.array([0.1, 0.9, -0.5])}),
+        (np.array([[-1.0] * 3, [2.0] * 3])[:, None, :] * np.ones((2, 2, 3)), None),
+    ],
+)
+def test_the_shape_of_a_variable_is_that_to_which_its_limits_broadcast(
+    limits: Any, start: dict[str, Any] | None
+) -> None:
+    # The problem of `test_a_variable_may_be_an_array`, with the shape of the variable
+    # given by one limit, by two limits that broadcast, with a start that broadcasts
+    # to it, and by one array whose two rows are the limits.
+    result = optimize(
+        GRID, "cost", {"grid": limits}, constraints=[at_most("total", 1.8)], start=start
+    )
+
+    assert result.converged
+    assert_allclose(result.values["grid"], np.asarray(GRID_TARGET) - 0.05, rtol=1e-6)
+
+
+def test_an_entry_whose_limits_are_equal_is_held() -> None:
+    # The same problem with the first entry held at 0.5 by equal limits, where its
+    # target is 0.1. The other five are each m / 2 below their targets, which add up
+    # to 2.0, and the six add up to c = 1.8 for 0.5 + 2.0 - 5 m / 2 = 1.8: m = 0.28.
+    # The cost is (0.5 - 0.1)**2 + 5 * 0.14**2 = 0.258. As a function of the bound it
+    # is 0.16 + (2.5 - c)**2 / 5, whose derivative is -2 (2.5 - c) / 5 = -0.28.
+    lower = np.full((2, 3), -1.0)
+    upper = np.full((2, 3), 2.0)
+    lower[0, 0] = upper[0, 0] = 0.5
+    expected = np.asarray(GRID_TARGET) - 0.14
+    expected[0, 0] = 0.5
+
+    result = optimize(GRID, "cost", {"grid": (lower, upper)}, constraints=[at_most("total", 1.8)])
+
+    assert result.converged
+    assert float(result.values["grid"][0, 0]) == 0.5
+    assert_allclose(result.values["grid"], expected, rtol=1e-6)
+    assert_allclose(result.values["cost"], 0.258, rtol=1e-6)
+    assert_allclose(result.multipliers, [-0.28], rtol=1e-6)
+
+
+def test_a_scalar_whose_limits_are_equal_is_held() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1 with x held at 0.8 by equal limits:
+    # y = 0.2 meets the constraint, and the cost is 0.64 + 0.04 = 0.68. With the
+    # bound at b the cost is 0.64 + (b - 0.8)**2, whose derivative is 2 (b - 0.8) = 0.4.
+    result = optimize(
+        PLANE,
+        "squared_distance",
+        {"first": (0.8, 0.8), "second": (-5.0, 5.0)},
+        constraints=[at_least("total", 1.0)],
+    )
+
+    assert result.converged
+    assert float(result.values["first"]) == 0.8
+    assert_allclose(result.values["second"], 0.2, rtol=1e-6)
+    assert_allclose(result.values["squared_distance"], 0.68, rtol=1e-6)
+    assert_allclose(result.multipliers, [0.4], rtol=1e-6)
+
+
+def test_arrays_may_be_fixed_and_started() -> None:
+    # Minimize the sum of (x - t)**2 with the target t a fixed input of the shape of
+    # x, from a start given for every entry: the minimum is x = t.
+    assembly = assemble({"cost": lambda grid, target: jnp.sum((grid - target) ** 2)})
+    target = np.array([[0.3, -0.2], [0.1, 0.7]])
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"grid": (np.full((2, 2), -1.0), np.full((2, 2), 1.0))},
+        fixed={"target": target},
+        start={"grid": np.array([[0.9, 0.9], [-0.9, -0.9]])},
+    )
+
+    assert result.converged
+    assert_allclose(result.values["grid"], target, rtol=1e-6)
+    assert_allclose(result.values["target"], target, rtol=0.0, atol=0.0)
+
+
+@pytest.mark.parametrize(
+    ("variables", "start", "message"),
+    [
+        ({"grid": (np.zeros(2), np.ones(3))}, None, "grid"),
+        ({"grid": (np.zeros((2, 3)), np.array([[1.0, 1.0, 1.0], [1.0, -1.0, 1.0]]))}, None, "grid"),
+        (
+            {"grid": (np.zeros((2, 3)), np.array([[1.0, 1.0, np.inf], [1.0, 1.0, 1.0]]))},
+            None,
+            "grid",
+        ),
+        ({"grid": (np.zeros((2, 3)), np.ones((2, 3), dtype=bool))}, None, "grid"),
+        ({"grid": (np.zeros((2, 3)), np.ones((2, 3)))}, {"grid": np.full((2, 3), 2.0)}, "grid"),
+        ({"grid": (np.zeros((2, 3)), np.ones((2, 3)))}, {"grid": np.full((3, 2), 0.5)}, "grid"),
+        ({"grid": (np.zeros((2, 3)), np.ones((2, 3)))}, {"grid": np.full((2, 3), np.nan)}, "grid"),
+        ({"grid": (0.0, 1.0)}, {"grid": np.full((2, 3), 0.5)}, "grid"),
+        ({"grid": np.asarray(0.5)}, None, "grid"),
+        ({"grid": jnp.asarray(0.5)}, None, "grid"),
+        ({"grid": (np.full((2, 3), 0.25), np.full((2, 3), 0.25))}, None, "variable"),
+    ],
+)
+def test_limits_and_starts_of_an_array_that_do_not_fit_are_refused(
+    variables: Any, start: Any, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        optimize(GRID, "cost", variables, start=start)
+
+
+def test_a_start_must_be_on_a_held_entry() -> None:
+    # An entry that is held has one value, and a start elsewhere is outside its limits.
+    with pytest.raises(ValueError, match="first"):
+        optimize(
+            PLANE,
+            "squared_distance",
+            {"first": (0.8, 0.8), "second": (-5.0, 5.0)},
+            start={"first": 0.7},
+        )
+
+
+def test_an_array_starts_in_the_middle_of_its_limits_or_where_its_start_says() -> None:
+    # With no iteration allowed the result is the start. Without a start every entry
+    # is in the middle of its own limits, and a start of one row is repeated for each.
+    lower = np.array([[-1.0, 0.0, 0.5], [-2.0, 0.5, 0.25]])
+    upper = np.array([[1.0, 4.0, 0.5], [0.0, 0.5, 0.75]])
+
+    middle = optimize(GRID, "cost", {"grid": (lower, upper)}, iteration_limit=0)
+    started = optimize(
+        GRID,
+        "cost",
+        {"grid": (lower, upper)},
+        start={"grid": np.array([-0.5, 0.5, 0.5])},
+        iteration_limit=0,
+    )
+
+    assert np.asarray(middle.values["grid"]).tolist() == [[0.0, 2.0, 0.5], [-1.0, 0.5, 0.5]]
+    assert np.asarray(started.values["grid"]).tolist() == [[-0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]]
