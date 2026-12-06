@@ -478,7 +478,11 @@ decided.
    passes, by an active-set Newton method of our own that uses the exact second
    derivatives from JAX. Added 2026-12-04: SLSQP is given half of the iteration
    limit and that method the rest, since SLSQP can make no progress from a start that
-   violates the constraints and then uses every iteration it is given.
+   violates the constraints and then uses every iteration it is given. Added
+   2026-12-05: a variable is a number or an array, an entry whose limits are equal is
+   held, and beyond 32 varied entries the derivatives of the constraints are taken in
+   reverse mode, so that a coil set of some hundred coefficients can be optimized
+   (`docs/decisions/release-3.md`, pull request 9a).
 8. **Scope of release 1.** Decided 2026-11-24, with later additions:
    `docs/decisions/release-1.md`.
 9. **Scope of release 3.** Decided 2026-11-27: release 3 is ten pull requests, each

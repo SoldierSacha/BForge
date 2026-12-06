@@ -31,7 +31,10 @@ tolerances that were committed before the functions and their tests were written
 section 12.6, on the points that are sampled, is a consistency check. Section 13 is
 about the optimizer of release 1: the batteries of random problems that its tests came
 from, a judge of their results that has no feasibility slack, and what they settle of
-issues 13 and 38. They are consistency checks.
+issues 13 and 38. They are consistency checks. Its section 13.6 is about `optimize` at
+the size of a coil set, which release 3 needs: the batteries before and after, at a
+criterion fixed in advance, and a stage-two problem of a generic target, which is a
+consistency check.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -2027,6 +2030,7 @@ request for issue 51.
 | `validation/optimizer_end_to_end.py` | `optimize` on convex problems in physical units, against the minimum found by solving the conditions for one on every set of limits and constraints |
 | `validation/optimizer_stress.py` | `optimize` on nonlinear problems: `convex`, `nonconvex`, `degenerate` and `large` |
 | `validation/optimizer_before_after.py` | Every battery with each call of `optimize` or of `refine` made two ways, and the table of the pairs |
+| `validation/optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, with the coefficients of the coils as one array of variables (section 13.6) |
 
 Each says in its docstring how to run it. The order in which a script draws its random
 numbers is part of it: a seed names the same problem only while that order is kept.
@@ -2340,3 +2344,100 @@ equality rises from 2.5e-11 to 3.4e-11 when the first variable of the start, 3.5
 put on its limit, before any step: that is the exception the docstring of `optimize`
 states. The step of 9.8e-6 that follows keeps the second margin at 3.4e-11 and brings
 the first from -3.4e-11 to 1e-15.
+
+### 13.6 Arrays of variables, many variables and the ranges of the multipliers
+
+Pull request 9a of release 3 prepares `optimize` for a set of coils, whose variables are
+the some hundred coefficients of its centre lines. It changes four things.
+
+- A variable is a number or an array, with the shape to which its two limits broadcast.
+  The entries of all variables whose limits differ are optimized as one vector.
+- An entry whose two limits are equal is held at that value. Equal limits were refused.
+- Beyond 32 variables the first derivatives of the constraints are taken in reverse
+  mode and every second derivative forward over reverse, 32 directions at a time. Up
+  to 32 the derivative code is as it was. SLSQP asks for each constraint in turn at one
+  point, and all of them now read one evaluation.
+- The result has `multiplier_ranges`: for each constraint the smallest and the largest
+  multiplier among the sets that balance the gradient at the optimum (issue 55).
+
+**Before and after, on the twelve batteries that call `optimize`.** The criterion was
+fixed in the plan of the pull request, on 2026-12-05 and before the change was written:
+every call gives the same result in every number. No battery has an array or more than
+12 variables, and the ranges are found after a point is verified, so nothing of the
+change should reach them. `optimizer_before_after.py all package:a6ce0d4` makes each of
+the 2,430 calls of section 13.2 with the package as on `main` (`a6ce0d4`) and again with
+the change, and `table package:a6ce0d4` counts the pairs. Its last column, which this
+pull request adds, counts the pairs whose two results have the same point, the same
+multipliers, the same number of iterations and the same message. One battery,
+`optimizer_stress.py convex`, was run first, as a test of the new comparison. The table
+is that of the run made on commit `26060c5`, the last of the pull request that changes
+`src/bforge`.
+
+| Of 2,430 calls | Number |
+|---|---|
+| Converged both ways, at the same point | 2,289 |
+| Converged neither way, with the same message | 141 |
+| Any other kind | 0 |
+| The same in every number | 2,430 |
+
+**At the size of a coil set.** `optimizer_coil_size.py` minimizes the squared normal
+field of a coil set on half a field period of a rotating ellipse of two field periods,
+a target that no validation of a coil function uses. The coils start as circles in
+planes through the axis and are completed by stellarator symmetry, and their
+coefficients are one array of variables. Five constraints bound the sum of the lengths,
+the smallest distance between two coils, the smallest distance to the surface, the
+smallest bend radius and the largest force per length, each from its value at the
+start alone. The symmetry, the field and the surface are written out in the script:
+they become functions of `bforge` in the pull requests that follow, and this run is no
+test of them. It is a consistency check of the optimizer, and its numbers set no
+tolerance. They were produced on 2026-12-05, on macOS on arm64 with 12 cores, and the
+times include the compilation of the derivatives.
+
+| Coils in half a period and their order | Held | Variables | Points a coil, surface points | Squared flux, T² m² | Iterations | Result | Time |
+|---|---|---|---|---|---|---|---|
+| 3 of order 3 | One coefficient of each coil | 60 | 48, 144 | 8.442e-4 to 4.027e-5 | 216 | Converged | 31 s |
+| 3 of order 3 | None | 63 | 48, 144 | 8.442e-4 to 4.027e-5 | 234 | Not converged | 30 s |
+| 4 of order 5 | One coefficient of each coil | 128 | 64, 256 | 1.316e-3 to 7.744e-6 | 636 | Converged | 223 s |
+
+In the first case the sum of the lengths holds the optimum, with a multiplier of
+-3.86e-5 T² m. In the third the sum of the lengths and the bend radius hold it, with
+-7.71e-6 T² m and 1.91e-7 T² m. The two ends of the range of every multiplier are the
+same number. The second case ends with "no step that the derivatives point to lowers
+the minimized quantity".
+
+**Why one coefficient of each coil is held.** Shifting the origin of the curve
+parameter of a coil by an angle turns each pair of its sine and cosine coefficients of
+order `n` by `n` times that angle. The coefficients change and the coil does not, so the
+field, the lengths and the distances change only by the errors of their sums over the
+grid. Along that direction the minimized quantity has no curvature but what those
+errors leave, of either sign, and a straight step along it leaves the coil at second
+order, which raises the flux. The quadratic model of the refinement then has a way down
+that the minimized quantity does not confirm, and the point is not verified. With equal
+limits on one coefficient that the shift changes at first order, the direction is gone.
+For a coil that starts as a circle in a plane through the axis, with its first sine row
+along the axis, that is the component along the axis of its first cosine row, which the
+script holds. Holding it leaves out no coil: every curve has an origin for which that
+component vanishes.
+
+Reported only, from scratch scripts of the plan that are not in the repository. At the
+point that SLSQP reaches with every coefficient free, the second derivatives of the
+Lagrangian along the directions that keep the sum of the lengths have three eigenvalues
+of -8.5e-9, -4.4e-9 and 2.8e-8, one for each coil, where the next is 9.2e-4 and the
+largest 40. With the three coefficients held, the smallest at the point of the third
+case is 1.1e-5, where the largest is 49. At 132 variables, one evaluation of the second
+derivatives of the flux took 1.6 s, of the distance between coils 8.7 s and of the
+largest force 12 s, forward over reverse and without batches, with 6.7 GB in use at
+most. Forward over forward, as for up to 32 variables, they would be taken along
+17,424 pairs of directions.
+
+**The ranges of the multipliers.** The tests hold them in closed form: the corner of
+the limits where a multiplier goes from 1/2 to 1, the two derivatives of the optimum on
+the two sides of its bound; an inequality given twice, whose two multipliers share the
+one of the constraint; an equality given twice, whose multipliers have no end; two
+inequalities that pin a variable, with one end each; and a third constraint beside two
+that share a gradient, whose multiplier is the only one. `tests/test_active_set.py` has
+the problem of issue 55, seed 6358 of section 13.5, at its minimum (3/4, 0, 1/2, 1)
+itself and not after a run of the refinement, which ends there on one platform and not
+on another: both multipliers go from 0 to 2, whichever of the sets (0, 2), (2, 0) and
+(1/2, 3/2) the point is given with. The notebook of `examples/` asserts that the six
+multipliers it reads have ranges of one number each.

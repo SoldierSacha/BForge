@@ -510,3 +510,40 @@ every release.
   `optimizer_stress.py` and `optimizer_before_after.py`, the last making every call of
   a battery two ways. Rerun against commit `887ab08`, they give each of the 2,430 lines
   of section 13.2 as the scratch scripts did.
+- Decided 2026-12-05, by the maintainer, at the approval of the plan of pull request 9:
+  it is six pull requests, 9a to 9f, since coil optimization is too large for one. 9a
+  brings `optimize` to the size of a coil set, with issue 55. 9b has the plasma boundary
+  as Fourier coefficients, the symmetry of a stellarator, the field of a coil set and
+  the normal field. 9c reads MAKEGRID coil files. 9d assembles the results of pull
+  requests 2 to 8 for a coil set and recovers circular coils from an axisymmetric
+  target. 9e compares with the stage-two result of Wechsung et al. (PNAS 119,
+  e2202084119 (2022)) and makes the two checks on optimized coils that pull requests 3
+  and 5 left. 9f is the sensitivity to manufacturing tolerances. The plans of 9c to 9f
+  are confirmed again when each starts.
+- Added 2026-12-05, with pull request 9a: a variable of `optimize` is a number or an
+  array, with the shape to which its two limits broadcast, and the varied entries of
+  all variables are optimized as one vector. A start broadcasts to that shape and does
+  not set it, so that a start of another shape is refused as before. One array can be
+  differentiated and mapped over, as the entry of pull request 4 says of a coil set.
+- Decided 2026-12-05, by the maintainer, at the approval of the plan: an entry whose two
+  limits are equal is held at that value, where equal limits were refused. Shifting the
+  origin of the curve parameter of a coil changes its coefficients and not the coil, so
+  that the minimized quantity has no curvature along that direction but what the sums
+  over the grid leave, and the refinement cannot verify a minimum there. Holding one
+  coefficient of each coil removes the direction. It also fixes one current of an array
+  of currents, and keeps at zero the rows that pad a coil of lower order. Section 13.6
+  of `docs/validation.md` has the numbers.
+- Added 2026-12-05, with pull request 9a: beyond 32 varied entries the first
+  derivatives of the constraints are taken in reverse mode, one pass for each
+  constraint, and every second derivative forward over reverse, 32 directions at a
+  time. Up to 32 the derivative code is unchanged, so that no result of a problem that
+  size changes: the largest of the committed batteries has 12 variables. SLSQP asks for
+  each constraint in turn at one point, and all of them now read one evaluation.
+- Decided 2026-12-05, by the maintainer, for issue 55: `optimize` reports, for each
+  constraint, the smallest and the largest multiplier among the sets that balance the
+  gradient at the optimum, `multiplier_ranges`. A multiplier whose two ends are the
+  same is the only one. The ranges are found after the point is verified, by linear
+  programs over the members of the working set whose gradients the refinement counts as
+  depending on the others, so that no result of the refinement changes. Which set of
+  multipliers `multipliers` reports where there are several is left as it was: changing
+  it would change which results the second-order test verifies.

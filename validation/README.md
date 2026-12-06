@@ -62,7 +62,11 @@ same problem only while the order of the random draws in a script is kept.
 `optimizer_differential.py` builds variants of `src/bforge/_active_set.py` by replacing
 text, or as the module was at a revision, into `output/optimizer_variants/`, and stops if
 a text is no longer found once. `optimizer_before_after.py` runs the batteries with every
-call made two ways and writes both results to `output/optimizer_before_after/`.
+call made two ways and writes both results to `output/optimizer_before_after/`: with two
+shares of the iteration limit, with the refinement of a revision, or with the whole
+package of a revision, which it writes there with `git archive`.
+`optimizer_coil_size.py` is no battery: it runs `optimize` once on a set of coils, with
+their coefficients as one array of variables, and takes minutes.
 
 | Script | What it runs | Section of `docs/validation.md` |
 |---|---|---|
@@ -70,7 +74,8 @@ call made two ways and writes both results to `output/optimizer_before_after/`.
 | `optimizer_generic.py` | `optimize` on random quadratic problems, one family with a steep variable | 13.2 |
 | `optimizer_end_to_end.py` | `optimize` on convex problems in physical units, against an enumeration of the conditions for a minimum | 13.2 |
 | `optimizer_stress.py` | `optimize` on convex, nonconvex, degenerate and larger nonlinear problems | 13.2 |
-| `optimizer_before_after.py` | The batteries with every call made two ways, and the table of the pairs | 13.2, 13.5 |
+| `optimizer_before_after.py` | The batteries with every call made two ways, and the table of the pairs | 13.2, 13.5, 13.6 |
+| `optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, at the size of a coil set | 13.6 |
 | `optimizer_degenerate_starts.py` | The refinement from beside degenerate stationary points | 13.3 |
 | `optimizer_differential.py` | The refinement against itself with one rule changed, or as at a revision | 13.4, 13.5 |
 | `optimizer_oracle.py` | The judges of a result, with and without feasibility slack | 13.1 |
