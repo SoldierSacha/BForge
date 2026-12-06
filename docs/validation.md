@@ -2466,9 +2466,11 @@ has the search itself, each case with its value in closed form: conditions of si
 condition 1.7e7 to 1e8 times looser than the one that binds; a rate of 1e-8 to 1e-12
 beside one of 1; a share that is 8e-11 of another, and one 28 orders smaller; three
 unknowns at a corner of three conditions, and three that nothing bounds; two conditions
-a millionth apart, and a function a millionth off a condition; a function that is a
-condition to one rounding, and two conditions that are opposite to one rounding; and the
-limit on the number of sets, beyond which the value is `nan`.
+that are opposite to a part in a million and to 3.7e-9, which bound the function, and to
+2.9e-11, which do not; a function that is off a condition by the same three amounts; a
+program of three unknowns in two sets of units; a function that is a condition to one
+rounding, and two conditions that are opposite to one rounding; and the limit on the
+number of sets, of every size, beyond which the value is `nan`.
 
 Reported only, from scratch scripts of the review that are not in the repository. On 206
 random problems with a degenerate optimum, of 2 to 5 variables and as many constraints
@@ -2480,11 +2482,15 @@ whose gradients span up to 1e4 either way of 1 agree, and 990 of 1,000 whose gra
 span 1e5 and 1e6 either way. In the other 10, every range that differs is narrower than
 twice the tolerance of its multiplier and is given as one number. On random programs of
 1 to 3 unknowns and 1 to 6 conditions, the search was compared with the solution of each
-program in exact rational arithmetic, at 1e-6. All 12,000 programs whose rates span up
-to 1e4 either way of 1, with rooms up to 1e8 either way, agree. Of 3,000 programs each
-whose rates and rooms span 1e10, 1e20 and 1e30 either way, 2, 15 and 33 do not: at those
-spans some sets of conditions have rates that agree within 1e-10 and are not told apart,
-which is the tolerance the search states.
+program in exact rational arithmetic, at 1e-6. All 15,000 programs whose rates and rooms
+span up to 1e10 either way of 1 agree. Of 3,000 programs each whose rates and rooms span
+1e20 and 1e30 either way, 13 and 29 do not. Every one of those 42 values is too large or
+infinite, and none is too small. The docstring of `_least_bound` says where a set of
+conditions is passed over. On 5,000 programs of small integers with 3 or 4 unknowns,
+each put into other units by powers of two, which round no rate, the value is that of
+the integers whatever the units of the conditions, of the unknowns or of both, up to
+units 2**30 apart either way. With both 2**40 apart, 2 of the 5,000 values differ. At
+2**60 it is 12, 11 and 19 for the three, and at 2**90 it is 46, 41 and 70.
 
 The 2,430 calls of the batteries, made again with this change and with the package of
 `a6ce0d4`, are the same in every number. The comparison does not record the ranges: it

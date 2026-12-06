@@ -2190,27 +2190,77 @@ def test_the_furthest_value_where_the_function_is_a_condition_to_rounding(
     assert_allclose(furthest, 0.15, rtol=1e-12)
 
 
-def test_the_furthest_value_of_a_function_that_is_no_condition_by_a_part_in_a_million() -> None:
-    # Maximize t0 + (1 + 1e-6) t1 where t0 + t1 <= 1. Along (-1, 1) the condition does
-    # not change and the function rises by 1e-6, which is no rounding: nothing bounds
-    # it.
-    furthest = _furthest(np.array([1.0, 1.0 + 1.0e-6]), np.array([[1.0, 1.0]]), np.array([1.0]))
+@pytest.mark.parametrize(("offset", "expected"), [(1.0e-6, math.inf), (2.0**-28, math.inf)])
+def test_the_furthest_value_of_a_function_that_is_no_condition_by_more_than_the_tolerance(
+    offset: float, expected: float
+) -> None:
+    # Maximize t0 + (1 + offset) t1 where t0 + t1 <= 1. Along (-1, 1) the condition
+    # does not change and the function rises by the offset, a part in a million or
+    # 3.7e-9, which is more than 1e-10 of its rates: nothing bounds it.
+    furthest = _furthest(np.array([1.0, 1.0 + offset]), np.array([[1.0, 1.0]]), np.array([1.0]))
+
+    assert furthest == expected
+
+
+def test_the_furthest_value_of_a_function_that_is_a_condition_within_the_tolerance() -> None:
+    # Maximize t0 + (1 + 2**-35) t1 where t0 + t1 <= 1. The rates of the function are
+    # those of the condition to 2.9e-11, which is less than 1e-10 of them: the function
+    # counts as the condition, and the value is 1 to that accuracy.
+    furthest = _furthest(np.array([1.0, 1.0 + 2.0**-35]), np.array([[1.0, 1.0]]), np.array([1.0]))
+
+    assert_allclose(furthest, 1.0, rtol=1e-9)
+
+
+@pytest.mark.parametrize("power", [20, 28])
+def test_the_furthest_value_at_a_corner_of_two_conditions_that_are_nearly_opposite(
+    power: int,
+) -> None:
+    # Maximize t1 where t0 + t1 <= 1 and -t0 - (1 - d) t1 <= 0, with d = 2**-20 or
+    # 2**-28. The two conditions, each times 1 / d, add up to t1 <= 1 / d, which is
+    # reached at t0 = 1 - 1 / d: the value is 1 / d. Their rates are opposite to a part
+    # in a million or to 3.7e-9, which is more than 1e-10 of them. The value is known
+    # as well as the rates are told apart at that angle, 1e-16 / d.
+    furthest = _furthest(
+        np.array([0.0, 1.0]),
+        np.array([[1.0, 1.0], [-1.0, -(1.0 - 2.0**-power)]]),
+        np.array([1.0, 0.0]),
+    )
+
+    assert_allclose(furthest, 2.0**power, rtol=1e-6)
+
+
+def test_the_furthest_value_beside_two_conditions_that_are_opposite_within_the_tolerance() -> None:
+    # The same with d = 2**-35: the rates of the two conditions are opposite to 2.9e-11,
+    # which is less than 1e-10 of them. The shares that would bound t1, 1 / d each,
+    # cancel one another to that accuracy: the two count as opposite, and nothing
+    # bounds t1.
+    furthest = _furthest(
+        np.array([0.0, 1.0]),
+        np.array([[1.0, 1.0], [-1.0, -(1.0 - 2.0**-35)]]),
+        np.array([1.0, 0.0]),
+    )
 
     assert furthest == np.inf
 
 
-def test_the_furthest_value_at_a_corner_of_two_conditions_a_millionth_apart() -> None:
-    # Maximize t1 where t0 + t1 <= 1 and -t0 - (1 - d) t1 <= 0, with d = 2**-20. The
-    # two conditions, each times 1 / d, add up to t1 <= 1 / d, which is reached at
-    # t0 = 1 - 1 / d: the value is 2**20. Their rates are opposite to within a part
-    # in a million, which is no rounding.
+@pytest.mark.parametrize("is_in_other_units", [False, True])
+def test_the_furthest_value_is_the_same_in_other_units(is_in_other_units: bool) -> None:
+    # Maximize 2 t2 where t0 + 3 t2 <= 3, -2 t0 - 2 t1 + t2 <= 3, -2 t0 + 2 t1 <= 0 and
+    # -2 t1 <= 2. The function is the first three conditions times 8/13, 2/13 and
+    # 2/13, so that it is at most 3 * 8/13 + 3 * 2/13 + 0 = 30/13, which it reaches at
+    # t = (-6/13, -6/13, 15/13). Measuring each condition and each unknown in a unit
+    # of its own, a power of two so that no rate is rounded, changes nothing.
+    rates = np.array([[1.0, 0.0, 3.0], [-2.0, -2.0, 1.0], [-2.0, 2.0, 0.0], [0.0, -2.0, 0.0]])
+    of_conditions = 2.0 ** np.array([24.0, -21.0, -14.0, -3.0]) if is_in_other_units else np.ones(4)
+    of_unknowns = 2.0 ** np.array([-23.0, 21.0, -12.0]) if is_in_other_units else np.ones(3)
+
     furthest = _furthest(
-        np.array([0.0, 1.0]),
-        np.array([[1.0, 1.0], [-1.0, -(1.0 - 2.0**-20)]]),
-        np.array([1.0, 0.0]),
+        np.array([0.0, 0.0, 2.0]) * of_unknowns,
+        rates * of_conditions[:, None] * of_unknowns[None, :],
+        np.array([3.0, 3.0, 0.0, 2.0]) * of_conditions,
     )
 
-    assert_allclose(furthest, 2.0**20, rtol=1e-9)
+    assert_allclose(furthest, 30.0 / 13.0, rtol=1e-12)
 
 
 def test_the_furthest_value_beside_two_conditions_that_are_opposite_to_rounding() -> None:
@@ -2223,6 +2273,40 @@ def test_the_furthest_value_beside_two_conditions_that_are_opposite_to_rounding(
         np.array([1.0, -1.0]),
         np.array([[1.0, 1.0], [-1.0, -(1.0 + 2.0**-52)]]),
         np.array([0.0, 0.0]),
+    )
+
+    assert furthest == np.inf
+
+
+def test_the_furthest_value_is_the_same_in_other_units_of_the_unknowns_alone() -> None:
+    # Maximize -2 t1 where 2 t0 - t1 <= 1 and -t0 - t1 <= 3. The function is the first
+    # condition times 2/3 plus the second times 4/3, so that it is at most
+    # 1 * 2/3 + 3 * 4/3 = 14/3. The unknowns are in units 2**25 and 2**-23 of those of
+    # that statement, which changes no rate by rounding and not the value.
+    units = 2.0 ** np.array([25.0, -23.0])
+
+    furthest = _furthest(
+        np.array([0.0, -2.0]) * units,
+        np.array([[2.0, -1.0], [-1.0, -1.0]]) * units[None, :],
+        np.array([1.0, 3.0]),
+    )
+
+    assert_allclose(furthest, 14.0 / 3.0, rtol=1e-12)
+
+
+def test_the_furthest_value_beside_three_conditions_that_feel_two_unknowns_as_one() -> None:
+    # Maximize 2 t0 - 2 t2 where 2 (t1 - t2) <= 1, t0 + t1 - t2 <= 2 and t2 - t1 <= 0.
+    # The conditions feel t1 and t2 through their difference alone: lowering both by
+    # the same amount keeps every condition and raises the function without end. The
+    # rates of the three conditions depend on one another, and in the units of the
+    # unknowns taken here, 2**20, 2**4 and 2**-6, their smallest singular value is
+    # rounding and not zero: the three together have no shares.
+    units = 2.0 ** np.array([20.0, 4.0, -6.0])
+
+    furthest = _furthest(
+        np.array([2.0, 0.0, -2.0]) * units,
+        np.array([[0.0, 2.0, -2.0], [1.0, 1.0, -1.0], [0.0, -1.0, 1.0]]) * units[None, :],
+        np.array([1.0, 2.0, 0.0]),
     )
 
     assert furthest == np.inf
@@ -2338,6 +2422,24 @@ def test_the_furthest_value_is_not_found_beyond_the_limit_on_the_sets_of_conditi
     assert math.isnan(furthest) is not is_found
 
 
+@pytest.mark.parametrize(("limit", "is_found"), [(5, False), (6, True)])
+def test_the_limit_on_the_sets_of_conditions_counts_the_sets_of_every_size(
+    monkeypatch: pytest.MonkeyPatch, limit: int, is_found: bool
+) -> None:
+    # Maximize t0 + t1 where t0 <= 1, t1 <= 1 and t0 + t1 <= 3: the value is 2. There
+    # are three sets of one condition and three of two, six in all.
+    monkeypatch.setattr(active_set, "_CONDITION_SET_LIMIT", limit)
+
+    furthest = _furthest(
+        np.array([1.0, 1.0]),
+        np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]),
+        np.array([1.0, 1.0, 3.0]),
+    )
+
+    assert (furthest == 2.0) is is_found
+    assert math.isnan(furthest) is not is_found
+
+
 def one_margin_given_twice() -> ScaledProblem:
     """The margin u0 + u1 - 1 twice, under a cost whose gradient at (1/2, 1/2) is (1, 1)."""
     centre = jnp.array([0.5, 0.5])
@@ -2372,7 +2474,7 @@ def test_an_end_whose_program_fails_is_not_a_number(
     monkeypatch: pytest.MonkeyPatch, failing: int, expected: list[float]
 ) -> None:
     # The same two multipliers, each from 0 to 1. For each the fall is found first and
-    # then the rise. Where one of the two programs fails, that end is not known, and
+    # then the rise. Where one of the two is not a number, that end is not known, and
     # the other end is still given.
     furthest = active_set._furthest
     calls: list[int] = []

@@ -51,6 +51,9 @@ _SLOPE_NOISE = 16.0 * _EPSILON
 _MODEL_NOISE = 16.0 * _EPSILON
 _VALUE_NOISE = 8.0 * _EPSILON
 _MARGIN_NOISE = 64.0 * _EPSILON
+# A set of rates has no shares of its own where its smallest singular value is below
+# this multiple of the largest.
+_SINGULAR_NOISE = 64.0 * _EPSILON
 # The scales of a matrix are found in this many sweeps.
 _SCALING_SWEEPS = 20
 # An end of the range of a multiplier is found by trying sets of conditions (see
@@ -2157,26 +2160,36 @@ def _least_bound(
     ones for which the rates times the shares add up to the gains for every unknown,
     exist and are not negative (see `_furthest`). The rates and the gains come from
     gradients that are known to rounding, and that count as the same where they agree
-    to `_RANK_TOLERANCE`. So each set is first scaled on its own, every unknown and
-    every condition, until the largest rate of each is 1 (see `_set_scales`), and
-    then:
+    to `_RANK_TOLERANCE`. So, for each set:
 
-    - its rates count as depending on one another where their smallest singular value
-      is below `_RANK_TOLERANCE` of the largest;
     - the shares are those of least squares, corrected `_SHARE_CORRECTIONS` times by
-      the shares of what they leave of the gains, so that a share that is small beside
-      the others is known as well as they are;
+      the shares of what they leave of the gains. The set is first scaled on its own,
+      every unknown and every condition, until the largest rate of each is close to 1
+      (see `_set_scales`), and it has no shares where its smallest singular value is
+      then below `_SINGULAR_NOISE` of the largest;
     - the rates times the shares count as adding up to a gain where they miss it by
-      less than `_RANK_TOLERANCE` of the magnitudes of the terms of that sum.
+      less than `_RANK_TOLERANCE` of the magnitudes of the terms of that sum;
+    - the rates count as depending on one another where every gain is less than
+      `_RANK_TOLERANCE` of the magnitudes of the rates times the shares that add up
+      to it: the shares then cancel one another, and rates that differed by that
+      fraction would give other shares. Neither this test nor that of the sums
+      depends on the units of the unknowns and of the conditions. The shares
+      themselves are computed in floating point, and the same program in other units
+      can give another value where the units are a factor of 2**40 or more either
+      way of one another (section 13.6 of ``docs/validation.md``).
 
     A share counts as negative as it is computed. Where rounding alone puts it below
     zero, the other conditions of the set give the gains without it, within that
     tolerance, and they are a set of their own.
+
+    A share that is many orders of magnitude smaller than another of its set may not
+    be found to that tolerance. The set is then passed over, which can only make the
+    least bound larger (the same section has counts).
     """
     unknown_scales, condition_scales = _set_scales(rates)
     scaled = rates / (unknown_scales[:, :, None] * condition_scales[:, None, :])
     left, lengths, right = np.linalg.svd(scaled, full_matrices=False)
-    is_independent = lengths[:, -1] > _RANK_TOLERANCE * lengths[:, 0]
+    is_independent = lengths[:, -1] > _SINGULAR_NOISE * lengths[:, 0]
     scaled = scaled[is_independent]
     targets = gains / unknown_scales[is_independent]
     inverse = np.einsum(
@@ -2189,10 +2202,13 @@ def _least_bound(
     for _ in range(_SHARE_CORRECTIONS):
         left_over = targets - np.einsum("suc,sc->su", scaled, shares)
         shares = shares + np.einsum("scu,su->sc", inverse, left_over)
+    share_terms = np.einsum("suc,sc->su", np.abs(scaled), np.abs(shares))
     missed = np.abs(np.einsum("suc,sc->su", scaled, shares) - targets)
-    sum_terms = np.einsum("suc,sc->su", np.abs(scaled), np.abs(shares)) + np.abs(targets)
-    is_bounding = np.all(missed <= _RANK_TOLERANCE * sum_terms, axis=1) & np.all(
-        shares >= 0.0, axis=1
+    is_cancelled = np.all(np.abs(targets) <= _RANK_TOLERANCE * share_terms, axis=1)
+    is_bounding = (
+        np.all(missed <= _RANK_TOLERANCE * (share_terms + np.abs(targets)), axis=1)
+        & np.all(shares >= 0.0, axis=1)
+        & ~is_cancelled
     )
     bounds = np.sum(rooms[is_independent] * shares / condition_scales[is_independent], axis=1)
     return float(np.min(bounds[is_bounding], initial=np.inf))
@@ -2216,9 +2232,11 @@ def _set_scales(
     condition_scales : NDArray[np.float64]
         One positive scale for each set and condition, of shape ``(S, C)``. The rates
         of a set, each divided by the scales of its unknown and of its condition,
-        have a largest magnitude of 1 for every unknown and every condition that has
-        a rate at all. These are the scales that `_SCALING_SWEEPS` sweeps of the
-        algorithm of Ruiz give from scales of one (see `_row_scales`).
+        have a largest magnitude close to 1 for every unknown and every condition
+        that has a rate at all. These are the scales that `_SCALING_SWEEPS` sweeps of
+        the algorithm of Ruiz give from scales of one (see `_row_scales`). Each sweep
+        brings the largest magnitudes nearer to 1, and several sets of scales do that
+        where a set has rates of zero.
     """
     sizes = np.abs(rates)
     unknown_scales = np.ones(rates.shape[:2])

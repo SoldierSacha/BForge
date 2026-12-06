@@ -572,10 +572,15 @@ every release.
   basic solutions of the dual program), found by trying the sets. An end is infinite
   where no set bounds it. It is `nan` where there are more than 100,000 sets to try:
   the end is then not looked for, and `nan` says so where a number would be a guess.
-- Decided 2026-12-06, with that change: the sets are tried in floating point, each
-  at its own scale, and what is zero is told within 1e-10 (`_RANK_TOLERANCE`) of the
-  terms it comes from: whether the rates of a set depend on one another, whether a
-  share is negative, and whether the shares give the multiplier its rates. The
+- Decided 2026-12-06, with that change: the sets are tried in floating point, and
+  what is zero is told within 1e-10 (`_RANK_TOLERANCE`) of the terms it comes from:
+  whether the shares of a set give the multiplier its rates, and whether they do so
+  only by cancelling one another, in which case the rates of the set count as
+  depending on one another. Neither depends on the units of the conditions and of
+  the multipliers. The review of a first version, which judged dependence from the
+  singular values of a set after scaling it, found a program of three conditions
+  whose value changed from 30/13 to 8/3 with its units. A share counts as negative
+  as it is computed. The
   maintainer was first offered exact rational arithmetic, and chose it. It takes the
   rates to the letter, and they come from a factorization and carry its rounding: on
   the 206 random problems it gave 5 wrong sets of ranges, where a rate that is one

@@ -2465,9 +2465,9 @@ def test_an_end_that_could_not_be_found_is_not_a_number(
 ) -> None:
     # Minimize x**2 + y**2 with x + y at least 1, given twice, or with -(x + y) at
     # most -1, given twice. The two multipliers share 1, or -1 for the upper bound:
-    # each goes from 0 to 1, or from -1 to 0. Where the program for the end away from
-    # zero fails, that end is not a number, and the end at zero is still given: the
-    # lower one for a lower bound and the upper one for an upper bound.
+    # each goes from 0 to 1, or from -1 to 0. Where the end away from zero is not
+    # found, it is not a number, and the end at zero is still given: the lower one for
+    # a lower bound and the upper one for an upper bound.
     furthest = active_set._furthest
     calls: list[int] = []
 
