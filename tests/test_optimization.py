@@ -47,6 +47,7 @@ from bforge.optimization import (
     _margin_sizes,
     _remember_last,
     _run,
+    _second_derivatives,
 )
 
 
@@ -2332,6 +2333,31 @@ def test_the_ranges_of_the_same_inequality_given_twice() -> None:
     assert_allclose(result.multiplier_ranges, [(0.0, 1.0), (0.0, 1.0)], rtol=0.0, atol=1e-6)
 
 
+def test_the_ranges_of_one_inequality_given_at_two_lengths() -> None:
+    # Minimize x**2 + y**2 subject to x + y >= 1 and to 3 (x + y) + 1 >= 4, which is
+    # the same half plane. At the optimum (1/2, 1/2) the gradient of the cost, (1, 1),
+    # is m (1, 1) + n (3, 3) wherever m + 3 n = 1. With neither negative, m goes from
+    # 0 to 1 and n from 0 to 1/3.
+    assembly = assemble(
+        {
+            "squared_distance": squared_distance,
+            "total": total,
+            "stretched_total": lambda total: 3.0 * total + 1.0,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "squared_distance",
+        PLANE_VARIABLES,
+        constraints=[at_least("total", 1.0), at_least("stretched_total", 4.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.multipliers[0] + 3.0 * result.multipliers[1], 1.0, rtol=1e-6)
+    assert_allclose(result.multiplier_ranges, [(0.0, 1.0), (0.0, 1.0 / 3.0)], rtol=0.0, atol=1e-6)
+
+
 def test_the_range_of_a_multiplier_beside_two_that_share_a_gradient() -> None:
     # Minimize x**2 + y**2 subject to x + y >= 1, given twice, and x >= 0.6. The
     # optimum is (0.6, 0.4), where the gradient of the cost, (1.2, 0.8), is 0.8 times
@@ -2432,6 +2458,29 @@ def test_second_derivatives_are_taken_in_batches_of_32_only_beyond_32_variables(
     assert result.converged
     assert len(taken) == expected_count
     assert set(batch_sizes) == ({32} if expected_count else set())
+
+
+def test_the_second_derivatives_of_several_functions_are_one_matrix_for_each() -> None:
+    # With S the sum of the x and w the weights 1 to 33, the second derivatives of
+    # (w . x)**2 are 2 w_i w_j, and those of S sum(x**3) are 3 x_i**2 + 3 x_j**2, plus
+    # 6 S x_i where i is j. Neither matrix has a zero entry, and 33 variables is more
+    # than one batch.
+    variable_count = 33
+    point = np.linspace(0.1, 0.9, variable_count)
+    weights = np.arange(1.0, variable_count + 1.0)
+
+    second_derivatives = _second_derivatives(
+        lambda row: jnp.stack([(jnp.asarray(weights) @ row) ** 2, jnp.sum(row) * jnp.sum(row**3)])
+    )(jnp.asarray(point))
+
+    squares = 3.0 * point**2
+    assert second_derivatives.shape == (2, variable_count, variable_count)
+    assert_allclose(second_derivatives[0], 2.0 * np.outer(weights, weights), rtol=1e-13)
+    assert_allclose(
+        second_derivatives[1],
+        squares[:, None] + squares[None, :] + np.diag(6.0 * np.sum(point) * point),
+        rtol=1e-13,
+    )
 
 
 @pytest.mark.parametrize(("variable_count", "expected_mode"), [(32, "forward"), (33, "reverse")])

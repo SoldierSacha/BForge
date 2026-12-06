@@ -287,12 +287,12 @@ def optimize(
     With more than 32 variables the first derivatives of the constraints are taken in
     reverse mode, one pass for each constraint, and every second derivative forward
     over reverse, 32 variables at a time: the time then grows with the number of
-    variables and the memory does not. Up to 32 they are taken in forward mode
-    throughout. The two give the same derivatives to rounding. The second
-    derivatives are a matrix for the minimized quantity and one for each constraint,
-    each with as many rows and columns as there are variables, and the refinement
-    takes them again at every step (section 13.6 of ``docs/validation.md`` has times
-    for a set of coils).
+    variables and the memory does not. Up to 32 variables the first and the second
+    derivatives of the constraints are taken in forward mode. The two give the same
+    derivatives to rounding. The second derivatives are a matrix for the minimized
+    quantity and one for each constraint, each with as many rows and columns as there
+    are variables, and the refinement takes them again at every step (section 13.6 of
+    ``docs/validation.md`` has times for a set of coils).
 
     Where the minimized quantity and the constraints are the same along some direction
     of the variables, as for a curve whose coefficients change with the origin of its

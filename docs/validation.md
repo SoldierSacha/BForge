@@ -2370,8 +2370,8 @@ the change, and `table package:a6ce0d4` counts the pairs. Its last column, which
 pull request adds, counts the pairs whose two results have the same point, the same
 multipliers, the same number of iterations and the same message. One battery,
 `optimizer_stress.py convex`, was run first, as a test of the new comparison. The table
-is that of the run made on commit `26060c5`, the last of the pull request that changes
-`src/bforge`.
+is that of the run made on the source of the last commit of the pull request that
+changes `src/bforge`.
 
 | Of 2,430 calls | Number |
 |---|---|
@@ -2419,25 +2419,31 @@ along the axis, that is the component along the axis of its first cosine row, wh
 script holds. Holding it leaves out no coil: every curve has an origin for which that
 component vanishes.
 
-Reported only, from scratch scripts of the plan that are not in the repository. At the
-point that SLSQP reaches with every coefficient free, the second derivatives of the
-Lagrangian along the directions that keep the sum of the lengths have three eigenvalues
-of -8.5e-9, -4.4e-9 and 2.8e-8, one for each coil, where the next is 9.2e-4 and the
-largest 40. With the three coefficients held, the smallest at the point of the third
-case is 1.1e-5, where the largest is 49. At 132 variables, one evaluation of the second
+Reported only, from scratch scripts of the plan that are not in the repository. They set
+up the problems of the second and of the third case, and the eigenvalues are those of
+the problem as the refinement scales it. At the point that SLSQP reached on the second,
+the second derivatives of the Lagrangian along the directions that keep the sum of the
+lengths have three eigenvalues of -8.5e-9, -4.4e-9 and 2.8e-8, one for each coil, where
+the next is 9.2e-4 and the largest 40. On the third, with its four coefficients held,
+along the directions that keep the sum of the lengths and the bend radius, the smallest
+is 1.1e-5, where the largest is 49. At 132 variables, one evaluation of the second
 derivatives of the flux took 1.6 s, of the distance between coils 8.7 s and of the
 largest force 12 s, forward over reverse and without batches, with 6.7 GB in use at
-most. Forward over forward, as for up to 32 variables, they would be taken along
-17,424 pairs of directions.
+most. Forward over forward, as for up to 32 variables, they would be taken along 17,424
+pairs of directions.
 
-**The ranges of the multipliers.** The tests hold them in closed form: the corner of
-the limits where a multiplier goes from 1/2 to 1, the two derivatives of the optimum on
-the two sides of its bound; an inequality given twice, whose two multipliers share the
-one of the constraint; an equality given twice, whose multipliers have no end; two
-inequalities that pin a variable, with one end each; and a third constraint beside two
-that share a gradient, whose multiplier is the only one. `tests/test_active_set.py` has
-the problem of issue 55, seed 6358 of section 13.5, at its minimum (3/4, 0, 1/2, 1)
-itself and not after a run of the refinement, which ends there on one platform and not
-on another: both multipliers go from 0 to 2, whichever of the sets (0, 2), (2, 0) and
-(1/2, 3/2) the point is given with. The notebook of `examples/` asserts that the six
-multipliers it reads have ranges of one number each.
+**The ranges of the multipliers.** The tests hold them in closed form: the corner of the
+limits where a multiplier goes from 1/2 to 1, the two derivatives of the optimum on the
+two sides of its bound; an inequality given twice, whose two multipliers share the one
+of the constraint; an equality given twice, whose multipliers have no end; two
+inequalities that pin a variable, with one end each; a third constraint beside two that
+share a gradient, whose multiplier is the only one; and one inequality given at two
+lengths, x + y >= 1 and 3 (x + y) + 1 >= 4, whose multipliers go from 0 to 1 and from 0
+to 1/3. `tests/test_active_set.py` has the problem of issue 55, seed 6358 of section
+13.5, at its minimum (3/4, 0, 1/2, 1) itself and not after a run of the refinement,
+which ends there on one platform and not on another: both multipliers go from 0 to 2,
+whichever of the sets (0, 2), (2, 0) and (1/2, 3/2) the point is given with. It also has
+the rule for ends that are close together, each side of twice the tolerance: for a
+multiplier that the refinement gives, for one whose gradient depends on another, and for
+one that only the pull on a limit bounds. The notebook of `examples/` asserts that the
+six multipliers it reads have ranges of one number each.
