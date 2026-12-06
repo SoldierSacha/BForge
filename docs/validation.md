@@ -2447,3 +2447,19 @@ the rule for ends that are close together, each side of twice the tolerance: for
 multiplier that the refinement gives, for one whose gradient depends on another, and for
 one that only the pull on a limit bounds. The notebook of `examples/` asserts that the
 six multipliers it reads have ranges of one number each.
+
+**The linear programs of the ranges.** The review of the pull request that added the
+ranges found ends that were wrong where the numbers of a program differ much in size:
+with x + y >= 1 given twice beside 1e8 (x + y - 1) + 1 >= 1, the first two ranges came
+out as 0 to infinity where they are 0 to 1. The programs are now scaled before HiGHS
+gets them, and the tests hold that problem at 1e8 and at 1e12 in closed form: 0 to 1, 0
+to 1 and 0 to the inverse of the factor. `tests/test_active_set.py` has the program
+itself with conditions of sizes from 1e-20 to 1e20, with rooms of 1e-8 beside a
+condition that holds whatever the unknowns are, and with an unknown that every condition
+feels at 1e-12; a program that no unknowns meet, which HiGHS ends as infeasible and
+which gives no value; each status of `scipy.optimize.linprog` other than solved, of
+which only the unbounded one gives infinity; an end that rounding puts below zero; and a
+program of three unknowns that nothing bounds and that HiGHS, with its presolve, ends as
+infeasible. The 2,430 calls of the batteries, made again with this change and with the
+package of `a6ce0d4`, are the same in every number. The comparison does not record the
+ranges: it shows that nothing else of a result has changed.

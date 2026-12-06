@@ -9,6 +9,7 @@ constraints. Each expected value is derived in the test.
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import jax
@@ -16,8 +17,10 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.linalg import solve_triangular
 from scipy.optimize import minimize_scalar
 
+import bforge._active_set as active_set
 from bforge._active_set import (
     ACTIVE_TOLERANCE,
     FEASIBILITY_TOLERANCE,
@@ -32,6 +35,7 @@ from bforge._active_set import (
     _closing_step,
     _dependent_members,
     _expand,
+    _furthest,
     _has_valid_signs,
     _kept_ranges,
     _Leeway,
@@ -2083,3 +2087,212 @@ def test_a_limit_that_pulls_the_wrong_way_within_tolerance_leaves_no_room() -> N
     assert _has_valid_signs(expansion, working.limit_sign, working.base, ~working.is_free)
     assert float(working.limit_sign[0] * working.base.pull[0]) == -1.0e-3
     assert ranges.tolist() == [[0.0, 0.0], [0.0, 0.0]]
+
+
+@pytest.mark.parametrize("rate", [1.0, 5.0e-10, 1.0e-20, 1.0e20])
+def test_the_furthest_value_under_conditions_of_very_different_sizes(rate: float) -> None:
+    # Maximize t0 where rate (t0 + t1) <= 0, -t0 <= 1/2 and -t1 <= 1/2. The first
+    # condition keeps t0 below -t1, which the third keeps below 1/2, whatever the rate.
+    furthest = _furthest(
+        np.array([1.0, 0.0]),
+        np.array([[rate, rate], [-1.0, 0.0], [0.0, -1.0]]),
+        np.array([0.0, 0.5, 0.5]),
+    )
+
+    assert_allclose(furthest, 0.5, rtol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("rates", "room"),
+    [
+        ([[1.0, 1.0], [1.0, 1.0]], [0.5e-8, 1.0e-8]),
+        ([[1.0, 1.0], [0.0, 0.0], [1.0, 1.0], [1.0, 1.0]], [0.5e-8, 1.0, 1.0e-8, 0.75e-8]),
+    ],
+)
+def test_the_furthest_value_where_every_room_is_far_smaller_than_one(
+    rates: list[list[float]], room: list[float]
+) -> None:
+    # Maximize t0 + t1 where t0 + t1 is at most 0.5e-8 and at most 1e-8: the first
+    # condition is the value itself, 0.5e-8. HiGHS accepts a condition that is broken
+    # by 1e-7, and given these rooms as they are it returns 1e-8. The second program
+    # has a third such condition, of room 0.75e-8, and a condition 0 t0 + 0 t1 <= 1,
+    # which holds whatever the unknowns are: its room is not the size of the others.
+    furthest = _furthest(np.array([1.0, 1.0]), np.array(rates), np.array(room))
+
+    assert_allclose(furthest, 0.5e-8, rtol=1e-12)
+
+
+def test_the_furthest_value_along_an_unknown_that_every_condition_barely_feels() -> None:
+    # Maximize t1 where 1e-12 t1 <= t0 and t0 <= 1: t1 <= 1e12.
+    furthest = _furthest(
+        np.array([0.0, 1.0]), np.array([[-1.0, 1.0e-12], [1.0, 0.0]]), np.array([0.0, 1.0])
+    )
+
+    assert_allclose(furthest, 1.0e12, rtol=1e-9)
+
+
+@pytest.mark.parametrize("rates", [[[-1.0], [0.0]], [[0.0]], np.zeros((0, 1))])
+def test_the_furthest_value_is_infinite_where_no_condition_bounds_it(rates: Any) -> None:
+    # Maximize t0 where -t0 <= 1 and 0 t0 <= 2, where 0 t0 <= 2 alone, and under no
+    # condition at all: nothing holds t0 from above.
+    conditions = np.asarray(rates, dtype=np.float64)
+
+    furthest = _furthest(np.array([1.0]), conditions, np.arange(1.0, conditions.shape[0] + 1.0))
+
+    assert furthest == np.inf
+
+
+def test_the_furthest_value_of_a_program_that_presolve_ends_as_infeasible() -> None:
+    # Maximize t1 where t1 >= 0, t0 >= 0, t0 <= t1 + t2, t0 - t1 + t2 <= 1 and
+    # t1 + t2 - t0 <= 1. With t0 = 0 and t2 = -t1 every condition holds whatever
+    # t1 >= 0 is, the fourth as -2 t1 <= 1: nothing bounds t1. The presolve of HiGHS
+    # ends this program as infeasible, although zero meets it (SciPy 1.18.1).
+    conditions = np.array(
+        [
+            [0.0, -1.0, 0.0],
+            [-1.0, 0.0, 0.0],
+            [1.0, -1.0, -1.0],
+            [1.0, -1.0, 1.0],
+            [-1.0, 1.0, 1.0],
+        ]
+    )
+
+    furthest = _furthest(np.array([0.0, 1.0, 0.0]), conditions, np.array([0.0, 0.0, 0.0, 1.0, 1.0]))
+
+    assert furthest == np.inf
+
+
+def test_the_furthest_value_of_a_function_that_no_unknown_raises_is_zero() -> None:
+    # The function is zero whatever the unknowns are.
+    furthest = _furthest(np.zeros(2), np.array([[1.0, 0.0]]), np.array([1.0]))
+
+    assert furthest == 0.0
+
+
+def test_a_program_that_no_unknowns_meet_has_no_furthest_value() -> None:
+    # With t <= -1 and t >= 1 there is no t at all. A room is never negative where
+    # the ranges of the multipliers are found: this makes HiGHS itself end with a
+    # status that is neither solved nor unbounded.
+    furthest = _furthest(np.array([1.0]), np.array([[1.0], [-1.0]]), np.array([-1.0, -1.0]))
+
+    assert math.isnan(furthest)
+
+
+@pytest.mark.parametrize(
+    ("status", "value", "expected"),
+    [(1, None, math.nan), (2, None, math.nan), (3, None, math.inf), (4, None, math.nan)],
+)
+def test_only_an_unbounded_program_has_an_infinite_furthest_value(
+    monkeypatch: pytest.MonkeyPatch, status: int, value: float | None, expected: float
+) -> None:
+    # The statuses of `scipy.optimize.linprog`: 1 is an iteration limit, 2 an
+    # infeasible program, 3 an unbounded one and 4 numerical difficulties. Only 3
+    # says that the value has no end.
+    monkeypatch.setattr(
+        active_set, "linprog", lambda *_, **__: SimpleNamespace(status=status, fun=value)
+    )
+
+    furthest = _furthest(np.array([1.0]), np.array([[1.0]]), np.array([1.0]))
+
+    assert furthest == expected or (math.isnan(furthest) and math.isnan(expected))
+
+
+def test_a_furthest_value_below_zero_by_rounding_is_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # With every unknown zero no condition is broken and the function is zero, so the
+    # largest value is zero or more. A solved program that reports -1e-18 is rounding.
+    monkeypatch.setattr(
+        active_set, "linprog", lambda *_, **__: SimpleNamespace(status=0, fun=1.0e-18)
+    )
+
+    furthest = _furthest(np.array([1.0]), np.array([[1.0]]), np.array([0.0]))
+
+    assert furthest == 0.0
+    assert not math.copysign(1.0, furthest) < 0.0
+
+
+def one_margin_given_twice() -> ScaledProblem:
+    """The margin u0 + u1 - 1 twice, under a cost whose gradient at (1/2, 1/2) is (1, 1)."""
+    centre = jnp.array([0.5, 0.5])
+    return scaled_problem(
+        2,
+        lambda point: jnp.sum(point) + 0.5 * jnp.sum((point - centre) ** 2),
+        [lambda point: jnp.sum(point) - 1.0, lambda point: jnp.sum(point) - 1.0],
+        [False, False],
+    )
+
+
+def test_an_end_of_an_inequality_below_zero_by_rounding_is_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The two multipliers add up to 1 with neither negative: each goes from 0 to 1.
+    # Given (1, 0), the first can fall by 1. Where the program finds a hair more, the
+    # lower end is still zero: the multiplier of an inequality is never negative.
+    furthest = active_set._furthest
+    monkeypatch.setattr(
+        active_set, "_furthest", lambda *arguments: furthest(*arguments) * (1.0 + 4.0e-16)
+    )
+    expansion = _expand(one_margin_given_twice(), np.array([0.5, 0.5]), 1.0)
+
+    ranges = _multiplier_ranges(expansion, np.array([1.0, 0.0]))
+
+    assert ranges[:, 0].tolist() == [0.0, 0.0]
+    assert_allclose(ranges[:, 1], [1.0, 1.0], rtol=1e-12)
+
+
+@pytest.mark.parametrize(("failing", "expected"), [(0, [math.nan, 1.0]), (1, [0.0, math.nan])])
+def test_an_end_whose_program_fails_is_not_a_number(
+    monkeypatch: pytest.MonkeyPatch, failing: int, expected: list[float]
+) -> None:
+    # The same two multipliers, each from 0 to 1. For each the fall is found first and
+    # then the rise. Where one of the two programs fails, that end is not known, and
+    # the other end is still given.
+    furthest = active_set._furthest
+    calls: list[int] = []
+
+    def failing_furthest(*arguments: Any) -> float:
+        calls.append(len(calls))
+        return math.nan if calls[-1] % 2 == failing else furthest(*arguments)
+
+    monkeypatch.setattr(active_set, "_furthest", failing_furthest)
+    expansion = _expand(one_margin_given_twice(), np.array([0.5, 0.5]), 1.0)
+
+    ranges = _multiplier_ranges(expansion, np.array([0.5, 0.5]))
+
+    assert len(calls) == 4
+    assert_allclose(ranges, [expected, expected], rtol=1e-12, atol=1e-12, equal_nan=True)
+
+
+def test_a_coefficient_of_rounding_size_moves_no_multiplier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The cost 1.2 u0 + 0.8 u1 + |u - (0.6, 0.4)|**2 / 2 with the margins u0 + u1 - 1,
+    # given twice, and u0 - 0.6. At (0.6, 0.4) all three vanish, and the gradient of the
+    # cost, (1.2, 0.8), is 0.8 (1, 1) + 0.4 (1, 0). The two copies share the 0.8 and
+    # the third multiplier is 0.4, whatever they do: a copy has no part along (1, 0)
+    # beside (1, 1). Where rounding gives it one of 1e-17, the condition that the third
+    # multiplier stays positive is no condition on the copies, and its room, 0.4 over
+    # 1e-17, is not the size of the program.
+    monkeypatch.setattr(
+        active_set,
+        "solve_triangular",
+        lambda *arguments: solve_triangular(*arguments) + 1.0e-17,
+    )
+    target = jnp.array([0.6, 0.4])
+    problem = scaled_problem(
+        2,
+        lambda point: 1.2 * point[0] + 0.8 * point[1] + 0.5 * jnp.sum((point - target) ** 2),
+        [
+            lambda point: jnp.sum(point) - 1.0,
+            lambda point: point[0] - 0.6,
+            lambda point: jnp.sum(point) - 1.0,
+        ],
+        [False, False, False],
+    )
+    expansion = _expand(problem, np.array([0.6, 0.4]), 1.0)
+
+    ranges = _multiplier_ranges(expansion, np.array([0.8, 0.4, 0.0]))
+
+    assert_allclose(ranges[[0, 2]], [[0.0, 0.8], [0.0, 0.8]], rtol=0.0, atol=1e-12)
+    assert ranges[1].tolist() == [0.4, 0.4]

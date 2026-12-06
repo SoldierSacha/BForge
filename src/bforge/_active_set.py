@@ -52,6 +52,10 @@ _VALUE_NOISE = 8.0 * _EPSILON
 _MARGIN_NOISE = 64.0 * _EPSILON
 # The scales of a matrix are found in this many sweeps.
 _SCALING_SWEEPS = 20
+# The statuses with which `scipy.optimize.linprog` ends a program that it has solved and
+# one whose value no condition bounds.
+_PROGRAM_SOLVED = 0
+_PROGRAM_UNBOUNDED = 3
 # A trial step is taken if the minimized quantity falls by this fraction of what the
 # model predicts.
 _DECREASE_FRACTION = 0.1
@@ -1933,8 +1937,9 @@ def _multiplier_ranges(
         For each constraint, in one row, the smallest and the largest value of its
         multiplier among the sets of multipliers that balance the gradient of the
         minimized quantity at the point. Both are the multiplier given where it is
-        the only one, and one of them is infinite where nothing bounds the
-        multiplier on that side.
+        the only one. An end is infinite where nothing bounds the multiplier on that
+        side, and ``nan`` where the linear program that gives it could not be solved
+        (see `_furthest`).
 
     Notes
     -----
@@ -1949,6 +1954,12 @@ def _multiplier_ranges(
     while those of the others fall by that amount times its coefficients, and the
     balance on the free variables is kept. The two signs bound those amounts, and the
     ends of the range of each multiplier are found by linear programming over them.
+    The lower end of an inequality that rounding puts below zero is zero.
+
+    A rate of those programs that is rounding counts as zero, since each condition is
+    then scaled by its largest rate (see `_furthest`): a coefficient of one scaled
+    gradient along another below `_RANK_TOLERANCE`, and a change of the pull on a
+    limit below that fraction of the magnitudes of the terms it is the sum of.
 
     Ends that are closer together than twice the tolerance within which a multiplier
     is known are both given as the multiplier itself. For a member whose gradient the
@@ -1979,13 +1990,22 @@ def _multiplier_ranges(
     shifts = np.zeros((active.size, active.size - rank))
     shifts[order[:rank]] = -solve_triangular(triangle[:rank, :rank], triangle[:rank, rank:])
     shifts[order[rank:]] = np.eye(active.size - rank)
+    # A dependent gradient that has no part along another, as far as gradients can be
+    # told apart, does not move the multiplier of that one.
+    shifts[np.abs(shifts) <= _RANK_TOLERANCE] = 0.0
     shifts /= scales[:, None]
     is_inequality = ~expansion.is_equality[active]
     pull = expansion.gradient - multipliers @ expansion.jacobian
     limit_sign = working.limit_sign[fixed]
     # The multiplier of an inequality may fall by no more than itself, and the pull on
     # a limit, which falls as the multipliers rise, by no more than itself.
-    pull_rates = expansion.jacobian[np.ix_(active, fixed)].T @ shifts
+    held_gradients = expansion.jacobian[np.ix_(active, fixed)]
+    pull_rates = held_gradients.T @ shifts
+    # A pull that the gradients change by amounts that cancel does not change.
+    is_cancelled = np.abs(pull_rates) <= _RANK_TOLERANCE * (
+        np.abs(held_gradients).T @ np.abs(shifts)
+    )
+    pull_rates[is_cancelled] = 0.0
     conditions = np.vstack([-shifts[is_inequality], limit_sign[:, None] * pull_rates])
     room = np.maximum(
         np.concatenate([multipliers[active][is_inequality], limit_sign * pull[fixed]]), 0.0
@@ -2000,8 +2020,13 @@ def _multiplier_ranges(
     for shift, constraint, tolerance in zip(shifts, active, tolerances, strict=True):
         fall = _furthest(-shift, conditions, room)
         rise = _furthest(shift, conditions, room)
-        if fall + rise > 2.0 * tolerance:
-            ranges[constraint] = multipliers[constraint] - fall, multipliers[constraint] + rise
+        # A fall or a rise that could not be found is not a number, and no comparison
+        # with it holds: the ends are then given apart, with the one not found.
+        if not fall + rise <= 2.0 * tolerance:
+            lowest = multipliers[constraint] - fall
+            if not expansion.is_equality[constraint] and lowest < 0.0:
+                lowest = 0.0
+            ranges[constraint] = lowest, multipliers[constraint] + rise
     return ranges
 
 
@@ -2055,15 +2080,58 @@ def _furthest(
     -------
     float
         The largest value that ``direction`` gives over the unknowns that meet every
-        condition, and infinity where the conditions do not bound it. It is zero or
-        more, to rounding: with every unknown zero no condition is broken.
+        condition, infinity where the conditions do not bound it, and ``nan`` where
+        the linear program ends in any other way: no value is then known. A value is
+        never below zero: with every unknown zero no condition is broken.
+
+    Notes
+    -----
+    The program is solved by HiGHS, which drops a rate smaller than 1e-9 and accepts a
+    condition that is broken by 1e-7, whatever the sizes of the other numbers of the
+    program. It is therefore scaled first. Each condition, with its room, and each
+    unknown get a scale such that the largest rate of every condition and of every
+    unknown is 1 (see `_row_scales`, which is given the rates as a symmetric matrix
+    with the conditions and the unknowns as its rows). The rooms are then scaled by
+    the largest of them and the function by its largest rate. A condition that no
+    unknown raises holds whatever the unknowns are, and is left out.
+
+    HiGHS is run without its presolve, which ends some programs that nothing bounds as
+    infeasible, although the unknowns that are all zero meet them.
     """
-    found = linprog(-direction, A_ub=conditions, b_ub=room, bounds=(None, None), method="highs")
-    # A program that is solved has a value, and one that is not is unbounded, since
-    # the unknowns that are all zero meet every condition.
-    if found.status != 0 or found.fun is None:
+    is_felt = np.any(conditions != 0.0, axis=1)
+    felt = conditions[is_felt]
+    condition_count, unknown_count = felt.shape
+    scales = _row_scales(
+        np.block(
+            [
+                [np.zeros((condition_count, condition_count)), felt],
+                [felt.T, np.zeros((unknown_count, unknown_count))],
+            ]
+        )
+    )
+    condition_scales, unknown_scales = scales[:condition_count], scales[condition_count:]
+    gains = direction / unknown_scales
+    gain_size = float(np.max(np.abs(gains), initial=0.0))
+    if gain_size == 0.0:
+        return 0.0
+    if condition_count == 0:
         return np.inf
-    return -float(found.fun)
+    rooms = room[is_felt] / condition_scales
+    largest_room = float(np.max(rooms))
+    room_size = largest_room if largest_room > 0.0 else 1.0
+    found = linprog(
+        -gains / gain_size,
+        A_ub=felt / np.outer(condition_scales, unknown_scales),
+        b_ub=rooms / room_size,
+        bounds=(None, None),
+        method="highs",
+        options={"presolve": False},
+    )
+    if found.status == _PROGRAM_UNBOUNDED:
+        return np.inf
+    if found.status != _PROGRAM_SOLVED or found.fun is None:
+        return np.nan
+    return max(-float(found.fun), 0.0) * room_size * gain_size
 
 
 def _lowers_model(

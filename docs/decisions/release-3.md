@@ -555,3 +555,25 @@ every release.
   the pull on a limit, by the tolerance of that one. Without it a constraint that is
   given twice and holds nothing at the optimum had ends that differed, by the error
   left in the multiplier of its other copy.
+- Decided 2026-12-06, by the maintainer, after the review of that pull request found
+  ranges with an infinite end where two constraints that share a gradient differ in
+  length by 1e8: the linear program of an end is scaled before HiGHS gets it, each
+  condition with its room and each unknown, so that no row or column mixes 1 with
+  1e-8. HiGHS drops a coefficient below 1e-9 and accepts a row broken by 1e-7,
+  whatever the others are. Only a program that HiGHS ends as unbounded gives an
+  infinite end. One that it ends in any other way without solving it gives an end
+  of `nan`, which says that the end is not known, and not a guess. The lower end of an
+  inequality that comes out below zero is zero.
+- Decided 2026-12-06, with that change: a rate of the program that is rounding counts
+  as zero before the scaling. Scaling a row by its largest rate makes a row of
+  rounding as large as any other, and its room, divided by that rate, the largest of
+  the program. A coefficient of one scaled gradient along another counts as zero
+  below the relative accuracy to which gradients count as the same, 1e-10
+  (`_RANK_TOLERANCE`), and so does a change of the pull on a limit below that
+  fraction of the magnitudes of the terms it is the sum of.
+- Found 2026-12-06, with that change: the presolve of HiGHS (SciPy 1.18.1) ends some
+  programs that nothing bounds as infeasible, although zero meets every condition of
+  them. Until then any program that was not solved counted as unbounded, which hid
+  it. With only the unbounded status giving infinity, 6 programs of 206 random
+  problems with a degenerate optimum gave `nan` where the end is infinite. The
+  programs are solved without presolve, and all six then end as unbounded.
