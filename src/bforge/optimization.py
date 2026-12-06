@@ -148,10 +148,11 @@ class OptimizationResult:
         ``multipliers`` describes. Where they differ, the value in ``multipliers`` is
         one choice between them, and the multiplier of that constraint cannot be read
         on its own. An end is infinite where nothing bounds the multiplier on that
-        side, and ``nan`` where the linear program that gives it could not be solved:
-        nothing is then known of the multiplier on that side. Gradients count as
-        depending on one another as the refinement counts them, within its tolerance
-        on a step. Both ends are zero unless ``converged`` is true.
+        side. It is ``nan`` where it was not looked for, because the constraints and
+        the limits that hold at the optimum are too many to try in sets (more than
+        100,000 sets): nothing is then known of the multiplier on that side. Gradients
+        count as depending on one another as the refinement counts them, within its
+        tolerance on a step. Both ends are zero unless ``converged`` is true.
     iteration_count : int
         Number of iterations of the optimizer plus the number of steps of the
         refinement that follows it.

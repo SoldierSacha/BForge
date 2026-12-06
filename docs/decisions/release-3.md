@@ -557,23 +557,36 @@ every release.
   left in the multiplier of its other copy.
 - Decided 2026-12-06, by the maintainer, after the review of that pull request found
   ranges with an infinite end where two constraints that share a gradient differ in
-  length by 1e8: the linear program of an end is scaled before HiGHS gets it, each
-  condition with its room and each unknown, so that no row or column mixes 1 with
-  1e-8. HiGHS drops a coefficient below 1e-9 and accepts a row broken by 1e-7,
-  whatever the others are. Only a program that HiGHS ends as unbounded gives an
-  infinite end. One that it ends in any other way without solving it gives an end
-  of `nan`, which says that the end is not known, and not a guess. The lower end of an
-  inequality that comes out below zero is zero.
-- Decided 2026-12-06, with that change: a rate of the program that is rounding counts
-  as zero before the scaling. Scaling a row by its largest rate makes a row of
-  rounding as large as any other, and its room, divided by that rate, the largest of
-  the program. A coefficient of one scaled gradient along another counts as zero
-  below the relative accuracy to which gradients count as the same, 1e-10
-  (`_RANK_TOLERANCE`), and so does a change of the pull on a limit below that
-  fraction of the magnitudes of the terms it is the sum of.
-- Found 2026-12-06, with that change: the presolve of HiGHS (SciPy 1.18.1) ends some
-  programs that nothing bounds as infeasible, although zero meets every condition of
-  them. Until then any program that was not solved counted as unbounded, which hid
-  it. With only the unbounded status giving infinity, 6 programs of 206 random
-  problems with a degenerate optimum gave `nan` where the end is infinite. The
-  programs are solved without presolve, and all six then end as unbounded.
+  length by 1e8: the ends of a range are found without a solver of linear programs.
+  HiGHS drops a coefficient below 1e-9 and accepts a row that is broken by 1e-7,
+  whatever the other numbers of a program are. Scaling the programs first, which was
+  tried and reviewed, mends the constraints of different lengths and breaks another
+  case: beside one condition that is far looser than the others, the scaled rooms of
+  the others are within 1e-7 of one another, and at a corner of x >= 1, y >= 1,
+  z >= 1 and x + y + 1e-8 z >= 2 + 1e-8 a multiplier that goes from 0 to 1 was given
+  as 0 to 3. The presolve of HiGHS (SciPy 1.18.1) also ended as infeasible six
+  programs, of those of 206 random problems with a degenerate optimum, that zero
+  meets and that nothing bounds.
+- Decided 2026-12-06, by the maintainer: an end is the least bound that a set of
+  conditions puts on the multiplier, over every set of conditions that puts one (the
+  basic solutions of the dual program), found by trying the sets. An end is infinite
+  where no set bounds it. It is `nan` where there are more than 100,000 sets to try:
+  the end is then not looked for, and `nan` says so where a number would be a guess.
+- Decided 2026-12-06, with that change: the sets are tried in floating point, each
+  at its own scale, and what is zero is told within 1e-10 (`_RANK_TOLERANCE`) of the
+  terms it comes from: whether the rates of a set depend on one another, whether a
+  share is negative, and whether the shares give the multiplier its rates. The
+  maintainer was first offered exact rational arithmetic, and chose it. It takes the
+  rates to the letter, and they come from a factorization and carry its rounding: on
+  the 206 random problems it gave 5 wrong sets of ranges, where a rate that is one
+  rounding off made a bound vanish or appear. With the tolerance all 206 agree with
+  linear programs solved from the multipliers themselves. Rates that agree to 1e-10
+  count as the same in the refinement too: that is the accuracy to which the
+  gradients of two constraints are told apart.
+- Decided 2026-12-06, with that change: a rate that is rounding counts as zero. A
+  coefficient of one scaled gradient along another counts as zero below 1e-10, and
+  so does a change of the pull on a limit below that fraction of the magnitudes of
+  the terms it is the sum of. A condition with such a rate would bound, at some very
+  large value, a multiplier that nothing bounds. The lower end of an inequality that
+  rounding puts below zero is zero: its own condition, which is one of the sets, says
+  that its multiplier falls by no more than itself.

@@ -2448,18 +2448,44 @@ multiplier that the refinement gives, for one whose gradient depends on another,
 one that only the pull on a limit bounds. The notebook of `examples/` asserts that the
 six multipliers it reads have ranges of one number each.
 
-**The linear programs of the ranges.** The review of the pull request that added the
-ranges found ends that were wrong where the numbers of a program differ much in size:
-with x + y >= 1 given twice beside 1e8 (x + y - 1) + 1 >= 1, the first two ranges came
-out as 0 to infinity where they are 0 to 1. The programs are now scaled before HiGHS
-gets them, and the tests hold that problem at 1e8 and at 1e12 in closed form: 0 to 1, 0
-to 1 and 0 to the inverse of the factor. `tests/test_active_set.py` has the program
-itself with conditions of sizes from 1e-20 to 1e20, with rooms of 1e-8 beside a
-condition that holds whatever the unknowns are, and with an unknown that every condition
-feels at 1e-12; a program that no unknowns meet, which HiGHS ends as infeasible and
-which gives no value; each status of `scipy.optimize.linprog` other than solved, of
-which only the unbounded one gives infinity; an end that rounding puts below zero; and a
-program of three unknowns that nothing bounds and that HiGHS, with its presolve, ends as
-infeasible. The 2,430 calls of the batteries, made again with this change and with the
-package of `a6ce0d4`, are the same in every number. The comparison does not record the
-ranges: it shows that nothing else of a result has changed.
+**The ends of the ranges.** The review of the pull request that added the ranges found
+ends that were wrong where the numbers of a problem differ much in size: with x + y >= 1
+given twice beside 1e8 (x + y - 1) + 1 >= 1, the first two ranges came out as 0 to
+infinity where they are 0 to 1. The ends were then linear programs given to HiGHS as
+they stood. Scaling the programs mended that problem and broke another, a corner with
+one constraint far looser than the others, and the ends are now found without a solver,
+by trying sets of conditions with no tolerance that is absolute (the entries of
+2026-12-06 in `docs/decisions/release-3.md`). The tests hold three problems in closed
+form: the one above at 1e8 and at 1e12, with ranges of 0 to 1, 0 to 1 and 0 to the
+inverse of the factor; the corner of y >= 1, x >= 1, z >= 1 and x + y + 1e-8 z >= 2 +
+1e-8 under x**2 / 2 + 3 y**2 / 2 + z**2 / 2, with ranges of 2 to 3, 0 to 1, 1 and 0 to
+1; and two constraints whose gradients differ along a variable on its limit, where the
+pull on the limit ends one range at 0.2 and the other at 0.8. `tests/test_active_set.py`
+has the search itself, each case with its value in closed form: conditions of sizes from
+1e-20 to 1e20; rooms of 1e-8, beside a condition that holds whatever the unknowns are; a
+condition 1.7e7 to 1e8 times looser than the one that binds; a rate of 1e-8 to 1e-12
+beside one of 1; a share that is 8e-11 of another, and one 28 orders smaller; three
+unknowns at a corner of three conditions, and three that nothing bounds; two conditions
+a millionth apart, and a function a millionth off a condition; a function that is a
+condition to one rounding, and two conditions that are opposite to one rounding; and the
+limit on the number of sets, beyond which the value is `nan`.
+
+Reported only, from scratch scripts of the review that are not in the repository. On 206
+random problems with a degenerate optimum, of 2 to 5 variables and as many constraints
+of every kind with variables on both limits, the ranges of `optimize` agree to 1e-5 with
+linear programs written from the multipliers and solved apart, in all 206. On random
+corners of 2 or 3 variables with one or two dependent gradients, the ranges were
+compared at 1e-3 with programs solved in exact rational arithmetic: all 900 corners
+whose gradients span up to 1e4 either way of 1 agree, and 990 of 1,000 whose gradients
+span 1e5 and 1e6 either way. In the other 10, every range that differs is narrower than
+twice the tolerance of its multiplier and is given as one number. On random programs of
+1 to 3 unknowns and 1 to 6 conditions, the search was compared with the solution of each
+program in exact rational arithmetic, at 1e-6. All 12,000 programs whose rates span up
+to 1e4 either way of 1, with rooms up to 1e8 either way, agree. Of 3,000 programs each
+whose rates and rooms span 1e10, 1e20 and 1e30 either way, 2, 15 and 33 do not: at those
+spans some sets of conditions have rates that agree within 1e-10 and are not told apart,
+which is the tolerance the search states.
+
+The 2,430 calls of the batteries, made again with this change and with the package of
+`a6ce0d4`, are the same in every number. The comparison does not record the ranges: it
+shows that nothing else of a result has changed.

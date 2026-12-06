@@ -22,13 +22,14 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import partial
 from itertools import combinations
+from math import comb
 
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
 from numpy.typing import NDArray
 from scipy.linalg import qr, solve_triangular
-from scipy.optimize import least_squares, linprog, nnls
+from scipy.optimize import least_squares, nnls
 
 _EPSILON = float(np.finfo(np.float64).eps)
 # A point counts as feasible if no scaled constraint is violated by more than this.
@@ -52,10 +53,11 @@ _VALUE_NOISE = 8.0 * _EPSILON
 _MARGIN_NOISE = 64.0 * _EPSILON
 # The scales of a matrix are found in this many sweeps.
 _SCALING_SWEEPS = 20
-# The statuses with which `scipy.optimize.linprog` ends a program that it has solved and
-# one whose value no condition bounds.
-_PROGRAM_SOLVED = 0
-_PROGRAM_UNBOUNDED = 3
+# An end of the range of a multiplier is found by trying sets of conditions (see
+# `_furthest`). With more sets than this it is not looked for. The shares of a set
+# are corrected this many times by what they leave of the equations.
+_CONDITION_SET_LIMIT = 100_000
+_SHARE_CORRECTIONS = 2
 # A trial step is taken if the minimized quantity falls by this fraction of what the
 # model predicts.
 _DECREASE_FRACTION = 0.1
@@ -1938,8 +1940,7 @@ def _multiplier_ranges(
         multiplier among the sets of multipliers that balance the gradient of the
         minimized quantity at the point. Both are the multiplier given where it is
         the only one. An end is infinite where nothing bounds the multiplier on that
-        side, and ``nan`` where the linear program that gives it could not be solved
-        (see `_furthest`).
+        side, and ``nan`` where it is not looked for (see `_furthest`).
 
     Notes
     -----
@@ -1956,10 +1957,11 @@ def _multiplier_ranges(
     ends of the range of each multiplier are found by linear programming over them.
     The lower end of an inequality that rounding puts below zero is zero.
 
-    A rate of those programs that is rounding counts as zero, since each condition is
-    then scaled by its largest rate (see `_furthest`): a coefficient of one scaled
-    gradient along another below `_RANK_TOLERANCE`, and a change of the pull on a
-    limit below that fraction of the magnitudes of the terms it is the sum of.
+    A rate of those programs that is rounding counts as zero: a coefficient of one
+    scaled gradient along another below `_RANK_TOLERANCE`, and a change of the pull on
+    a limit below that fraction of the magnitudes of the terms it is the sum of. Each
+    condition is taken at its own scale (see `_furthest`), and one with such a rate
+    would bound, at some very large value, a multiplier that nothing bounds.
 
     Ends that are closer together than twice the tolerance within which a multiplier
     is known are both given as the multiplier itself. For a member whose gradient the
@@ -2024,6 +2026,8 @@ def _multiplier_ranges(
         # with it holds: the ends are then given apart, with the one not found.
         if not fall + rise <= 2.0 * tolerance:
             lowest = multipliers[constraint] - fall
+            # The multiplier of an inequality falls by no more than itself: its own
+            # condition says so, and is one of the sets that are tried.
             if not expansion.is_equality[constraint] and lowest < 0.0:
                 lowest = 0.0
             ranges[constraint] = lowest, multipliers[constraint] + rise
@@ -2080,58 +2084,154 @@ def _furthest(
     -------
     float
         The largest value that ``direction`` gives over the unknowns that meet every
-        condition, infinity where the conditions do not bound it, and ``nan`` where
-        the linear program ends in any other way: no value is then known. A value is
-        never below zero: with every unknown zero no condition is broken.
+        condition, and infinity where the conditions do not bound it. It is ``nan``
+        where there are more than `_CONDITION_SET_LIMIT` sets of conditions to try:
+        the value is then not looked for. A value is never below zero.
 
     Notes
     -----
-    The program is solved by HiGHS, which drops a rate smaller than 1e-9 and accepts a
-    condition that is broken by 1e-7, whatever the sizes of the other numbers of the
-    program. It is therefore scaled first. Each condition, with its room, and each
-    unknown get a scale such that the largest rate of every condition and of every
-    unknown is 1 (see `_row_scales`, which is given the rates as a symmetric matrix
-    with the conditions and the unknowns as its rows). The rooms are then scaled by
-    the largest of them and the function by its largest rate. A condition that no
-    unknown raises holds whatever the unknowns are, and is left out.
+    Give each condition a share, none negative, such that the rates of the conditions,
+    each times its share, add up to ``direction``. The function is then nowhere
+    larger than the rooms, each times its share, add up to ([1]_, Proposition 3.1).
+    Where no shares do that, the unknowns can move without end along a line that
+    raises the function and no quantity (Lemma 9.1), from zero, where no condition is
+    broken: the value is infinite. Otherwise take the program whose unknowns are the
+    shares and that makes that sum least. Its least sum is reached with shares that
+    are zero but on conditions whose rates are independent of one another, at most as
+    many as there are unknowns (Lemma 4.4 with Definition 4.1), and its multipliers
+    are unknowns that meet every condition and give the function that value
+    (Proposition 7.1). So every set of conditions is tried, and the least sum over
+    those that have such shares is the value (see `_least_bound`).
 
-    HiGHS is run without its presolve, which ends some programs that nothing bounds as
-    infeasible, although the unknowns that are all zero meet them.
+    No tolerance of this search is absolute: each set is taken at its own scale, and
+    what counts as zero does so beside the terms it comes from. A solver of linear
+    programs in floating point tells by absolute tolerances which conditions hold,
+    and no scaling of a program fits them where one condition is far looser than the
+    others (section 13.6 of ``docs/validation.md``).
+
+    References
+    ----------
+    .. [1] A. Forsgren and M. H. Wright, "An elementary proof of linear programming
+       optimality conditions without using Farkas' lemma", arXiv:1407.1240 (2014).
+       DOI 10.48550/arXiv.1407.1240
     """
-    is_felt = np.any(conditions != 0.0, axis=1)
-    felt = conditions[is_felt]
-    condition_count, unknown_count = felt.shape
-    scales = _row_scales(
-        np.block(
-            [
-                [np.zeros((condition_count, condition_count)), felt],
-                [felt.T, np.zeros((unknown_count, unknown_count))],
-            ]
-        )
-    )
-    condition_scales, unknown_scales = scales[:condition_count], scales[condition_count:]
-    gains = direction / unknown_scales
-    gain_size = float(np.max(np.abs(gains), initial=0.0))
-    if gain_size == 0.0:
+    if not np.any(direction != 0.0):
         return 0.0
-    if condition_count == 0:
-        return np.inf
-    rooms = room[is_felt] / condition_scales
-    largest_room = float(np.max(rooms))
-    room_size = largest_room if largest_room > 0.0 else 1.0
-    found = linprog(
-        -gains / gain_size,
-        A_ub=felt / np.outer(condition_scales, unknown_scales),
-        b_ub=rooms / room_size,
-        bounds=(None, None),
-        method="highs",
-        options={"presolve": False},
-    )
-    if found.status == _PROGRAM_UNBOUNDED:
-        return np.inf
-    if found.status != _PROGRAM_SOLVED or found.fun is None:
+    felt = np.flatnonzero(np.any(conditions != 0.0, axis=1))
+    set_sizes = range(1, min(felt.size, direction.size) + 1)
+    if sum(comb(felt.size, set_size) for set_size in set_sizes) > _CONDITION_SET_LIMIT:
         return np.nan
-    return max(-float(found.fun), 0.0) * room_size * gain_size
+    least = np.inf
+    for set_size in set_sizes:
+        chosen = np.array(list(combinations(felt, set_size)))
+        bound = _least_bound(np.swapaxes(conditions[chosen], 1, 2), room[chosen], direction)
+        least = min(least, bound)
+    return least
+
+
+def _least_bound(
+    rates: NDArray[np.float64], rooms: NDArray[np.float64], gains: NDArray[np.float64]
+) -> float:
+    """Find the least bound that sets of conditions of one size put on a linear function.
+
+    Parameters
+    ----------
+    rates : NDArray[np.float64]
+        For each set, each unknown and each condition of the set, the rate at which
+        the unknown raises the quantity of the condition, of shape ``(S, U, C)``.
+    rooms : NDArray[np.float64]
+        For each set and each of its conditions, the most by which the quantity may
+        rise, of shape ``(S, C)``.
+    gains : NDArray[np.float64]
+        The rate at which each unknown raises the function, of shape ``(U,)``.
+
+    Returns
+    -------
+    float
+        The least, over the sets that bound the function, of the rooms of the set,
+        each times the share of its condition, and infinity where no set bounds it.
+
+    Notes
+    -----
+    A set bounds the function where its rates are independent and its shares, the
+    ones for which the rates times the shares add up to the gains for every unknown,
+    exist and are not negative (see `_furthest`). The rates and the gains come from
+    gradients that are known to rounding, and that count as the same where they agree
+    to `_RANK_TOLERANCE`. So each set is first scaled on its own, every unknown and
+    every condition, until the largest rate of each is 1 (see `_set_scales`), and
+    then:
+
+    - its rates count as depending on one another where their smallest singular value
+      is below `_RANK_TOLERANCE` of the largest;
+    - the shares are those of least squares, corrected `_SHARE_CORRECTIONS` times by
+      the shares of what they leave of the gains, so that a share that is small beside
+      the others is known as well as they are;
+    - the rates times the shares count as adding up to a gain where they miss it by
+      less than `_RANK_TOLERANCE` of the magnitudes of the terms of that sum.
+
+    A share counts as negative as it is computed. Where rounding alone puts it below
+    zero, the other conditions of the set give the gains without it, within that
+    tolerance, and they are a set of their own.
+    """
+    unknown_scales, condition_scales = _set_scales(rates)
+    scaled = rates / (unknown_scales[:, :, None] * condition_scales[:, None, :])
+    left, lengths, right = np.linalg.svd(scaled, full_matrices=False)
+    is_independent = lengths[:, -1] > _RANK_TOLERANCE * lengths[:, 0]
+    scaled = scaled[is_independent]
+    targets = gains / unknown_scales[is_independent]
+    inverse = np.einsum(
+        "sjc,sj,suj->scu",
+        right[is_independent],
+        1.0 / lengths[is_independent],
+        left[is_independent],
+    )
+    shares = np.einsum("scu,su->sc", inverse, targets)
+    for _ in range(_SHARE_CORRECTIONS):
+        left_over = targets - np.einsum("suc,sc->su", scaled, shares)
+        shares = shares + np.einsum("scu,su->sc", inverse, left_over)
+    missed = np.abs(np.einsum("suc,sc->su", scaled, shares) - targets)
+    sum_terms = np.einsum("suc,sc->su", np.abs(scaled), np.abs(shares)) + np.abs(targets)
+    is_bounding = np.all(missed <= _RANK_TOLERANCE * sum_terms, axis=1) & np.all(
+        shares >= 0.0, axis=1
+    )
+    bounds = np.sum(rooms[is_independent] * shares / condition_scales[is_independent], axis=1)
+    return float(np.min(bounds[is_bounding], initial=np.inf))
+
+
+def _set_scales(
+    rates: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Find the scales that give every unknown and condition of a set a unit largest rate.
+
+    Parameters
+    ----------
+    rates : NDArray[np.float64]
+        For each set, each unknown and each condition of the set, a rate, of shape
+        ``(S, U, C)``.
+
+    Returns
+    -------
+    unknown_scales : NDArray[np.float64]
+        One positive scale for each set and unknown, of shape ``(S, U)``.
+    condition_scales : NDArray[np.float64]
+        One positive scale for each set and condition, of shape ``(S, C)``. The rates
+        of a set, each divided by the scales of its unknown and of its condition,
+        have a largest magnitude of 1 for every unknown and every condition that has
+        a rate at all. These are the scales that `_SCALING_SWEEPS` sweeps of the
+        algorithm of Ruiz give from scales of one (see `_row_scales`).
+    """
+    sizes = np.abs(rates)
+    unknown_scales = np.ones(rates.shape[:2])
+    condition_scales = np.ones((rates.shape[0], rates.shape[2]))
+    for _ in range(_SCALING_SWEEPS):
+        scaled = sizes / (unknown_scales[:, :, None] * condition_scales[:, None, :])
+        of_unknowns = np.max(scaled, axis=2)
+        of_conditions = np.max(scaled, axis=1)
+        unknown_scales = unknown_scales * np.sqrt(np.where(of_unknowns > 0.0, of_unknowns, 1.0))
+        condition_scales = condition_scales * np.sqrt(
+            np.where(of_conditions > 0.0, of_conditions, 1.0)
+        )
+    return unknown_scales, condition_scales
 
 
 def _lowers_model(

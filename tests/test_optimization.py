@@ -2393,6 +2393,67 @@ def test_the_ranges_of_one_inequality_given_at_very_different_lengths(stretch: f
     assert_allclose(ranges[:, 1], np.ones(3), rtol=1e-6)
 
 
+def test_the_ranges_at_a_corner_with_a_constraint_far_looser_than_the_others() -> None:
+    # Minimize x**2 / 2 + 3 y**2 / 2 + z**2 / 2 subject to y >= 1, x >= 1, z >= 1 and
+    # x + y + 1e-8 z >= 2 + 1e-8. At the optimum (1, 1, 1) all four hold with equality
+    # and the gradient of the cost is (1, 3, 1). With m the multiplier of the last,
+    # those of the first three are 3 - m, 1 - m and 1 - 1e-8 m, and none may be
+    # negative: m goes from 0 to 1, the first from 2 to 3 and the second from 0 to 1.
+    # The third stays within 1e-8 of 1. It alone would allow m up to 1e8.
+    assembly = assemble(
+        {
+            "cost": lambda first, second, third: 0.5 * first**2 + 1.5 * second**2 + 0.5 * third**2,
+            "weighted_total": lambda first, second, third: first + second + 1.0e-8 * third,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (-5.0, 5.0), "second": (-5.0, 5.0), "third": (-5.0, 5.0)},
+        constraints=[
+            at_least("second", 1.0),
+            at_least("first", 1.0),
+            at_least("third", 1.0),
+            at_least("weighted_total", 2.0 + 1.0e-8),
+        ],
+    )
+
+    assert result.converged
+    assert_allclose(
+        result.multiplier_ranges,
+        [(2.0, 3.0), (0.0, 1.0), (1.0, 1.0), (0.0, 1.0)],
+        rtol=0.0,
+        atol=1e-6,
+    )
+
+
+def test_the_ranges_where_the_pull_on_a_limit_bounds_one_of_two_like_gradients() -> None:
+    # Minimize x**2 + y**2 + 1.001 z with z from 0 to 5, subject to x + y + z >= 1 and
+    # x + y + 1.005 z >= 1. At the optimum (1/2, 1/2, 0) the gradient of the cost,
+    # (1, 1, 1.001), is m (1, 1, 1) + n (1, 1, 1.005) plus the pull on the lower limit
+    # of z: m + n = 1, and the pull, 1.001 - m - 1.005 n = 0.001 - 0.005 n, must not
+    # be negative. So n goes from 0 to 0.2 and m from 0.8 to 1. The two gradients
+    # differ along z by 0.005 of their size there, which is no rounding.
+    assembly = assemble(
+        {
+            "cost": lambda first, second, third: first**2 + second**2 + 1.001 * third,
+            "total": lambda first, second, third: first + second + third,
+            "tilted_total": lambda first, second, third: first + second + 1.005 * third,
+        }
+    )
+
+    result = optimize(
+        assembly,
+        "cost",
+        {"first": (-5.0, 5.0), "second": (-5.0, 5.0), "third": (0.0, 5.0)},
+        constraints=[at_least("total", 1.0), at_least("tilted_total", 1.0)],
+    )
+
+    assert result.converged
+    assert_allclose(result.multiplier_ranges, [(0.8, 1.0), (0.0, 0.2)], rtol=0.0, atol=1e-6)
+
+
 @pytest.mark.parametrize(
     ("relation", "expected"),
     [(at_least, (0.0, math.nan)), (at_most, (math.nan, 0.0))],
