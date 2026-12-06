@@ -187,12 +187,13 @@ def package_at(revision: str) -> ModuleType:
     def of_the_package() -> list[str]:
         return [name for name in sys.modules if name == "bforge" or name.startswith("bforge.")]
 
+    source = str(folder / "src")
     checked_out = {name: sys.modules.pop(name) for name in of_the_package()}
-    sys.path.insert(0, str(folder / "src"))
+    sys.path.insert(0, source)
     try:
         return importlib.import_module("bforge.optimization")
     finally:
-        sys.path.remove(str(folder / "src"))
+        sys.path.remove(source)
         for name in of_the_package():
             del sys.modules[name]
         sys.modules.update(checked_out)

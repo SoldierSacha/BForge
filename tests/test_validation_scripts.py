@@ -177,9 +177,11 @@ def test_the_table_counts_the_pairs_that_are_the_same_in_every_number(
         line for line in capsys.readouterr().out.splitlines() if line.startswith("| finishing")
     )
 
+    cells = [cell.strip() for cell in row.strip("|").split("|")]
+
     assert runner.KINDS[-1] == "the same in every number"
-    assert [cell.strip() for cell in row.strip("|").split("|")][1] == "3"
-    assert [cell.strip() for cell in row.strip("|").split("|")][-1] == "2"
+    assert cells[1] == "3"
+    assert cells[-1] == "2"
 
 
 def test_a_package_comparison_is_made_with_the_package_of_its_revision(

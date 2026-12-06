@@ -2133,6 +2133,17 @@ def test_many_variables_without_a_constraint() -> None:
     assert_allclose(result.values["row"], MANY_TARGET, rtol=0.0, atol=1e-6)
 
 
+def ball_problem(variable_count: int) -> tuple[Assembly, dict[str, tuple[Any, Any]]]:
+    """The cost, the constrained quantity and the limits of the ball of the tests below."""
+    ball = assemble(
+        {
+            "cost": lambda row: jnp.sum((row - 0.5) ** 2),
+            "squared_norm": lambda row: jnp.sum(row**2),
+        }
+    )
+    return ball, {"row": (np.full(variable_count, -1.0), np.full(variable_count, 1.0))}
+
+
 @pytest.mark.parametrize("variable_count", [32, 33])
 def test_the_second_derivatives_are_the_same_either_side_of_the_change_of_mode(
     variable_count: int,
@@ -2145,18 +2156,10 @@ def test_the_second_derivatives_are_the_same_either_side_of_the_change_of_mode(
     # the bound at q the point is at distance sqrt(q) along the diagonal and the cost
     # is (sqrt(n) / 2 - sqrt(q))**2, whose derivative is 1 - sqrt(n / q) / 2 = -1.
     squared_radius = variable_count / 16.0
-    ball = assemble(
-        {
-            "cost": lambda row: jnp.sum((row - 0.5) ** 2),
-            "squared_norm": lambda row: jnp.sum(row**2),
-        }
-    )
+    ball, variables = ball_problem(variable_count)
 
     result = optimize(
-        ball,
-        "cost",
-        {"row": (np.full(variable_count, -1.0), np.full(variable_count, 1.0))},
-        constraints=[at_most("squared_norm", squared_radius)],
+        ball, "cost", variables, constraints=[at_most("squared_norm", squared_radius)]
     )
 
     assert result.converged
@@ -2392,17 +2395,6 @@ def test_a_result_that_did_not_converge_has_no_ranges(iteration_limit: int) -> N
     assert not result.converged
     assert result.multipliers == (0.0, 0.0)
     assert result.multiplier_ranges == ((0.0, 0.0), (0.0, 0.0))
-
-
-def ball_problem(variable_count: int) -> tuple[Assembly, dict[str, tuple[Any, Any]]]:
-    """The cost, the constrained quantity and the limits of the ball of the test above."""
-    ball = assemble(
-        {
-            "cost": lambda row: jnp.sum((row - 0.5) ** 2),
-            "squared_norm": lambda row: jnp.sum(row**2),
-        }
-    )
-    return ball, {"row": (np.full(variable_count, -1.0), np.full(variable_count, 1.0))}
 
 
 @pytest.mark.parametrize(
