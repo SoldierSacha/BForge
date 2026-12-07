@@ -555,3 +555,131 @@ every release.
   the pull on a limit, by the tolerance of that one. Without it a constraint that is
   given twice and holds nothing at the optimum had ends that differed, by the error
   left in the multiplier of its other copy.
+- Decided 2026-12-06, by the maintainer, after the review of that pull request found
+  ranges with an infinite end where two constraints that share a gradient differ in
+  length by 1e8: the ends of a range are found without a solver of linear programs.
+  HiGHS drops a coefficient below 1e-9 and accepts a row that is broken by 1e-7,
+  whatever the other numbers of a program are. Scaling the programs first, which was
+  tried and reviewed, mends the constraints of different lengths and breaks another
+  case: beside one condition that is far looser than the others, the scaled rooms of
+  the others are within 1e-7 of one another, and at a corner of x >= 1, y >= 1,
+  z >= 1 and x + y + 1e-8 z >= 2 + 1e-8 a multiplier that goes from 0 to 1 was given
+  as 0 to 3. The presolve of HiGHS (SciPy 1.18.1) also ended as infeasible six
+  programs, of those of 206 random problems with a degenerate optimum, that zero
+  meets and that nothing bounds.
+- Decided 2026-12-06, by the maintainer: an end is the least bound that a set of
+  conditions puts on the multiplier, over every set of conditions that puts one (the
+  basic solutions of the dual program), found by trying the sets. An end is infinite
+  where no set bounds it. It is `nan` where there are more than 100,000 sets to try:
+  the end is then not looked for, and `nan` says so where a number would be a guess.
+- Decided 2026-12-06, by the maintainer, after the fourth round of the review of that
+  change: an end is a number only where the search resolves it, and `nan` where it does
+  not. Until then a set of conditions counted as bounding a multiplier where its
+  shares gave the rates of the multiplier within 1e-10. A part of those rates below
+  that went unseen, and beside two nearly opposite conditions a part as large as the
+  rest: the search gave 0 where exact arithmetic gives 3e6. On random programs made
+  the way the ranges are it gave wrong numbers from spans of 1e3 either way of 1
+  (section 13.6 of `docs/validation.md`). Now every rate is taken as known within 64
+  roundings of itself, which leaves each share of a set with a doubt and each bound
+  with a lower and an upper end. The bound of a set is certain where its shares give
+  the rates to rounding and are clear of zero by their doubt, and a set may bound the
+  multiplier where they give them within 1e-10. The end is the least certain bound.
+  It is resolved where how far a set that may bound the multiplier reaches lower,
+  and how far a set that holds the one giving it reaches higher (the entry of the
+  fifth round below), come together to no more than the larger of 1e-6 of the
+  distance from the multiplier to the end and the tolerance within which the
+  multiplier is known. The bar of that change was no wrong number, with `nan`
+  allowed, on such programs with spans up to 1e8.
+- Decided 2026-12-06, with that change: conditions count as depending on one another
+  to rounding alone, where the smallest singular value of their rates is below 64
+  roundings of the largest in both scalings (and, since the fifth round, where
+  rational arithmetic does not show them to be further than that from dependent:
+  the entry below), and no rule counts them as dependent beyond that. Between
+  rounding and where their shares are known well enough, an end that needs them is
+  `nan`. The review found three earlier rules wanting. The first read dependence
+  from the singular values of a set after scaling it, with a tolerance of 1e-10, and
+  gave a program of four conditions and three unknowns the value 30/13 in one set of
+  units and 8/3 in another. The second read it from shares that cancel one another
+  for every unknown, and an unknown that the nearly dependent conditions do not feel
+  switched it off. The third read it from a spectral radius of the rates (S. M. Rump,
+  SIAM Review 41 (1999) 102-112), which no units change for as many conditions as
+  unknowns: it counted conditions that are opposite to 2.9e-11 as opposite, where
+  exact arithmetic bounds the multiplier, and beside them the shares hid a part of
+  the rates.
+- Decided 2026-12-06, with that change: a set is solved in the better of two scalings.
+  Scaled until the largest rate of each unknown and of each condition is 1, a set of
+  independent rates can be left with singular values that are rounding apart where the
+  units are far apart: a program of small integers in units up to 2**86 apart gave
+  infinity for 178/5. Scaled by the least squares of the logarithms of its rates,
+  which no units change, a set whose rates are far apart can: a program of the battery
+  of the bar gave 4e10 for 15000.1. And every set is solved a second time with each
+  sum in the unit of its own terms: least squares gave up a sum of small terms for
+  sums of large ones, and the search gave infinity for 1.308 on a program of two
+  conditions at a span of 1e8.
+- Added 2026-12-06, with that change: what `nan` costs is measured in section 13.6.
+  Through `optimize`, where each end is sought within the tolerance of its multiplier,
+  no end is `nan` on the 206 random degenerate optima nor on the 1,900 random corners
+  of that section. The search itself, asked for a resolution of zero, gives `nan` for
+  one program in sixteen of the battery of the bar, whatever the span: a value of
+  zero that cannot be told from what rounding could hide.
+- Added 2026-12-06, with that change: the maintainer was first offered exact
+  rational arithmetic for the search, and chose it. It takes the rates to the
+  letter, and they come from a factorization and carry its rounding: on the 206
+  random problems it gave 5 wrong sets of ranges, where a rate that is one rounding
+  off made a bound vanish or appear. With the tolerance all 206 agree with linear
+  programs solved from the multipliers themselves.
+- Decided 2026-12-07, after the fifth round of the review of that change, which the
+  maintainer had asked on 2026-12-06 to be carried past the limit of three rounds: the
+  table of the
+  battery of the bar, with three seeds, had no wrong number, and the reviewer ran the
+  same draws with 150 other seeds and found 6 in 2,158,699 programs, at spans of 1e6
+  and 1e8. A condition outside the set that gives an end can hold a part of the
+  rates that rounding hides and have no room itself, and still move the share of a
+  condition that has room. Two nearly opposite conditions can hold such a part
+  together where neither can alone. And a set whose rates are far apart in a pattern
+  that neither scaling takes was left out as if its rates depended on one another,
+  whether it held such a part or was the set that bounds the multiplier lowest. So
+  the search now takes, for every set that holds the one giving the end, the upper
+  end of its bound with the shares of all its conditions, and solves in rational
+  arithmetic the sets that neither scaling takes. A set may bound the multiplier
+  where no share is below zero by more than its doubt, and a set of as many
+  conditions as unknowns always may: what its shares miss of the rates is the
+  rounding of their solve. With the 150 seeds of the reviewer and 400 more, no value
+  of 7.9 million is a wrong number (section 13.6 of `docs/validation.md`).
+- Decided 2026-12-07, with that change: rational arithmetic decides only what the
+  scalings cannot. A set that neither scaling takes is solved there where the
+  spectral radius of the magnitudes of its inverse times those of its rates is below
+  the inverse of 64 roundings: no change of each rate within 64 roundings of itself
+  then makes the rates dependent (S. M. Rump, SIAM Review 41 (1999) 102-112,
+  equation 4), so that they are further from dependent than they are taken to be
+  known. Otherwise its rates count as dependent, as the scalings found. That costs a
+  `nan`: a set of three conditions of which one is the sum of the others in the
+  problem as it was drawn, with a rate that the factorization left 201 roundings
+  off, is solved, and the two ends of a multiplier that goes from 0.0084 to 0.0625
+  are `nan` in one of 325 problems of the battery with scaled constraints of section
+  13.6. Asking for a radius below that inverse over the number of conditions, which
+  a bound on the two condition numbers
+  suggests and which keeps that end, was tried and dropped: it left out a set of
+  four conditions of which two are opposite to 2**-40, and gave infinity for a
+  multiplier that exact arithmetic bounds at 12.
+- Added 2026-12-07, with that change: the rules of the search are not a proof, and
+  the documents no longer say that a number is never wrong. Three things are outside
+  them, the first two by decision. Rates within rounding of dependent count as
+  dependent, so that
+  the end is that of the program with those rates dependent and not that of the
+  program to the letter: the ranges need it, for the rates of a constraint given
+  twice come out of the factorization equal to rounding only, and taken to the
+  letter they gave 5 wrong sets of ranges of 206 (the entry above). And where a set
+  gives the rates of the multiplier to the letter they are taken as given, as the
+  rates of an end are: they are a row of the factorization and no rounded sum.
+  The third is what the review of that change found: each rate of a multiplier is
+  taken as known within 64 roundings of itself, and one that is the rounded
+  difference of far larger terms is not. Section 13.6 has how many values of
+  programs built against the search fall under each.
+- Decided 2026-12-06, with that change: a rate that is rounding counts as zero. A
+  coefficient of one scaled gradient along another counts as zero below 1e-10, and
+  so does a change of the pull on a limit below that fraction of the magnitudes of
+  the terms it is the sum of. A condition with such a rate would bound, at some very
+  large value, a multiplier that nothing bounds. The lower end of an inequality is
+  zero where the multiplier falls by itself within 1e-6: its own condition says that
+  it falls by no more.

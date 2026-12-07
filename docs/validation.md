@@ -2031,6 +2031,7 @@ request for issue 51.
 | `validation/optimizer_stress.py` | `optimize` on nonlinear problems: `convex`, `nonconvex`, `degenerate` and `large` |
 | `validation/optimizer_before_after.py` | Every battery with each call of `optimize` or of `refine` made two ways, and the table of the pairs |
 | `validation/optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, with the coefficients of the coils as one array of variables (section 13.6) |
+| `validation/optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers on random linear programs whose function is a sum of their conditions, against exact rational arithmetic (section 13.6) |
 
 Each says in its docstring how to run it. The order in which a script draws its random
 numbers is part of it: a seed names the same problem only while that order is kept.
@@ -2447,3 +2448,255 @@ the rule for ends that are close together, each side of twice the tolerance: for
 multiplier that the refinement gives, for one whose gradient depends on another, and for
 one that only the pull on a limit bounds. The notebook of `examples/` asserts that the
 six multipliers it reads have ranges of one number each.
+
+**The ends of the ranges.** The review of the pull request that added the ranges found
+ends that were wrong where the numbers of a problem differ much in size: with x + y >= 1
+given twice beside 1e8 (x + y - 1) + 1 >= 1, the first two ranges came out as 0 to
+infinity where they are 0 to 1. The ends were then linear programs given to HiGHS as
+they stood. Scaling the programs mended that problem and broke another, a corner with
+one constraint far looser than the others, and the ends are now found without a solver,
+by trying sets of conditions with no tolerance that is absolute but the one within which
+the multiplier is known (the entries of 2026-12-06 in `docs/decisions/release-3.md`). An
+end that the search does not resolve is `nan`. The tests hold three problems in closed
+form: the one above at 1e8 and at 1e12, with ranges of 0 to 1, 0 to 1 and 0 to the
+inverse of the factor; the corner of y >= 1, x >= 1, z >= 1 and x + y + 1e-8 z >= 2 +
+1e-8 under x**2 / 2 + 3 y**2 / 2 + z**2 / 2, with ranges of 2 to 3, 0 to 1, 1 and 0 to
+1; and two constraints whose gradients differ along a variable on its limit, where the
+pull on the limit ends one range at 0.2 and the other at 0.8.
+
+`tests/test_active_set.py` has the search itself, each case with its value in closed
+form. Sizes: conditions of sizes from 1e-20 to 1e20; rooms of 1e-8, beside a condition
+that holds whatever the unknowns are; a condition 1.7e7 to 1e8 times looser than the one
+that binds; a rate of 1e-8 to 1e-12 beside one of 1; a share that is 8e-11 of another,
+and one 28 orders smaller; a sum whose gain is 3e-5 of that of another, which least
+squares gives up unless each sum is in the unit of its own terms; shares that the
+pseudo-inverse leaves short of the gains until they are corrected; three unknowns at a
+corner of three conditions, and three that nothing bounds. What a function is made of: a
+function that is a condition to one rounding and to 3 * 2**-46, with the room of the
+condition as its value; one that is off the condition by 2**-43 to 2**-32, which is not
+resolved; and one that is off it by 4.7e-10 to a part in a million, which nothing
+bounds. A part of a function that is 2**-16 and 2**-23 of the rest, which is seen, and
+one of 2**-26 and 2**-32, where the value is not resolved. A set of two conditions that
+is certain beside one condition that may bound the function 2.9e-5 lower, not resolved.
+A part of a function that a condition with no room holds, which moves the share of a
+condition that has room: seen where it takes 2**-20 from a gain of 0.3, and not resolved
+where it takes 2**-56. A part that two nearly opposite conditions hold together and
+neither could hold alone, not resolved. A share that is 3 times 64 roundings where its
+doubt is 4 times that, which does not make a bound certain, and one of 6 times, which
+does. Conditions that nearly depend: two that are opposite but for one rate, off by
+2**-16 to 2**-23, where the value is the inverse of that; by 2**-26 to 2**-43, where it
+is not resolved; and by 2**-46 or by one rounding, where they are opposite and nothing
+bounds the function. The two at 2**-35 beside an unknown that they do not feel and among
+three conditions, not resolved, and with no room, where the value is zero whatever their
+shares are. Three conditions that feel two unknowns as one. Three that add up to zero
+but for one rate: left out as dependent where it is off by 128 and by 200 roundings; not
+resolved at 265, where the scalings do not take the three and rational arithmetic does,
+nor at 400 and at 1,024, where their shares are known within 0.64 and 0.25; and
+resolved at 2**30, where they are known within 2.4e-7. A set that holds one whose rates
+depend to rounding, which is not put to rational arithmetic a second time. A value of
+zero beside a condition that could hold a part of
+the function below rounding: not resolved at a resolution of 6e-15 and resolved at
+1.2e-14, either side of the 8.5e-15 that the condition could add, and resolved at a
+resolution of zero where the function is the condition to the letter, or where the other
+condition feels an unknown of its own. The same with a value of 0.15, resolved while
+what the other condition could add is below a part in a million of it, also where the
+condition that gives the value feels an unknown of its own. A function that is a
+condition to rounding beside two others that bound it far higher together: their set
+does not hold the first and counts for nothing, and the value is resolved while what
+either could add with the first is below a part in a million of it. The same with two
+conditions that give the value, beside a larger set that holds one of them alone. The
+decision itself, on shares that are given to the search: a set with a share below zero by
+three quarters of its doubt may bound the function, and one with a share below zero by
+one and a half times its doubt does not; and a set that may bound the function does so
+by its bound less its doubt, resolved at three quarters of a part in a million and not
+at one and a half; and what could lower a value and what could raise it count together,
+resolved at 0.4 parts in a million each and not at 0.75 each. Units and
+scalings: a program of three unknowns in two sets of units, one of two unknowns in other
+units of the unknowns alone, and one of three in units up to 2**49 apart; a program of
+small integers in units up to 2**86 apart, which the scaling by the largest rates does
+not take alone; and a program of the battery below, rounded to one digit, which the
+scaling of the logarithms does not take alone. Three more programs of that battery,
+rounded to one digit, of the seeds 1084, 1032 and 1006 with which the review found wrong
+numbers: in the first two a part of the function that rounding hides changes the value
+from 595 to 600 and from 4e-6 to 2.8e6, and the value is not resolved; in the third the
+set that bounds the function at zero has rates that neither scaling takes and is solved
+in rational arithmetic, and with other rooms its value is 0.280031366, from shares of
+4.67e7, 2.33e9 and 9.77e-6 found by hand. The two programs that one scaling does not
+take alone also hold that the search puts to rational arithmetic no set that the other
+scaling takes. And 150 random draws at each of four spans, up to 1e8 either way
+of 1, against exact rational arithmetic, where a value is right or not a number: a check
+of 600 programs, not the battery below; and the limit on the number of sets, of every
+size, beyond which the value is `nan`. For the ranges themselves: a lower end of an
+inequality that the
+search leaves a hair above or below zero is zero, and one that it leaves 4 parts in a
+million above is kept; and each end is sought within the tolerance of its multiplier.
+
+**The battery of `validation/optimizer_range_ends.py`.** The maintainer set its bar on
+2026-12-06, before the search was changed to meet it: on programs whose function is a
+sum of their own conditions, as the ends of the ranges are, with numbers that span up to
+1e8 either way of 1, no value of the search is a wrong number at 1e-6, and a value may
+be `nan`. The script draws programs of 1 to 3 unknowns and 1 to 6 conditions. The
+function is a sum of up to as many conditions as unknowns, each times a share that is
+not negative, in floating point, so that it carries the rounding of that sum. The
+judgement is the value of the program whose function is that sum without its rounding,
+in exact rational arithmetic, and takes nothing from `bforge`. A value is right where it
+is infinite with the exact one, zero with it, or within 1e-6 of it. With 2,000 draws at
+each span and the seeds 11, 23 and 37:
+
+| Span either way of 1 | Programs | Right | `nan` | of which the exact value is zero | Wrong |
+|---|---|---|---|---|---|
+| 1 | 1,754, 1,753, 1,777 | 1,754, 1,753, 1,777 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
+| 1e1 | 1,798, 1,796, 1,812 | 1,694, 1,676, 1,696 | 104, 120, 116 | 104, 120, 116 | 0, 0, 0 |
+| 1e2 | 1,798, 1,796, 1,812 | 1,694, 1,676, 1,696 | 104, 120, 116 | 104, 120, 116 | 0, 0, 0 |
+| 1e3 | 1,798, 1,796, 1,812 | 1,686, 1,669, 1,691 | 112, 127, 121 | 104, 120, 116 | 0, 0, 0 |
+| 1e4 | 1,798, 1,796, 1,812 | 1,672, 1,653, 1,667 | 126, 143, 145 | 104, 120, 116 | 0, 0, 0 |
+| 1e5 | 1,798, 1,796, 1,812 | 1,650, 1,639, 1,642 | 148, 157, 170 | 104, 120, 117 | 0, 0, 0 |
+| 1e6 | 1,798, 1,796, 1,812 | 1,628, 1,623, 1,621 | 170, 173, 191 | 104, 120, 117 | 0, 0, 0 |
+| 1e8 | 1,798, 1,796, 1,812 | 1,589, 1,590, 1,586 | 209, 206, 226 | 105, 122, 117 | 0, 0, 0 |
+
+No value is wrong with these seeds. That is not all the bar asks, and the review of the
+first state of this search (commit `13bab26`), whose table of the same three seeds had
+no wrong value either, showed it: with the seeds 1 to 60 and 1000 to 1089, 6 values of
+2,158,699 were
+wrong numbers, with the seeds 34, 1006, 1032, 1061 and 1084, two at a span of 1e6 and
+four at 1e8. They were of four kinds. A condition with no room held a part of the
+function that rounding hides, and that moved the share of a condition with room: the
+search counted only the room of the condition it added. Two conditions held such a part
+together, and it added one at a time. The set that held such a part, and in another
+program the set that bounded the function lowest, had rates that neither scaling of
+`_solved_sets` takes, and were left out as if their rates depended on one another. The
+search now takes the upper end of the bound of every set that holds the one giving the
+value, and solves in rational arithmetic the sets that no scaling takes. With the same
+draws and judgement, for the seeds 1 to 60, 1000 to 1089 and 2000 to 2399, no value of
+7,913,032 is wrong. One in sixteen is `nan` at a span of 1e1 and one in eight at 1e8.
+
+The values that are `nan` whatever the span are zeros: the function is made of fewer
+conditions than unknowns, none of which has room, to rounding and not to the letter,
+beside a condition with room that could hold a part of it below rounding. The script
+asks for a resolution of zero, at which a value of zero cannot be told from that part
+times that room. With no span every number is 0, 1 or -1, the functions are their
+conditions to the letter, and every value is resolved. `_multiplier_ranges` asks for the
+tolerance of the multiplier, and the batteries below, which go through it, have no such
+`nan`. The other values that are `nan` grow with the span: a part of the function, or a
+share, that rounding leaves known too poorly for the value. Reported only: the search as
+it was before the ends could be `nan` (commit `b81c97c`) gave, on the same programs, 3,
+10 and 25 wrong numbers at 1e5, 1e6 and 1e8 with the seed 11; 2, 4, 12, 15 and 21 from
+1e3 to 1e8 with the seed 23; and 1, 9, 16 and 30 from 1e4 to 1e8 with the seed 37. Most
+were too small.
+
+**What the search does not see.** Its rules are not a proof that a value given as a
+number is right, and three things are outside them, the first two by decision (the
+entries of 2026-12-07 in `docs/decisions/release-3.md`). Rates that are within rounding of depending on one
+another are taken to depend on one another exactly: those whose smallest singular value
+is no more than 64 roundings of the largest in both scalings, and of which rational
+arithmetic does not show that they are more than 64 roundings, rate by rate, from
+dependent (`_solved_exactly`). The value is then that of the program with those rates
+dependent, which is not that of the program to the letter. The ranges need it: the
+rates of a constraint given twice, or of three constraints of which one is the sum of
+the others, come out of a factorization equal to rounding and not to the letter. And
+where a set gives the function to the letter, the function is taken as it is given: a
+part of a sum that its rounding removed altogether has left nothing in the function to
+see. The ranges need that too: the function of an end is a row of the rates itself.
+Last, each gain of the function, like each rate of a condition, is taken as known
+within 64 roundings of itself, and a gain that is the rounded difference of far larger
+terms is not. With shares of 1.3 and 0.7 of the conditions 1.7 t0 + 0.9 t1 <= 1e8 and
+-(1.3 * 1.7 / 0.7) (1 - 1e-11) t0 + 0.4 t1 <= 5, beside t0 <= 1e8 and t1 <= 1e-4, the
+gain of t0 is 2.2e-11 where its two terms are 2.21, and the sum without its rounding
+has a value of 0.0014450042. With the sum rounded once for each operation the gain is
+1.3e-6 of itself off and the search gives 0.0014450059. With the product of the shares
+and the rates that NumPy gives on the machine of this record it is 2.4e-6 off and the
+search gives 0.0014450010. Each is the value of its float function to the letter, and
+the search cannot tell such a gain from one that is known. Of the 7,913,032 programs of
+the battery above, 670 have a gain that is more than 64 roundings off, 235 of them at a
+span of 1e1 and 38 at 1e8, the worst by 2.8e4 roundings, which is 6.2e-12 of itself.
+None of them is a wrong number.
+
+Reported only, from scratch scripts of this round that are not in the repository:
+programs made of what the search finds hard, 1,500 draws at each of six spans up to 1e8
+either way of 1 with 40 seeds, each value judged twice, against the function without
+its rounding and against the float function to the letter. Four kinds of program:
+shares up to 18 orders smaller than the others (324,080 programs); a part on one or two
+conditions and shares of 2**-8 to 2**-62 on others, with two conditions parallel or
+opposite within 2**-8 to 2**-50 in six programs of ten (354,828); conditions copied
+from one another within 2**-8 to 2**-52 (323,307); and every number rounded to one
+digit (323,447). The values that are a number and agree with neither judgement number
+0, 1,371, 7,512 and 26. Every one is in a program with a set of conditions that the
+search takes as dependent to rounding. Of the 7,512, 7,428 are the value of the program
+with its parallel conditions made parallel to the letter, and the 26 of the programs in
+one digit are all the value of the program read in decimals, where 0.3 is three times
+0.1 as it is not in floats. Asked again with no set left out as dependent, the search
+gives `nan` for 8,908 of those 8,909. It gives the same number, zero, for one: a
+function that is within 13 roundings of a condition with no room, where exact
+arithmetic makes it of the opposite of that condition, which has room, and of a third
+that is 6 roundings from parallel to the first. The values that agree with the letter
+and not with the function without its rounding number 158, 430, 437 and 59, which is
+1,084. In 551 of them the float function is, bit for bit, the float sum without some
+of its shares: a part of the sum that rounding removed altogether, as with shares of
+200,000 and 0.003 of the conditions 7e7 t1 - 5 t2 <= 2e-8 and -0.002 t1 <= 200,000,
+where the 6e-6 that the second takes from the gain of 1.4e13 is lost, the function is
+200,000 of the first to the letter, and the value is 0.004 where the sum without its
+rounding has 600.004. Of the other 533, 390 are in a program with a set left out as
+dependent to rounding, 17 have no such set and a gain that the cancelling of its sum
+leaves more than 64 roundings from the gain without rounding, and 126 have neither: a
+set gives the float function to the letter, and the search takes it as given.
+
+Reported only, from scratch scripts of the review that are not in the repository.
+Through `optimize` and `_multiplier_ranges`, where the resolution is the tolerance of
+each multiplier: on 206 random problems with a degenerate optimum, of 2 to 5 variables
+and as many constraints of every kind with variables on both limits, the ranges agree to
+1e-5 with linear programs written from the multipliers and solved apart, in all 206, and
+no end is `nan`. With a resolution of zero in the place of the tolerance, 201 of the 206
+do. On random corners of 2 or 3 variables with one or two dependent gradients, the
+ranges were compared at 1e-3 with programs solved in exact rational arithmetic: all 900
+corners whose gradients span up to 1e4 either way of 1 agree, and 990 of 1,000 whose
+gradients span 1e5 and 1e6 either way, with no end `nan`. In the other 10, every range
+that differs is narrower than twice the tolerance of its multiplier and is given as one
+number. On random problems with variables on limits, equalities and constraints at
+scales of powers of two, 322, 325, 340, 311 and 337 problems at scales up to 1, 2**7,
+2**13, 2**20 and 2**27 either way, the ranges of 0, 1, 4, 0 and 0 problems have an end
+that is `nan`. In one looked at, on an earlier state of this change, three conditions
+that depend on one another in the problem as it was drawn had singular values 133
+roundings apart, where 64 count as rounding, so that the set was neither left out nor
+solved well. With the scales on the constraints alone one problem of the 325 at 2**7
+has a multiplier whose two ends are `nan`, and no other problem has one: three
+conditions of which one is the sum of the others in the problem as it was drawn, with a
+rate that the factorization left 201 roundings off, more than the 64 within which rates
+are taken to be known. The 9 and 31
+problems with a wrong end at 2**20 and 2**27 are those of the factorization that comes
+before the search, as before this change.
+
+Reported only, from the same scripts, on the search itself at a resolution of zero. On
+random programs of 1 to 3 unknowns and 1 to 6 conditions with a function drawn apart
+from the conditions, compared at 1e-6 with exact rational arithmetic: all 15,000 whose
+rates and rooms span up to 1e10 either way of 1 are right, and so are the 3,000 each
+that span 1e20 and 1e30 either way, and none is `nan`. Before the sets that neither
+scaling takes were solved in rational arithmetic, 1 and 7 of those at 1e20 and 1e30
+were wrong numbers, too large or infinite. On 5,000 programs of small integers with 3
+or 4 unknowns,
+each put into other units by powers of two, which round no rate: whatever the units of
+the conditions, of the unknowns or of both, up to 2**90 either way, no value is wrong
+and none is `nan`. With the scaling by the largest rates alone, 2 of the 5,000 were
+wrong with both at 2**40, and 8, 7 and 16 for the three at 2**60. With the scaling of
+the logarithms alone, 2 of the programs of the battery above were wrong with each of the
+seeds 11 and 23.
+
+Reported only, from the same scripts: conditions that nearly depend. To each of 1,000
+programs of small integers with 2 to 4 unknowns a condition was added that is opposite
+to one of its own but for one rate, off by a fraction d of itself, and the program was
+kept where that matters to the value. With d of 2**-20 all 1,000 values are those of
+exact rational arithmetic. With 2**-28 and 2**-30, 452 and 446 are, and the others are
+`nan`. With 2**-33, 2**-35 and 2**-40, 390 are and 610 are `nan`. On the first state of
+this search one value at 2**-40 was infinite where the exact value is 12: two
+conditions that are opposite to 2**-40, in a set of four whose smallest singular value
+came out below 64 roundings of the largest in both scalings, so that the four counted
+as dependent to rounding. Rational arithmetic now solves that set, and the value is
+`nan`. Of 500
+such programs with d of 2**-20 put into other units by powers of two up to 2**40 either
+way, no value differs from the exact one and none is `nan`. The program of the fourth
+review round, where the search gave 0 for a function that exact arithmetic bounds at 3e6
+beside two conditions opposite to 2**-31, now gives `nan` at each of the 16 pairs of d
+and of the part of the function that were tried.
+
+The 2,430 calls of the batteries, made again with this change and with the package of
+`a6ce0d4`, are the same in every number. The comparison does not record the ranges: it
+shows that nothing else of a result has changed.

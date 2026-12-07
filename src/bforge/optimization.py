@@ -148,9 +148,22 @@ class OptimizationResult:
         ``multipliers`` describes. Where they differ, the value in ``multipliers`` is
         one choice between them, and the multiplier of that constraint cannot be read
         on its own. An end is infinite where nothing bounds the multiplier on that
-        side. Gradients count as depending on one another as the refinement counts
-        them, within its tolerance on a step. Both ends are zero unless ``converged``
-        is true.
+        side. It is ``nan`` where the search for it does not resolve it: nothing is
+        then known of the multiplier on that side. The search takes the effects of the
+        constraints and of the limits on the multipliers as known within 64 roundings
+        of themselves, and gives an end as a number where it finds that what this
+        leaves open is no more than the larger of a part in a million of the distance
+        from the multiplier to the end and the tolerance within which the multiplier
+        is known. It gives ``nan`` where effects that nearly depend on one another, or
+        that are too far apart in size, leave more than that open, where it cannot
+        tell whether anything bounds the multiplier, and where the constraints and the
+        limits that hold at the optimum are too many to try in sets (more than 100,000
+        sets). Effects that depend on one another within those 64 roundings are taken
+        to depend on one another exactly, as those of a constraint given twice do.
+        Section 13.6 of ``docs/validation.md`` has how the search was tried and what
+        it does not see. Gradients count as depending on one another as the
+        refinement counts them, within its tolerance on a step. Both ends are zero
+        unless ``converged`` is true.
     iteration_count : int
         Number of iterations of the optimizer plus the number of steps of the
         refinement that follows it.
@@ -492,7 +505,6 @@ def optimize(
     )
     # Adding zero turns the negative zero of an inactive upper bound into zero.
     multipliers = bound_signs * refinement.multipliers * objective_scale / constraint_scales + 0.0
-    # The sign of an upper bound exchanges the two ends of the range of its multiplier.
     ends = (
         bound_signs[:, None]
         * refinement.multiplier_ranges
@@ -500,12 +512,14 @@ def optimize(
         / constraint_scales[:, None]
         + 0.0
     )
+    # The sign of an upper bound exchanges the two ends of the range of its multiplier.
+    ends = np.where(bound_signs[:, None] < 0.0, ends[:, ::-1], ends)
 
     return OptimizationResult(
         values=_quantities(jnp.asarray(refinement.point)),
         converged=refinement.converged,
         multipliers=tuple(float(multiplier) for multiplier in multipliers),
-        multiplier_ranges=tuple((float(min(pair)), float(max(pair))) for pair in ends),
+        multiplier_ranges=tuple((float(lowest), float(highest)) for lowest, highest in ends),
         iteration_count=solver_iterations + refinement.step_count,
         message=refinement.message,
     )
