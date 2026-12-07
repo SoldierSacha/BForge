@@ -39,7 +39,12 @@ stellarator, the field of a coil set at given points and the squared flux throug
 boundary: closed forms, and SIMSOPT on the boundary and at the starting coils of a
 published coil optimization, all at tolerances that were committed before the functions
 and their tests were written. Its section 14.2 says what of the reference side was
-known when they were fixed.
+known when they were fixed. Section 15 is about the coils files of MAKEGRID: the fit of
+a curve to the points of a coil against closed forms, the reader against the statements
+with which STELLOPT reads such a file, compiled into a program of their own, and both
+against the loader of SIMSOPT on a coil of STELLOPT. They are validations: their cases
+and tolerances were committed before the functions and their tests were written and
+before either reference was run.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -2980,3 +2985,218 @@ The grid of the published optimization, 32 by 32 points, has the area to 3e-10 o
 itself and the relative squared flux of these starting coils to 1e-6. Coils that are
 nearer the boundary, or a field with finer structure on it, need more points for the
 same error.
+
+## 15. Coils files of MAKEGRID: closed forms, the statements of STELLOPT and the loader of SIMSOPT
+
+`read_makegrid_coils` reads a coils file of MAKEGRID, the code of STELLOPT that tabulates
+the field of the coils for a free-boundary equilibrium: the number of field periods and,
+for each coil, the closed polyline of its points, its current, the number of its group
+and its name. `filament_curve_coefficients` fits the Fourier coefficients of a closed
+curve to the points of such a polyline. Section 15.1 compares them with closed forms,
+section 15.2 compares the reader with the statements with which STELLOPT itself reads a
+coils file, and section 15.3 compares the two together with the loader of SIMSOPT, on a
+coil of STELLOPT.
+
+The cases and the tolerances are those of the plan of pull request 9, which the
+maintainer approved on 2026-12-06, and were committed here before the functions and
+their tests were written and before the program of section 15.2 and the script of
+section 15.3 were run. The plan has four rows: the example of the page of MAKEGRID with
+the field at its centre, the round trip of a Fourier curve, five forms of a coils file
+"as the Fortran parser reads them", and the loader of SIMSOPT on one coil of STELLOPT.
+What is added to them is said where it stands: two closed forms of the fit in section
+15.1, four more forms and the coil of STELLOPT in section 15.2, and in what sense a
+set of coefficients is within a tolerance, which the plan left open.
+
+**The format and its two descriptions.** The page of MAKEGRID
+(<https://princetonuniversity.github.io/STELLOPT/MAKEGRID>, `MAKEGRID.md` of the branch
+`gh-pages` of STELLOPT at commit `86832521a47c230f638c3bf5b022886c398d16cd`) says that
+the first line has the number of field periods, that the second starts the filaments,
+that the third is read and ignored, and that a coil is a line of `x`, `y`, `z` and a
+current for each point, of which "the last point should correspond with the first in a
+given loop and have zero current" and carries the number of a group and a name. It gives
+no units and does not say what happens otherwise. The parser is `parse_coils_file` and
+`read_coils_pass2` of `LIBSTELL/Sources/Modules/biotsavart.f` of STELLOPT, read at
+commit `8f292717e0eb54c5f9c605bbf797b5e5dd8de141` of its branch `develop`. It says more
+than the page, and the reader follows it:
+
+- The first line must contain `periods`, in lower case, and its second field is the
+  number of field periods. The two lines after it are not read at all. If a line of the
+  file contains `** coils_dot_starts_below **`, the file starts after that line.
+- Every line up to one that begins with `end`, in lower case and in its first three
+  characters, is a point: `x`, `y`, `z` and a current, read by `READ(line, *)`, the
+  list-directed input of Fortran, in which fields are separated by blanks or by commas
+  and a number may have an exponent with `E` or with `D`. Nothing after the line of
+  `end` is read, and a file may stop without one after the last line of a coil.
+- A line ends a coil if six items can be read from it: the four numbers, a whole number
+  and a name. Neither a zero current nor a point that repeats the first is asked for.
+- The current of a coil is that of its first line, and the currents of its other lines
+  are not used.
+- The last point of a coil of three lines or more is left out, whatever it is.
+  `bsc_construct_coil` of `LIBSTELL/Sources/Modules/bsc_T.f` then leaves out every
+  point that repeats the one before it, and a last point that repeats the first, and
+  closes the coil from its last point to its first if three points or more are left.
+- A coil of one line is a circular coil about the `z` axis, of the radius `x` at the
+  height `z`. A coil of two lines is one straight segment, and so is a longer coil of
+  which two points are left: STELLOPT does not close it. None of these is a closed
+  polyline, and `read_makegrid_coils` raises `ValueError` for each.
+- The coils are used as they are listed: nothing completes them by a symmetry
+  (`bfield` of `biotsavart.f`), and the number of field periods sets the grid on which
+  MAKEGRID tabulates the field (`task_mgrid.f`). A file lists every coil of the torus.
+- The field of a coil is its current times `1e-7` times the integral of Biot and
+  Savart (`bsc_k2_def` of `LIBSTELL/Sources/Modules/bsc_T.f`), which is
+  `mu_0 / (4 pi)` in SI units: the points are in m and the currents in A.
+
+### 15.1 Closed forms: the example of the page, and the fit
+
+**Cases.**
+
+- *The square of the page.* The nine lines of the example of the page of MAKEGRID, as
+  the page prints them: three field periods, and one coil of group 1 with the name `SQ`
+  and 5 A, through `(0, 0, 0)`, `(1, 0, 0)`, `(1, 1, 0)` and `(0, 1, 0)`, in m, with a
+  fifth line that repeats the first point.
+- *A curve of order 3.* `GENERAL_CURVE` of `tests/test_curve.py`: seven rows of
+  coefficients, none of them zero, the largest 1.5 m. Its closed polyline is that of
+  `curve_filament_vertices`, with 7, 8, 16 and 127 points.
+- *Points of no curve.* Nine and ten points with coordinates between -2 m and 2 m,
+  `ODD_POINTS` and `EVEN_POINTS` of `tests/test_curve.py`, each closed by its first.
+- *Eight points of a cosine and of a sine of order 4.* The points
+  `(1 + 0.5 cos(4 phi), sin(4 phi), 0)`, in m, at `phi = 2 pi j / 8`: the first
+  coordinate is 1.5 m and 0.5 m in turn, and the second is zero at every point.
+
+**Expected values.**
+
+- The reader returns what the nine lines say: 3 field periods, one coil, the four
+  corners in the order of the file and then the first again, 5 A, the group 1 and the
+  name `SQ`. A decimal number of the file is read to the same number as Python reads
+  it, so these are equalities.
+- The field of that coil at its centre, `(0.5, 0.5, 0)` m, is
+  `2 sqrt(2) mu_0 I / (pi a)` along `+z`, with the side `a = 1 m` and `I = 5 A`:
+  5.656854e-6 T. One side, at the distance `a / 2` from the centre, gives
+  `mu_0 I / (4 pi)` times the integral of `(a / 2) dx / (x^2 + a^2 / 4)^(3/2)` over the
+  side, which is `2 sqrt(2) / a`, and the four sides give the same. The corners are
+  listed counter-clockwise seen from `+z`, so the field is along `+z`. It is taken with
+  `filament_magnetic_field`, which release 0 validated, from the vertices and the
+  current that the reader returns. A coil that was not closed would give three quarters
+  of this, and a current taken from the last line zero.
+- The coefficients fitted at the order 3 to the closed polyline of the curve of order 3
+  are the coefficients of the curve, for each of the four numbers of points. With `N`
+  points at the parameters `2 pi j / N`, the sums over the points of the products of
+  two harmonics of orders `k` and `l` vanish unless `k = l` as long as `k + l < N`, so
+  seven points are enough for the order 3. Fitted at the order 5 to 16 points, the rows
+  of the orders 4 and 5 are zero.
+- The series through `N` points that oscillates least between them has the orders up to
+  `N / 2`, and for an even `N` the cosine of the order `N / 2` alone, with the
+  coefficient `(1 / N) sum x_j (-1)^j` (S. G. Johnson, "Notes on FFT-based
+  differentiation", MIT Applied Mathematics (2011), section 2). So the curve fitted at
+  the order 5 to the nine points and to the ten points passes through them:
+  `curve_position` of the coefficients, with 9 and with 10 points, gives the points
+  back.
+- For the eight points the cosine of the order 4 of the first coordinate is 0.5 m, and
+  every sine of the second coordinate is zero: `sin(4 phi)` vanishes at each of the
+  eight points and cannot be told from no curve at all. SIMSOPT gives the cosine twice
+  that, 1.0 m (section 15.3).
+
+**Tolerances.** Those of the plan, 1e-13 for the field and for the round trip. The plan
+left open in what sense a set of coefficients is within a tolerance. It is the largest
+difference between two coefficients, in m, over the largest coefficient of the set, as
+the tolerance on a field is on the difference of two vectors over the field strength: a
+coefficient of a high order is small beside the rounding of a sum over points that are
+metres from the origin, and its relative error means nothing.
+
+| Quantity | Case | Expected | Tolerance | What the sums leave |
+|---|---|---|---|---|
+| Field periods, vertices, current, group number and name | the square of the page | as the nine lines say | exact | Nothing is computed. |
+| Field at the centre, as the largest difference of the vector over the field strength | the square of the page | `2 sqrt(2) mu_0 I / (pi a)` along `+z` | 1e-13 | No sum: the field of a straight segment is a closed form. |
+| Coefficients, as the largest difference over the largest coefficient | the curve of order 3, with 7, 8, 16 and 127 points, at the order 3, and with 16 points at the order 5 | the coefficients of the curve, and zero beyond its order | 1e-13 | Nothing: the harmonics up to the order 3 are orthogonal on seven points or more. Rounding of a sum of `N` terms. |
+| Points of the fitted curve, as the largest difference over the largest coordinate | nine and ten points of no curve, at the order 5 | the points | 1e-13 | Nothing: the series is the one through the points. This row is added to those of the plan. |
+| Cosine of order 4 of the first coordinate, and every sine of the second | eight points | 0.5 m, 0 | 1e-13, of 1 m for the sines | Nothing. This row is added to those of the plan, which says that the highest cosine is not doubled. |
+
+### 15.2 The statements of STELLOPT: the validation of the reader
+
+**Reference.** `validation/stellopt_coils_reader.f90` holds the statements with which
+`parse_coils_file` and `read_coils_pass2` of STELLOPT read a coils file, at the commit
+above, in the order of that file, and prints each coil where STELLOPT builds it: the
+number of its points, the current, the group number and the name it read, and the
+points. Its header says what it leaves out. `validation/stellopt_coils_reader.py`
+compiles it with gfortran, runs it on each of the texts below and prints what it read,
+with 17 digits. The tests hold the same texts and the printed values. It is not
+MAKEGRID: STELLOPT was not built, and what the program shows is what these statements
+read, under the compiler that was used, GNU Fortran 15.2.0. List-directed input leaves
+some things to the compiler, a tab and a carriage return among them, and for those the
+program shows what this compiler does.
+
+**Cases.** Nine texts, `FORMS` of `validation/stellopt_coils_reader.py`, each a coils
+file. The first five are the forms of the plan, and the last four are added to them.
+
+| Text | What it has |
+|---|---|
+| `square` | The example of the page of MAKEGRID. |
+| `exponents` | Numbers with the exponent letters `D`, `d`, `E` and `e`, with a signed exponent and no letter (`1.0+1`), with no digit before the point and with none after it, and with a plus sign. The lines of the coil have the currents 1000 A, 2000 A, 3000 A and 0. |
+| `commas` | Fields separated by commas, with and without blanks beside them. |
+| `carriage_returns` | The example of the page with a carriage return before each line feed. |
+| `text_after_end` | The example of the page with `end of the coils` for its line of `end`, and two more lines after it, of which one would be a point and the other is no number. |
+| `groups` | Three coils, of the groups 55, 11 and 55 with the names `TF`, `PF` and `TFB`, and the currents 1000 A, -2000 A and 3000 A. The second and the third line of the file are a sentence and a line that would end a coil. |
+| `start_string` | Two lines, of which the second is `periods 9`, then the line `** coils_dot_starts_below **`, then the example of the page. |
+| `other_fields` | No line of `end`. A point with a fifth field, a point with tabs between its fields, a point with a fifth field that is no whole number and a sixth, and a last line of more than six fields whose point is not the first and whose current is not zero. |
+| `separators_at_the_end` | Two points with a comma after their last field, and a name with a slash in it, `NAME/rest`. |
+
+The last case is `validation/data/coils.COIL_OPT_FREE_first_coil`: the three lines of
+the header, the 128 lines of the first coil and the line `end` of
+`BENCHMARKS/STELLOPT_TEST/COIL_OPT_FREE/coils.COIL_OPT_FREE` of STELLOPT, each line
+unchanged. `validation/data/README.md` has its source and its licence. The script
+prints its first and its last point.
+
+**Expected values and tolerance.** For each text, `read_makegrid_coils` must return the
+number of field periods that the program prints, as many coils, and for each coil the
+points that the program prints, in their order and followed by the first, the current,
+the group number and the name. Every one is an equality: both read a decimal number to
+the nearest number of 64 bits. A name is what the program prints between the brackets.
+If the program prints a character that does not show in a name, the reader is held to
+the name without it, and the result below says so.
+
+**What was known.** The texts were written from the parser and from the rules of
+list-directed input (J3/18-007r1, the interpretation document of Fortran 2018, sections
+13.10.2, 13.10.3.1 and 13.10.3.2, and section 13.7.2.3.2 for the form of a number),
+which were read for the plan and again for this section. The program had not been
+compiled when this section was committed.
+
+**What the program does not decide.** The program stops where STELLOPT builds a coil,
+so it does not show which coils STELLOPT leaves open: that is read from
+`bsc_construct_coil`, above. And `read_makegrid_coils` raises `ValueError` where
+STELLOPT stops, where it goes on with numbers it did not read, and for the forms of
+list-directed input that no coils file was found to use. The tests hold each, and
+`docs/decisions/release-3.md` lists them.
+
+### 15.3 The loader of SIMSOPT on a coil of STELLOPT: the validation of the reader and the fit together
+
+**Reference.** SIMSOPT 1.11.1, as in section 4. `load_coils_from_makegrid_file` of
+`simsopt/field/coil.py` reads the current of each coil, and
+`CurveXYZFourier.load_curves_from_makegrid_file` of `simsopt/geo/curvexyzfourier.py`
+takes the points of the lines of four fields, which leaves out the point of the line
+that ends a coil. With `X_k` the discrete Fourier transform of a coordinate of the `N`
+points, it gives the constant `X_0 / N` and, for each order `k` up to the one asked
+for, the cosine `2 Re(X_k) / N` and the sine `-2 Im(X_k) / N`.
+
+**Case.** The coil of `validation/data/coils.COIL_OPT_FREE_first_coil`: 127 points and
+a line that repeats the first, with -3.045e6 A, between 9.3 m and 12.3 m from the
+axis. Its points are not evenly spaced: the longest segment is 2.08 times the shortest.
+Both codes take
+the points at equal steps of the curve parameter, in the order of the file. The order
+is 20, below half the number of points, so that no coefficient is the doubled one of
+section 15.1. `validation/simsopt_makegrid.py` prints the current and the 123
+coefficients of SIMSOPT. BForge reads the same file with `read_makegrid_coils` and fits
+the polyline of its coil with `filament_curve_coefficients` at the order 20.
+
+**Tolerances.** Those of the plan, in the sense of section 15.1.
+
+| Quantity | Tolerance | Where it comes from |
+|---|---|---|
+| Current of the coil | 1e-12 | Both read the same field of the same line. Rounding alone: an equality is expected. |
+| Coefficients, as the largest difference over the largest coefficient | 1e-12 | Both sum the same 127 points times the same harmonics, SIMSOPT by a fast transform and BForge term by term. The sums differ by rounding: at worst about 127 times 1.1e-16 of the largest coordinate, 12.2 m, which is 1.7e-13 m, beside a largest coefficient of about 10.8 m, the mean of `x`. |
+
+**What was known.** While the plan was written, a research agent ran the loader of
+SIMSOPT on the whole file of STELLOPT, at the orders 63 and 20, and reported how far
+the curve passes from the points of the file: 2.5e-14 m and 2.7e-3 m. It reported no
+coefficient. It also loaded eight points of `1 + 0.5 cos(4 phi)` at the order 4 and
+reported the coefficient 1.0 for the cosine of order 4. Neither function of BForge
+existed.
