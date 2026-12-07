@@ -2715,7 +2715,8 @@ complete the coils of half a field period by the symmetry of a stellarator.
 `curve_set_magnetic_field` is the field of a coil set at given points, and `squared_flux`
 and `relative_squared_flux` measure what of that field crosses the boundary. Section 14.1
 compares them with closed forms and section 14.2 with SIMSOPT, on the boundary and at
-the starting coils of a published coil optimization.
+the starting coils of a published coil optimization. Section 14.3 reports what the sums
+of the functions leave, which no test asserts.
 
 The cases and the tolerances of both sections were fixed in the plan of pull request 9,
 which the maintainer approved on 2026-12-06, and were committed here before the
@@ -2762,8 +2763,12 @@ where `R_k` turns by `2 pi k / Np` about the `z` axis and `Q = diag(1, -1, -1)`.
   radius of the coil as the unit of length, in its plane at 0.5, 1.6 and 3 from its
   axis, and beside it at the distances and heights `(1, 0.5)`, `(0.7, -0.4)`,
   `(1.3, 1)` and `(0, 0.8)`. The coil and the points are then turned and moved
-  together, by `ROTATION` and `TRANSLATION` of `tests/test_coil_set.py`, so that no
-  component of the field vanishes.
+  together, by `ROTATION` and `TRANSLATION` of `tests/test_coil_set.py`, so that the
+  field beside the coil and off its axis has all three components. In the plane of the
+  coil and on its axis the field is along the axis of the coil, which this rotation
+  leaves without a component along `x`. This sentence said that no component would
+  vanish at any point, and was corrected after the tests had run. The case and its
+  tolerance are as they were committed.
 
 **Expected values.**
 
@@ -2799,7 +2804,8 @@ where `R_k` turns by `2 pi k / Np` about the `z` axis and `Q = diag(1, -1, -1)`.
 sums of the case leave, estimated by hand before the code was written. A sum of `N`
 points over a period of a function that is analytic in a strip of half-width `s` about
 the real axis has an error of the order of `exp(-N s)` (L. N. Trefethen and J. A. C.
-Weideman, SIAM Rev. 56, 385 (2014), Theorem 3.2).
+Weideman, SIAM Rev. 56, 385 (2014), Theorem 4.2 in the numbering of the preprint, which
+is the copy that was read: this sentence first gave the number as 3.2, from memory).
 
 | Quantity | Case | Expected | Tolerance | What the sums leave |
 |---|---|---|---|---|
@@ -2814,6 +2820,33 @@ Weideman, SIAM Rev. 56, 385 (2014), Theorem 3.2).
 A wrong prefactor of the field changes the fourth and the sixth row by its ratio, and a
 factor of two in the area of an element the first. The sign of a reversed normal does
 not show in an area or in a squared flux: the third row and the volumes hold it.
+
+**Result.** Every quantity is within its tolerance, and every difference is rounding.
+The tests that assert them are `test_torus_has_its_area_and_its_volume`,
+`test_rotating_ellipse_has_its_volume`,
+`test_normal_is_perpendicular_to_both_tangents_and_points_outward` and
+`test_element_area_is_the_product_of_the_tangents_times_the_steps_of_the_grid` of
+`tests/test_surface.py`,
+`test_field_circulates_about_the_axis_with_the_current_of_every_coil` and
+`test_field_has_the_symmetry_of_a_stellarator_and_the_field_periods` of
+`tests/test_symmetry.py`, `test_field_of_a_circular_coil_is_that_of_a_loop` of
+`tests/test_coil_set.py` and `test_uniform_field_through_a_torus` of
+`tests/test_flux.py`. The differences below are those of a run on macOS on arm64.
+
+| Quantity | Largest difference | Tolerance |
+|---|---|---|
+| Area and volume of the torus, over the nine grids | 3.3e-16, 2.2e-16 | 1e-13 |
+| Volume of the rotating ellipse, over the two grids | 1.1e-16 | 1e-13 |
+| Normal against the two tangents, its length, and the area of an element | 1.1e-16, 2.2e-16, 3.3e-16 | 1e-12 |
+| Integral of the field along the circle through the coils | none: the same number | 1e-10 |
+| Parity and period of the field | 2.8e-16, 5.5e-16 | 1e-12 |
+| Field of the circular coil, as given and turned and moved | 3.0e-16, 2.6e-16 | 1e-10 |
+| Squared flux and relative squared flux of a uniform field | 2.2e-16, 1.1e-16 | 1e-13 |
+
+With the currents of the images under `Q` not reversed, the integral along the circle
+is 5e-18 of its value with them reversed, which
+`test_circulation_vanishes_where_the_images_under_the_half_turn_keep_their_currents`
+bounds at 1e-10.
 
 ### 14.2 SIMSOPT on the boundary of Landreman and Paul at the starting coils of Wechsung et al.: the validation
 
@@ -2871,4 +2904,79 @@ this stated: every tolerance was fixed while the side of BForge was unknown.
 the magnitudes of SIMSOPT's normals there, the area and the volume, the coefficients
 of the four starting coils, the first point and the current of each of the sixteen
 coils, the field at the twenty points, the two fluxes and the mean of the field
-strength over the grid. It had not been run when this section was committed.
+strength over the grid. It had not been run when this section was committed. It was
+run on 2026-12-07, with SIMSOPT 1.11.1, SciPy 1.18.1 and NumPy 2.5.5, after that commit
+and before the functions were written.
+
+**Result.** Every quantity is within its tolerance. The tests of
+`tests/test_stage_two_validation.py` assert them, with the boundary read from the same
+file by a few lines of their own.
+
+| Quantity | Difference | Tolerance |
+|---|---|---|
+| Position of the twenty points | 3.8e-16 | 1e-12 |
+| Unit normal at the twenty points | 1.0e-15 | 1e-12 |
+| Area of an element at the twenty points | 8.9e-16 | 1e-12 |
+| Area of the whole boundary, 8.722515 m², and its volume, 0.564712 m³ | 2.2e-16, 1.3e-15 | 1e-12 |
+| First point of each of the sixteen coils, and their currents | 1.8e-16, and the same currents | 1e-12, exactly |
+| Field at the twenty points | 1.3e-10 | 1e-9 |
+| Squared flux over the whole boundary, 3.22288e-2 T² m² | 2.6e-10 | 1e-9 |
+| Relative squared flux over the whole boundary, 0.2415737 m² | 4.4e-16 | 1e-10 |
+| Relative squared flux against the 0.2416 of the published log | 1.1e-4 | 3e-4 |
+| Its square root over the mean field strength, 1.476446, against the 1.476 of the published log | 3.0e-4 | 4e-4 |
+
+The field and the squared flux differ by what their tolerances expected, the two values
+of `mu_0 / (4 pi)`: with SIMSOPT's field scaled by their ratio, the fields differ by
+5.6e-16. The two numbers of the log differ from BForge by the rounding of the log alone:
+SIMSOPT 1.11.1 itself has 0.2415737 and, from the mean field strength that the script
+prints, 0.3328950 T, the ratio 1.476446.
+
+### 14.3 What the sums leave: reported only
+
+The docstrings say how the error of each sum falls with the number of points, and this
+section gives its size, as section 9.7 does for the sums of the other coil functions.
+The numbers were measured on 2026-12-07, after the tolerances above were committed, on
+macOS on arm64. No test asserts them.
+
+**The field of a coil set at a point.** `curve_set_magnetic_field` was compared, as a
+vector and at the point where it is worst, with itself at 1024 or 1280 points on each
+coil, and for the circular coil with `loop_magnetic_field` at nine angles within one
+step of the grid of the coil, so that the worst place of a point between two points of
+the grid is taken. The second column is the distance from the point to the nearest coil
+over the spacing of the points along that coil there.
+
+| Coils and points | Distance over spacing | Error over the field strength |
+|---|---|---|
+| The sixteen starting coils of section 14.2 at the 1024 points of the boundary, the nearest 0.116 m from a coil, with 40, 80, 120 and 160 points on a coil | 1.2, 2.5, 3.7, 4.9 | 3.8e-4, 9.2e-8, 2.7e-11, 3.5e-15 |
+| The three coils of `tests/test_coil_set.py` at its seven points, the nearest 0.79 m from a coil, with 16, 24, 32, 48, 64 and 96 points | 1.2, 1.7, 2.3, 3.5, 4.6, 7.0 | 4.9e-3, 4.1e-4, 8.0e-6, 4.1e-8, 7.7e-11, 4.7e-16 |
+| A circular coil of radius 2 m at a point of its plane 1.6 radii from its axis, with 16, 32, 64 and 128 points | 1.5, 3.1, 6.1, 12 | 9.4e-3, 7.2e-6, 3.0e-12, 8.7e-16 |
+| The same coil at a point of its plane half a radius from its axis | 1.3, 2.5, 5.1, 10 | 6.8e-5, 1.4e-9, 3.5e-16, 5.9e-16 |
+| The same coil at a point one radius from its axis and half a radius above its plane | 1.3, 2.5, 5.1, 10 | 3.2e-3, 1.6e-6, 3.0e-13, 6.2e-16 |
+
+Where the points of a coil are no farther apart than a third of the distance from the
+field point to the coil, the error was below 1e-5 of the field in every one of these
+cases, and below 1e-10 where they are no farther apart than a fifth of it. For the
+circular coil the estimate `exp(-N s)` of section 14.1 is 5 to 35 times below the
+measured error, where that is above rounding.
+
+At the seven points of `tests/test_coil_set.py` the summed field has no divergence, to
+rounding, for any number of points on a coil, because each term of the sum has none.
+Its curl is what the sum leaves: 2.8e-4 of the magnitude of the gradient of the field
+with 32 points on a coil, 2.5e-9 with 64 and rounding with 96.
+
+**The sums over the boundary.** On the case of section 14.2, with 160 points on a coil,
+the area and the relative squared flux of the whole boundary are these.
+
+| Points of half a field period | Area, m² | Relative squared flux, m² |
+|---|---|---|
+| 8 by 8 | 8.717999557 | 0.2416831 |
+| 16 by 16 | 8.722493342 | 0.2415768 |
+| 24 by 24 | 8.722515150 | 0.2415684 |
+| 32 by 32 | 8.722515358 | 0.2415737 |
+| 48 by 48 | 8.722515360 | 0.2415739 |
+| 64 by 64 | 8.722515360 | 0.2415739 |
+
+The grid of the published optimization, 32 by 32 points, has the area to 3e-10 of
+itself and the relative squared flux of these starting coils to 1e-6. Coils that are
+nearer the boundary, or a field with finer structure on it, need more points for the
+same error.

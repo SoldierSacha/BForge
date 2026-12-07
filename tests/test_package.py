@@ -41,6 +41,9 @@ CALLS_WITH_A_CURRENT: dict[str, Callable[[ArrayLike], jax.Array]] = {
     "curve_set_force_per_length": lambda current: bforge.curve_set_force_per_length(
         TWO_CIRCLES, 16, jnp.full(2, current), 0.05
     ),
+    "curve_set_magnetic_field": lambda current: bforge.curve_set_magnetic_field(
+        TWO_CIRCLES, 16, jnp.full(2, current), FIELD_POINT
+    ),
     "filament_magnetic_field": lambda current: bforge.filament_magnetic_field(
         FIELD_POINT, SQUARE, current
     ),
@@ -60,6 +63,9 @@ CALLS_WITH_A_CURRENT: dict[str, Callable[[ArrayLike], jax.Array]] = {
     "stored_magnetic_energy": lambda current: bforge.stored_magnetic_energy(current, 1.6e-3),
     "superconductor_current_density": lambda current: bforge.superconductor_current_density(
         current, 0.8, 1.2, 0.3
+    ),
+    "symmetric_coil_currents": lambda current: bforge.symmetric_coil_currents(
+        jnp.full(2, current), 3
     ),
     "winding_pack_magnetic_field": lambda current: bforge.winding_pack_magnetic_field(
         CIRCLE, 16, current, 0.05, 0.5, 0.0, -0.01, 0.02
@@ -136,6 +142,7 @@ def test_public_names_are_exported() -> None:
         "curve_self_magnetic_field",
         "curve_set_coil_distance",
         "curve_set_force_per_length",
+        "curve_set_magnetic_field",
         "curve_set_plasma_distance",
         "curve_tangent",
         "curve_torsion",
@@ -172,13 +179,20 @@ def test_public_names_are_exported() -> None:
         "quench_current_density_limit",
         "rebco_critical_current_density",
         "rebco_temperature_margin",
+        "relative_squared_flux",
         "required_coil_distance",
         "shield_volume",
+        "squared_flux",
         "stellarator_plant",
         "stored_magnetic_energy",
         "structure_volume",
         "sudo_density_limit",
         "superconductor_current_density",
+        "surface_element_area",
+        "surface_normal",
+        "surface_position",
+        "symmetric_coil_currents",
+        "symmetric_coil_set",
         "tape_bending_strain",
         "tape_strain",
         "tape_torsional_strain",
