@@ -36,6 +36,7 @@ from bforge._active_set import (
     _closing_step,
     _dependent_members,
     _expand,
+    _floats,
     _furthest,
     _has_valid_signs,
     _kept_ranges,
@@ -47,6 +48,8 @@ from bforge._active_set import (
     _second_order_reach,
     _settling_step,
     _solve,
+    _solved_exactly,
+    _SolvedSets,
     _try_move,
     _ways_down,
     _working_set,
@@ -2409,6 +2412,54 @@ def test_a_value_is_resolved_within_a_part_in_a_million_of_itself(
         assert math.isnan(furthest)
 
 
+@pytest.mark.parametrize(("other_room", "is_resolved"), [(8.0e6, True), (4.0e7, False)])
+def test_a_condition_that_could_add_to_a_value_beside_an_unknown_that_its_set_alone_feels(
+    other_room: float, is_resolved: bool
+) -> None:
+    # The program of the test above with a third unknown that the first condition
+    # alone feels: maximize 0.3 (t0 - t1) + 1.5 t2 where 0.2 (t0 - t1) + t2 <= 0.1
+    # and t0 + t1 <= the other room. The value is 0.15 and the second condition could
+    # add 8.5e-15 times its room as before: the unknown that the set giving the value
+    # feels alone does not keep the second condition from holding a part of the
+    # function.
+    furthest = _furthest(
+        np.array([0.3 * (1.0 + 2.0**-52), -0.3, 1.5]),
+        np.array([[0.2, -0.2, 1.0], [1.0, 1.0, 0.0]]),
+        np.array([0.1, other_room]),
+    )
+
+    if is_resolved:
+        assert_allclose(furthest, 0.15, rtol=1e-12)
+    else:
+        assert math.isnan(furthest)
+
+
+@pytest.mark.parametrize(("other_room", "is_resolved"), [(1.0e6, True), (1.0e9, False)])
+def test_a_larger_set_that_does_not_hold_the_one_giving_the_value_adds_nothing(
+    other_room: float, is_resolved: bool
+) -> None:
+    # Maximize t0 + (1 + 2**-52) t1 where t0 + t1 <= 1, t0 + t1 / 2 <= r and
+    # t0 / 2 + t1 <= r. The function is the first condition to one rounding, and the
+    # value is its room, 1. The two others give the function too, with shares of 2/3
+    # and a bound of 4 r / 3: far above, and of no account, for their set does not
+    # hold the first condition. Either of them with the first could hold a part of
+    # the function that rounding hides. With the second, its share is twice the gain
+    # of t0 less that of t1, each known within 64 roundings of the 2 that the terms
+    # of its sum and the gain come to: within 8 * 64 roundings, 1.1e-13, times r.
+    # That is 1.1e-7 with r of 1e6, less than a part in a million of the value, and
+    # 1.1e-4 with r of 1e9.
+    furthest = _furthest(
+        np.array([1.0, 1.0 + 2.0**-52]),
+        np.array([[1.0, 1.0], [1.0, 0.5], [0.5, 1.0]]),
+        np.array([1.0, other_room, other_room]),
+    )
+
+    if is_resolved:
+        assert_allclose(furthest, 1.0, rtol=1e-12)
+    else:
+        assert math.isnan(furthest)
+
+
 def test_a_sum_of_small_terms_counts_beside_sums_of_large_ones() -> None:
     # Maximize the function that is 100 of the first condition plus 0.008 of the
     # second, where -0.035 t1 + 0.0028 t2 <= 0 and 0.012 t0 - 0.0097 t2 <= 4. The value
@@ -2488,6 +2539,265 @@ def test_a_set_of_one_size_that_may_bound_lower_than_a_certain_set_of_another(
         assert math.isnan(furthest)
 
 
+@pytest.mark.parametrize(("power", "is_resolved"), [(4, True), (40, False)])
+def test_a_part_of_a_function_that_a_condition_with_no_room_holds_is_seen_or_not_resolved(
+    power: int, is_resolved: bool
+) -> None:
+    # Maximize the function that is 0.3 of the first condition, s = 2**-16 of the
+    # second and 3 s of the third, where t0 + 1.1 t1 <= 0, -d t0 + t2 <= 0 and
+    # -t2 <= 1, with d = 2**-4 or 2**-40. Three independent conditions of three
+    # unknowns give the function in one way: the value is the room of the third times
+    # its share, 3 s. The second condition takes s d from the gain of t0, which is
+    # 0.3. With d = 2**-40 that is 2**-56, a quarter of the rounding of 0.3: as floats
+    # the function is also 0.3 of the first condition and 2 s of the third, which has
+    # a value of 2 s. The second condition has no room of its own, and what it holds
+    # moves the share of the third, which has: the value is not resolved.
+    small = 2.0**-16
+    rates = np.array([[1.0, 1.1, 0.0], [-(2.0**-power), 0.0, 1.0], [0.0, 0.0, -1.0]])
+
+    furthest = _furthest(
+        np.array([0.3, small, 3.0 * small]) @ rates, rates, np.array([0.0, 0.0, 1.0])
+    )
+
+    if is_resolved:
+        assert_allclose(furthest, 3.0 * small, rtol=1e-9)
+    else:
+        assert math.isnan(furthest)
+
+
+@pytest.mark.parametrize("power", [30, 35])
+def test_a_part_of_a_function_that_two_nearly_opposite_conditions_hold_is_not_resolved(
+    power: int,
+) -> None:
+    # Maximize the function that is 0.3 of the first condition and s = 2**-26 of each
+    # of the two others, where t0 + 1.3 t2 <= 1, t1 + t2 <= 1e6 and
+    # -t1 - (1 - d) t2 <= 1e6, with d = 2**-30 or 2**-35. The value is
+    # 0.3 + 2e6 s = 0.3298. The two others are opposite but for d: together they
+    # raise the gain of t2 by s d, 2**-56 or less beside 0.39, below its rounding, and
+    # no other gain. As floats the function is also 0.3 of the first condition, with
+    # a value of 0.3. Neither of the two can hold a part of the function alone, for
+    # the gain of t1 is zero. Together they can: the value is not resolved.
+    rates = np.array([[1.0, 0.0, 1.3], [0.0, 1.0, 1.0], [0.0, -1.0, -(1.0 - 2.0**-power)]])
+
+    furthest = _furthest(
+        np.array([0.3, 2.0**-26, 2.0**-26]) @ rates, rates, np.array([1.0, 1.0e6, 1.0e6])
+    )
+
+    assert math.isnan(furthest)
+
+
+def test_a_part_of_a_function_of_the_battery_that_a_condition_with_no_room_holds() -> None:
+    # A program of the battery of ``validation/optimizer_range_ends.py``, seed 1084 at
+    # a span of 1e8, rounded to one digit. Maximize the function that is 0.002 of the
+    # second condition, 1e-6 of the third and 600 of the fourth. Only the second has
+    # room, 3e5: the value is 600. The third takes 9e-12 from the gain of t0, which is
+    # 2.4e6: below its rounding. Without it the gain of t2, 1.19e-4, is 0.06 times the
+    # share of the second condition, which is then 0.0019833, with a value of 595.
+    rates = np.array(
+        [[8.0, 0.0, 5.0e-7], [0.0, 0.0, 0.06], [-9.0e-6, 0.0, -1.0], [4000.0, 0.0002, 0.0]]
+    )
+
+    furthest = _furthest(
+        np.array([0.0, 0.002, 1.0e-6, 600.0]) @ rates, rates, np.array([0.0, 3.0e5, 0.0, 0.0])
+    )
+
+    assert math.isnan(furthest)
+
+
+def test_a_part_of_a_function_of_the_battery_that_two_conditions_can_hold() -> None:
+    # A program of the same battery, seed 1032 at a span of 1e8, rounded to one digit.
+    # Maximize the function that is 0.004 of the first condition, 4e5 of the second
+    # and 40 of the third, where -9e6 t0 + 0.02 t1 - 3e5 t2 <= 0.001,
+    # -3e-7 t0 - 4e7 t2 <= 0 and -0.3 t2 <= 7e4. The three give the function in one
+    # way: the value is 0.004 * 0.001 + 40 * 7e4 = 2,800,000.000004. The 12 that the
+    # third condition takes from the gain of t2 can as well be 3e-7 more of the
+    # second, which would move the gain of t0, -36,000.12, by 9e-14, far below its
+    # rounding: as floats the function is also 0.004 of the first condition and
+    # 400,000.0000003 of the second, with a value of 0.004 * 0.001 = 4e-6. The rates of
+    # the three are too far apart for either scaling of `_solved_sets`.
+    rates = np.array([[-9.0e6, 0.02, -3.0e5], [-3.0e-7, 0.0, -4.0e7], [0.0, 0.0, -0.3]])
+
+    furthest = _furthest(
+        np.array([0.004, 4.0e5, 40.0]) @ rates, rates, np.array([0.001, 0.0, 7.0e4])
+    )
+
+    assert math.isnan(furthest)
+
+
+def test_a_set_with_no_room_whose_rates_no_scaling_takes_is_solved_in_rational_arithmetic() -> None:
+    # A program of the same battery, seed 1006 at a span of 1e8, rounded to one digit.
+    # Maximize the function that is 3e4 of the first condition, 1e-5 of the third and
+    # 7e-8 of the fourth, where -3e-7 t0 - 4e6 t2 <= 0, 1e-8 t0 + 8e4 t2 <= 0,
+    # 4e7 t0 - 6e-4 t1 - 20 t2 <= 0 and -4000 t0 + 0.002 t1 - 0.001 t2 <= 2e-6. The
+    # fourth is the only one with room, and those three bound the function by
+    # 7e-8 * 2e-6 = 1.4e-13. The first three give the function too. The gain of t1,
+    # -5.86e-9, is -6e-4 times the share of the third: 9.767e-6. The gains of t0 and of
+    # t2 less what that share takes, 9.3237 and -1.2e11, are those of the first two
+    # with shares of 4.669e7 and 2.333e9. None is negative and none of the three has
+    # room: the value is zero. Their rates are up to 15 orders apart, in a pattern
+    # that neither scaling of `_solved_sets` takes.
+    rates = np.array(
+        [
+            [-3.0e-7, 0.0, -4.0e6],
+            [1.0e-8, 0.0, 8.0e4],
+            [4.0e7, -6.0e-4, -20.0],
+            [-4000.0, 0.002, -0.001],
+        ]
+    )
+
+    furthest = _furthest(
+        np.array([3.0e4, 0.0, 1.0e-5, 7.0e-8]) @ rates, rates, np.array([0.0, 0.0, 0.0, 2.0e-6])
+    )
+
+    assert furthest == 0.0
+
+
+def test_the_shares_of_a_set_solved_in_rational_arithmetic_are_in_the_unit_of_its_rates() -> None:
+    # The program of the test above with rooms of 1e-9, 1e-10, 1 and 1e12. The fourth
+    # condition now bounds the function by 7e-8 * 1e12 = 7e4 at the least. The first
+    # three give it with shares that follow from the three gains, 399.99072, -5.86e-9
+    # and about -1.2e11. The gain of t1 is -6e-4 times the third share: 9.76666667e-6.
+    # The other two gains less what that share takes are -3e-7 a + 1e-8 b = 9.32405333
+    # and -4e6 a + 8e4 b = -1.2e11, so that b = 9.32405333e8 + 30 a and
+    # -1.6e6 a = -7.47124267e13: a = 4.66952667e7 and b = 2.33326333e9. The value is
+    # 4.66952667e7 * 1e-9 + 2.33326333e9 * 1e-10 + 9.76666667e-6 = 0.280031366.
+    rates = np.array(
+        [
+            [-3.0e-7, 0.0, -4.0e6],
+            [1.0e-8, 0.0, 8.0e4],
+            [4.0e7, -6.0e-4, -20.0],
+            [-4000.0, 0.002, -0.001],
+        ]
+    )
+
+    furthest = _furthest(
+        np.array([3.0e4, 0.0, 1.0e-5, 7.0e-8]) @ rates,
+        rates,
+        np.array([1.0e-9, 1.0e-10, 1.0, 1.0e12]),
+    )
+
+    assert_allclose(furthest, 0.280031366, rtol=1e-8)
+
+
+@pytest.mark.parametrize(("share", "is_resolved"), [(-0.75e-8, False), (-1.5e-8, True)])
+def test_a_set_with_a_share_below_zero_within_its_doubt_may_bound_the_function(
+    monkeypatch: pytest.MonkeyPatch, share: float, is_resolved: bool
+) -> None:
+    # The decision of the search on shares that are given to it, for one unknown and
+    # two conditions with a room of 1 each. The first gives the function to rounding
+    # with a share of 2 that is known: its bound of 2 is certain. The second gives it
+    # within the tolerance with a share that is below zero and has a doubt of 1e-8. At
+    # -0.75e-8 the share may be zero or more: the set may bound the function, by as
+    # little as zero, and the value is not resolved. At -1.5e-8 it is below zero
+    # whatever the rounding, and the value is 2.
+    solved = _SolvedSets(
+        shares=np.array([[2.0], [share]]),
+        doubts=np.array([[0.0], [1.0e-8]]),
+        condition_scales=np.ones((2, 1)),
+        adds_up=np.array([True, False]),
+        may_add_up=np.array([True, True]),
+    )
+    monkeypatch.setattr(active_set, "_solved_sets", lambda *_: solved)
+
+    furthest = active_set._furthest(np.array([1.0]), np.array([[1.0], [1.0]]), np.array([1.0, 1.0]))
+
+    if is_resolved:
+        assert_allclose(furthest, 2.0, rtol=1e-15)
+    else:
+        assert math.isnan(furthest)
+
+
+@pytest.mark.parametrize(("doubt", "is_resolved"), [(0.75e-6, True), (1.5e-6, False)])
+def test_the_bound_of_a_set_that_may_bound_the_function_is_lower_by_its_doubt(
+    monkeypatch: pytest.MonkeyPatch, doubt: float, is_resolved: bool
+) -> None:
+    # The decision of the search on shares that are given to it, as in the test above.
+    # The first condition bounds the function by 1 for certain. The second may bound
+    # it with a share of 1 that has a doubt: by 1 less that doubt. The value is 1
+    # where that is within a part in a million of it, and not resolved where it is
+    # 1.5 parts lower.
+    solved = _SolvedSets(
+        shares=np.array([[1.0], [1.0]]),
+        doubts=np.array([[0.0], [doubt]]),
+        condition_scales=np.ones((2, 1)),
+        adds_up=np.array([True, False]),
+        may_add_up=np.array([True, True]),
+    )
+    monkeypatch.setattr(active_set, "_solved_sets", lambda *_: solved)
+
+    furthest = active_set._furthest(np.array([1.0]), np.array([[1.0], [1.0]]), np.array([1.0, 1.0]))
+
+    if is_resolved:
+        assert_allclose(furthest, 1.0, rtol=1e-15)
+    else:
+        assert math.isnan(furthest)
+
+
+@pytest.mark.parametrize(
+    ("last_gain", "adds_up", "may_add_up"),
+    [(2.0, True, True), (2.0 + 1.0e-12, False, True), (2.0 + 1.0e-6, False, False)],
+)
+def test_the_shares_and_doubts_of_a_set_solved_in_rational_arithmetic(
+    last_gain: float, adds_up: bool, may_add_up: bool
+) -> None:
+    # Two conditions and four unknowns, whose sums are s0 + s1 = 3,
+    # s0 + (1 + 2**-20) s1 = 3 + 2**-20, s1 = 1 and s0 = the last gain. The rates of
+    # the first two unknowns are 2**-20 from dependent, and those of the first and the
+    # third are not: the shares are taken from these two, which gives 2 and 1. The
+    # inverse of their rates is ((1, -1), (0, 1)). The terms of the first sum and its
+    # gain come to 2 + 1 + 3 = 6 and those of the third to 1 + 1 = 2, so that the
+    # doubts are 64 roundings of 6 + 2 = 8 and of 2. The second sum is its gain to the
+    # letter: 2 + (1 + 2**-20) = 3 + 2**-20. The last sum is the first share, 2, and
+    # its term and its gain come to 4: a gain of 2 is given to the letter, one that
+    # is 1e-12 off is given within the 1e-10 and not within 64 roundings, and one that
+    # is 1e-6 off is not given.
+    tilt = 2.0**-20
+    rates = np.array([[1.0, 1.0], [1.0, 1.0 + tilt], [0.0, 1.0], [1.0, 0.0]])
+    gains = np.array([3.0, 3.0 + tilt, 1.0, last_gain])
+
+    solved = _solved_exactly(rates, gains)
+
+    assert solved is not None
+    assert_allclose(solved[0], [2.0, 1.0], rtol=1e-15)
+    assert_allclose(solved[1], [8.0 * 64.0 * 2.0**-52, 2.0 * 64.0 * 2.0**-52], rtol=1e-12)
+    assert solved[2:] == (adds_up, may_add_up)
+
+
+@pytest.mark.parametrize(("roundings", "is_solved"), [(128.0, False), (1024.0, True)])
+def test_a_set_is_solved_in_rational_arithmetic_where_its_rates_are_beyond_rounding_of_dependent(
+    roundings: float, is_solved: bool
+) -> None:
+    # Two conditions and two unknowns with rates of 1 but for one, 1 + d. The inverse
+    # of the rates is ((1 + d, -1), (-1, 1)) / d, and its magnitudes times those of
+    # the rates are ((2 + d, 2 + 2 d), (2, 2 + d)) / d, with a spectral radius of
+    # 4 / d to first order, which is below the inverse of 64 roundings where d is
+    # above 256 roundings. With gains of 1 the shares are 1 and
+    # 0. The terms of each sum and its gain come to 2, and 64 roundings of that times
+    # the two magnitudes of a row of the inverse, 2 / d, are 256 roundings over d:
+    # the doubts are 0.25 with d of 1,024 roundings.
+    tilt = roundings * 2.0**-52
+
+    solved = _solved_exactly(np.array([[1.0, 1.0], [1.0, 1.0 + tilt]]), np.array([1.0, 1.0]))
+
+    if is_solved:
+        assert solved is not None
+        assert_allclose(solved[0], [1.0, 0.0], rtol=1e-15, atol=1e-300)
+        assert_allclose(solved[1], [0.25, 0.25], rtol=1e-12)
+        assert solved[2:] == (True, True)
+    else:
+        assert solved is None
+
+
+def test_a_rational_beyond_the_largest_float_is_given_as_the_largest_float() -> None:
+    # The largest float is (2 - 2**-52) * 2**1023, and a third is not a float.
+    exact = np.array([Fraction(10) ** 400, -(Fraction(10) ** 400), Fraction(1, 3)], dtype=object)
+
+    floats = _floats(exact)
+
+    largest = (2.0 - 2.0**-52) * 2.0**1023
+    assert_allclose(floats, [largest, -largest, 1.0 / 3.0], rtol=1e-15)
+
+
 @pytest.mark.parametrize("is_in_other_units", [False, True])
 def test_the_furthest_value_is_the_same_in_other_units(is_in_other_units: bool) -> None:
     # Maximize 2 t2 where t0 + 3 t2 <= 3, -2 t0 - 2 t1 + t2 <= 3, -2 t0 + 2 t1 <= 0 and
@@ -2536,7 +2846,9 @@ def test_the_furthest_value_is_the_same_in_units_far_apart() -> None:
     assert_allclose(furthest, 17.0 / 11.0, rtol=1e-12)
 
 
-def test_the_furthest_value_in_units_that_the_scaling_by_the_largest_rates_does_not_take() -> None:
+def test_the_furthest_value_in_units_that_the_scaling_by_the_largest_rates_does_not_take(
+    sets_solved_exactly: list[tuple[int, ...]],
+) -> None:
     # Maximize t2 - 3 t1 where -t1 - 2 t2 <= 3, 3 t0 - 3 t1 + t2 <= 5 and
     # -2 t0 + 3 t1 + 3 t2 <= 0. The function is the three conditions times 36/5, 14/5
     # and 21/5: for t0 that is 3 * 14/5 - 2 * 21/5 = 0, for t1
@@ -2544,22 +2856,26 @@ def test_the_furthest_value_in_units_that_the_scaling_by_the_largest_rates_does_
     # it is at most 3 * 36/5 + 5 * 14/5 + 0 = 178/5, at the corner of the three. The
     # conditions are in units up to 2**86 apart and the unknowns in units up to 2**65
     # apart, which round no rate. Scaled until the largest rate of each unknown and of
-    # each condition is 1, the three have singular values that are rounding apart, and
-    # count as dependent. Scaled by their logarithms they do not.
+    # each condition is 1, the three have singular values that are rounding apart.
+    # Scaled by their logarithms they do not, and no set is put to rational
+    # arithmetic.
     rates = np.array([[0.0, -1.0, -2.0], [3.0, -3.0, 1.0], [-2.0, 3.0, 3.0]])
     of_conditions = 2.0 ** np.array([44.0, -33.0, -42.0])
     of_unknowns = 2.0 ** np.array([22.0, -28.0, -43.0])
 
-    furthest = _furthest(
+    furthest = active_set._furthest(
         np.array([0.0, -3.0, 1.0]) * of_unknowns,
         rates * of_conditions[:, None] * of_unknowns[None, :],
         np.array([3.0, 5.0, 0.0]) * of_conditions,
     )
 
     assert_allclose(furthest, 178.0 / 5.0, rtol=1e-12)
+    assert sets_solved_exactly == []
 
 
-def test_the_furthest_value_with_rates_that_the_scaling_of_the_logarithms_does_not_take() -> None:
+def test_the_furthest_value_with_rates_that_the_scaling_of_the_logarithms_does_not_take(
+    sets_solved_exactly: list[tuple[int, ...]],
+) -> None:
     # A program of the battery of ``validation/optimizer_range_ends.py`` (seed 23, at a
     # span of 1e8), with its numbers rounded to one digit. The function is 0.05 of the
     # first condition, 4e-4 of the third and 5e5 of the fourth, which bounds it by
@@ -2569,9 +2885,10 @@ def test_the_furthest_value_with_rates_that_the_scaling_of_the_logarithms_does_n
     # third and the fourth do, and for t2 the share of the second makes up the rest.
     # That bounds the function by 0.05 * 3e5 + 1e7 * 1e-8 = 15000.1, which is the
     # value. Scaled by the logarithms of their rates alone, the first three conditions
-    # are left with singular values that are rounding apart, count as dependent, and
-    # the search gives the 4e10. Scaled until the largest rate of each unknown and of
-    # each condition is 1, they are not.
+    # are left with singular values that are rounding apart. Scaled until the largest
+    # rate of each unknown and of each condition is 1, they are not, and the one set
+    # put to rational arithmetic is that of the last three conditions, which do not
+    # feel t0.
     rates = np.array(
         [
             [-7.0e-6, 3.0e7, -4.0],
@@ -2581,11 +2898,12 @@ def test_the_furthest_value_with_rates_that_the_scaling_of_the_logarithms_does_n
         ]
     )
 
-    furthest = _furthest(
+    furthest = active_set._furthest(
         np.array([0.05, 0.0, 4.0e-4, 5.0e5]) @ rates, rates, np.array([3.0e5, 0.0, 1.0e-8, 8.0e4])
     )
 
     assert_allclose(furthest, 15000.1, rtol=1e-9)
+    assert sets_solved_exactly == [(3, 3)]
 
 
 def _exact_furthest(
@@ -2645,12 +2963,16 @@ def test_the_furthest_value_of_a_function_made_of_the_conditions_is_right_or_not
     # shares of magnitudes between 10**-span and 10**span. The function is a sum of up
     # to as many conditions as unknowns, each times a share that is not negative, in
     # floating point, as the functions of the ranges of the multipliers are. The exact
-    # value is that of the sum without its rounding, in rational arithmetic. A value
-    # of the search is the exact one within a part in a million, or it is not a number:
-    # never another number. With no span every rate, room and share is 0, 1 or -1, the
-    # sums carry no rounding, and every value is resolved. Wherever they carry some, a
-    # value of zero beside a condition that has room is not, at a resolution of zero.
-    # A draw whose function comes out as zero is passed over.
+    # value is that of the sum without its rounding, in rational arithmetic. On
+    # these draws a value of the search is the exact one within a part in a million,
+    # or it is not a number. They are 150 at each of four spans, which shows that the
+    # search and the judgement work together and no more:
+    # ``validation/optimizer_range_ends.py`` makes the same draws by the thousand, and
+    # section 13.6 of ``docs/validation.md`` has what millions of them found. With no
+    # span every rate, room and share is 0, 1 or -1, the sums carry no rounding, and
+    # every value is resolved. Wherever they carry some, a value of zero beside a
+    # condition that has room is not, at a resolution of zero. A draw whose function
+    # comes out as zero is passed over.
     generator = np.random.default_rng(20261206)
     program_count = 0
     resolved_count = 0
@@ -2718,6 +3040,46 @@ def test_the_furthest_value_beside_two_conditions_that_are_opposite_to_rounding(
     assert furthest == np.inf
 
 
+@pytest.fixture
+def sets_solved_exactly(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
+    """Record the shape of the rates of each set that the search puts to rational arithmetic."""
+    solved_exactly = active_set._solved_exactly
+    asked: list[tuple[int, ...]] = []
+
+    def recording(rates: Any, gains: Any) -> Any:
+        asked.append(rates.shape)
+        return solved_exactly(rates, gains)
+
+    monkeypatch.setattr(active_set, "_solved_exactly", recording)
+    return asked
+
+
+def test_a_set_that_holds_one_whose_rates_depend_to_rounding_is_not_solved_again(
+    sets_solved_exactly: list[tuple[int, ...]],
+) -> None:
+    # Maximize t2 where t0 + t1 <= 0, -t0 - (1 + 2**-52) t1 <= 0, t2 <= 1 and
+    # t0 + t2 <= 5. The function is the third condition, and the value is its room,
+    # 1: the first two are opposite to one rounding and leave t0 free, so that the
+    # fourth bounds nothing. Floating point solves neither the set of the first two
+    # nor the two sets of three that hold it. Rational arithmetic is asked about the
+    # set of the two alone: a set that holds it depends as it does.
+    furthest = active_set._furthest(
+        np.array([0.0, 0.0, 1.0]),
+        np.array(
+            [
+                [1.0, 1.0, 0.0],
+                [-1.0, -(1.0 + 2.0**-52), 0.0],
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 1.0],
+            ]
+        ),
+        np.array([0.0, 0.0, 1.0, 5.0]),
+    )
+
+    assert furthest == 1.0
+    assert sets_solved_exactly == [(3, 2)]
+
+
 def test_the_furthest_value_is_the_same_in_other_units_of_the_unknowns_alone() -> None:
     # Maximize -2 t1 where 2 t0 - t1 <= 1 and -t0 - t1 <= 3. The function is the first
     # condition times 2/3 plus the second times 4/3, so that it is at most
@@ -2765,6 +3127,41 @@ def test_the_furthest_value_beside_three_conditions_that_nearly_depend_is_not_re
     )
 
     assert math.isnan(furthest)
+
+
+@pytest.mark.parametrize(
+    ("roundings", "is_resolved"),
+    [(128.0, True), (265.0, False), (400.0, False), (1024.0, False), (2.0**30, True)],
+)
+def test_three_conditions_that_add_up_to_zero_but_for_one_rate(
+    roundings: float, is_resolved: bool
+) -> None:
+    # Maximize t0 + 2 (1 + d) t1 + 4 t2 where that is at most 1, -t0 <= 1 and
+    # -2 t1 - 4 t2 <= 1, with d a number of roundings of 2**-52. The function is the
+    # first condition, and (1, 0, 0) meets the three and gives it its room: the value
+    # is 1. The three conditions add up to zero but for d. To the letter the three
+    # give the function with shares of 1, 0 and 0. With e1 and e2 added to the gains
+    # of t1 and t2 the first share is 1 + (e1 - e2 / 2) / (2 d), and 64 roundings of
+    # the 4 and the 8 that the terms and the gains of the two come to move it by
+    # 64 * (4 + 8 / 2) / 2 = 256 roundings over d. With d of 128 roundings the
+    # three depend on one another to rounding and are left out: the scalings leave
+    # their singular values less than 64 roundings apart, and the spectral radius of
+    # `_solved_exactly`, 256 / d of the inverse of 64 roundings, is not below that
+    # inverse. With 265 the scalings still leave the singular values 0.96 of 64
+    # roundings apart, and the radius is below the inverse: the three are solved in
+    # rational arithmetic, and their bound could be 256 / 265 below 1. With 400 and
+    # 1,024 the scalings solve them, and their bound could be 0.64 and 0.25 below 1:
+    # not resolved. With 2**30 it could be 2.4e-7 below, less than a part in a
+    # million.
+    tilt = roundings * 2.0**-52
+    rates = np.array([[1.0, 2.0 * (1.0 + tilt), 4.0], [-1.0, 0.0, 0.0], [0.0, -2.0, -4.0]])
+
+    furthest = _furthest(rates[0], rates, np.array([1.0, 1.0, 1.0]))
+
+    if is_resolved:
+        assert_allclose(furthest, 1.0, rtol=1e-12)
+    else:
+        assert math.isnan(furthest)
 
 
 def test_the_furthest_value_with_a_share_28_orders_smaller_than_another() -> None:

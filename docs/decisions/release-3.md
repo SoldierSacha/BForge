@@ -585,13 +585,15 @@ every release.
   the rates to rounding and are clear of zero by their doubt, and a set may bound the
   multiplier where they give them within 1e-10. The end is the least certain bound.
   It is resolved where no set that may bound the multiplier reaches lower, and no
-  condition outside the set that gives it could add to its bound, by more than the
-  larger of 1e-6 of the distance from the multiplier to the end and the tolerance
-  within which the multiplier is known. The bar of that change was no wrong number,
-  with `nan` allowed, on such programs with spans up to 1e8.
+  set that holds the one giving it reaches higher (the entry of the fifth round
+  below), by more than the larger of 1e-6 of the distance from the multiplier to the
+  end and the tolerance within which the multiplier is known. The bar of that change
+  was no wrong number, with `nan` allowed, on such programs with spans up to 1e8.
 - Decided 2026-12-06, with that change: conditions count as depending on one another
   to rounding alone, where the smallest singular value of their rates is below 64
-  roundings of the largest, and no rule counts them as dependent beyond that. Between
+  roundings of the largest in both scalings (and, since the fifth round, where
+  rational arithmetic does not show them to be further than that from dependent:
+  the entry below), and no rule counts them as dependent beyond that. Between
   rounding and where their shares are known well enough, an end that needs them is
   `nan`. The review found three earlier rules wanting. The first read dependence
   from the singular values of a set after scaling it, with a tolerance of 1e-10, and
@@ -617,7 +619,7 @@ every release.
   Through `optimize`, where each end is sought within the tolerance of its multiplier,
   no end is `nan` on the 206 random degenerate optima nor on the 1,900 random corners
   of that section. The search itself, asked for a resolution of zero, gives `nan` for
-  one program in eighteen of the battery of the bar, whatever the span: a value of
+  one program in sixteen of the battery of the bar, whatever the span: a value of
   zero that cannot be told from what rounding could hide.
 - Added 2026-12-06, with that change: the maintainer was first offered exact
   rational arithmetic for the search, and chose it. It takes the rates to the
@@ -625,6 +627,50 @@ every release.
   random problems it gave 5 wrong sets of ranges, where a rate that is one rounding
   off made a bound vanish or appear. With the tolerance all 206 agree with linear
   programs solved from the multipliers themselves.
+- Decided 2026-12-07, after the fifth round of the review of that change, which the
+  maintainer had asked on 2026-12-06 to be carried past the limit of three rounds: the
+  table of the
+  battery of the bar, with three seeds, had no wrong number, and the reviewer ran the
+  same draws with 150 other seeds and found 6 in 2,158,699 programs, at spans of 1e6
+  and 1e8. A condition outside the set that gives an end can hold a part of the
+  rates that rounding hides and have no room itself, and still move the share of a
+  condition that has room. Two nearly opposite conditions can hold such a part
+  together where neither can alone. And a set whose rates are far apart in a pattern
+  that neither scaling takes was left out as if its rates depended on one another,
+  whether it held such a part or was the set that bounds the multiplier lowest. So
+  the search now takes, for every set that holds the one giving the end, the upper
+  end of its bound with the shares of all its conditions, and solves in rational
+  arithmetic the sets that neither scaling takes. A set may bound the multiplier
+  where no share is below zero by more than its doubt, and a set of as many
+  conditions as unknowns always may: what its shares miss of the rates is the
+  rounding of their solve. With the 150 seeds of the reviewer and 400 more, no value
+  of 7.9 million is a wrong number (section 13.6 of `docs/validation.md`).
+- Decided 2026-12-07, with that change: rational arithmetic decides only what the
+  scalings cannot. A set that neither scaling takes is solved there where the
+  spectral radius of the magnitudes of its inverse times those of its rates is below
+  the inverse of 64 roundings: no change of each rate within 64 roundings of itself
+  then makes the rates dependent (S. M. Rump, SIAM Review 41 (1999) 102-112,
+  equation 4), so that they are further from dependent than they are taken to be
+  known. Otherwise its rates count as dependent, as the scalings found. That costs a
+  `nan`: a set of three conditions of which one is the sum of the others in the
+  problem as it was drawn, with a rate that the factorization left 201 roundings
+  off, is solved, and an end that is 0.054 is `nan` in one of 325 problems of the
+  battery with scaled constraints of section 13.6. Asking for a radius below that
+  inverse over the number of conditions, which a bound on the two condition numbers
+  suggests and which keeps that end, was tried and dropped: it left out a set of
+  four conditions of which two are opposite to 2**-40, and gave infinity for a
+  multiplier that exact arithmetic bounds at 12.
+- Added 2026-12-07, with that change: the rules of the search are not a proof, and
+  the documents no longer say that a number is never wrong. Two things are outside
+  them by decision. Rates within rounding of dependent count as dependent, so that
+  the end is that of the program with those rates dependent and not that of the
+  program to the letter: the ranges need it, for the rates of a constraint given
+  twice come out of the factorization equal to rounding only, and taken to the
+  letter they gave 5 wrong sets of ranges of 206 (the entry above). And where a set
+  gives the rates of the multiplier to the letter they are taken as given, as the
+  rates of an end are: they are a row of the factorization and no rounded sum.
+  Section 13.6 has how many values of programs built against the search fall
+  under each.
 - Decided 2026-12-06, with that change: a rate that is rounding counts as zero. A
   coefficient of one scaled gradient along another counts as zero below 1e-10, and
   so does a change of the pull on a limit below that fraction of the magnitudes of
