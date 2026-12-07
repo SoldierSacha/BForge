@@ -2132,10 +2132,11 @@ def _furthest(
 
     - its bound is certain where its shares give the function to rounding and each
       is at least as large as its doubt;
-    - it may bound the function where its shares give it within `_RANK_TOLERANCE`
-      and none is below zero by more than its doubt. A certain set is one of these.
-      The bound of such a set is no lower than its rooms times its shares less their
-      doubts, where those are not negative;
+    - it may bound the function where its shares give it within `_RANK_TOLERANCE`,
+      or it has as many conditions as unknowns, and no share is below zero by more
+      than its doubt. A certain set is one of these. The bound of such a set is no
+      lower than its rooms times its shares less their doubts, where those are not
+      negative;
     - any other set does not bound the function, and neither does one whose rates
       depend on one another to rounding. Such rates are taken to depend on one
       another exactly, as those of a constraint given twice do, and the sets within
@@ -2154,9 +2155,11 @@ def _furthest(
 
     These rules are not a proof that a value given as a number is right. Section
     13.6 of ``docs/validation.md`` has the programs on which they were tried, how
-    often an end is not resolved, and the two things that the search does not see: a
-    part of the function that rounding has removed altogether, and rates that are
-    not dependent but are within rounding of it.
+    often an end is not resolved, and the three things that the search does not
+    see: rates that are not dependent but are within rounding of it, a part of the
+    function that rounding has removed altogether, and a gain of the function that
+    is known less well than within `_SHARE_NOISE` of itself, as the rounded
+    difference of far larger terms is.
 
     No tolerance of this search is absolute but ``resolution``. A solver of linear
     programs in floating point tells by absolute tolerances which conditions hold,
@@ -2358,8 +2361,8 @@ def _solved_sets(
       those, and in a set of as many conditions as unknowns, which gives any
       function: what its shares miss is the rounding of their solve, and their
       doubt says how little is known of them. Where the miss is a fraction ``f`` of
-      those magnitudes, each rate of
-      that unknown and its gain, raised or lowered by ``f`` of itself at the most,
+      those magnitudes, each rate of that unknown and its gain, raised or lowered
+      by ``f`` of itself at the most,
       close it: the shares give the gains for rates and gains within ``f`` of the
       ones given. With as many conditions as unknowns this is the condition of
       Oettli and Prager, as [1]_ gives it in section 10.6;

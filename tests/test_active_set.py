@@ -2460,6 +2460,33 @@ def test_a_larger_set_that_does_not_hold_the_one_giving_the_value_adds_nothing(
         assert math.isnan(furthest)
 
 
+@pytest.mark.parametrize(("other_room", "is_resolved"), [(1.0e6, True), (1.0e9, False)])
+def test_a_larger_set_that_holds_one_of_two_conditions_giving_the_value_adds_nothing(
+    other_room: float, is_resolved: bool
+) -> None:
+    # Maximize t0 + t1 + (1 + 2**-52) t2 where t0 <= 1, t1 + t2 <= 1, t1 + t2 / 2 <= r
+    # and t1 / 2 + t2 <= r. The function is the first condition plus the second to
+    # one rounding, and the value is their rooms, 2. The first with the two others
+    # gives the function too, with shares of 1, 2/3 and 2/3 and a bound of
+    # 1 + 4 r / 3: that set holds one of the two conditions that give the value and
+    # not the other, and is of no account. Either of the two others with the first
+    # two could hold a part of the function that rounding hides. With the third
+    # condition, its share is twice the gain of t1 less that of t2, each known within
+    # 64 roundings of the 2 that the terms of its sum and the gain come to: within
+    # 8 * 64 roundings, 1.1e-13, times r. That is 1.1e-7 with r of 1e6, less than a
+    # part in a million of the value, and 1.1e-4 with r of 1e9.
+    furthest = _furthest(
+        np.array([1.0, 1.0, 1.0 + 2.0**-52]),
+        np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 1.0], [0.0, 1.0, 0.5], [0.0, 0.5, 1.0]]),
+        np.array([1.0, 1.0, other_room, other_room]),
+    )
+
+    if is_resolved:
+        assert_allclose(furthest, 2.0, rtol=1e-12)
+    else:
+        assert math.isnan(furthest)
+
+
 def test_a_sum_of_small_terms_counts_beside_sums_of_large_ones() -> None:
     # Maximize the function that is 100 of the first condition plus 0.008 of the
     # second, where -0.035 t1 + 0.0028 t2 <= 0 and 0.012 t0 - 0.0097 t2 <= 4. The value
@@ -2632,7 +2659,7 @@ def test_a_set_with_no_room_whose_rates_no_scaling_takes_is_solved_in_rational_a
     # fourth is the only one with room, and those three bound the function by
     # 7e-8 * 2e-6 = 1.4e-13. The first three give the function too. The gain of t1,
     # -5.86e-9, is -6e-4 times the share of the third: 9.767e-6. The gains of t0 and of
-    # t2 less what that share takes, 9.3237 and -1.2e11, are those of the first two
+    # t2 less what that share takes, 9.32405 and -1.2e11, are those of the first two
     # with shares of 4.669e7 and 2.333e9. None is negative and none of the three has
     # room: the value is zero. Their rates are up to 15 orders apart, in a pattern
     # that neither scaling of `_solved_sets` takes.
@@ -2733,6 +2760,46 @@ def test_the_bound_of_a_set_that_may_bound_the_function_is_lower_by_its_doubt(
         assert math.isnan(furthest)
 
 
+@pytest.mark.parametrize(("doubt", "is_resolved"), [(0.4e-6, True), (0.75e-6, False)])
+def test_what_could_lower_a_value_and_what_could_raise_it_count_together(
+    monkeypatch: pytest.MonkeyPatch, doubt: float, is_resolved: bool
+) -> None:
+    # The decision of the search on shares that are given to it, for two unknowns and
+    # the conditions t0 + t1 <= 1 and t0 + t1 / 2 <= 1, with a function that is the
+    # first to one rounding. The first alone bounds the function by 1 for certain. The
+    # second alone may bound it, by 1 less a doubt. The two together, which hold the
+    # first, have shares of 1 and 0 with that doubt on the second: an upper end of 1
+    # plus the doubt. With a doubt of 0.4e-6 the value could be 0.4e-6 lower or
+    # 0.4e-6 higher, 0.8 parts in a million in all, and is given. With 0.75e-6 either
+    # is within a part in a million of the value and the two together are not.
+    solved = {
+        1: _SolvedSets(
+            shares=np.array([[1.0], [1.0]]),
+            doubts=np.array([[0.0], [doubt]]),
+            condition_scales=np.ones((2, 1)),
+            adds_up=np.array([True, False]),
+            may_add_up=np.array([True, True]),
+        ),
+        2: _SolvedSets(
+            shares=np.array([[1.0, 0.0]]),
+            doubts=np.array([[0.0, doubt]]),
+            condition_scales=np.ones((1, 2)),
+            adds_up=np.array([False]),
+            may_add_up=np.array([False]),
+        ),
+    }
+    monkeypatch.setattr(active_set, "_solved_sets", lambda _, chosen, *__: solved[chosen.shape[1]])
+
+    furthest = active_set._furthest(
+        np.array([1.0, 1.0 + 2.0**-52]), np.array([[1.0, 1.0], [1.0, 0.5]]), np.array([1.0, 1.0])
+    )
+
+    if is_resolved:
+        assert_allclose(furthest, 1.0, rtol=1e-15)
+    else:
+        assert math.isnan(furthest)
+
+
 @pytest.mark.parametrize(
     ("last_gain", "adds_up", "may_add_up"),
     [(2.0, True, True), (2.0 + 1.0e-12, False, True), (2.0 + 1.0e-6, False, False)],
@@ -2763,7 +2830,9 @@ def test_the_shares_and_doubts_of_a_set_solved_in_rational_arithmetic(
     assert solved[2:] == (adds_up, may_add_up)
 
 
-@pytest.mark.parametrize(("roundings", "is_solved"), [(128.0, False), (1024.0, True)])
+@pytest.mark.parametrize(
+    ("roundings", "is_solved"), [(128.0, False), (200.0, False), (1024.0, True)]
+)
 def test_a_set_is_solved_in_rational_arithmetic_where_its_rates_are_beyond_rounding_of_dependent(
     roundings: float, is_solved: bool
 ) -> None:
@@ -2771,7 +2840,8 @@ def test_a_set_is_solved_in_rational_arithmetic_where_its_rates_are_beyond_round
     # of the rates is ((1 + d, -1), (-1, 1)) / d, and its magnitudes times those of
     # the rates are ((2 + d, 2 + 2 d), (2, 2 + d)) / d, with a spectral radius of
     # 4 / d to first order, which is below the inverse of 64 roundings where d is
-    # above 256 roundings. With gains of 1 the shares are 1 and
+    # above 256 roundings: not with d of 128 or of 200. With gains of 1 the shares
+    # are 1 and
     # 0. The terms of each sum and its gain come to 2, and 64 roundings of that times
     # the two magnitudes of a row of the inverse, 2 / d, are 256 roundings over d:
     # the doubts are 0.25 with d of 1,024 roundings.
@@ -3131,7 +3201,14 @@ def test_the_furthest_value_beside_three_conditions_that_nearly_depend_is_not_re
 
 @pytest.mark.parametrize(
     ("roundings", "is_resolved"),
-    [(128.0, True), (265.0, False), (400.0, False), (1024.0, False), (2.0**30, True)],
+    [
+        (128.0, True),
+        (200.0, True),
+        (265.0, False),
+        (400.0, False),
+        (1024.0, False),
+        (2.0**30, True),
+    ],
 )
 def test_three_conditions_that_add_up_to_zero_but_for_one_rate(
     roundings: float, is_resolved: bool
@@ -3143,11 +3220,12 @@ def test_three_conditions_that_add_up_to_zero_but_for_one_rate(
     # give the function with shares of 1, 0 and 0. With e1 and e2 added to the gains
     # of t1 and t2 the first share is 1 + (e1 - e2 / 2) / (2 d), and 64 roundings of
     # the 4 and the 8 that the terms and the gains of the two come to move it by
-    # 64 * (4 + 8 / 2) / 2 = 256 roundings over d. With d of 128 roundings the
-    # three depend on one another to rounding and are left out: the scalings leave
-    # their singular values less than 64 roundings apart, and the spectral radius of
-    # `_solved_exactly`, 256 / d of the inverse of 64 roundings, is not below that
-    # inverse. With 265 the scalings still leave the singular values 0.96 of 64
+    # 64 * (4 + 8 / 2) / 2 = 256 roundings over d. With d of 128 and of 200
+    # roundings the three depend on one another to rounding and are left out: the
+    # scalings leave their singular values less than 64 roundings apart, and the
+    # spectral radius of `_solved_exactly`, 256 / d of the inverse of 64 roundings,
+    # is not below that inverse. With 265 the scalings still leave the singular values
+    # 0.96 of 64
     # roundings apart, and the radius is below the inverse: the three are solved in
     # rational arithmetic, and their bound could be 256 / 265 below 1. With 400 and
     # 1,024 the scalings solve them, and their bound could be 0.64 and 0.25 below 1:

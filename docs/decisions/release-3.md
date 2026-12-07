@@ -584,11 +584,12 @@ every release.
   with a lower and an upper end. The bound of a set is certain where its shares give
   the rates to rounding and are clear of zero by their doubt, and a set may bound the
   multiplier where they give them within 1e-10. The end is the least certain bound.
-  It is resolved where no set that may bound the multiplier reaches lower, and no
-  set that holds the one giving it reaches higher (the entry of the fifth round
-  below), by more than the larger of 1e-6 of the distance from the multiplier to the
-  end and the tolerance within which the multiplier is known. The bar of that change
-  was no wrong number, with `nan` allowed, on such programs with spans up to 1e8.
+  It is resolved where how far a set that may bound the multiplier reaches lower,
+  and how far a set that holds the one giving it reaches higher (the entry of the
+  fifth round below), come together to no more than the larger of 1e-6 of the
+  distance from the multiplier to the end and the tolerance within which the
+  multiplier is known. The bar of that change was no wrong number, with `nan`
+  allowed, on such programs with spans up to 1e8.
 - Decided 2026-12-06, with that change: conditions count as depending on one another
   to rounding alone, where the smallest singular value of their rates is below 64
   roundings of the largest in both scalings (and, since the fifth round, where
@@ -654,23 +655,27 @@ every release.
   known. Otherwise its rates count as dependent, as the scalings found. That costs a
   `nan`: a set of three conditions of which one is the sum of the others in the
   problem as it was drawn, with a rate that the factorization left 201 roundings
-  off, is solved, and an end that is 0.054 is `nan` in one of 325 problems of the
-  battery with scaled constraints of section 13.6. Asking for a radius below that
+  off, is solved, and the two ends of a multiplier that goes from 0.0084 to 0.0625
+  are `nan` in one of 325 problems of the battery with scaled constraints of section
+  13.6. Asking for a radius below that
   inverse over the number of conditions, which a bound on the two condition numbers
   suggests and which keeps that end, was tried and dropped: it left out a set of
   four conditions of which two are opposite to 2**-40, and gave infinity for a
   multiplier that exact arithmetic bounds at 12.
 - Added 2026-12-07, with that change: the rules of the search are not a proof, and
-  the documents no longer say that a number is never wrong. Two things are outside
-  them by decision. Rates within rounding of dependent count as dependent, so that
+  the documents no longer say that a number is never wrong. Three things are outside
+  them, the first two by decision. Rates within rounding of dependent count as
+  dependent, so that
   the end is that of the program with those rates dependent and not that of the
   program to the letter: the ranges need it, for the rates of a constraint given
   twice come out of the factorization equal to rounding only, and taken to the
   letter they gave 5 wrong sets of ranges of 206 (the entry above). And where a set
   gives the rates of the multiplier to the letter they are taken as given, as the
   rates of an end are: they are a row of the factorization and no rounded sum.
-  Section 13.6 has how many values of programs built against the search fall
-  under each.
+  The third is what the review of that change found: each rate of a multiplier is
+  taken as known within 64 roundings of itself, and one that is the rounded
+  difference of far larger terms is not. Section 13.6 has how many values of
+  programs built against the search fall under each.
 - Decided 2026-12-06, with that change: a rate that is rounding counts as zero. A
   coefficient of one scaled gradient along another counts as zero below 1e-10, and
   so does a change of the pull on a limit below that fraction of the magnitudes of
