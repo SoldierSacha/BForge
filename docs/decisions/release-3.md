@@ -657,8 +657,8 @@ every release.
   problem as it was drawn, with a rate that the factorization left 201 roundings
   off, is solved, and the two ends of a multiplier that goes from 0.0084 to 0.0625
   are `nan` in one of 325 problems of the battery with scaled constraints of section
-  13.6. Asking for a radius below that
-  inverse over the number of conditions, which a bound on the two condition numbers
+  13.6. Asking for a radius below that inverse over the number of conditions, which
+  a bound on the two condition numbers
   suggests and which keeps that end, was tried and dropped: it left out a set of
   four conditions of which two are opposite to 2**-40, and gave infinity for a
   multiplier that exact arithmetic bounds at 12.

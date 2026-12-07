@@ -2490,10 +2490,9 @@ bounds the function. The two at 2**-35 beside an unknown that they do not feel a
 three conditions, not resolved, and with no room, where the value is zero whatever their
 shares are. Three conditions that feel two unknowns as one. Three that add up to zero
 but for one rate: left out as dependent where it is off by 128 and by 200 roundings; not
-resolved
-at 265, where the scalings do not take the three and rational arithmetic does, nor at
-400 and at 1,024, where their shares are known within 0.64 and 0.25; and resolved at
-2**30, where they are known within 2.4e-7. A set that holds one whose rates
+resolved at 265, where the scalings do not take the three and rational arithmetic does,
+nor at 400 and at 1,024, where their shares are known within 0.64 and 0.25; and
+resolved at 2**30, where they are known within 2.4e-7. A set that holds one whose rates
 depend to rounding, which is not put to rational arithmetic a second time. A value of
 zero beside a condition that could hold a part of
 the function below rounding: not resolved at a resolution of 6e-15 and resolved at
@@ -2598,14 +2597,19 @@ the others, come out of a factorization equal to rounding and not to the letter.
 where a set gives the function to the letter, the function is taken as it is given: a
 part of a sum that its rounding removed altogether has left nothing in the function to
 see. The ranges need that too: the function of an end is a row of the rates itself.
-Last, each gain of the function is taken as known within 64 roundings of itself, and a
-gain that is the rounded difference of far larger terms is not. With shares of 1.3 and
-0.7 of the conditions 1.7 t0 + 0.9 t1 <= 1e8 and
+Last, each gain of the function, like each rate of a condition, is taken as known
+within 64 roundings of itself, and a gain that is the rounded difference of far larger
+terms is not. With shares of 1.3 and 0.7 of the conditions 1.7 t0 + 0.9 t1 <= 1e8 and
 -(1.3 * 1.7 / 0.7) (1 - 1e-11) t0 + 0.4 t1 <= 5, beside t0 <= 1e8 and t1 <= 1e-4, the
-gain of t0 is 2.2e-11 where its two terms are 2.21, and rounding leaves it 2.4e-6 of
-itself off: the search gives 0.0014450010, which is the value of the float function to
-the letter, where the sum without its rounding has 0.0014450042. The battery above
-draws no such sum, and the search cannot tell one from a gain that is known.
+gain of t0 is 2.2e-11 where its two terms are 2.21, and the sum without its rounding
+has a value of 0.0014450042. With the sum rounded once for each operation the gain is
+1.3e-6 of itself off and the search gives 0.0014450059. With the product of the shares
+and the rates that NumPy gives on the machine of this record it is 2.4e-6 off and the
+search gives 0.0014450010. Each is the value of its float function to the letter, and
+the search cannot tell such a gain from one that is known. Of the 7,913,032 programs of
+the battery above, 670 have a gain that is more than 64 roundings off, 235 of them at a
+span of 1e1 and 38 at 1e8, the worst by 2.8e4 roundings, which is 6.2e-12 of itself.
+None of them is a wrong number.
 
 Reported only, from scratch scripts of this round that are not in the repository:
 programs made of what the search finds hard, 1,500 draws at each of six spans up to 1e8
@@ -2654,9 +2658,10 @@ that is `nan`. In one looked at, on an earlier state of this change, three condi
 that depend on one another in the problem as it was drawn had singular values 133
 roundings apart, where 64 count as rounding, so that the set was neither left out nor
 solved well. With the scales on the constraints alone one problem of the 325 at 2**7
-has an end that is `nan`, and no other: three conditions of which one is the sum of the
-others in the problem as it was drawn, with a rate that the factorization left 201
-roundings off, more than the 64 within which rates are taken to be known. The 9 and 31
+has a multiplier whose two ends are `nan`, and no other problem has one: three
+conditions of which one is the sum of the others in the problem as it was drawn, with a
+rate that the factorization left 201 roundings off, more than the 64 within which rates
+are taken to be known. The 9 and 31
 problems with a wrong end at 2**20 and 2**27 are those of the factorization that comes
 before the search, as before this change.
 
