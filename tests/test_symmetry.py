@@ -274,6 +274,7 @@ def test_points_of_an_image_are_the_images_of_the_points() -> None:
     field_period_count = 3
     images = np.asarray(symmetric_coil_set(BASE_COILS, field_period_count))
     points = np.asarray(curve_position(BASE_COILS[1], 16))
+    half_turn = np.diag([1.0, -1.0, -1.0])
 
     for period in range(field_period_count):
         angle = 2.0 * np.pi * period / field_period_count
@@ -284,7 +285,6 @@ def test_points_of_an_image_are_the_images_of_the_points() -> None:
                 [0.0, 0.0, 1.0],
             ]
         )
-        half_turn = np.diag([1.0, -1.0, -1.0])
         turned = np.asarray(curve_position(images[4 * period + 1], 16))
         flipped = np.asarray(curve_position(images[4 * period + 3], 16))
         assert_allclose(turned, points @ turn.T, rtol=1e-13, atol=1e-14)

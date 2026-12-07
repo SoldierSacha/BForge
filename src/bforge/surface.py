@@ -210,10 +210,7 @@ def surface_normal(
     [0.7071, 0.7071, 0.0]
     """
     area_vector = _surface_area_vector(
-        plasma_surface_coefficients,
-        field_period_count,
-        poloidal_point_count,
-        toroidal_point_count,
+        plasma_surface_coefficients, field_period_count, poloidal_point_count, toroidal_point_count
     )
     return area_vector / _norm(area_vector)[:, None]
 
@@ -386,12 +383,10 @@ def _surface_tangents(
     toroidal_order = jnp.arange(coefficients.shape[1], dtype=jnp.float64) - (
         coefficients.shape[1] // 2
     )
-    poloidal_index = jnp.repeat(
-        jnp.arange(max(poloidal_point_count, 0)), max(toroidal_point_count, 0)
-    )
-    toroidal_index = jnp.tile(
-        jnp.arange(max(toroidal_point_count, 0)), max(poloidal_point_count, 0)
-    )
+    poloidal_count = max(poloidal_point_count, 0)
+    toroidal_count = max(toroidal_point_count, 0)
+    poloidal_index = jnp.repeat(jnp.arange(poloidal_count), toroidal_count)
+    toroidal_index = jnp.tile(jnp.arange(toroidal_count), poloidal_count)
     poloidal_angle = 2.0 * jnp.pi * poloidal_index / max(poloidal_point_count, 1)
     # The toroidal angle times the number of field periods, which is what the series
     # takes, does not depend on that number.
