@@ -148,9 +148,14 @@ class OptimizationResult:
         ``multipliers`` describes. Where they differ, the value in ``multipliers`` is
         one choice between them, and the multiplier of that constraint cannot be read
         on its own. An end is infinite where nothing bounds the multiplier on that
-        side. It is ``nan`` where it was not looked for, because the constraints and
-        the limits that hold at the optimum are too many to try in sets (more than
-        100,000 sets): nothing is then known of the multiplier on that side. Gradients
+        side. It is ``nan`` where it is not resolved: nothing is then known of the
+        multiplier on that side. An end is resolved where it is found within the
+        larger of a part in a million of its distance from the multiplier and the
+        tolerance within which the multiplier is known. It is not where the effects
+        of the constraints and of the limits on the multipliers are nearly dependent
+        or too far apart in size for that, where it cannot be told whether anything
+        bounds the multiplier, and where the constraints and the limits that hold at
+        the optimum are too many to try in sets (more than 100,000 sets). Gradients
         count as depending on one another as the refinement counts them, within its
         tolerance on a step. Both ends are zero unless ``converged`` is true.
     iteration_count : int

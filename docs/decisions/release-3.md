@@ -572,27 +572,53 @@ every release.
   basic solutions of the dual program), found by trying the sets. An end is infinite
   where no set bounds it. It is `nan` where there are more than 100,000 sets to try:
   the end is then not looked for, and `nan` says so where a number would be a guess.
-- Decided 2026-12-06, with that change: the sets are tried in floating point, and
-  each rate of a program is taken as known within 1e-10 of itself
-  (`_RANK_TOLERANCE`), the accuracy to which the refinement tells the gradients of
-  two constraints apart. The shares of a set count as giving the multiplier its
-  rates where they do so for some rates within that of the ones given. The rates of
-  a set count as depending on one another unless a spectral radius computed from
-  them is below 1e10, in which case no change of the rates within that makes them
-  dependent (the docstring of `_least_bound` has the matrix and the argument, after
-  S. M. Rump, SIAM Review 41 (1999) 102-112). With as many conditions as unknowns
-  in a set, neither depends on the units of the conditions and of the unknowns. Two
-  conditions that are opposite but for one rate count as opposite where that rate
-  is off by up to 4e-10 of itself, alone and in every larger set. A share counts as
-  negative as it is computed.
-- Added 2026-12-06, from the review of that change: two earlier rules for
-  dependence were found wanting. The first read it from the singular values of a
-  set after scaling it, and gave a program of four conditions and three unknowns
-  the value 30/13 in one set of units and 8/3 in another. The second read it from
-  shares that cancel one another for every unknown, and an unknown that the nearly
-  dependent conditions do not feel switched it off: two conditions that are
-  opposite to 2.9e-11 counted as opposite alone, and beside a third condition on
-  another unknown they bounded, at 3.4e10, a function that nothing bounds.
+- Decided 2026-12-06, by the maintainer, after the fourth round of the review of that
+  change: an end is a number only where the search resolves it, and `nan` where it does
+  not. Until then a set of conditions counted as bounding a multiplier where its
+  shares gave the rates of the multiplier within 1e-10. A part of those rates below
+  that went unseen, and beside two nearly opposite conditions a part as large as the
+  rest: the search gave 0 where exact arithmetic gives 3e6. On random programs made
+  the way the ranges are it gave wrong numbers from spans of 1e3 either way of 1
+  (section 13.6 of `docs/validation.md`). Now every rate is taken as known within 64
+  roundings of itself, which leaves each share of a set with a doubt and each bound
+  with a lower and an upper end. The bound of a set is certain where its shares give
+  the rates to rounding and are clear of zero by their doubt, and a set may bound the
+  multiplier where they give them within 1e-10. The end is the least certain bound.
+  It is resolved where no set that may bound the multiplier reaches lower, and no
+  condition outside the set that gives it could add to its bound, by more than the
+  larger of 1e-6 of the distance from the multiplier to the end and the tolerance
+  within which the multiplier is known. The bar of that change was no wrong number,
+  with `nan` allowed, on such programs with spans up to 1e8.
+- Decided 2026-12-06, with that change: conditions count as depending on one another
+  to rounding alone, where the smallest singular value of their rates is below 64
+  roundings of the largest, and no rule counts them as dependent beyond that. Between
+  rounding and where their shares are known well enough, an end that needs them is
+  `nan`. The review found three earlier rules wanting. The first read dependence
+  from the singular values of a set after scaling it, with a tolerance of 1e-10, and
+  gave a program of four conditions and three unknowns the value 30/13 in one set of
+  units and 8/3 in another. The second read it from shares that cancel one another
+  for every unknown, and an unknown that the nearly dependent conditions do not feel
+  switched it off. The third read it from a spectral radius of the rates (S. M. Rump,
+  SIAM Review 41 (1999) 102-112), which no units change for as many conditions as
+  unknowns: it counted conditions that are opposite to 2.9e-11 as opposite, where
+  exact arithmetic bounds the multiplier, and beside them the shares hid a part of
+  the rates.
+- Decided 2026-12-06, with that change: a set is solved in the better of two scalings.
+  Scaled until the largest rate of each unknown and of each condition is 1, a set of
+  independent rates can be left with singular values that are rounding apart where the
+  units are far apart: a program of small integers in units up to 2**86 apart gave
+  infinity for 178/5. Scaled by the least squares of the logarithms of its rates,
+  which no units change, a set whose rates are far apart can: a program of the battery
+  of the bar gave 4e10 for 15000.1. And every set is solved a second time with each
+  sum in the unit of its own terms: least squares gave up a sum of small terms for
+  sums of large ones, and the search gave infinity for 1.308 on a program of two
+  conditions at a span of 1e8.
+- Added 2026-12-06, with that change: what `nan` costs is measured in section 13.6.
+  Through `optimize`, where each end is sought within the tolerance of its multiplier,
+  no end is `nan` on the 206 random degenerate optima nor on the 1,900 random corners
+  of that section. The search itself, asked for a resolution of zero, gives `nan` for
+  one program in eighteen of the battery of the bar, whatever the span: a value of
+  zero that cannot be told from what rounding could hide.
 - Added 2026-12-06, with that change: the maintainer was first offered exact
   rational arithmetic for the search, and chose it. It takes the rates to the
   letter, and they come from a factorization and carry its rounding: on the 206
@@ -603,6 +629,6 @@ every release.
   coefficient of one scaled gradient along another counts as zero below 1e-10, and
   so does a change of the pull on a limit below that fraction of the magnitudes of
   the terms it is the sum of. A condition with such a rate would bound, at some very
-  large value, a multiplier that nothing bounds. The lower end of an inequality that
-  rounding puts below zero is zero: its own condition, which is one of the sets, says
-  that its multiplier falls by no more than itself.
+  large value, a multiplier that nothing bounds. The lower end of an inequality is
+  zero where the multiplier falls by itself within 1e-6: its own condition says that
+  it falls by no more.

@@ -20,9 +20,11 @@ References
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import partial
 from itertools import combinations
 from math import comb
+from typing import NamedTuple
 
 import jax.numpy as jnp
 import numpy as np
@@ -51,9 +53,16 @@ _SLOPE_NOISE = 16.0 * _EPSILON
 _MODEL_NOISE = 16.0 * _EPSILON
 _VALUE_NOISE = 8.0 * _EPSILON
 _MARGIN_NOISE = 64.0 * _EPSILON
-# A set of rates is passed over where its smallest singular value is below this
-# multiple of the largest.
+# The rates of a set of conditions count as depending on one another where their
+# smallest singular value is below this multiple of the largest, however they are scaled.
 _SINGULAR_NOISE = 64.0 * _EPSILON
+# Every rate of a program is taken as known within this fraction of itself. The shares
+# of a set give a function to rounding where each of their sums misses its gain by no
+# more than this multiple of the magnitudes of its terms and of the gain.
+_SHARE_NOISE = 64.0 * _EPSILON
+# An end of the range of a multiplier is given where it is found within this fraction
+# of the distance to it, or within the resolution asked for. Otherwise it is not a number.
+_END_ACCURACY = 1.0e-6
 # The scales of a matrix are found in this many sweeps.
 _SCALING_SWEEPS = 20
 # An end of the range of a multiplier is found by trying sets of conditions (see
@@ -1943,7 +1952,7 @@ def _multiplier_ranges(
         multiplier among the sets of multipliers that balance the gradient of the
         minimized quantity at the point. Both are the multiplier given where it is
         the only one. An end is infinite where nothing bounds the multiplier on that
-        side, and ``nan`` where it is not looked for (see `_furthest`).
+        side, and ``nan`` where the search does not resolve it (see `_furthest`).
 
     Notes
     -----
@@ -1956,9 +1965,11 @@ def _multiplier_ranges(
     does that. Where one of them depends on the others, as far as can be told within
     `POINT_TOLERANCE` (see `_factor_gradients`), its multiplier may rise by any amount
     while those of the others fall by that amount times its coefficients, and the
-    balance on the free variables is kept. The two signs bound those amounts, and the
-    ends of the range of each multiplier are found by linear programming over them.
-    The lower end of an inequality that rounding puts below zero is zero.
+    balance on the free variables is kept. The two signs bound those amounts, and
+    each end of the range of a multiplier is the largest value of a linear function of
+    them under linear conditions (see `_furthest`), sought within the tolerance of
+    that multiplier. The lower end of an inequality is zero where the search gives it
+    as zero within `_END_ACCURACY` of how far the multiplier falls.
 
     A rate of those programs that is rounding counts as zero: a coefficient of one
     scaled gradient along another below `_RANK_TOLERANCE`, and a change of the pull on
@@ -2023,15 +2034,16 @@ def _multiplier_ranges(
         1.0 / scales[order[rank:]],
     )
     for shift, constraint, tolerance in zip(shifts, active, tolerances, strict=True):
-        fall = _furthest(-shift, conditions, room)
-        rise = _furthest(shift, conditions, room)
-        # A fall or a rise that could not be found is not a number, and no comparison
-        # with it holds: the ends are then given apart, with the one not found.
+        fall = _furthest(-shift, conditions, room, tolerance)
+        rise = _furthest(shift, conditions, room, tolerance)
+        # A fall or a rise that is not resolved is not a number, and no comparison
+        # with it holds: the ends are then given apart, with the one not resolved.
         if not fall + rise <= 2.0 * tolerance:
             lowest = multipliers[constraint] - fall
             # The multiplier of an inequality falls by no more than itself: its own
-            # condition says so, and is one of the sets that are tried.
-            if not expansion.is_equality[constraint] and lowest < 0.0:
+            # condition says so. A fall that is the multiplier within the accuracy of
+            # the search leaves a lower end of zero.
+            if not expansion.is_equality[constraint] and lowest <= _END_ACCURACY * fall:
                 lowest = 0.0
             ranges[constraint] = lowest, multipliers[constraint] + rise
     return ranges
@@ -2070,7 +2082,10 @@ def _carried_tolerances(
 
 
 def _furthest(
-    direction: NDArray[np.float64], conditions: NDArray[np.float64], room: NDArray[np.float64]
+    direction: NDArray[np.float64],
+    conditions: NDArray[np.float64],
+    room: NDArray[np.float64],
+    resolution: float = 0.0,
 ) -> float:
     """Find the largest value of a linear function under linear conditions.
 
@@ -2082,14 +2097,18 @@ def _furthest(
         One row for each condition: the rate at which each unknown raises a quantity.
     room : NDArray[np.float64]
         The most by which each of those quantities may rise, none negative.
+    resolution : float, default 0.0
+        A difference of the value that does not matter, in the unit of the function.
 
     Returns
     -------
     float
         The largest value that ``direction`` gives over the unknowns that meet every
         condition, and infinity where the conditions do not bound it. It is ``nan``
-        where there are more than `_CONDITION_SET_LIMIT` sets of conditions to try:
-        the value is then not looked for. A value is never below zero.
+        where the search does not resolve the value: where it does not find it within
+        the larger of ``resolution`` and `_END_ACCURACY` of itself, or cannot tell
+        whether anything bounds it, or has more than `_CONDITION_SET_LIMIT` sets of
+        conditions to try. A value is never below zero.
 
     Notes
     -----
@@ -2104,13 +2123,35 @@ def _furthest(
     many as there are unknowns (Lemma 4.4 with Definition 4.1), and its multipliers
     are unknowns that meet every condition and give the function that value
     (Proposition 7.1). So every set of conditions is tried, and the least sum over
-    those that have such shares is the value (see `_least_bound`).
+    those that have such shares is the value.
 
-    No tolerance of this search is absolute: each set is taken at its own scale, and
-    what counts as zero does so beside the terms it comes from. A solver of linear
+    The sets are tried in floating point (see `_solved_sets`), where every rate is
+    taken as known within `_SHARE_NOISE` of itself, and that leaves each share of a
+    set with a doubt. A set is then of one of three kinds:
+
+    - its bound is certain where its shares give the function to rounding and each
+      is at least as large as its doubt;
+    - it may bound the function where its shares give it within `_RANK_TOLERANCE`
+      and none is negative. A certain set is one of these. The bound of such a set
+      is no lower than its rooms times its shares less their doubts, where those are
+      not negative;
+    - any other set does not bound the function, and neither does one whose rates
+      depend on one another to rounding: the sets within it say all that it could.
+
+    The value is the least bound over the certain sets. Two things could make it
+    another number: a set that may bound the function could bound it lower, by as
+    much as the lowest of those lower ends is below the value, and a condition
+    outside the set that gives the value could add to its bound (see
+    `_hidden_room`). The value is resolved where the two together come to no more
+    than the accuracy, the larger of ``resolution`` and `_END_ACCURACY` of the value.
+    With no certain set the value is infinite where no set may bound the function,
+    and not resolved where one may.
+
+    No tolerance of this search is absolute but ``resolution``. A solver of linear
     programs in floating point tells by absolute tolerances which conditions hold,
     and no scaling of a program fits them where one condition is far looser than the
-    others (section 13.6 of ``docs/validation.md``).
+    others (section 13.6 of ``docs/validation.md``, which also has how often an end
+    is not resolved).
 
     References
     ----------
@@ -2124,137 +2165,312 @@ def _furthest(
     set_sizes = range(1, min(felt.size, direction.size) + 1)
     if sum(comb(felt.size, set_size) for set_size in set_sizes) > _CONDITION_SET_LIMIT:
         return np.nan
-    least = np.inf
+    least, lowest = np.inf, np.inf
+    least_set = felt[:0]
     for set_size in set_sizes:
         chosen = np.array(list(combinations(felt, set_size)))
-        bound = _least_bound(np.swapaxes(conditions[chosen], 1, 2), room[chosen], direction)
-        least = min(least, bound)
+        solved = _solved_sets(np.swapaxes(conditions[chosen], 1, 2), direction)
+        weights = room[chosen] / solved.condition_scales
+        lows = np.sum(weights * np.maximum(solved.shares - solved.doubts, 0.0), axis=1)
+        is_certain = solved.adds_up & np.all(solved.shares >= solved.doubts, axis=1)
+        is_possible = solved.may_add_up & np.all(solved.shares >= 0.0, axis=1)
+        lowest = min(lowest, float(np.min(lows[is_possible], initial=np.inf)))
+        bounds = np.where(is_certain, np.sum(weights * solved.shares, axis=1), np.inf)
+        if np.min(bounds) < least:
+            least, least_set = float(np.min(bounds)), chosen[int(np.argmin(bounds))]
+    if least == np.inf:
+        return np.nan if lowest < np.inf else np.inf
+    accuracy = max(_END_ACCURACY * least, resolution)
+    if least - lowest + _hidden_room(direction, conditions, room, least_set) > accuracy:
+        return np.nan
     return least
 
 
-def _least_bound(
-    rates: NDArray[np.float64], rooms: NDArray[np.float64], gains: NDArray[np.float64]
+def _hidden_room(
+    direction: NDArray[np.float64],
+    conditions: NDArray[np.float64],
+    room: NDArray[np.float64],
+    bounding: NDArray[np.intp],
 ) -> float:
-    """Find the least bound that sets of conditions of one size put on a linear function.
+    """Find what conditions outside a set that bounds a function could add to its bound.
+
+    Parameters
+    ----------
+    direction : NDArray[np.float64]
+        The rate at which each unknown raises the function.
+    conditions : NDArray[np.float64]
+        One row for each condition: the rate at which each unknown raises a quantity.
+    room : NDArray[np.float64]
+        The most by which each of those quantities may rise, none negative.
+    bounding : NDArray[np.intp]
+        The conditions of a set whose shares give the function to rounding.
+
+    Returns
+    -------
+    float
+        The sum, over the conditions outside the set that could hold a part of the
+        function, of the room of the condition times the largest share that rounding
+        would hide: the magnitude of the share that the set with that condition gives
+        it, plus the doubt of that share (see `_solved_sets`). It is zero where no
+        condition could hold such a part.
+
+    Notes
+    -----
+    A set of fewer conditions than unknowns gives a function only if the function is
+    made of those conditions, and floating point tells that to rounding alone. A
+    part of the function below rounding, made of another condition, would raise the
+    bound by the share of that condition times its room. No condition can hold such
+    a part where the shares of the set give the function to the letter, which
+    `_gives_exactly` tells in rational arithmetic and which a set of as many
+    conditions as unknowns always does. Nor can a condition that has no room, one
+    that feels an unknown which neither the function nor the set feels, where its
+    share would show, or one whose rates depend on those of the set.
+    """
+    rates = conditions[bounding]
+    if _gives_exactly(rates, direction):
+        return 0.0
+    is_felt = (direction != 0.0) | np.any(rates != 0.0, axis=0)
+    could_hide = (room > 0.0) & ~np.any(conditions[:, ~is_felt] != 0.0, axis=1)
+    could_hide[bounding] = False
+    others = np.flatnonzero(could_hide & np.any(conditions != 0.0, axis=1))
+    if others.size == 0:
+        return 0.0
+    chosen = np.concatenate([np.tile(bounding, (others.size, 1)), others[:, None]], axis=1)
+    solved = _solved_sets(np.swapaxes(conditions[chosen], 1, 2), direction)
+    reaches = np.abs(solved.shares[:, -1]) + solved.doubts[:, -1]
+    return float(np.sum(reaches * room[others] / solved.condition_scales[:, -1]))
+
+
+def _gives_exactly(rates: NDArray[np.float64], gains: NDArray[np.float64]) -> bool:
+    """Tell whether some shares of independent conditions give a function to the letter.
+
+    Parameters
+    ----------
+    rates : NDArray[np.float64]
+        One row for each condition: the rate at which each unknown raises its
+        quantity. The rows are independent.
+    gains : NDArray[np.float64]
+        The rate at which each unknown raises the function.
+
+    Returns
+    -------
+    bool
+        Whether there are shares for which the rates of the conditions, each times
+        its share, add up to the gains for every unknown, with the numbers taken as
+        the exact rationals that they are.
+    """
+    sums = [
+        [Fraction(rate) for rate in of_unknown] + [Fraction(gain)]
+        for of_unknown, gain in zip(rates.T.tolist(), gains.tolist(), strict=True)
+    ]
+    for condition in range(rates.shape[0]):
+        pivot = next(row for row in range(condition, len(sums)) if sums[row][condition] != 0)
+        sums[condition], sums[pivot] = sums[pivot], sums[condition]
+        for row in range(condition + 1, len(sums)):
+            factor = sums[row][condition] / sums[condition][condition]
+            sums[row] = [
+                entry - factor * above
+                for entry, above in zip(sums[row], sums[condition], strict=True)
+            ]
+    return all(row[-1] == 0 for row in sums[rates.shape[0] :])
+
+
+@dataclass(frozen=True)
+class _SolvedSets:
+    """The shares of sets of conditions of one size, as floating point finds them.
+
+    Attributes
+    ----------
+    shares : NDArray[np.float64]
+        For each set and each of its conditions, the share of the condition, with the
+        condition in the unit of ``condition_scales``, of shape ``(S, C)``. Zero for
+        a set that is not solved.
+    doubts : NDArray[np.float64]
+        For each of those shares, how far rounding may have moved it.
+    condition_scales : NDArray[np.float64]
+        For each set and each of its conditions, the unit of the condition: its share
+        in the unit of its rates is the share here divided by this.
+    adds_up : NDArray[np.bool_]
+        For each set, whether its shares give the gains to rounding.
+    may_add_up : NDArray[np.bool_]
+        For each set, whether its shares give the gains for rates that are within
+        `_RANK_TOLERANCE` of the ones given.
+    """
+
+    shares: NDArray[np.float64]
+    doubts: NDArray[np.float64]
+    condition_scales: NDArray[np.float64]
+    adds_up: NDArray[np.bool_]
+    may_add_up: NDArray[np.bool_]
+
+
+def _solved_sets(rates: NDArray[np.float64], gains: NDArray[np.float64]) -> _SolvedSets:
+    """Find the shares with which sets of conditions of one size give a linear function.
 
     Parameters
     ----------
     rates : NDArray[np.float64]
         For each set, each unknown and each condition of the set, the rate at which
         the unknown raises the quantity of the condition, of shape ``(S, U, C)``.
-    rooms : NDArray[np.float64]
-        For each set and each of its conditions, the most by which the quantity may
-        rise, of shape ``(S, C)``.
     gains : NDArray[np.float64]
         The rate at which each unknown raises the function, of shape ``(U,)``.
 
     Returns
     -------
-    float
-        The least, over the sets that bound the function, of the rooms of the set,
-        each times the share of its condition, and infinity where no set bounds it.
+    _SolvedSets
+        The shares of every set, their doubts, and whether they give the gains.
 
     Notes
     -----
-    A set bounds the function where its rates are independent and its shares, the
-    ones for which the rates times the shares add up to the gains for every unknown,
-    exist and are not negative (see `_furthest`). The rates and the gains come from
-    gradients that are told apart to `_RANK_TOLERANCE`, and each of them is taken as
-    known within that fraction of itself. So, for each set:
+    The shares of a set are the ones for which its rates times the shares add up to
+    the gains for every unknown, by least squares (see `_least_squares`):
 
-    - the shares are those of least squares, corrected `_SHARE_CORRECTIONS` times by
-      the shares of what they leave of the gains. The set is first scaled on its own,
-      every unknown and every condition, until the largest rate of each is close to 1
-      (see `_set_scales`), and it is passed over where its smallest singular value is
-      then below `_SINGULAR_NOISE` of the largest, as a set whose shares the
-      corrections may not bring to rounding (section 13.6 of ``docs/validation.md``
-      has what that changes);
-    - the rates times the shares count as adding up to the gains where, for every
-      unknown, they miss the gain by no more than `_RANK_TOLERANCE` of the magnitudes
-      of the terms of the sum and of the gain. Each rate of that unknown and its gain,
-      raised or lowered by that fraction of itself at the most, then close the miss:
-      the shares add up, with nothing missed, for rates and gains that are each
-      within `_RANK_TOLERANCE` of the ones given. With as many conditions as unknowns
-      this is the condition of Oettli and Prager, as [2]_ gives it in section 10.6;
-    - the rates count as depending on one another unless the spectral radius of
-      ``|P| |R|`` is below ``1 / _RANK_TOLERANCE``, where ``R`` holds the scaled
-      rates, one column for each condition, ``P`` is the matrix that gives the shares
-      from the gains, the pseudo-inverse of ``R``, and the bars take the magnitude of
-      each entry. Below it, no change of every rate by up to
-      `_RANK_TOLERANCE` of itself makes the rates dependent: a change ``D`` with
-      ``(R + D) v = 0`` for some shares ``v`` would make -1 an eigenvalue of ``P D``,
-      whose spectral radius is at most that of ``|P| |D|``, and so at most
-      `_RANK_TOLERANCE` times that of ``|P| |R|`` (the argument of [1]_ for the lower
-      bound of its equation 4, which has the inverse where this has ``P``). With as
-      many conditions as unknowns, ``n`` of each, the rates of a set that counts as
-      dependent are made dependent by some change of every rate by less than
-      ``5.83 n`` times `_RANK_TOLERANCE` of itself (the upper bound of that
-      equation). Two conditions that are opposite but for one rate, which is off by a
-      fraction ``d`` of itself, are made opposite by changing each of their rates by
-      ``d / 4`` of itself, and alone they count as opposite up to a ``d`` of
-      ``4 * _RANK_TOLERANCE``. In every larger set that holds them they do so too,
-      and such a set can count as dependent for a larger ``d``, within that bound.
+    - the set is taken in the scaling of `_set_scales` or in that of
+      `_logarithm_scales`, whichever leaves its singular values closer together. The
+      first can leave a set of independent rates with singular values that are
+      rounding apart where the units are far apart, and the second where the rates
+      themselves are (section 13.6 of ``docs/validation.md`` has a program of each
+      kind). A set whose smallest singular value is no more than `_SINGULAR_NOISE`
+      of the largest in both is not solved: its rates depend on one another to
+      rounding;
+    - the set is then solved again with every unknown in the unit of the terms of
+      its sum and of its gain, as the first shares give them, and the shares of that
+      second solve are the ones kept wherever it can be made. Least squares otherwise
+      gives up a sum of small terms for sums of large ones;
+    - the shares give the gains to rounding where, for every unknown, the sum misses
+      the gain by no more than `_SHARE_NOISE` of the magnitudes of its terms and of
+      the gain. They may give them where it is no more than `_RANK_TOLERANCE` of
+      those. Where the miss is a fraction ``f`` of those magnitudes, each rate of
+      that unknown and its gain, raised or lowered by ``f`` of itself at the most,
+      close it: the shares give the gains for rates and gains within ``f`` of the
+      ones given. With as many conditions as unknowns this is the condition of
+      Oettli and Prager, as [1]_ gives it in section 10.6;
+    - the doubt of the shares is what a change of every rate and gain by
+      `_SHARE_NOISE` of itself does to them to first order. With ``P`` the matrix
+      that gives the shares from the gains, the pseudo-inverse of the scaled rates
+      ``R``, a change ``D`` of the rates and ``e`` of the gains moves the shares
+      ``y`` by ``P (e - D y)``, which is no more, in magnitude, than ``|P|`` times
+      the magnitudes of the terms of each sum and of its gain, times that fraction.
+      The bars take the magnitude of each entry.
 
-    With as many conditions as unknowns, the units of the unknowns and of the
-    conditions change neither that radius ([1]_, equation 2) nor, given the shares,
-    the test of the sums. With fewer conditions the pseudo-inverse depends on the
-    units that the scaling leaves the unknowns in, and with it the radius and, where
-    the gains are not a sum of the rates to the letter, the shares. The shares are
-    computed in floating point besides, and the same program in other units can give
-    another value: one of small integers where the units are a factor of 2**40 or
-    more either way of one another, and one with two conditions that are opposite to
-    a part in a million from a factor of 2**20 (section 13.6 of
-    ``docs/validation.md``).
-
-    A share counts as negative as it is computed. Where rounding alone puts it below
-    zero, the other conditions of the set give the gains without it, within that
-    tolerance, and they are a set of their own.
-
-    A set that gives the gains within the tolerance bounds the function as one that
-    gives them to the letter does. So a part of the function that is below
-    `_RANK_TOLERANCE` of its rates is not seen, and the least bound can be below the
-    value of the program to the letter, by what the conditions that hold that part
-    would add (the same section has counts).
-
-    A set that bounds the function can be passed over: by its singular values, or by
-    the test of the sums where a share is many orders of magnitude smaller than
-    another and is not found to that tolerance. That can only make the least bound
-    larger (the same section has counts).
+    A set that bounds the function can be left unsolved, or its shares be found too
+    poorly to count, where its numbers are very far apart. The search then gives a
+    value that is not a number, or one that is too large (section 13.6 of
+    ``docs/validation.md`` has counts).
 
     References
     ----------
-    .. [1] S. M. Rump, "Ill-conditioned matrices are componentwise near to
-       singularity", SIAM Review 41 (1999) 102-112. DOI 10.1137/S0036144598323216
-    .. [2] S. M. Rump, "Verification methods: Rigorous results using floating-point
+    .. [1] S. M. Rump, "Verification methods: Rigorous results using floating-point
        arithmetic", Acta Numerica 19 (2010) 287-449. DOI 10.1017/S096249291000005X
     """
     unknown_scales, condition_scales = _set_scales(rates)
-    scaled = rates / (unknown_scales[:, :, None] * condition_scales[:, None, :])
-    left, lengths, right = np.linalg.svd(scaled, full_matrices=False)
-    is_invertible = lengths[:, -1] > _SINGULAR_NOISE * lengths[:, 0]
-    scaled = scaled[is_invertible]
-    targets = gains / unknown_scales[is_invertible]
-    inverse = np.einsum(
-        "sjc,sj,suj->scu",
-        right[is_invertible],
-        1.0 / lengths[is_invertible],
-        left[is_invertible],
+    solve = _least_squares(rates, gains, unknown_scales, condition_scales)
+    other_unknowns, other_conditions = _logarithm_scales(rates)
+    other = _least_squares(rates, gains, other_unknowns, other_conditions)
+    is_other = other.ratio > solve.ratio
+    solve = _either(is_other, solve, other)
+    unknown_scales = np.where(is_other[:, None], other_unknowns, unknown_scales)
+    condition_scales = np.where(is_other[:, None], other_conditions, condition_scales)
+    is_solved = solve.ratio > _SINGULAR_NOISE
+
+    weighed_unknowns = unknown_scales * np.where(solve.sizes > 0.0, solve.sizes, 1.0)
+    largest = np.max(np.abs(rates) / weighed_unknowns[:, :, None], axis=1)
+    weighed_conditions = np.where(largest > 0.0, largest, 1.0)
+    weighed = _least_squares(rates, gains, weighed_unknowns, weighed_conditions)
+    is_weighed = is_solved & (weighed.ratio > _SINGULAR_NOISE)
+    solve = _either(is_weighed, solve, weighed)
+    condition_scales = np.where(is_weighed[:, None], weighed_conditions, condition_scales)
+
+    floors = _SHARE_NOISE * solve.sizes
+    doubts = np.einsum("scu,su->sc", np.abs(solve.inverse), floors)
+    return _SolvedSets(
+        shares=np.where(is_solved[:, None], solve.shares, 0.0),
+        doubts=np.where(is_solved[:, None], doubts, 0.0),
+        condition_scales=condition_scales,
+        adds_up=is_solved & np.all(solve.missed <= floors, axis=1),
+        may_add_up=is_solved & np.all(solve.missed <= _RANK_TOLERANCE * solve.sizes, axis=1),
     )
+
+
+class _Solve(NamedTuple):
+    """The shares of sets of conditions in one scaling (see `_least_squares`)."""
+
+    shares: NDArray[np.float64]
+    inverse: NDArray[np.float64]
+    sizes: NDArray[np.float64]
+    missed: NDArray[np.float64]
+    ratio: NDArray[np.float64]
+
+
+def _least_squares(
+    rates: NDArray[np.float64],
+    gains: NDArray[np.float64],
+    unknown_scales: NDArray[np.float64],
+    condition_scales: NDArray[np.float64],
+) -> _Solve:
+    """Find the shares of sets of conditions by least squares, in given units.
+
+    Parameters
+    ----------
+    rates : NDArray[np.float64]
+        For each set, each unknown and each condition of the set, the rate at which
+        the unknown raises the quantity of the condition, of shape ``(S, U, C)``.
+    gains : NDArray[np.float64]
+        The rate at which each unknown raises the function, of shape ``(U,)``.
+    unknown_scales : NDArray[np.float64]
+        The unit of each unknown of each set, of shape ``(S, U)``.
+    condition_scales : NDArray[np.float64]
+        The unit of each condition of each set, of shape ``(S, C)``.
+
+    Returns
+    -------
+    _Solve
+        For each set, in those units: the shares for which the rates times the
+        shares are nearest to the gains, corrected `_SHARE_CORRECTIONS` times by the
+        shares of what they leave of the gains; the matrix that gives shares from
+        gains, the pseudo-inverse of the rates; for each unknown, the magnitudes of
+        the terms of its sum and of its gain, and what the sum misses of the gain;
+        and the smallest singular value of the rates over the largest. Where that
+        ratio is no more than `_SINGULAR_NOISE` the matrix and the shares mean nothing.
+    """
+    scaled = rates / (unknown_scales[:, :, None] * condition_scales[:, None, :])
+    targets = gains / unknown_scales
+    left, lengths, right = np.linalg.svd(scaled, full_matrices=False)
+    ratio = lengths[:, -1] / lengths[:, 0]
+    lengths = np.where((ratio > _SINGULAR_NOISE)[:, None], lengths, 1.0)
+    inverse = np.einsum("sjc,sj,suj->scu", right, 1.0 / lengths, left)
     shares = np.einsum("scu,su->sc", inverse, targets)
     for _ in range(_SHARE_CORRECTIONS):
         left_over = targets - np.einsum("suc,sc->su", scaled, shares)
         shares = shares + np.einsum("scu,su->sc", inverse, left_over)
-    share_terms = np.einsum("suc,sc->su", np.abs(scaled), np.abs(shares))
+    sizes = np.einsum("suc,sc->su", np.abs(scaled), np.abs(shares)) + np.abs(targets)
     missed = np.abs(np.einsum("suc,sc->su", scaled, shares) - targets)
-    growth = np.einsum("scu,sud->scd", np.abs(inverse), np.abs(scaled))
-    spectral_radius = np.max(np.abs(np.linalg.eigvals(growth)), axis=1)
-    is_bounding = (
-        np.all(missed <= _RANK_TOLERANCE * (share_terms + np.abs(targets)), axis=1)
-        & np.all(shares >= 0.0, axis=1)
-        & (_RANK_TOLERANCE * spectral_radius < 1.0)
+    return _Solve(shares, inverse, sizes, missed, ratio)
+
+
+def _either(is_second: NDArray[np.bool_], first: _Solve, second: _Solve) -> _Solve:
+    """Take, for each set, the one of two solves that a mask names.
+
+    Parameters
+    ----------
+    is_second : NDArray[np.bool_]
+        For each set, whether to take the second solve.
+    first : _Solve
+        The solve taken where the mask is false.
+    second : _Solve
+        The solve taken where it is true.
+
+    Returns
+    -------
+    _Solve
+        The first solve, with the second in its place for the sets of the mask.
+    """
+    return _Solve(
+        *(
+            np.where(is_second.reshape(-1, *[1] * (one.ndim - 1)), other, one)
+            for one, other in zip(first, second, strict=True)
+        )
     )
-    bounds = np.sum(rooms[is_invertible] * shares / condition_scales[is_invertible], axis=1)
-    return float(np.min(bounds[is_bounding], initial=np.inf))
 
 
 def _set_scales(
@@ -2292,6 +2508,45 @@ def _set_scales(
             np.where(of_conditions > 0.0, of_conditions, 1.0)
         )
     return unknown_scales, condition_scales
+
+
+def _logarithm_scales(
+    rates: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Find the scales that bring the rates of a set nearest to magnitudes of 1.
+
+    Parameters
+    ----------
+    rates : NDArray[np.float64]
+        For each set, each unknown and each condition of the set, a rate, of shape
+        ``(S, U, C)``.
+
+    Returns
+    -------
+    unknown_scales : NDArray[np.float64]
+        One positive scale for each set and unknown, of shape ``(S, U)``.
+    condition_scales : NDArray[np.float64]
+        One positive scale for each set and condition, of shape ``(S, C)``. They
+        make least the sum, over the rates of the set that are not zero, of the
+        squared logarithm of the magnitude of the rate divided by the scales of its
+        unknown and of its condition. Of the scales that do, they are the ones whose
+        own logarithms have the least sum of squares. Putting the unknowns and the
+        conditions in other units changes the scales by those units, and the scaled
+        rates not at all.
+    """
+    set_count, unknown_count, condition_count = rates.shape
+    is_rate = rates != 0.0
+    logarithms = np.log(np.where(is_rate, np.abs(rates), 1.0))
+    normal = np.zeros((set_count, unknown_count + condition_count, unknown_count + condition_count))
+    unknowns = np.arange(unknown_count)
+    conditions = unknown_count + np.arange(condition_count)
+    normal[:, unknowns, unknowns] = np.sum(is_rate, axis=2)
+    normal[:, conditions, conditions] = np.sum(is_rate, axis=1)
+    normal[:, :unknown_count, unknown_count:] = is_rate
+    normal[:, unknown_count:, :unknown_count] = np.swapaxes(is_rate, 1, 2)
+    sums = np.concatenate([np.sum(logarithms, axis=2), np.sum(logarithms, axis=1)], axis=1)
+    solved = np.einsum("sij,sj->si", np.linalg.pinv(normal, hermitian=True), sums)
+    return np.exp(solved[:, :unknown_count]), np.exp(solved[:, unknown_count:])
 
 
 def _lowers_model(
