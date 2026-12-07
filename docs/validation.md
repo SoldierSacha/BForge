@@ -34,7 +34,12 @@ from, a judge of their results that has no feasibility slack, and what they sett
 issues 13 and 38. They are consistency checks. Its section 13.6 is about `optimize` at
 the size of a coil set, which release 3 needs: the batteries before and after, at a
 criterion fixed in advance, and a stage-two problem of a generic target, which is a
-consistency check.
+consistency check. Section 14 is about the plasma boundary, the symmetry of a
+stellarator, the field of a coil set at given points and the squared flux through the
+boundary: closed forms, and SIMSOPT on the boundary and at the starting coils of a
+published coil optimization, all at tolerances that were committed before the functions
+and their tests were written. Its section 14.2 says what of the reference side was
+known when they were fixed.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -2700,3 +2705,170 @@ and of the part of the function that were tried.
 The 2,430 calls of the batteries, made again with this change and with the package of
 `a6ce0d4`, are the same in every number. The comparison does not record the ranges: it
 shows that nothing else of a result has changed.
+
+## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
+
+`surface_position`, `surface_normal` and `surface_element_area` give the points of a
+plasma boundary from its Fourier coefficients, with the unit normal at each point and
+the area that each point stands for. `symmetric_coil_set` and `symmetric_coil_currents`
+complete the coils of half a field period by the symmetry of a stellarator.
+`curve_set_magnetic_field` is the field of a coil set at given points, and `squared_flux`
+and `relative_squared_flux` measure what of that field crosses the boundary. Section 14.1
+compares them with closed forms and section 14.2 with SIMSOPT, on the boundary and at
+the starting coils of a published coil optimization.
+
+The cases and the tolerances of both sections were fixed in the plan of pull request 9,
+which the maintainer approved on 2026-12-06, and were committed here before the
+functions and their tests were written and before the script of section 14.2 was run.
+The plan left the numbers of points of each case open. They are fixed here, with an
+estimate of the error of each sum that says why the tolerance of the plan can be met.
+Four rows were added to those of the plan. Three have tolerances that are rounding
+alone: the volume of a rotating ellipse, in section 14.1, and the order of the coils
+and the area and the volume of the whole boundary, in section 14.2. The fourth is a
+second number of the published log, at the precision with which the log prints it.
+
+### 14.1 Closed forms: the validation
+
+**Conventions.** With `Np` field periods, the boundary is
+`R = sum R_mn cos(m theta - Np n phi)` and `Z = sum Z_mn sin(m theta - Np n phi)`
+(J. Lion et al., Nucl. Fusion 61, 126021 (2021), Eqs. (1) and (2)), and its points are
+those of half a field period: the poloidal angles `2 pi j / Ntheta` and the toroidal
+angles `(k + 1/2) pi / (Np Nphi)`. The normal is along `dr/dphi x dr/dtheta`. A sum
+"over the whole surface" is `2 Np` times the sum over these points, because every
+quantity below has the two symmetries of the boundary. The coils of half a field period
+have the images `R_k r` with their own currents and `Q R_k r` with reversed currents,
+where `R_k` turns by `2 pi k / Np` about the `z` axis and `Q = diag(1, -1, -1)`.
+
+**Cases.**
+
+- *Torus.* Major radius 3 m and minor radius 1 m: `R_00 = 3 m` and `R_10 = Z_10 = 1 m`.
+  It is taken with 1, 2 and 5 field periods, on grids of 3 by 1, 8 by 5 and 16 by 4
+  poloidal by toroidal points.
+- *Rotating ellipse.* `R_00 = 1 m`, `R_10 = Z_10 = 0.22 m`, `R_11 = 0.07 m` and
+  `Z_11 = -0.07 m`, with two field periods: in every plane through the axis an ellipse
+  of semi-axes 0.29 m and 0.15 m about the point at the major radius 1 m, which turns
+  by half a turn in each field period. Grids of 4 by 2 and of 12 by 5 points.
+- *A boundary of no further symmetry.* `GENERIC_BOUNDARY` of `tests/test_surface.py`:
+  poloidal orders 0 to 2 and toroidal orders -1 to 1, with three field periods, every
+  coefficient different from zero but `Z_00`, on a grid of 7 by 5 points.
+- *A coil set of two field periods.* `BASE_COILS` of `tests/test_symmetry.py`: two
+  coils in half a field period, each a circle of radius 0.5 m about the point of the
+  circle `R = 1 m`, `z = 0` at the toroidal angle `pi / 8` or `3 pi / 8`, in the plane
+  through the axis there, with the current flowing down the leg that is away from the
+  axis, and with second harmonics of up to 0.05 m that take it out of that plane. They
+  carry 100 kA and 130 kA and have 64 points each. The symmetry makes eight coils of
+  them.
+- *A circular coil.* Radius 2 m, 300 kA, 128 points. The field is taken, with the
+  radius of the coil as the unit of length, in its plane at 0.5, 1.6 and 3 from its
+  axis, and beside it at the distances and heights `(1, 0.5)`, `(0.7, -0.4)`,
+  `(1.3, 1)` and `(0, 0.8)`. The coil and the points are then turned and moved
+  together, by `ROTATION` and `TRANSLATION` of `tests/test_coil_set.py`, so that no
+  component of the field vanishes.
+
+**Expected values.**
+
+- The torus has the area `4 pi^2 a R0` and the volume `2 pi^2 a^2 R0`. The volume is
+  taken from the functions by the divergence theorem, as a third of the sum of
+  `r . n dS` over the whole surface.
+- The cross-section of the rotating ellipse has the area `pi (a + e) (a - e)` in every
+  plane through the axis, and its centroid is at the major radius `R0`, so the volume
+  is `2 pi^2 R0 (a^2 - e^2)`, by the theorem of Pappus applied to each slice. With the
+  sign of `Z_11` reversed the cross-section is a circle of varying radius and the
+  volume `2 pi^2 R0 (a^2 + e^2)`, 23% more.
+- On the boundary of no further symmetry the two tangents `dr/dtheta` and `dr/dphi` are
+  taken by JAX from the series, written out in the test. The normal must be
+  perpendicular to both, of unit length and along `dr/dphi x dr/dtheta`, and the area
+  of an element must be the magnitude of that product times the two steps of the grid.
+- By the law of Ampère the integral of the field along the circle `R = 1 m`, `z = 0`,
+  which passes through all eight coils, is `mu_0` times the current through it. Each
+  coil of half a field period and each of its images carries its current through the
+  circle in the same sense, so the integral is `2 Np mu_0 (I_1 + I_2)`, positive along
+  the direction of increasing toroidal angle. With the currents of the images `Q R_k r`
+  not reversed, it is zero.
+- The field of the eight coils obeys `(B_R, B_phi, B_Z)(R, -phi, -Z) =
+  (-B_R, B_phi, B_Z)(R, phi, Z)` (L.-M. Imbert-Gérard, E. J. Paul and A. M. Wright,
+  arXiv:1908.05360, Eqs. (332) to (334)), and has the same cylindrical components at
+  `phi + 2 pi / Np`. It is taken at twelve points with `R` from 0.8 m to 1.2 m and `Z`
+  from -0.15 m to 0.15 m.
+- The field of the circular coil is `loop_magnetic_field`, which release 0 validated.
+- A uniform field `B0` along `z` crosses the torus with the normal component
+  `B0 sin(theta)`, so its squared flux over the whole surface is `pi^2 a R0 B0^2`, and
+  its relative squared flux is `pi^2 a R0`. `B0` is 0.7 T.
+
+**Tolerances.** Those of the plan. The last column says why each can be met: what the
+sums of the case leave, estimated by hand before the code was written. A sum of `N`
+points over a period of a function that is analytic in a strip of half-width `s` about
+the real axis has an error of the order of `exp(-N s)` (L. N. Trefethen and J. A. C.
+Weideman, SIAM Rev. 56, 385 (2014), Theorem 3.2).
+
+| Quantity | Case | Expected | Tolerance | What the sums leave |
+|---|---|---|---|---|
+| Area and volume of the whole surface | torus | `4 pi^2 a R0`, `2 pi^2 a^2 R0` | 1e-13 | Nothing: the summands are trigonometric polynomials of order 2 at most in the poloidal angle and do not depend on the toroidal angle, and a grid of 3 points sums them exactly. Rounding alone. |
+| Volume of the whole surface | rotating ellipse | `2 pi^2 R0 (a^2 - e^2)` | 1e-13 | Nothing: `r . (dr/dphi x dr/dtheta)` is of order 3 at most in the poloidal angle and in `Np phi`, and even in the toroidal angle once summed over the poloidal one, so 4 poloidal points and 2 toroidal points at the middles of their intervals sum it exactly. |
+| Normal against the two tangents, its length and its sense; area of an element | boundary of no further symmetry | 0, 1, positive; the product of the tangents | 1e-12 | No sum is taken. The tolerance on the two scalar products is absolute, for unit tangents. |
+| Integral of the field along the circle through the coils, 128 points | coil set | `2 Np mu_0 (I_1 + I_2) = 1.156106 T m` | 1e-10 | A point of the circle at a complex toroidal angle meets a coil where `cosh(s) = (1 + rho^2 + z^2) / (2 rho)` for a point of the coil at the distance `rho` from the axis and the height `z`: `s` is 0.40 or more, and `exp(-128 * 0.40) = 6e-23`. Seen from a point of the circle, the points of a coil are analytic in a strip of `arccosh(2.1) = 1.4`, and `exp(-64 * 1.4) = 1e-39`. |
+| Parity and period of the field, as the largest difference of the vectors over the largest field strength | coil set | the symmetric values | 1e-12 | Nothing: the points of an image coil are the images of the points of its coil, so the sums obey the two symmetries term by term. |
+| Field as a vector, as the largest difference over the largest field strength | circular coil | `loop_magnetic_field` | 1e-10 | `cosh(s) = (rho^2 + a^2 + z^2) / (2 a rho)`: the nearest point, at 1.6 radii in the plane, has `s = 0.47`, and `exp(-128 * 0.47) = 7e-27`. |
+| Squared flux and relative squared flux of the whole surface | uniform field on the torus, 8 by 5 points | `pi^2 a R0 B0^2`, `pi^2 a R0` | 1e-13 | Nothing: the summand is of order 3 in the poloidal angle. |
+
+A wrong prefactor of the field changes the fourth and the sixth row by its ratio, and a
+factor of two in the area of an element the first. The sign of a reversed normal does
+not show in an area or in a squared flux: the third row and the volumes hold it.
+
+### 14.2 SIMSOPT on the boundary of Landreman and Paul at the starting coils of Wechsung et al.: the validation
+
+**Reference.** SIMSOPT 1.11.1, as in section 4: `SurfaceRZFourier` for the boundary,
+`create_equally_spaced_curves` and `coils_via_symmetries` for the coils, `BiotSavart`
+for their field and `SquaredFlux` for the flux, with its definitions
+`"quadratic flux"` and `"local"`. And the log of the published optimization of
+F. Wechsung et al., "Precise stellarator quasi-symmetry can be achieved with
+electromagnetic coils", PNAS 119, e2202084119 (2022), in the archive of its repository
+(`github.com/florianwechsung/CoilsForPreciseQS`, tag `v1.0`), which prints the flux at
+its starting coils to four digits.
+
+**Case.** The boundary is that of the precise quasi-axisymmetric configuration of
+M. Landreman and E. Paul (Phys. Rev. Lett. 128, 035001 (2022)), with two field periods,
+poloidal orders 0 to 5 and toroidal orders -5 to 5, on the grid of 32 by 32 points of
+half a field period that the published optimization uses. Its coefficients are read
+from `validation/data/input.LandremanPaul2021_QA`, which is the file
+`tests/test_files/input.LandremanPaul2021_QA` of SIMSOPT 1.11.1, unchanged. The
+repository of the published optimization holds the same file, byte for byte. The coils
+are its starting coils: four circles of radius 0.6 m in half a field period, about
+points at the major radius 1.1 m and at the toroidal angles `(i + 1/2) pi / 8`, each in
+the plane through the axis, with 100 kA each and 160 points, which the symmetry
+completes to sixteen. The current flows down the leg of each circle that is away from
+the axis, as `create_equally_spaced_curves` of SIMSOPT 1.11.1 has it. The relative
+squared flux does not depend on that direction.
+
+**Tolerances.** Those of the plan. The points compared one by one are the twenty of the
+grid with the toroidal indices 0, 11, 22 and 31 and the poloidal indices 0, 7, 14, 21
+and 28. The area, the volume and the two fluxes are sums over all 1024 points.
+
+| Quantity | Tolerance | Where it comes from |
+|---|---|---|
+| Position of the twenty points, as the largest difference over the largest distance from the origin | 1e-12 | Both codes evaluate the same series at the same angles. They differ by rounding: SIMSOPT builds the cosines and sines of the toroidal orders by the addition theorem. |
+| Unit normal at the twenty points, as the largest difference of the vectors | 1e-12 | The same, for the cross product of the two derivatives. |
+| Area of an element at the twenty points, as the largest relative difference | 1e-12 | The normal of SIMSOPT is the cross product of the derivatives with respect to its two parameters, each of which runs from 0 to 1 around the torus. Its magnitude over `2 Np Ntheta Nphi = 4096` is the area of an element. |
+| Area and volume of the whole boundary | 1e-12 | `area` and `volume` of SIMSOPT are means over the grid, which stand for the whole torus: `2 Np` times the sums over half a field period. Added to the plan. |
+| First point and current of each of the sixteen coils, in their order | 1e-12, and the currents exactly | `coils_via_symmetries` of SIMSOPT turns a coil by `2 pi k / Np` and then applies `Q`, with the current reversed, in the order: every field period in turn, in each the coils as given and then their images under `Q`. Added to the plan, which says that the order is that of SIMSOPT. |
+| Field at the twenty points, as the largest difference of the vectors over the largest field strength | 1e-9 | Both codes sum the Biot-Savart integral over the same 160 points of each coil. `BiotSavart` of SIMSOPT has 1e-7 H/m for `mu_0 / (4 pi)`, 1.3e-10 from the CODATA 2022 value (section 7.1). |
+| Squared flux over the whole boundary | 1e-9 | `SquaredFlux` is half the mean over the grid of the squared normal field times the magnitude of SIMSOPT's normal, which is `2 Np` times the sum over half a field period. It follows the square of the field: 2.6e-10. |
+| Relative squared flux over the whole boundary | 1e-10 | The same with the definition `"local"`. The constant cancels, and rounding is left. |
+| Relative squared flux against the published log, `Jflux=2.416e-01` | 3e-4 | The log prints four digits, so its value is known to 2.1e-4 of itself. |
+| Square root of the relative squared flux over the mean of the field strength at the 1024 points, against the published log, `sqrt(Jflux)/Mean(\|B\|)=1.476e+00` | 4e-4 | The same: known to 3.4e-4 of itself. The relative squared flux does not change with the size of the field, and this ratio does. Added to the plan. |
+
+**What was known beforehand.** The reference side of this comparison was read while the
+plan was written, and part of it was computed then. On 2026-12-05 a research agent of
+the planning session, told not to optimize with SIMSOPT, evaluated SIMSOPT 1.11.1 at
+these starting coils and reported a relative squared flux of 2.415737e-01 and a mean
+field strength of 0.3328950 T, and read the value of the published log. BForge had not
+been run on the case, and the functions did not exist. The maintainer decided on
+2026-12-06, at the approval of the plan, that the comparisons count as validations with
+this stated: every tolerance was fixed while the side of BForge was unknown.
+
+**Script.** `validation/simsopt_stage_two.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`. It prints the twenty points with their unit normals and
+the magnitudes of SIMSOPT's normals there, the area and the volume, the coefficients
+of the four starting coils, the first point and the current of each of the sixteen
+coils, the field at the twenty points, the two fluxes and the mean of the field
+strength over the grid. It had not been run when this section was committed.

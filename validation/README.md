@@ -29,6 +29,12 @@ The versions are at the top of the script and in sections 1 and 4 of
    section, and assert the tolerance of step 1.
 5. Record the result in `docs/validation.md`.
 
+## Data of other projects
+
+`data/` holds a file that a comparison reads where the reference code and BForge must
+read the same numbers. Each is the file of its source, unchanged, and `data/README.md`
+names the source and carries its licence.
+
 ## Audits of sources
 
 `audits/` holds the source sheets that the `source-auditor` agent writes, one for each
@@ -48,6 +54,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `simsopt_tape_strain.py` | SIMSOPT | 8.1 |
 | `process_rebco.py` | PROCESS | 8.2 |
 | `process_quench.py` | PROCESS | 11.3 |
+| `simsopt_stage_two.py` | SIMSOPT | 14.2 |
 
 ## Batteries of the optimizer
 
