@@ -181,15 +181,16 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
     currents: list[float] = []
     groups: list[_Group] = []
     points: list[_Point] = []
-    for index in range(header_index + _HEADER_LINE_COUNT, len(lines)):
-        if lines[index].startswith(_END_WORD):
+    first_point_index = header_index + _HEADER_LINE_COUNT
+    for line_number, line in enumerate(lines[first_point_index:], start=first_point_index + 1):
+        if line.startswith(_END_WORD):
             break
-        point, current, group = _point_line(lines[index], index + 1)
+        point, current, group = _point_line(line, line_number)
         if not points:
             currents.append(current)
         points.append(point)
         if group is not None:
-            polylines.append(_closed_polyline(points, index + 1))
+            polylines.append(_closed_polyline(points, line_number))
             groups.append(group)
             points = []
     if points:

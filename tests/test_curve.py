@@ -629,9 +629,9 @@ def test_fit_leaves_out_the_last_vertex_whatever_it_is() -> None:
 def test_fit_is_linear_in_the_vertices() -> None:
     other_points = ODD_POINTS[::-1] * np.array([0.5, -1.5, 2.0])
     combined = 2.0 * ODD_POINTS - 3.0 * other_points
-    expected = 2.0 * np.asarray(
-        filament_curve_coefficients(closed(ODD_POINTS), 3)
-    ) - 3.0 * np.asarray(filament_curve_coefficients(closed(other_points), 3))
+    coefficients = np.asarray(filament_curve_coefficients(closed(ODD_POINTS), 3))
+    other_coefficients = np.asarray(filament_curve_coefficients(closed(other_points), 3))
+    expected = 2.0 * coefficients - 3.0 * other_coefficients
 
     assert_allclose(
         filament_curve_coefficients(closed(combined), 3), expected, rtol=1e-13, atol=1e-14

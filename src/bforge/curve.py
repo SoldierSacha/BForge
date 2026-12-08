@@ -219,7 +219,7 @@ def filament_curve_coefficients(filament_vertices: ArrayLike, curve_order: int) 
     # The constant and the cosine of the order N / 2 are sums over the points, and the
     # orders between them twice that. An order above N / 2 is not in the series.
     is_single = (twice_order == 0) | (twice_order == point_count)
-    weight = jnp.where(is_single, 1.0, jnp.where(twice_order < point_count, 2.0, 0.0))
+    weight = jnp.select([is_single, twice_order < point_count], [1.0, 2.0], 0.0)
     basis = _harmonic_basis(row_count, point_count, 0)
     return (weight[:, None] * basis.T) @ vertices[:point_count] / point_count
 
