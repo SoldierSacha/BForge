@@ -53,6 +53,7 @@ from bforge.curve import (
     curve_position,
     curve_tangent,
     curve_torsion,
+    filament_curve_coefficients,
 )
 from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
@@ -86,6 +87,7 @@ from bforge.magnets import (
     stored_magnetic_energy,
     superconductor_current_density,
 )
+from bforge.makegrid import MakegridCoils, read_makegrid_coils
 from bforge.neutronics import coil_neutron_fluence, neutron_wall_load
 from bforge.optimization import (
     Constraint,
@@ -141,6 +143,7 @@ __all__ = [
     "YEAR",
     "Assembly",
     "Constraint",
+    "MakegridCoils",
     "OptimizationResult",
     "assemble",
     "at_least",
@@ -180,6 +183,7 @@ __all__ = [
     "direct_capital_cost",
     "dump_time",
     "equal_to",
+    "filament_curve_coefficients",
     "filament_magnetic_field",
     "filament_vector_potential",
     "first_wall_area",
@@ -207,6 +211,7 @@ __all__ = [
     "plasma_surface_area",
     "poincare_section",
     "quench_current_density_limit",
+    "read_makegrid_coils",
     "rebco_critical_current_density",
     "rebco_temperature_margin",
     "relative_squared_flux",

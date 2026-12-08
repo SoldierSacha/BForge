@@ -1,0 +1,462 @@
+"""Coils files of MAKEGRID, the format in which stellarator codes exchange coils."""
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+import jax.numpy as jnp
+from jax import Array
+
+# A line that contains this starts a coils file: nothing before it is read.
+_START_STRING = "** coils_dot_starts_below **"
+_PERIODS_WORD = "periods"
+_END_WORD = "end"
+# The line of the field periods and the two lines after it, which are not read.
+_HEADER_LINE_COUNT = 3
+_POINT_FIELD_COUNT = 4
+# The fewest points of a coil that STELLOPT closes, counted as it counts them.
+_CLOSED_COIL_POINT_COUNT = 3
+# A number as a field of Fortran has it: digits with at most one point, and then an
+# exponent, which is the letter E or D before a whole number, or a signed whole number
+# alone.
+_REAL = re.compile(
+    r"(?P<mantissa>[+-]?(?:\d+\.?\d*|\.\d+))(?:[EeDd](?P<lettered>[+-]?\d+)|(?P<bare>[+-]\d+))?"
+)
+_WHOLE_NUMBER = re.compile(r"[+-]?\d+")
+_REPEAT_COUNT = re.compile(r"\d+\*")
+_SEPARATOR = re.compile(r"\s*,\s*|\s+")
+_SLASH = "/"
+_QUOTES = ("'", '"')
+
+_Point = tuple[float, float, float]
+_Group = tuple[int, str]
+
+
+@dataclass(frozen=True)
+class MakegridCoils:
+    """The coils of a coils file of MAKEGRID, as `read_makegrid_coils` returns them.
+
+    Attributes
+    ----------
+    filament_vertices : tuple of Array
+        For each coil, in the order of the file, the vertices of its closed polyline,
+        in m, of shape ``(V + 1, 3)`` for a coil of ``V`` points: the points in the
+        order of the file, then the first again. Each is the ``filament_vertices``
+        argument of `filament_magnetic_field` and of `filament_curve_coefficients`.
+        The current flows in the order of the points.
+    coil_currents : Array
+        The current of each coil, in A, of shape ``(C,)`` for ``C`` coils.
+    group_numbers : tuple of int
+        The number of the group of each coil. MAKEGRID sums the fields of the coils
+        of a group, which stands for the coils on one power supply.
+    group_names : tuple of str
+        The name on the line that ends each coil. MAKEGRID gives a group the name of
+        the last of its coils in the file.
+    field_period_count : int
+        The number of field periods that the file states. The reader does nothing
+        with it: the file lists every coil of the torus.
+    """
+
+    filament_vertices: tuple[Array, ...]
+    coil_currents: Array
+    group_numbers: tuple[int, ...]
+    group_names: tuple[str, ...]
+    field_period_count: int
+
+
+def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
+    r"""Read the coils of a coils file of MAKEGRID.
+
+    MAKEGRID is the code of STELLOPT that tabulates the field of a set of coils, and
+    its coils file is the form in which the coils of a stellarator are most often
+    passed from one code to another. Each coil is a list of points, joined by straight
+    segments.
+
+    Parameters
+    ----------
+    file_path : str or os.PathLike
+        Path of the coils file, a text file in UTF-8, of which ASCII is a part.
+
+    Returns
+    -------
+    MakegridCoils
+        The closed polyline of each coil, in m, the current of each coil, in A, the
+        number of its group, its name, and the number of field periods of the file.
+        A file without coils gives no polyline and currents of shape ``(0,)``.
+
+    Raises
+    ------
+    ValueError
+        If the file is not text in UTF-8, if its first line does not contain
+        ``periods`` followed by a whole number, if a line of a coil does not start
+        with four decimal numbers, if points are left that no line ends as a coil, if
+        a coil is not a closed polyline, or if a line has a form of the list-directed
+        input of Fortran that the reader does not take. The notes say which.
+    OSError
+        If the file cannot be opened.
+
+    Notes
+    -----
+    The page of MAKEGRID [1]_ describes the file by an example. The reader follows
+    the subroutines with which STELLOPT reads it, ``parse_coils_file`` and
+    ``read_coils_pass2`` [2]_, which settle what the page leaves open:
+
+    - The first line contains ``periods``, in lower case, and its second field is the
+      number of field periods. The two lines after it, ``begin filament`` and
+      ``mirror NIL`` in the example, are not read. Where a line of the file contains
+      ``** coils_dot_starts_below **``, the file starts on the line after it.
+    - Every line up to one that begins with ``end`` gives a point: ``x``, ``y``,
+      ``z`` and a current. Fields are separated by blanks, by tabs or by commas, and
+      a number may have an exponent with ``E`` or with ``D``. Nothing after the line
+      of ``end`` is read, and a file may stop without one after the last line of a
+      coil.
+    - A line with a fifth field that is a whole number, and a sixth, ends a coil:
+      they are the number of its group and its name. A name ends at a blank, a comma
+      or a slash.
+    - The current of a coil is that of its first line. Those of its other lines are
+      not used, and neither is the point of its last line: the coil is closed from
+      the point before it to the first. The page asks that the last line repeat the
+      first point with a current of zero, and STELLOPT does not check either.
+    - The units are those in which MAKEGRID computes the field [3]_, which takes
+      :math:`\mu_0 / (4 \pi) = 10^{-7}` H/m: the points are in m and the currents
+      in A.
+    - The coils are those of the whole torus. MAKEGRID applies no symmetry to them,
+      and the number of field periods sets the grid on which it tabulates the field.
+
+    The reader raises ``ValueError`` where STELLOPT does something else with a file:
+
+    - A coil of one line, which STELLOPT reads as a circular coil about the ``z``
+      axis, is no polyline. And STELLOPT does not close a coil that, without its last
+      line, has fewer than three points once every point that repeats the one before
+      it, and a last point that repeats the first, are left out [3]_: with two
+      points it is one straight segment.
+    - Where a line of a coil does not start with four numbers, STELLOPT does not
+      check that it read them and goes on with what its variables held. Points after
+      the last coil that no line ends are dropped by STELLOPT.
+    - Of the forms of the list-directed input of Fortran, the reader does not take a
+      repeat count (``3*0.0``), an empty field between two commas, a name in quotes,
+      a slash right after the four numbers or right after the number of the group,
+      where Fortran stops reading the line, or a number that is not decimal, such as
+      ``NaN``.
+
+    Lines are read whole, where STELLOPT reads the first 200 characters of a line.
+    Section 15 of ``docs/validation.md`` compares the reader with the statements of
+    STELLOPT, compiled into a program of their own, and with the loader of SIMSOPT.
+
+    References
+    ----------
+    .. [1] STELLOPT, "MAKEGRID", section "Input Data Format",
+       https://princetonuniversity.github.io/STELLOPT/MAKEGRID.
+    .. [2] STELLOPT developers, STELLOPT, https://github.com/PrincetonUniversity/STELLOPT,
+       commit 8f292717e0eb54c5f9c605bbf797b5e5dd8de141,
+       ``LIBSTELL/Sources/Modules/biotsavart.f``.
+    .. [3] The same repository and commit, ``bsc_construct_coil`` and ``bsc_k2_def``
+       of ``LIBSTELL/Sources/Modules/bsc_T.f``.
+
+    Examples
+    --------
+    The example of the page of MAKEGRID, a square coil with 5 A:
+
+    >>> import pathlib
+    >>> import tempfile
+    >>> import bforge
+    >>> lines = ["periods 3", "begin filament", "mirror NIL"]
+    >>> lines += ["0.0 0.0 0.0 5.0", "1.0 0.0 0.0 5.0", "1.0 1.0 0.0 5.0", "0.0 1.0 0.0 5.0"]
+    >>> lines += ["0.0 0.0 0.0 0.0 1 SQ", "end"]
+    >>> with tempfile.TemporaryDirectory() as directory:
+    ...     file_path = pathlib.Path(directory) / "coils.square"
+    ...     character_count = file_path.write_text("\n".join(lines))
+    ...     coils = bforge.read_makegrid_coils(file_path)
+    >>> coils.group_names, coils.field_period_count
+    (('SQ',), 3)
+    >>> coils.filament_vertices[0].shape, float(coils.coil_currents[0])
+    ((5, 3), 5.0)
+    """
+    lines = Path(file_path).read_text(encoding="utf-8").splitlines()
+    header_index = _header_index(lines)
+    field_period_count = _field_period_count(lines, header_index)
+
+    polylines: list[Array] = []
+    currents: list[float] = []
+    groups: list[_Group] = []
+    points: list[_Point] = []
+    for index in range(header_index + _HEADER_LINE_COUNT, len(lines)):
+        if lines[index].startswith(_END_WORD):
+            break
+        point, current, group = _point_line(lines[index], index + 1)
+        if not points:
+            currents.append(current)
+        points.append(point)
+        if group is not None:
+            polylines.append(_closed_polyline(points, index + 1))
+            groups.append(group)
+            points = []
+    if points:
+        raise ValueError(
+            f"the last {len(points)} lines of points of the coils file belong to no coil: "
+            "no line with a group number and a name ends them"
+        )
+    return MakegridCoils(
+        filament_vertices=tuple(polylines),
+        coil_currents=jnp.asarray(currents, dtype=jnp.float64),
+        group_numbers=tuple(number for number, _ in groups),
+        group_names=tuple(name for _, name in groups),
+        field_period_count=field_period_count,
+    )
+
+
+def _header_index(lines: list[str]) -> int:
+    """Find the line of the field periods.
+
+    Parameters
+    ----------
+    lines : list[str]
+        The lines of the file.
+
+    Returns
+    -------
+    int
+        The index of the line after the first one that contains the start string, and
+        zero if no line contains it.
+    """
+    for index, line in enumerate(lines):
+        if _START_STRING in line:
+            return index + 1
+    return 0
+
+
+def _field_period_count(lines: list[str], header_index: int) -> int:
+    """Read the number of field periods.
+
+    Parameters
+    ----------
+    lines : list[str]
+        The lines of the file.
+    header_index : int
+        The index of the line of the field periods.
+
+    Returns
+    -------
+    int
+        The second field of that line.
+
+    Raises
+    ------
+    ValueError
+        If the line does not exist or does not contain ``periods``, or if its second
+        field is not a whole number.
+    """
+    line = lines[header_index] if header_index < len(lines) else ""
+    if _PERIODS_WORD not in line:
+        raise ValueError(
+            f"line {header_index + 1} of the coils file must contain '{_PERIODS_WORD}', "
+            f"got {line!r}"
+        )
+    fields, _ = _fields(line)
+    if len(fields) < 2 or _WHOLE_NUMBER.fullmatch(fields[1]) is None:
+        raise ValueError(
+            f"line {header_index + 1} of the coils file must have the number of field "
+            f"periods as its second field, got {line!r}"
+        )
+    return int(fields[1])
+
+
+def _fields(line: str) -> tuple[list[str], bool]:
+    """Split a line into the fields that the list-directed input of Fortran reads.
+
+    Parameters
+    ----------
+    line : str
+        One line of the file.
+
+    Returns
+    -------
+    fields : list[str]
+        The fields before the first slash, where Fortran stops reading a line. They
+        are separated by blanks or by a comma, and a comma after the last field
+        starts no field. A field between two commas is empty.
+    has_slash : bool
+        Whether the line has a slash.
+    """
+    before_slash, slash, _ = line.partition(_SLASH)
+    fields = _SEPARATOR.split(before_slash.strip())
+    if fields[-1] == "":
+        fields.pop()
+    return fields, bool(slash)
+
+
+def _real(field: str, line_number: int) -> float:
+    """Read a field as Fortran reads a real number.
+
+    Parameters
+    ----------
+    field : str
+        The field.
+    line_number : int
+        The number of its line in the file, for the error.
+
+    Returns
+    -------
+    float
+        The number: ``1.5D+00``, ``1.5e0`` and ``15.-1`` are all 1.5.
+
+    Raises
+    ------
+    ValueError
+        If the field is not a decimal number with or without an exponent.
+    """
+    match = _REAL.fullmatch(field)
+    if match is None:
+        raise ValueError(f"line {line_number} of the coils file: {field!r} is not a decimal number")
+    exponent = match["lettered"] or match["bare"] or "0"
+    return float(f"{match['mantissa']}e{exponent}")
+
+
+def _point_line(line: str, line_number: int) -> tuple[_Point, float, _Group | None]:
+    """Read one line of a coil.
+
+    Parameters
+    ----------
+    line : str
+        The line.
+    line_number : int
+        Its number in the file, for an error.
+
+    Returns
+    -------
+    point : tuple[float, float, float]
+        The point, in m.
+    current : float
+        The current, in A.
+    group : tuple[int, str] or None
+        The number of the group and the name, if the line has them and so ends a coil.
+
+    Raises
+    ------
+    ValueError
+        If the line does not start with four numbers, or has a form that the reader
+        does not take.
+    """
+    fields, has_slash = _fields(line)
+    if len(fields) < _POINT_FIELD_COUNT:
+        raise ValueError(
+            f"line {line_number} of the coils file has fewer than four numbers: {line!r}"
+        )
+    x, y, z, current = (_real(field, line_number) for field in fields[:_POINT_FIELD_COUNT])
+    return (x, y, z), current, _group(fields[_POINT_FIELD_COUNT:], has_slash, line_number)
+
+
+def _group(fields: list[str], has_slash: bool, line_number: int) -> _Group | None:
+    """Read the group number and the name of a line that ends a coil.
+
+    Fortran reads the fifth field as a whole number and, if it is one, the sixth as
+    a name. A line on which it fails to read either is a point of the coil.
+
+    Parameters
+    ----------
+    fields : list[str]
+        The fields of the line after its four numbers.
+    has_slash : bool
+        Whether a slash ends the fields.
+    line_number : int
+        The number of the line in the file, for an error.
+
+    Returns
+    -------
+    tuple[int, str] or None
+        The number of the group and the name, or ``None`` if the line does not have
+        both.
+
+    Raises
+    ------
+    ValueError
+        If a field that Fortran would read is empty, has a repeat count or is a name
+        in quotes, or if a slash stops Fortran before it has read both.
+    """
+    if fields:
+        _refuse_unread_form(fields[0], line_number)
+        if _WHOLE_NUMBER.fullmatch(fields[0]) is None:
+            return None
+    if len(fields) > 1:
+        _refuse_unread_form(fields[1], line_number)
+        if fields[1].startswith(_QUOTES):
+            raise ValueError(
+                f"line {line_number} of the coils file has a name in quotes, {fields[1]!r}, "
+                "which the reader does not take"
+            )
+        return int(fields[0]), fields[1]
+    if has_slash:
+        raise ValueError(
+            f"line {line_number} of the coils file has a slash before its group number or "
+            "its name, where Fortran stops reading and keeps those of an earlier line"
+        )
+    return None
+
+
+def _refuse_unread_form(field: str, line_number: int) -> None:
+    """Raise for a field that is empty or has a repeat count.
+
+    Parameters
+    ----------
+    field : str
+        The field.
+    line_number : int
+        The number of its line in the file, for the error.
+
+    Raises
+    ------
+    ValueError
+        If the field is empty, for which Fortran keeps the value of an earlier line,
+        or begins with a count and an asterisk, which Fortran reads as several
+        fields.
+    """
+    if field == "":
+        raise ValueError(
+            f"line {line_number} of the coils file has an empty field between two commas, "
+            "which the reader does not take"
+        )
+    if _REPEAT_COUNT.match(field):
+        raise ValueError(
+            f"line {line_number} of the coils file has a repeat count, {field!r}, which the "
+            "reader does not take"
+        )
+
+
+def _closed_polyline(points: list[_Point], line_number: int) -> Array:
+    """Close the points of a coil as STELLOPT does.
+
+    Parameters
+    ----------
+    points : list[tuple[float, float, float]]
+        The point of each line of the coil, in m.
+    line_number : int
+        The number of the last line of the coil in the file, for the error.
+
+    Returns
+    -------
+    Array
+        The points but the last, then the first again, in m, of shape ``(V + 1, 3)``
+        for a coil of ``V + 1`` lines.
+
+    Raises
+    ------
+    ValueError
+        If fewer than three points are left once the last is left out, with every
+        point that repeats the one before it and a last point that repeats the
+        first: STELLOPT does not close such a coil.
+    """
+    kept = points[:-1]
+    differing = [
+        point for index, point in enumerate(kept) if index == 0 or point != kept[index - 1]
+    ]
+    if len(differing) > 1 and differing[-1] == differing[0]:
+        differing.pop()
+    if len(differing) < _CLOSED_COIL_POINT_COUNT:
+        raise ValueError(
+            f"the coil of {len(points)} lines that ends at line {line_number} of the coils "
+            "file is no closed polyline: MAKEGRID reads a coil of one line as a circular "
+            "coil, and does not close a coil of which, the last line left out, fewer than "
+            "three points differ from the one before"
+        )
+    return jnp.asarray([*kept, kept[0]], dtype=jnp.float64)

@@ -24,6 +24,7 @@ them.
 | Arc-length step of a field line | `step_length` | m |
 | Fourier coefficients of a closed curve, rows in the order constant, sine 1, cosine 1, sine 2, ... | `curve_coefficients` | m |
 | Number of points on the uniform grid of a curve parameter | `point_count` | 1 |
+| Highest order of the Fourier series of a closed curve | `curve_order` | 1 |
 | Curvature and torsion of a curve | `curve_curvature`, `curve_torsion` | 1/m |
 | Length of a curve | `curve_length` | m |
 | Radius of the circular cross-section of a conductor | `conductor_radius` | m |
@@ -138,6 +139,8 @@ them.
 | Argument | Name in code |
 |---|---|
 | Function that gives the magnetic field at points | `field_function` |
+| Path of a file to read | `file_path` |
+| Number of the group of each coil of a coils file of MAKEGRID, and its name | `group_numbers`, `group_names` |
 | Number of steps of a field line, of turns of a Poincaré section and of steps in each turn | `step_count`, `turn_count`, `steps_per_turn` |
 | Models of an assembly by the name of the quantity each computes, and those added to a plant | `models`, `extra_models` |
 | Name of a quantity in a constraint, and the value or the quantity that bounds it | `quantity`, `bound` |

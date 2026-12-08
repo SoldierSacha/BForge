@@ -3,13 +3,20 @@
 Expected values come from closed forms that are derived beside each test from the
 definitions of the tangent, the curvature and the torsion in S. Hurwitz, M. Landreman
 and T. M. Antonsen, arXiv:2310.09313, Eqs. (1a), (3a) and (3b), and of the length in
-C. Zhu et al., Nucl. Fusion 58, 016008 (2018), Eq. (14).
+C. Zhu et al., Nucl. Fusion 58, 016008 (2018), Eq. (14). Those of the fit of a curve
+to the vertices of a polyline come from the series through given points of S. G.
+Johnson, "Notes on FFT-based differentiation", MIT Applied Mathematics (2011),
+section 2, and from the curve that the vertices were taken from. Section 15.1 of
+``docs/validation.md`` has the cases of the fit and their tolerances, which were
+committed before the fit was written.
 
 Of the invariants CLAUDE.md lists, symmetry applies and is tested: translation,
-rotation, reflection, scaling and reversal of the direction. Zero divergence,
-linearity in ``coil_current`` and the far-field limit do not apply, because these
-functions compute the geometry of a curve and no field. The one test that involves
-a field checks the orientation of the curve through `filament_magnetic_field`.
+rotation, reflection, scaling and reversal of the direction, and for the fit
+translation, rotation, scaling, reversal of the direction and linearity in the
+vertices. Zero divergence, linearity in ``coil_current`` and the far-field limit do
+not apply, because these functions compute the geometry of a curve and no field. The
+one test that involves a field checks the orientation of the curve through
+`filament_magnetic_field`.
 """
 
 from collections.abc import Callable
@@ -30,6 +37,7 @@ from bforge import (
     curve_position,
     curve_tangent,
     curve_torsion,
+    filament_curve_coefficients,
     filament_magnetic_field,
 )
 
@@ -65,6 +73,36 @@ GENERAL_CURVE: FloatArray = np.array(
 SADDLE_HEIGHT = 0.3
 # r = (cos(phi), 0, 0) runs along a line and turns back at phi = 0 and pi.
 TURNING_LINE: FloatArray = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+# Nine and ten points that lie on no curve of low order, in m, for the series through
+# given points.
+ODD_POINTS: FloatArray = np.array(
+    [
+        [1.9, 0.3, -0.4],
+        [1.1, 1.4, 0.2],
+        [-0.2, 1.8, 0.9],
+        [-1.3, 0.7, -0.1],
+        [-1.7, -0.6, -1.2],
+        [-0.9, -1.5, 0.5],
+        [0.4, -2.0, 1.6],
+        [1.2, -1.1, -0.7],
+        [2.0, -0.2, 0.8],
+    ]
+)
+EVEN_POINTS: FloatArray = np.vstack([ODD_POINTS, [[1.5, 0.9, -1.9]]])
+
+
+def closed(points: FloatArray) -> FloatArray:
+    """Polyline through the points that ends at its first point."""
+    return np.vstack([points, points[:1]])
+
+
+def assert_close_over_the_largest(result: ArrayLike, expected: ArrayLike, tolerance: float) -> None:
+    """Assert that the largest difference is within a fraction of the largest expected entry."""
+    expected_entries = np.asarray(expected, dtype=np.float64)
+    largest = float(np.max(np.abs(expected_entries)))
+    assert_allclose(
+        np.asarray(result, dtype=np.float64), expected_entries, rtol=0.0, atol=tolerance * largest
+    )
 
 
 def angles(point_count: int) -> FloatArray:
@@ -476,6 +514,226 @@ def test_compiled_functions_match_the_interpreted_ones() -> None:
         assert_allclose(
             compiled(GENERAL_CURVE, 16), curve_function(GENERAL_CURVE, 16), rtol=1e-13, atol=1e-15
         )
+
+
+@pytest.mark.parametrize("point_count", [7, 8, 16, 127])
+def test_fit_recovers_the_coefficients_of_a_curve_from_its_polyline(point_count: int) -> None:
+    # Section 15.1 of docs/validation.md. GENERAL_CURVE has the order 3, and the sums
+    # over N points of the products of two harmonics of orders k and l vanish unless
+    # k = l as long as k + l < N, so that seven points or more give the coefficients
+    # back.
+    vertices = curve_filament_vertices(GENERAL_CURVE, point_count)
+
+    coefficients = filament_curve_coefficients(vertices, 3)
+
+    assert_close_over_the_largest(coefficients, GENERAL_CURVE, 1e-13)
+
+
+def test_fit_at_a_higher_order_than_the_curve_adds_rows_of_zeros() -> None:
+    # Section 15.1 of docs/validation.md: 16 points resolve the orders up to 7, and
+    # GENERAL_CURVE has none above 3.
+    vertices = curve_filament_vertices(GENERAL_CURVE, 16)
+
+    coefficients = filament_curve_coefficients(vertices, 5)
+
+    expected = np.vstack([GENERAL_CURVE, np.zeros((4, 3))])
+    assert coefficients.shape == (11, 3)
+    assert_close_over_the_largest(coefficients, expected, 1e-13)
+
+
+@pytest.mark.parametrize("points", [ODD_POINTS, EVEN_POINTS], ids=["nine points", "ten points"])
+def test_fit_at_half_the_number_of_points_passes_through_them(points: FloatArray) -> None:
+    # Section 15.1 of docs/validation.md. The series through N points that oscillates
+    # least between them has the orders up to N / 2 (S. G. Johnson, "Notes on FFT-based
+    # differentiation", section 2), so the order 5 holds all of it for nine and for ten
+    # points. For ten points its cosine of order 5 has the coefficient
+    # (1 / N) sum x_j (-1)^j: twice that, as SIMSOPT has it, would miss every point by
+    # that coefficient.
+    coefficients = filament_curve_coefficients(closed(points), 5)
+
+    assert_close_over_the_largest(curve_position(coefficients, points.shape[0]), points, 1e-13)
+
+
+def test_highest_cosine_of_an_even_number_of_points_is_not_doubled() -> None:
+    # Section 15.1 of docs/validation.md. Eight points of
+    # (1 + 0.5 cos(4 phi), sin(4 phi), 0): the first coordinate is 1.5 and 0.5 in turn,
+    # so its mean is 1 and (1 / 8) sum x_j (-1)^j = 0.5. sin(4 phi) is zero at each of
+    # the eight points, which cannot be told from no curve: every coefficient of the
+    # second coordinate is zero.
+    phi = angles(8)
+    points = np.stack([1.0 + 0.5 * np.cos(4.0 * phi), np.sin(4.0 * phi), np.zeros(8)], axis=-1)
+
+    coefficients = np.asarray(filament_curve_coefficients(closed(points), 4))
+
+    assert_allclose(coefficients[0, 0], 1.0, rtol=1e-13)
+    assert_allclose(coefficients[8, 0], 0.5, rtol=1e-13)
+    assert_allclose(coefficients[1:8, 0], 0.0, rtol=0.0, atol=1e-13)
+    assert_allclose(coefficients[:, 1:], 0.0, rtol=0.0, atol=1e-13)
+
+
+def test_fit_cut_below_half_the_number_of_points_is_the_closest_curve_of_its_order() -> None:
+    # The sum of the squared distances from the curve to the points, each at its own
+    # parameter, is smallest where its derivative with respect to every coefficient
+    # vanishes: where the differences are orthogonal, over the points, to the constant
+    # and to the sine and the cosine of every order that is kept. It is also below the
+    # sum of a curve with one coefficient moved.
+    order = 2
+    coefficients = np.asarray(filament_curve_coefficients(closed(EVEN_POINTS), order))
+    difference = np.asarray(curve_position(coefficients, 10)) - EVEN_POINTS
+    phi = angles(10)
+    harmonics = [np.ones(10)]
+    for harmonic in range(1, order + 1):
+        harmonics += [np.sin(harmonic * phi), np.cos(harmonic * phi)]
+
+    assert np.max(np.abs(difference)) > 0.1
+    assert_allclose(np.asarray(harmonics) @ difference, 0.0, rtol=0.0, atol=1e-13)
+    moved = coefficients.copy()
+    moved[3, 1] += 1e-3
+    moved_difference = np.asarray(curve_position(moved, 10)) - EVEN_POINTS
+    assert np.sum(moved_difference**2) > np.sum(difference**2)
+
+
+def test_fit_above_half_the_number_of_points_adds_rows_of_zeros() -> None:
+    # Nine points hold the orders up to 4. The rows of the orders 5 and 6 are zero, where
+    # sums over the points alone would give the lower orders again under their names.
+    coefficients = np.asarray(filament_curve_coefficients(closed(ODD_POINTS), 6))
+
+    assert coefficients.shape == (13, 3)
+    assert_allclose(coefficients[9:], 0.0, rtol=0.0, atol=0.0)
+    assert_allclose(
+        coefficients[:9],
+        filament_curve_coefficients(closed(ODD_POINTS), 4),
+        rtol=1e-13,
+        atol=1e-14,
+    )
+
+
+def test_fit_of_order_zero_is_the_mean_of_the_points() -> None:
+    coefficients = filament_curve_coefficients(closed(ODD_POINTS), 0)
+
+    assert_allclose(coefficients, [np.mean(ODD_POINTS, axis=0)], rtol=1e-14)
+
+
+def test_fit_leaves_out_the_last_vertex_whatever_it_is() -> None:
+    # The last vertex is taken to repeat the first and is not compared with it.
+    open_polyline = np.vstack([ODD_POINTS, [[7.0, -8.0, 9.0]]])
+
+    assert_allclose(
+        filament_curve_coefficients(open_polyline, 3),
+        filament_curve_coefficients(closed(ODD_POINTS), 3),
+        rtol=0.0,
+        atol=0.0,
+    )
+
+
+def test_fit_is_linear_in_the_vertices() -> None:
+    other_points = ODD_POINTS[::-1] * np.array([0.5, -1.5, 2.0])
+    combined = 2.0 * ODD_POINTS - 3.0 * other_points
+    expected = 2.0 * np.asarray(
+        filament_curve_coefficients(closed(ODD_POINTS), 3)
+    ) - 3.0 * np.asarray(filament_curve_coefficients(closed(other_points), 3))
+
+    assert_allclose(
+        filament_curve_coefficients(closed(combined), 3), expected, rtol=1e-13, atol=1e-14
+    )
+
+
+def test_fit_of_a_moved_and_turned_polyline_is_the_moved_and_turned_curve() -> None:
+    # A rotation turns every row of the coefficients, and a translation moves the
+    # constant row alone.
+    shift = np.array([3.0, -2.0, 0.5])
+    coefficients = np.asarray(filament_curve_coefficients(closed(EVEN_POINTS), 3))
+    expected = coefficients @ ROTATION.T
+    expected[0] += shift
+
+    moved = filament_curve_coefficients(closed(EVEN_POINTS @ ROTATION.T + shift), 3)
+
+    assert_allclose(moved, expected, rtol=1e-13, atol=1e-14)
+
+
+def test_fit_of_the_points_in_the_reverse_order_reverses_the_sines() -> None:
+    # Point j of the reversed polyline is point N - j of the polyline, which is the
+    # curve at the parameter -phi_j: the cosines are even in the parameter and the
+    # sines odd.
+    reversed_points = np.vstack([EVEN_POINTS[:1], EVEN_POINTS[:0:-1]])
+    coefficients = np.asarray(filament_curve_coefficients(closed(EVEN_POINTS), 4))
+    expected = coefficients.copy()
+    expected[1::2] *= -1.0
+
+    assert_allclose(
+        filament_curve_coefficients(closed(reversed_points), 4), expected, rtol=1e-13, atol=1e-14
+    )
+
+
+@pytest.mark.parametrize("length_scale", [1e-30, 1e-3, 1e3, 1e30])
+def test_fit_scales_with_the_polyline(length_scale: float) -> None:
+    assert_allclose(
+        filament_curve_coefficients(closed(length_scale * ODD_POINTS), 3),
+        length_scale * np.asarray(filament_curve_coefficients(closed(ODD_POINTS), 3)),
+        rtol=1e-13,
+        atol=1e-14 * length_scale,
+    )
+
+
+@pytest.mark.parametrize("vertex_count", [0, 1])
+def test_fit_of_a_polyline_without_points_is_nan(vertex_count: int) -> None:
+    # With the last vertex left out, no point is left to fit.
+    coefficients = filament_curve_coefficients(np.ones((vertex_count, 3)), 2)
+
+    assert coefficients.shape == (5, 3)
+    assert np.all(np.isnan(np.asarray(coefficients)))
+
+
+def test_fit_of_a_negative_order_has_no_rows() -> None:
+    assert filament_curve_coefficients(closed(ODD_POINTS), -1).shape == (0, 3)
+
+
+def test_fit_is_a_float64_jax_array_for_vertices_of_lower_precision() -> None:
+    vertices = closed(ODD_POINTS).astype(np.float32)
+
+    coefficients = filament_curve_coefficients(vertices, 2)
+
+    assert isinstance(coefficients, jax.Array)
+    assert coefficients.dtype == jnp.float64
+    assert coefficients.shape == (5, 3)
+    assert_allclose(
+        coefficients,
+        filament_curve_coefficients(vertices.astype(np.float64), 2),
+        rtol=1e-15,
+        atol=0.0,
+    )
+
+
+def test_derivative_of_the_fit_is_the_fit_of_the_change_of_the_vertices() -> None:
+    # The fit is linear in the vertices, so its derivative along a change of the
+    # vertices is the fit of that change.
+    vertices = jnp.asarray(closed(EVEN_POINTS))
+    change = jnp.asarray(closed(np.cos(np.arange(30.0)).reshape(10, 3)))
+
+    _, derivative = jax.jvp(
+        lambda moved: filament_curve_coefficients(moved, 3), (vertices,), (change,)
+    )
+
+    assert_allclose(derivative, filament_curve_coefficients(change, 3), rtol=1e-13, atol=1e-15)
+
+
+def test_compiled_fit_matches_the_interpreted_one() -> None:
+    compiled = jax.jit(filament_curve_coefficients, static_argnums=1)
+
+    assert_allclose(
+        compiled(closed(EVEN_POINTS), 4),
+        filament_curve_coefficients(closed(EVEN_POINTS), 4),
+        rtol=1e-13,
+        atol=1e-15,
+    )
+
+
+@pytest.mark.parametrize(
+    "vertices", [np.zeros(3), np.zeros((3, 2)), np.zeros((2, 3, 3)), np.zeros((3, 4))]
+)
+def test_fit_of_a_wrong_shape_raises_value_error(vertices: FloatArray) -> None:
+    with pytest.raises(ValueError, match="filament_vertices must have shape"):
+        filament_curve_coefficients(vertices, 2)
 
 
 @pytest.mark.parametrize("curve_function", ALL_FUNCTIONS)

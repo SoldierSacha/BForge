@@ -3111,6 +3111,29 @@ metres from the origin, and its relative error means nothing.
 | Points of the fitted curve, as the largest difference over the largest coordinate | nine and ten points of no curve, at the order 5 | the points | 1e-13 | Nothing: the series is the one through the points. This row is added to those of the plan. |
 | Cosine of order 4 of the first coordinate, and every sine of the second | eight points | 0.5 m, 0 | 1e-13, of 1 m for the sines | Nothing. This row is added to those of the plan, which says that the highest cosine is not doubled. |
 
+**Result.** Every quantity is within its tolerance, and every difference is rounding.
+The tests that assert them are `test_example_of_the_page_of_makegrid` and
+`test_field_at_the_centre_of_the_example_is_that_of_a_square_loop` of
+`tests/test_makegrid.py`, and
+`test_fit_recovers_the_coefficients_of_a_curve_from_its_polyline`,
+`test_fit_at_a_higher_order_than_the_curve_adds_rows_of_zeros`,
+`test_fit_at_half_the_number_of_points_passes_through_them` and
+`test_highest_cosine_of_an_even_number_of_points_is_not_doubled` of
+`tests/test_curve.py`. The differences below are those of a run on macOS on arm64.
+
+| Quantity | Largest difference | Tolerance |
+|---|---|---|
+| Field at the centre of the square | 1.5e-16 | 1e-13 |
+| Coefficients of the curve of order 3, with 7, 8, 16 and 127 points | 1.1e-16, 7.9e-17, 8.1e-17, 3.0e-16 | 1e-13 |
+| The same with 16 points at the order 5 | 8.1e-17 | 1e-13 |
+| Points of the curve fitted to nine and to ten points | 2.2e-16, 2.2e-16 | 1e-13 |
+| Cosine of order 4 of the eight points, and the sines of the second coordinate | none: the same number, and 4.3e-16 m | 1e-13 |
+
+The tests of `tests/test_curve.py` also hold what no row above has: that the fit cut
+below half the number of points is the closest curve of its order to the points, that
+an order above half the number of points adds rows of zeros, and the symmetries of the
+fit.
+
 ### 15.2 The statements of STELLOPT: the validation of the reader
 
 **Reference.** `validation/stellopt_coils_reader.f90` holds the statements with which
@@ -3121,8 +3144,8 @@ points. Its header says what it leaves out. `validation/stellopt_coils_reader.py
 compiles it with gfortran, runs it on each of the texts below and prints what it read,
 with 17 digits. The tests hold the same texts and the printed values. It is not
 MAKEGRID: STELLOPT was not built, and what the program shows is what these statements
-read, under the compiler that was used, GNU Fortran 15.2.0. List-directed input leaves
-some things to the compiler, a tab and a carriage return among them, and for those the
+read, under the compiler that was used, GNU Fortran 15.2.0. The rules of list-directed
+input speak of blanks and name neither a tab nor a carriage return, and for those the
 program shows what this compiler does.
 
 **Cases.** Nine texts, `FORMS` of `validation/stellopt_coils_reader.py`, each a coils
@@ -3159,6 +3182,33 @@ list-directed input (J3/18-007r1, the interpretation document of Fortran 2018, s
 13.10.2, 13.10.3.1 and 13.10.3.2, and section 13.7.2.3.2 for the form of a number),
 which were read for the plan and again for this section. The program had not been
 compiled when this section was committed.
+
+**Result.** For each of the nine texts and for the coil of STELLOPT,
+`read_makegrid_coils` returns what the program prints, in every number. The tests are
+`test_reader_gives_what_the_statements_of_stellopt_read` and
+`test_reader_gives_the_coil_of_stellopt_as_its_statements_read_it` of
+`tests/test_makegrid.py`, and `test_texts_are_those_that_the_statements_of_stellopt_were_run_on`
+holds the texts of the tests to those of the script. The program read each text as the
+parser and the standard had been read to say:
+
+- `1.0+1` is 10, `.5` is 0.5 and `5.` is 5, and `D` and `d` are exponents. The current
+  of the coil of `exponents` is that of its first line, 1000 A.
+- A carriage return before the line feed changes nothing: the name is `SQ`, and the
+  line `end` followed by a carriage return ends the file. This is what the compiler
+  does with a character that the rules of list-directed input do not name.
+- A tab separates two fields as a blank does, under this compiler.
+- The second and the third line of `groups` are not read, though the third would end a
+  coil, and the lines after `end of the coils` are not read.
+- `start_string` has three field periods, those of the line after the start string, and
+  not the nine of the line before it.
+- A line with a fifth field alone is a point, and so is a line whose fifth field is no
+  whole number, whatever follows. The point of the last line of `other_fields`,
+  `(9, 9, 9)`, is left out, and the current of its first line, 4 A, is that of the
+  coil.
+- A comma after the last field of a point changes nothing, and the name `NAME/rest` is
+  read as `NAME`.
+- The coil of STELLOPT has 127 points, -3.045e6 A, the group 1 and the name
+  `MODULAR_COIL_01`, in a file of 4 field periods.
 
 **What the program does not decide.** The program stops where STELLOPT builds a coil,
 so it does not show which coils STELLOPT leaves open: that is read from
@@ -3200,3 +3250,28 @@ the curve passes from the points of the file: 2.5e-14 m and 2.7e-3 m. It reporte
 coefficient. It also loaded eight points of `1 + 0.5 cos(4 phi)` at the order 4 and
 reported the coefficient 1.0 for the cosine of order 4. Neither function of BForge
 existed.
+
+**Result.** Both are within their tolerances.
+`test_coil_of_stellopt_has_the_current_and_the_coefficients_of_simsopt` of
+`tests/test_makegrid.py` asserts them, from a run on macOS on arm64.
+
+| Quantity | Difference | Tolerance |
+|---|---|---|
+| Current of the coil | none: the same number, -3045000 A | 1e-12 |
+| Coefficients, as the largest difference over the largest coefficient | 3.3e-16: 3.6e-15 m, in the constant of `x`, which is 10.76 m | 1e-12 |
+
+Reported only: taken one by one, the coefficients differ by up to 3.7e-12 of
+themselves, at the sine of order 14 of `x`, which is -6.0e-5 m and differs by 2.2e-16 m.
+That is the sense of a tolerance that section 15.1 sets aside, and in it the 1e-12 of
+the plan would not have been met.
+
+Reported only, from BForge alone: the curve of order 20 passes within 2.3e-3 m of the
+127 points of the coil, and the curve of order 63, which is the series through the
+points, within 1.8e-14 m.
+
+Reported only, from the same script: for the eight points `1 + 0.5 cos(4 phi)`, SIMSOPT
+gives the cosine of order 4 the coefficient 1.0 at the order 4, where the series
+through the points has 0.5 (section 15.1). Its loader takes twice the real part of the
+transform at every order, and at half the number of points the transform holds the
+whole of that cosine and not half of it. A series with twice that coefficient misses
+each of the points by the coefficient.

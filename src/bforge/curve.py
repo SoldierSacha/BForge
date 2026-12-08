@@ -136,6 +136,94 @@ def curve_filament_vertices(curve_coefficients: ArrayLike, point_count: int) -> 
     return jnp.concatenate([position, position[:1]])
 
 
+def filament_curve_coefficients(filament_vertices: ArrayLike, curve_order: int) -> Array:
+    r"""Fourier coefficients of the closed curve through the vertices of a closed polyline.
+
+    The result is the ``curve_coefficients`` argument of `curve_position` and of the
+    other functions of a curve, for a coil that is given by points, such as a coil of
+    `read_makegrid_coils`. It undoes `curve_filament_vertices` for a curve whose
+    highest order is below half the number of segments of the polyline.
+
+    Parameters
+    ----------
+    filament_vertices : ArrayLike
+        Vertices of the closed polyline, in m, of shape ``(N + 1, 3)``. The last
+        vertex is taken to repeat the first, as that of `curve_filament_vertices`
+        does, and is left out whatever it is: a polyline that is not closed loses
+        its last vertex. Fewer than two vertices leave no point and give ``nan``.
+    curve_order : int
+        Highest order ``K`` of the Fourier series. An order above ``N / 2`` adds rows
+        of zeros, and a negative order gives no rows. It sets the shape of the
+        result, so it must be a Python integer and not a traced value when the
+        function is compiled.
+
+    Returns
+    -------
+    Array
+        The Fourier coefficients, in m, of shape ``(2 K + 1, 3)``, in the row order
+        of `curve_position`.
+
+    Raises
+    ------
+    ValueError
+        If ``filament_vertices`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    The ``N`` vertices :math:`\mathbf{r}_j` that are kept are taken as the points of
+    the curve at the parameters :math:`\varphi_j = 2 \pi j / N`, whatever the
+    distances between them. The series of ``N`` terms through such points that
+    oscillates least between them [1]_ has the constant
+    :math:`\mathbf{X}_{c,0} = \frac{1}{N} \sum_j \mathbf{r}_j` and, for the orders
+    :math:`0 < k < N / 2`,
+
+    .. math::
+
+        \mathbf{X}_{c,k} = \frac{2}{N} \sum_{j=0}^{N-1} \mathbf{r}_j \cos(k \varphi_j),
+        \qquad
+        \mathbf{X}_{s,k} = \frac{2}{N} \sum_{j=0}^{N-1} \mathbf{r}_j \sin(k \varphi_j).
+
+    For an even ``N`` it ends with the cosine of the order :math:`N / 2` alone, with
+    :math:`\mathbf{X}_{c,N/2} = \frac{1}{N} \sum_j (-1)^j \mathbf{r}_j`: the sine of
+    that order is zero at every point. The result is this series cut at
+    ``curve_order``. It passes through the vertices where ``curve_order`` is at least
+    ``N / 2``. Below that it does not: it is then the curve of that order for which
+    the sum of the squared distances to the vertices, each at its own parameter, is
+    smallest.
+
+    The parameter of a vertex is its index, so vertices that are unevenly spaced
+    along the coil make a curve whose speed varies as their spacing does.
+    Section 15 of ``docs/validation.md`` compares the result with closed forms and
+    with the loader of SIMSOPT.
+
+    References
+    ----------
+    .. [1] S. G. Johnson, "Notes on FFT-based differentiation", MIT Applied
+       Mathematics (2011), section 2, https://math.mit.edu/~stevenj/fft-deriv.pdf.
+
+    Examples
+    --------
+    A square of side 2 m in the plane ``z = 0``: its curve of order 1 is the circle
+    through its corners.
+
+    >>> import bforge
+    >>> square = [[1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0], [1, 1, 0]]
+    >>> coefficients = bforge.filament_curve_coefficients(square, 1)
+    >>> [[float(entry) for entry in row] for row in coefficients]
+    [[0.0, 0.0, 0.0], [-1.0, 1.0, 0.0], [1.0, 1.0, 0.0]]
+    """
+    vertices = as_vectors(filament_vertices, "filament_vertices")
+    point_count = max(vertices.shape[0] - 1, 0)
+    row_count = max(2 * curve_order + 1, 0)
+    twice_order = 2 * ((jnp.arange(row_count) + 1) // 2)
+    # The constant and the cosine of the order N / 2 are sums over the points, and the
+    # orders between them twice that. An order above N / 2 is not in the series.
+    is_single = (twice_order == 0) | (twice_order == point_count)
+    weight = jnp.where(is_single, 1.0, jnp.where(twice_order < point_count, 2.0, 0.0))
+    basis = _harmonic_basis(row_count, point_count, 0)
+    return (weight[:, None] * basis.T) @ vertices[:point_count] / point_count
+
+
 def curve_tangent(curve_coefficients: ArrayLike, point_count: int) -> Array:
     r"""Tangent unit vector of a closed curve given by Fourier coefficients.
 
@@ -405,7 +493,28 @@ def _curve_derivative(
         If ``curve_coefficients`` does not have shape ``(M, 3)``.
     """
     coefficients = as_vectors(curve_coefficients, "curve_coefficients")
-    row = jnp.arange(coefficients.shape[0])
+    return _harmonic_basis(coefficients.shape[0], point_count, derivative_order) @ coefficients
+
+
+def _harmonic_basis(row_count: int, point_count: int, derivative_order: int) -> Array:
+    """Evaluate a derivative of each term of a Fourier series on the uniform grid.
+
+    Parameters
+    ----------
+    row_count : int
+        Number ``M`` of terms, in the row order of `curve_position`: the constant,
+        then the sine and the cosine of each order in turn.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+    derivative_order : int
+        How many times to differentiate. Zero gives the terms themselves.
+
+    Returns
+    -------
+    Array
+        The derivative of each term at each point, dimensionless, of shape ``(N, M)``.
+    """
+    row = jnp.arange(row_count)
     harmonic = (row + 1) // 2
     grid_size = max(point_count, 1)
     point = jnp.arange(max(point_count, 0))
@@ -425,7 +534,7 @@ def _curve_derivative(
     )
     shifted_cosine = jnp.where((quarter_turns == 1) | (quarter_turns == 2), -magnitude, magnitude)
     amplitude = jnp.asarray(harmonic, dtype=jnp.float64) ** derivative_order
-    return (amplitude[None, :] * shifted_cosine) @ coefficients
+    return amplitude[None, :] * shifted_cosine
 
 
 def _norm(vectors: Array) -> Array:
