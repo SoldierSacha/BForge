@@ -3223,22 +3223,6 @@ everywhere STELLOPT stops: a file without a coil gives no coil, where STELLOPT s
 unless the file has a line of `end`, and a file of more than 1000 groups is read,
 where `read_coils_pass1` of STELLOPT stops.
 
-**Reported only, from the review of the pull request.** The reviewer of the pull
-request ran the program on lines with other characters, when the reader existed, and
-the runs were made again for this paragraph. The reader took any white space of
-Python between two fields, and any line boundary of Python as the end of a line, and
-it read such lines where the program does not. On a line whose first two numbers are separated by a no-break space
-or by a unit separator, the program reads no number and goes on with those of an
-earlier line. On a line with a form feed after its fourth number it reads the point
-and not the current. A carriage return within a line ends a line for it. A semicolon
-in a name, or after a group number, fails the read, so that the line ends no coil,
-where the rules of list-directed input take a semicolon as a character of a name. A
-repeat count before `periods` leaves the number of field periods unread, and a second
-number after it, as in `periods 3 4`, is not read. The reader now takes a blank, a tab
-and a comma between fields and nothing else, ends a line as the program does, and
-raises `ValueError` for a semicolon in a group number or in a name and for a repeat
-count on the first line. `tests/test_makegrid.py` holds each.
-
 ### 15.3 The loader of SIMSOPT on a coil of STELLOPT: the validation of the reader and the fit together
 
 **Reference.** SIMSOPT 1.11.1, as in section 4. `load_coils_from_makegrid_file` of

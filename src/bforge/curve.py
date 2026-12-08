@@ -187,7 +187,7 @@ def filament_curve_coefficients(filament_vertices: ArrayLike, curve_order: int) 
     :math:`\mathbf{X}_{c,N/2} = \frac{1}{N} \sum_j (-1)^j \mathbf{r}_j`: the sine of
     that order is zero at every point. The result is this series cut at
     ``curve_order``. It passes through the vertices where it has at least as many
-    rows as there are vertices, :math:`2 K + 1 \ge N`. With fewer rows it does not:
+    rows as there are vertices, :math:`2 K + 1 \ge N`. With fewer rows it need not:
     it is then the curve of that order for which the sum of the squared distances to
     the vertices, each at its own parameter, is smallest.
 

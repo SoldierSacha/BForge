@@ -25,8 +25,8 @@ _REAL = re.compile(
 )
 _WHOLE_NUMBER = re.compile(r"[+-]?\d+")
 _REPEAT_COUNT = re.compile(r"\d+\*")
-# A blank or a tab, and nothing else that Python counts as white space, is a blank to
-# the list-directed input of Fortran as the compiler of the validation has it.
+# A blank or a tab separates two fields, and nothing else that Python counts as white
+# space does.
 _BLANKS = " \t"
 _SEPARATOR = re.compile(rf"[{_BLANKS}]*,[{_BLANKS}]*|[{_BLANKS}]+")
 _LINE_END = "\n"
@@ -142,7 +142,7 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
       the last coil that no line ends are dropped by STELLOPT.
     - Of the forms of the list-directed input of Fortran, the reader does not take a
       repeat count (``3*0.0``), an empty field between two commas, a name in quotes,
-      a semicolon in the number of a group or in a name, a slash right after the
+      a semicolon in the fifth field of a line or in a name, a slash right after the
       four numbers or right after the number of the group, where Fortran stops
       reading the line, or a number that is not decimal, such as ``NaN``.
 
@@ -429,7 +429,7 @@ def _group(fields: list[str], has_slash: bool, line_number: int) -> _Group | Non
 
 
 def _refuse_empty_field(field: str, line_number: int) -> None:
-    """Raise for an empty field, for which Fortran keeps the value of an earlier line.
+    """Raise for an empty field, for which Fortran leaves its variable as it was.
 
     Parameters
     ----------
@@ -464,8 +464,8 @@ def _refuse_unread_form(field: str, line_number: int) -> None:
     ------
     ValueError
         If the field begins with a count and an asterisk, which Fortran reads as
-        several fields, or has a semicolon, at which the compiler of the validation
-        fails to read the line.
+        several fields, or has a semicolon: ``docs/decisions/release-3.md`` says why
+        the reader does not take one.
     """
     if _REPEAT_COUNT.match(field):
         raise ValueError(

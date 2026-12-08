@@ -993,10 +993,10 @@ every release.
     field: STELLOPT stops on the first and does not check the second.
   - *A form of list-directed input that no coils file was found to use.* A repeat
     count, an empty field between two commas, a name in quotes, a slash right after
-    the four numbers or after the group number, where Fortran stops reading and keeps
-    the values of an earlier line, and a number that is not decimal (`INF`, `NaN`, a
-    hexadecimal number). Fortran reads each of them. The reader refuses them and does
-    not guess.
+    the four numbers or after the group number, where Fortran stops reading and
+    leaves its variables as they were, and a number that is not decimal (`INF`,
+    `NaN`, a hexadecimal number). Fortran reads each of them. The reader refuses them
+    and does not guess.
 - Added 2026-12-07, with pull request 9c: the file is read as text in UTF-8, and a line
   is read whole, where STELLOPT reads its first 200 characters. A tab separates fields
   and a carriage return before a line feed is dropped, as the compiler of section 15.2
@@ -1005,17 +1005,21 @@ every release.
   STELLOPT stops. A file without a coil gives no coil, where STELLOPT stops unless the
   file has a line of `end`, and then has one group of no coil.
 - Added 2026-12-07, in the review of pull request 9c: the reader took any white space
-  of Python between two fields, and any line boundary of Python at the end of a line,
-  so that it read lines on which the statements of STELLOPT read nothing, or less: a
-  no-break space between two numbers, a form feed within a line. A blank, a tab and a
-  comma now separate fields and nothing else does, and a line ends at a line feed, at a
-  carriage return or at the two together, as for the compiler of section 15.2. A
-  semicolon in a group number or in a name is refused: that compiler fails the read
-  there, where the rules of list-directed input take the semicolon as a character of
-  the name. A repeat count or a semicolon in the first two fields of the first line is
-  refused too. The fit said that the curve passes through the points from the order
-  `N / 2`: it does from `(N - 1) / 2` for an odd number of points, where the series
-  has as many coefficients as there are points, and the docstring says so now.
+  of Python between two fields, and any line boundary of Python as the end of a line.
+  The reviewers ran the statements of STELLOPT on such lines, compiled with the
+  compiler of section 15.2 into programs of their own, which are not in the
+  repository, and report that the statements read nothing, or less, where the reader
+  read a point: a no-break space between two numbers, a form feed within a line. A
+  blank, a tab and a comma now separate fields and nothing else does, and a line ends
+  at a line feed, at a carriage return or at the two together. A semicolon in the
+  fifth field of a line or in a name is refused: the reviewers report that the
+  compiler fails the read there, so that the line ends no coil, where the rules of
+  list-directed input take a semicolon as a character of a name (J3/18-007r1,
+  sections 13.10.2 and 13.10.3.1). A repeat count or a semicolon in the first two
+  fields of the first line is refused too. The fit said that the curve passes through
+  the points from the order `N / 2`: it does from `(N - 1) / 2` for an odd number of
+  points, where the series has as many coefficients as there are points, and the
+  docstring says so now.
 - Added 2026-12-07, with pull request 9c: `filament_curve_coefficients` gives the series
   through the points of a closed polyline that oscillates least between them (S. G.
   Johnson, "Notes on FFT-based differentiation", section 2), cut at `curve_order`. The
