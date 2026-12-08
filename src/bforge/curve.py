@@ -186,10 +186,10 @@ def filament_curve_coefficients(filament_vertices: ArrayLike, curve_order: int) 
     For an even ``N`` it ends with the cosine of the order :math:`N / 2` alone, with
     :math:`\mathbf{X}_{c,N/2} = \frac{1}{N} \sum_j (-1)^j \mathbf{r}_j`: the sine of
     that order is zero at every point. The result is this series cut at
-    ``curve_order``. It passes through the vertices where ``curve_order`` is at least
-    ``N / 2``. Below that it does not: it is then the curve of that order for which
-    the sum of the squared distances to the vertices, each at its own parameter, is
-    smallest.
+    ``curve_order``. It passes through the vertices where it has at least as many
+    rows as there are vertices, :math:`2 K + 1 \ge N`. With fewer rows it does not:
+    it is then the curve of that order for which the sum of the squared distances to
+    the vertices, each at its own parameter, is smallest.
 
     The parameter of a vertex is its index, so vertices that are unevenly spaced
     along the coil make a curve whose speed varies as their spacing does.

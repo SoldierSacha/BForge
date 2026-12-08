@@ -554,6 +554,19 @@ def test_fit_at_half_the_number_of_points_passes_through_them(points: FloatArray
     assert_close_over_the_largest(curve_position(coefficients, points.shape[0]), points, 1e-13)
 
 
+def test_fit_passes_through_an_odd_number_of_points_from_the_order_below_half() -> None:
+    # The series through nine points has the orders up to 4 and nine coefficients for
+    # each coordinate, as many as there are points (S. G. Johnson, "Notes on FFT-based
+    # differentiation", section 2: the term of the order N / 2 is absent for odd N). So
+    # the order 4 passes through the points, and the order 3, with seven coefficients,
+    # cannot.
+    complete = filament_curve_coefficients(closed(ODD_POINTS), 4)
+    cut = filament_curve_coefficients(closed(ODD_POINTS), 3)
+
+    assert_close_over_the_largest(curve_position(complete, 9), ODD_POINTS, 1e-13)
+    assert np.max(np.abs(np.asarray(curve_position(cut, 9)) - ODD_POINTS)) > 0.1
+
+
 def test_highest_cosine_of_an_even_number_of_points_is_not_doubled() -> None:
     # Section 15.1 of docs/validation.md. Eight points of
     # (1 + 0.5 cos(4 phi), sin(4 phi), 0): the first coordinate is 1.5 and 0.5 in turn,

@@ -25,8 +25,13 @@ _REAL = re.compile(
 )
 _WHOLE_NUMBER = re.compile(r"[+-]?\d+")
 _REPEAT_COUNT = re.compile(r"\d+\*")
-_SEPARATOR = re.compile(r"\s*,\s*|\s+")
+# A blank or a tab, and nothing else that Python counts as white space, is a blank to
+# the list-directed input of Fortran as the compiler of the validation has it.
+_BLANKS = " \t"
+_SEPARATOR = re.compile(rf"[{_BLANKS}]*,[{_BLANKS}]*|[{_BLANKS}]+")
+_LINE_END = "\n"
 _SLASH = "/"
+_SEMICOLON = ";"
 _QUOTES = ("'", '"')
 
 _Point = tuple[float, float, float]
@@ -108,9 +113,10 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
       ``** coils_dot_starts_below **``, the file starts on the line after it.
     - Every line up to one that begins with ``end`` gives a point: ``x``, ``y``,
       ``z`` and a current. Fields are separated by blanks, by tabs or by commas, and
-      a number may have an exponent with ``E`` or with ``D``. Nothing after the line
-      of ``end`` is read, and a file may stop without one after the last line of a
-      coil.
+      by nothing else, and a number may have an exponent with ``E`` or with ``D``.
+      A line ends at a line feed, at a carriage return or at the two together.
+      Nothing after the line of ``end`` is read, and a file may stop without one
+      after the last line of a coil.
     - A line with a fifth field that is a whole number, and a sixth, ends a coil:
       they are the number of its group and its name. A name ends at a blank, a comma
       or a slash.
@@ -136,9 +142,9 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
       the last coil that no line ends are dropped by STELLOPT.
     - Of the forms of the list-directed input of Fortran, the reader does not take a
       repeat count (``3*0.0``), an empty field between two commas, a name in quotes,
-      a slash right after the four numbers or right after the number of the group,
-      where Fortran stops reading the line, or a number that is not decimal, such as
-      ``NaN``.
+      a semicolon in the number of a group or in a name, a slash right after the
+      four numbers or right after the number of the group, where Fortran stops
+      reading the line, or a number that is not decimal, such as ``NaN``.
 
     Lines are read whole, where STELLOPT reads the first 200 characters of a line.
     Section 15 of ``docs/validation.md`` compares the reader with the statements of
@@ -173,7 +179,7 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
     >>> coils.filament_vertices[0].shape, float(coils.coil_currents[0])
     ((5, 3), 5.0)
     """
-    lines = Path(file_path).read_text(encoding="utf-8").splitlines()
+    lines = _lines(Path(file_path).read_text(encoding="utf-8"))
     header_index = _header_index(lines)
     field_period_count = _field_period_count(lines, header_index)
 
@@ -205,6 +211,27 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
         group_names=tuple(name for _, name in groups),
         field_period_count=field_period_count,
     )
+
+
+def _lines(text: str) -> list[str]:
+    """Split the text of a file into its lines.
+
+    Parameters
+    ----------
+    text : str
+        The text, in which Python has made a line feed of every carriage return
+        and of every carriage return with its line feed.
+
+    Returns
+    -------
+    list[str]
+        The lines, each without its line feed. Nothing else ends a line: a form feed
+        or a line separator stays in its line.
+    """
+    lines = text.split(_LINE_END)
+    if lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def _header_index(lines: list[str]) -> int:
@@ -245,8 +272,9 @@ def _field_period_count(lines: list[str], header_index: int) -> int:
     Raises
     ------
     ValueError
-        If the line does not exist or does not contain ``periods``, or if its second
-        field is not a whole number.
+        If the line does not exist or does not contain ``periods``, if its second
+        field is not a whole number, or if one of its first two fields has a repeat
+        count or a semicolon.
     """
     line = lines[header_index] if header_index < len(lines) else ""
     if _PERIODS_WORD not in line:
@@ -255,6 +283,8 @@ def _field_period_count(lines: list[str], header_index: int) -> int:
             f"got {line!r}"
         )
     fields, _ = _fields(line)
+    for field in fields[:2]:
+        _refuse_unread_form(field, header_index + 1)
     if len(fields) < 2 or _WHOLE_NUMBER.fullmatch(fields[1]) is None:
         raise ValueError(
             f"line {header_index + 1} of the coils file must have the number of field "
@@ -275,13 +305,13 @@ def _fields(line: str) -> tuple[list[str], bool]:
     -------
     fields : list[str]
         The fields before the first slash, where Fortran stops reading a line. They
-        are separated by blanks or by a comma, and a comma after the last field
-        starts no field. A field between two commas is empty.
+        are separated by blanks, by tabs or by a comma, and a comma after the last
+        field starts no field. A field between two commas is empty.
     has_slash : bool
         Whether the line has a slash.
     """
     before_slash, slash, _ = line.partition(_SLASH)
-    fields = _SEPARATOR.split(before_slash.strip())
+    fields = _SEPARATOR.split(before_slash.strip(_BLANKS))
     if fields[-1] == "":
         fields.pop()
     return fields, bool(slash)
@@ -372,14 +402,17 @@ def _group(fields: list[str], has_slash: bool, line_number: int) -> _Group | Non
     Raises
     ------
     ValueError
-        If a field that Fortran would read is empty, has a repeat count or is a name
-        in quotes, or if a slash stops Fortran before it has read both.
+        If a field that Fortran would read is empty, has a repeat count or a
+        semicolon or is a name in quotes, or if a slash stops Fortran before it has
+        read both.
     """
     if fields:
+        _refuse_empty_field(fields[0], line_number)
         _refuse_unread_form(fields[0], line_number)
         if _WHOLE_NUMBER.fullmatch(fields[0]) is None:
             return None
     if len(fields) > 1:
+        _refuse_empty_field(fields[1], line_number)
         _refuse_unread_form(fields[1], line_number)
         if fields[1].startswith(_QUOTES):
             raise ValueError(
@@ -395,8 +428,8 @@ def _group(fields: list[str], has_slash: bool, line_number: int) -> _Group | Non
     return None
 
 
-def _refuse_unread_form(field: str, line_number: int) -> None:
-    """Raise for a field that is empty or has a repeat count.
+def _refuse_empty_field(field: str, line_number: int) -> None:
+    """Raise for an empty field, for which Fortran keeps the value of an earlier line.
 
     Parameters
     ----------
@@ -408,18 +441,40 @@ def _refuse_unread_form(field: str, line_number: int) -> None:
     Raises
     ------
     ValueError
-        If the field is empty, for which Fortran keeps the value of an earlier line,
-        or begins with a count and an asterisk, which Fortran reads as several
-        fields.
+        If the field is empty.
     """
     if field == "":
         raise ValueError(
             f"line {line_number} of the coils file has an empty field between two commas, "
             "which the reader does not take"
         )
+
+
+def _refuse_unread_form(field: str, line_number: int) -> None:
+    """Raise for a field that has a repeat count or a semicolon.
+
+    Parameters
+    ----------
+    field : str
+        The field.
+    line_number : int
+        The number of its line in the file, for the error.
+
+    Raises
+    ------
+    ValueError
+        If the field begins with a count and an asterisk, which Fortran reads as
+        several fields, or has a semicolon, at which the compiler of the validation
+        fails to read the line.
+    """
     if _REPEAT_COUNT.match(field):
         raise ValueError(
             f"line {line_number} of the coils file has a repeat count, {field!r}, which the "
+            "reader does not take"
+        )
+    if _SEMICOLON in field:
+        raise ValueError(
+            f"line {line_number} of the coils file has a semicolon, {field!r}, which the "
             "reader does not take"
         )
 

@@ -409,13 +409,35 @@ REFUSED: dict[str, tuple[str, str]] = {
     "empty field for the group number": (HEADER + TRIANGLE + "1.0,0.0,0.0,0.0,,T\n", "empty"),
     "empty field for the name": (HEADER + TRIANGLE + "1.0,0.0,0.0,0.0,1,,T\n", "empty"),
     "name in quotes": (HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 1 'MOD A'\n", "quotes"),
+    "no-break space between two numbers": (HEADER + "7.0\u00a02.0 5.0 3.0\n", "fewer than four"),
+    "unit separator between two numbers": (HEADER + "7.0\x1f2.0 5.0 3.0\n", "fewer than four"),
+    "form feed between two points": (HEADER + "7 2 5 3\x0c0 5 5 3\n", "not a decimal number"),
+    "form feed at the end of a line": (HEADER + "7 2 5 3\x0c\n", "not a decimal number"),
+    "line separator between two points": (
+        HEADER + "7 2 5 3\u20280 5 5 3\n",
+        "not a decimal number",
+    ),
+    "carriage return within a line": (HEADER + "7.0\r2.0 5.0 3.0\n", "fewer than four"),
+    "semicolon in a name": (HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 1 a;b\n", "semicolon"),
+    "semicolon after the group number": (
+        HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 1; T\n",
+        "semicolon",
+    ),
+    "repeat count before the number of periods": (
+        "2*periods 3\nbegin filament\nmirror NIL\n",
+        "repeat",
+    ),
+    "semicolon before the number of periods": (
+        "periods; 3\nbegin filament\nmirror NIL\n",
+        "semicolon",
+    ),
 }
 
 
 def write_coils_file(directory: Path, text: str) -> Path:
     """Write a text as a coils file, byte for byte, and return its path."""
     coils_file = directory / "coils.test"
-    coils_file.write_bytes(text.encode("ascii"))
+    coils_file.write_bytes(text.encode("utf-8"))
     return coils_file
 
 
@@ -518,6 +540,15 @@ def test_coil_of_stellopt_has_the_current_and_the_coefficients_of_simsopt() -> N
     assert_allclose(
         coefficients, SIMSOPT_COEFFICIENTS.T, rtol=0.0, atol=1e-12 * largest_coefficient
     )
+
+
+def test_number_of_field_periods_is_the_second_field_whatever_follows(tmp_path: Path) -> None:
+    # STELLOPT reads two items from the line, a word and a whole number
+    # (`READ (line, *, iostat=istat) group, nfp_bs`, line 164 of biotsavart.f), so what
+    # follows them on the line is not read.
+    text = SQUARE.replace("periods 3\n", "periods 3 4\n")
+
+    assert read_makegrid_coils(write_coils_file(tmp_path, text)).field_period_count == 3
 
 
 def test_path_may_be_a_string(tmp_path: Path) -> None:

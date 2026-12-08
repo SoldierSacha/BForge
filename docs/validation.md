@@ -3014,7 +3014,9 @@ the first line has the number of field periods, that the second starts the filam
 that the third is read and ignored, and that a coil is a line of `x`, `y`, `z` and a
 current for each point, of which "the last point should correspond with the first in a
 given loop and have zero current" and carries the number of a group and a name. It gives
-no units and does not say what happens otherwise. The parser is `parse_coils_file` and
+a unit, m, for the extents of the grid of MAKEGRID, and none for the points or for the
+currents of the file, and it does not say what happens otherwise. The parser is
+`parse_coils_file` and
 `read_coils_pass2` of `LIBSTELL/Sources/Modules/biotsavart.f` of STELLOPT, read at
 commit `8f292717e0eb54c5f9c605bbf797b5e5dd8de141` of its branch `develop`. It says more
 than the page, and the reader follows it:
@@ -3129,10 +3131,11 @@ The tests that assert them are `test_example_of_the_page_of_makegrid` and
 | Points of the curve fitted to nine and to ten points | 2.2e-16, 2.2e-16 | 1e-13 |
 | Cosine of order 4 of the eight points, and the sines of the second coordinate | none: the same number, and 4.3e-16 m | 1e-13 |
 
-The tests of `tests/test_curve.py` also hold what no row above has: that the fit cut
-below half the number of points is the closest curve of its order to the points, that
-an order above half the number of points adds rows of zeros, and the symmetries of the
-fit.
+The tests of `tests/test_curve.py` also hold what no row above has: that the fit of
+nine points passes through them from the order 4, which has as many coefficients as
+there are points, that the fit cut below that is the closest curve of its order to the
+points, that an order above half the number of points adds rows of zeros, and the
+symmetries of the fit.
 
 ### 15.2 The statements of STELLOPT: the validation of the reader
 
@@ -3212,10 +3215,29 @@ parser and the standard had been read to say:
 
 **What the program does not decide.** The program stops where STELLOPT builds a coil,
 so it does not show which coils STELLOPT leaves open: that is read from
-`bsc_construct_coil`, above. And `read_makegrid_coils` raises `ValueError` where
-STELLOPT stops, where it goes on with numbers it did not read, and for the forms of
-list-directed input that no coils file was found to use. The tests hold each, and
-`docs/decisions/release-3.md` lists them.
+`bsc_construct_coil`, above. And `read_makegrid_coils` raises `ValueError` for a coil
+that STELLOPT does not close, for a file on which STELLOPT goes on without what it
+needs, and for the forms of list-directed input that no coils file was found to use.
+The tests hold each, and `docs/decisions/release-3.md` lists them. It does not raise
+everywhere STELLOPT stops: a file without a coil gives no coil, where STELLOPT stops
+unless the file has a line of `end`, and a file of more than 1000 groups is read,
+where `read_coils_pass1` of STELLOPT stops.
+
+**Reported only, from the review of the pull request.** The reviewer of the pull
+request ran the program on lines with other characters, when the reader existed, and
+the runs were made again for this paragraph. The reader took any white space of
+Python between two fields, and any line boundary of Python as the end of a line, and
+it read such lines where the program does not. On a line whose first two numbers are separated by a no-break space
+or by a unit separator, the program reads no number and goes on with those of an
+earlier line. On a line with a form feed after its fourth number it reads the point
+and not the current. A carriage return within a line ends a line for it. A semicolon
+in a name, or after a group number, fails the read, so that the line ends no coil,
+where the rules of list-directed input take a semicolon as a character of a name. A
+repeat count before `periods` leaves the number of field periods unread, and a second
+number after it, as in `periods 3 4`, is not read. The reader now takes a blank, a tab
+and a comma between fields and nothing else, ends a line as the program does, and
+raises `ValueError` for a semicolon in a group number or in a name and for a repeat
+count on the first line. `tests/test_makegrid.py` holds each.
 
 ### 15.3 The loader of SIMSOPT on a coil of STELLOPT: the validation of the reader and the fit together
 

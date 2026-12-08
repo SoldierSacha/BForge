@@ -962,7 +962,8 @@ every release.
   and a file may stop without one after a coil. What is before a line with
   `** coils_dot_starts_below **` is not read: the plan did not name that line, and the
   parser has it. The points are in m and the currents in A, because STELLOPT takes
-  `mu_0 / (4 pi)` as 1e-7 H/m: neither the page nor the parser states a unit.
+  `mu_0 / (4 pi)` as 1e-7 H/m: neither the page nor the parser states a unit for
+  them.
 - Added 2026-12-07, with pull request 9c: the `filament_vertices` of a coil are its
   closed polyline, the points of the file with the last left out and the first
   repeated, where the plan counted the four points of the example of the page. That
@@ -1000,7 +1001,21 @@ every release.
   is read whole, where STELLOPT reads its first 200 characters. A tab separates fields
   and a carriage return before a line feed is dropped, as the compiler of section 15.2
   of `docs/validation.md` does with them: the rules of list-directed input of the
-  standard of Fortran name neither.
+  standard of Fortran name neither. A file of more than 1000 groups is read, where
+  STELLOPT stops. A file without a coil gives no coil, where STELLOPT stops unless the
+  file has a line of `end`, and then has one group of no coil.
+- Added 2026-12-07, in the review of pull request 9c: the reader took any white space
+  of Python between two fields, and any line boundary of Python at the end of a line,
+  so that it read lines on which the statements of STELLOPT read nothing, or less: a
+  no-break space between two numbers, a form feed within a line. A blank, a tab and a
+  comma now separate fields and nothing else does, and a line ends at a line feed, at a
+  carriage return or at the two together, as for the compiler of section 15.2. A
+  semicolon in a group number or in a name is refused: that compiler fails the read
+  there, where the rules of list-directed input take the semicolon as a character of
+  the name. A repeat count or a semicolon in the first two fields of the first line is
+  refused too. The fit said that the curve passes through the points from the order
+  `N / 2`: it does from `(N - 1) / 2` for an odd number of points, where the series
+  has as many coefficients as there are points, and the docstring says so now.
 - Added 2026-12-07, with pull request 9c: `filament_curve_coefficients` gives the series
   through the points of a closed polyline that oscillates least between them (S. G.
   Johnson, "Notes on FFT-based differentiation", section 2), cut at `curve_order`. The
