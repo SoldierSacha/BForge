@@ -167,9 +167,14 @@ class OptimizationResult:
         own unit, as a gradient is that differs from them only along variables that it
         hardly depends on. The multipliers were then found without that gradient, and
         unless they balance the gradient of the minimized quantity to rounding, both
-        ends of every constraint that holds at the optimum are ``nan``. Section 13.6
-        of ``docs/validation.md`` has how the ranges were tried and what the search
-        does not see. Both ends are zero unless ``converged`` is true.
+        ends of every constraint that holds at the optimum are ``nan``. They are
+        ``nan`` too where it cannot be told whether such a gradient depends on the
+        others, and where ``multipliers``, which the ends are measured from, leave
+        more of the gradient than a part in a million of its terms plus what the
+        tolerance on the optimum allows, as they can where the variables are in units
+        very far apart. Section 13.6 of ``docs/validation.md`` has how the ranges were
+        tried and what the search does not see. Both ends are zero unless
+        ``converged`` is true.
     iteration_count : int
         Number of iterations of the optimizer plus the number of steps of the
         refinement that follows it.

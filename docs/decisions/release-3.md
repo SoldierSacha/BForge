@@ -735,9 +735,11 @@ every release.
   a 64th of its doubt, which is what one rounding of each gradient does to it,
   where the doubt is what 64 roundings do. Between that and its doubt it goes to the
   search as it is, and the ends that it could set are `nan`. And where the
-  gradients give a coefficient along more free variables than there are
-  independent gradients, it is zero only if it is zero: the other variables then
-  show that the gradient is made of those gradients. With as many variables as
+  gradients give a coefficient along more free variables that they depend on than
+  there are independent gradients, it is zero only if it is zero: the other
+  variables then show that the gradient is made of those gradients. A variable that
+  no independent gradient depends on shows nothing of that and is not counted,
+  which the first round of review found it was. With as many variables as
   gradients every gradient is a combination to the letter, whatever it is, and the
   64th is what tells a coefficient from the rounding of gradients that depend to
   rounding: on the 206 degenerate optima of section 13.6, the 29 coefficients of
@@ -748,22 +750,67 @@ every release.
   a wrong end (section 13.6). In one, a coefficient that is 1e-13 came out of the
   solve as 6e-17, within its doubt, and counted as zero: a multiplier that cannot
   move was given as going from 0 to 2.
-- Added 2026-12-07, with that change: one thing is outside these rules, and it is
-  for the maintainer to accept or not. With as many independent gradients as free
-  variables, a coefficient that is smaller than what one rounding of the gradients
-  does to it counts as zero also where exact arithmetic has it, since nothing in
-  the gradients tells the two apart. One of those 3,016 points has a wrong end for
-  it: the range of a multiplier that has no upper end is given as one number.
-  Giving `nan` there instead would give it for the 20 optima above too.
-- Decided 2026-12-07, with that change: a set of conditions is certain to bound a
-  function where its shares give the function within the doubts of its rates and
-  of the gains, but for an unknown that no condition of the set feels: there the
-  gain must be nothing to rounding, whatever its doubt. A set of fewer conditions
-  than unknowns bounds a function only if the function is made of its conditions,
-  and a gain along an unknown that they do not feel, which could be zero and is not
-  known to be, does not show that. Without this the last of those 7 points had a
-  rise that nothing bounds given as zero, for a function one of whose gains, 2e-11,
-  was smaller than its doubt.
+- Added 2026-12-07, with that change, and widened after the first round of review:
+  one rule gives wrong ends, and it is for the maintainer to accept or not. A rate
+  that rational arithmetic finds, and that is no larger than what one rounding of
+  the gradients does to it, counts as zero also where exact arithmetic has it,
+  since nothing in the gradients tells the two apart. It is so for a coefficient
+  with as many independent gradients as free variables, and for a change of the
+  pull on a limit whatever the variables. One of those 3,016 points has a wrong end
+  for the first: the range of a multiplier that has no upper end is given as one
+  number. So has one example of the review, whose end the state before the change
+  gave as infinite (section 13.6). The review found the second, which the state
+  before the change has too:
+  with the gradients (1, 1, 2) and (1, 1, 2 + 2**-51), the last variable on a limit
+  that the cost does not pull it onto, the two multipliers are given as sharing
+  their sum where the second cannot rise. Giving `nan` instead would give it for
+  20 of the 206 degenerate optima of section 13.6 for the coefficients, as above,
+  and for 45 of them for the changes of the pulls, or for 9 if that were done only
+  where the gradients give the combination along more variables than it takes.
+  Section 13.6 has the counts of the wrong ends.
+- Decided 2026-12-07, with that change, and corrected after the first round of
+  review: a set of conditions is certain to bound a function only where its shares
+  give the function to rounding, whatever the doubts of its rates and of the gains,
+  as on the state that was merged with the search. A set of fewer conditions than
+  unknowns bounds a function only if the function is made of its conditions, which
+  rates or gains in doubt do not show: within doubts that are more than rounding
+  the set may bound the function, and the value is not resolved unless another set
+  settles it. The first state of this change took such a set for certain within
+  the doubts, but for a gain along an unknown that no condition of the set feels.
+  The review found that it then gave a number where the exact end is infinite, and
+  where the state before the change gave it as infinite: with an equality whose
+  gradient is (1, 1, 1), an inequality 2**-30 from it with the multiplier 0, and
+  two equalities that are the first plus 2**-6 and 2**-6 + 2**-16 of the second,
+  the multiplier of the first has no end either way and its lower end came out as
+  the multiplier itself. With sets of as many conditions as unknowns certain within
+  the doubts instead, every battery gave the same counts, and the simpler rule was
+  kept.
+- Decided 2026-12-07, after the first round of review: the test of whether a
+  gradient is a combination of the others has three outcomes. It is one where the
+  coefficients that are larger than their doubts give it within what its components
+  are known within. It is independent where no coefficients within their doubts
+  give it. Between the two it cannot be told, and both ends of every constraint
+  that holds at the point are `nan`. The first state of this change, like the state
+  before it, took the gradient for a combination there: with two gradients that are
+  2**-30 apart, a third that is 2**-36 off their sum, which makes the three
+  independent and the multipliers the only ones, left its multiplier without an
+  end. A coefficient that is no larger than its doubt is left out of the first
+  test, as it is left out of the programs: that takes the place of allowing the
+  doubt of every coefficient in it, which a coefficient of zero needed where another
+  gradient has a component in a far larger unit.
+- Decided 2026-12-07, after the first round of review: the ranges are measured
+  from the multipliers that the refinement returns, and they are given only where
+  those leave no more of the gradient along a free variable, and no more of a pull
+  that points away from its limit, than a part in a million of the terms plus what
+  a move of twice the tolerance on the point changes. Otherwise both ends of every
+  constraint that holds at the point are `nan`. Where the variables are in units
+  2**30 or more either way of 1, the refinement can verify a point with multipliers
+  that leave a seventh of the gradient along a variable, since it counts gradients
+  with the variables as they are, and the ranges around them were wrong ends on
+  the state before this change and on its first state. The refinement is still
+  left as it is. This does not reach every such point: multipliers that balance
+  within a part in a million and no better leave ends that are off by about as
+  much, and section 13.6 has the counts.
 - Decided 2026-12-07, with that change: what the second derivatives can change a
   gradient by, over the move within which two constraints that touch count as
   dependent, sets the unit of each variable in the solve for a coefficient and what
