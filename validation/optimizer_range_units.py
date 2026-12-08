@@ -402,16 +402,9 @@ def exact_ranges(corner: Corner) -> list[tuple[float, float]]:
         ]
     )
     shifts = [[vector[constraint] for vector in basis] for constraint in range(constraint_count)]
-    conditions = [
-        [-rate for rate in shifts[constraint]]
-        for constraint in range(constraint_count)
-        if not corner.is_equality[constraint]
-    ]
-    room = [
-        multipliers[constraint]
-        for constraint in range(constraint_count)
-        if not corner.is_equality[constraint]
-    ]
+    inequalities = np.flatnonzero(~corner.is_equality)
+    conditions = [[-rate for rate in shifts[constraint]] for constraint in inequalities]
+    room = [multipliers[constraint] for constraint in inequalities]
     for variable in held:
         sign = int(corner.limit_sign[variable])
         column = exact(corner.rows[:, variable])
@@ -488,10 +481,10 @@ def run(seed: int, draw_count: int) -> int:
     """
     wrong_count = 0
     families = (
-        ("Units of the constraints and of the variables up to", "2**", BITS, draw_units),
-        ("Terms of the change of a pull over the change", "2**", POWERS, draw_pulls),
+        ("Units of the constraints and of the variables up to", BITS, draw_units),
+        ("Terms of the change of a pull over the change", POWERS, draw_pulls),
     )
-    for title, prefix, levels, draw in families:
+    for title, levels, draw in families:
         sys.stdout.write(
             f"| {title} | Corners | Every end right | An end not a number | A wrong end |\n"
             "|---|---|---|---|---|\n"
@@ -507,7 +500,7 @@ def run(seed: int, draw_count: int) -> int:
                 counts[judge(found_ranges(corner, gradient), exact_ranges(corner), corner)] += 1
             wrong_count += counts["wrong"]
             sys.stdout.write(
-                f"| {prefix}{level} | {sum(counts.values())} | {counts['right']} "
+                f"| 2**{level} | {sum(counts.values())} | {counts['right']} "
                 f"| {counts['nan']} | {counts['wrong']} |\n"
             )
     return wrong_count

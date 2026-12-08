@@ -2146,6 +2146,8 @@ def _dependence(
     scaled = gradients / scales[:, None]
     reaches = 2.0 * POINT_TOLERANCE * bends / scales[:, None]
     independent = followed.tolist()
+    dependent: list[int] = []
+    has_spare: list[bool] = []
     columns = []
     for member in unfollowed.tolist():
         combination = _combination(
@@ -2164,24 +2166,25 @@ def _dependence(
         if letter is None and not is_combination:
             independent.append(member)
         else:
-            has_spare = len(independent) < gradients.shape[1]
-            columns.append((member, found, found_doubts, letter, has_spare))
-    shape = len(independent), len(columns)
+            dependent.append(member)
+            has_spare.append(len(independent) < gradients.shape[1])
+            columns.append((found, found_doubts, letter))
+    shape = len(independent), len(dependent)
     coefficients, doubts = np.zeros(shape), np.zeros(shape)
     letters = _fractions(np.zeros(shape))
-    for column, (_, found, found_doubts, letter, _) in enumerate(columns):
+    for column, (found, found_doubts, letter) in enumerate(columns):
         coefficients[: found.size, column] = found
         doubts[: found.size, column] = found_doubts
         if letter is not None:
             letters[: found.size, column] = letter
     return _Dependence(
         np.array(independent, dtype=np.intp),
-        np.array([column[0] for column in columns], dtype=np.intp),
+        np.array(dependent, dtype=np.intp),
         coefficients,
         doubts,
         letters,
-        np.array([column[3] is not None for column in columns], dtype=np.bool_),
-        np.array([column[4] for column in columns], dtype=np.bool_),
+        np.array([letter is not None for _, _, letter in columns], dtype=np.bool_),
+        np.array(has_spare, dtype=np.bool_),
         len(independent) == followed.size,
     )
 
@@ -2790,9 +2793,10 @@ def _solved_sets(
     rates = np.swapaxes(conditions[chosen], 1, 2)
     gain_doubts, condition_doubts = doubts
     rate_doubts = np.swapaxes(condition_doubts[chosen], 1, 2)
-    if chosen.shape[1] not in shared.scalings:
-        shared.scalings[chosen.shape[1]] = _first_scaling(rates)
-    first = shared.scalings[chosen.shape[1]]
+    set_size = chosen.shape[1]
+    if set_size not in shared.scalings:
+        shared.scalings[set_size] = _first_scaling(rates)
+    first = shared.scalings[set_size]
     known = rate_doubts, gain_doubts
     solved, is_solved = _solved_in_floats(first, rates, gains, known, known)
     for place in np.flatnonzero(~is_solved):
