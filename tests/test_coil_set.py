@@ -1497,6 +1497,35 @@ def test_field_point_on_a_point_of_a_coil_has_no_finite_field() -> None:
     assert np.all(np.isfinite(field[1]))
 
 
+@pytest.mark.parametrize("point_count", [64, 256])
+def test_field_point_on_a_centre_line_between_points_of_the_grid_gets_a_finite_value(
+    point_count: int,
+) -> None:
+    # On a circle of radius R, a point of the grid at the angle theta from the field
+    # point adds 1 / (4 R |sin(theta / 2)|) to the sum along z, because r' x (x - r) is
+    # R^2 (1 - cos(theta)) and |x - r|^3 is R^3 (2 - 2 cos(theta))^(3/2). For a field
+    # point midway between two points of the grid, theta / 2 is (j + 1/2) pi / N, and
+    # the sum of 1 / sin of those angles is (2 N / pi) (ln(8 N / pi) + gamma) for large
+    # N, with gamma the constant of Euler: the part 1 / x of 1 / sin(x) gives a
+    # harmonic sum and the rest an integral. The field of the sum is therefore
+    # mu_0 I (ln(8 N / pi) + gamma) / (4 pi R), which grows without limit with N: it is
+    # no field. What this leaves out is of the order of 1 / N^2.
+    coil_set = circle_coefficients(COIL_RADIUS)[None]
+    half_step = np.pi / point_count
+    position = COIL_RADIUS * np.array([[np.cos(half_step), np.sin(half_step), 0.0]])
+
+    field = set_field(coil_set, point_count, np.array([COIL_CURRENT]), position)
+
+    expected = (
+        MU_0
+        * COIL_CURRENT
+        * (np.log(8.0 * point_count / np.pi) + np.euler_gamma)
+        / (4.0 * np.pi * COIL_RADIUS)
+    )
+    assert_allclose(field[0, 2], expected, rtol=1e-4)
+    assert_allclose(field[0, :2], np.zeros(2), atol=1e-12 * expected)
+
+
 def test_field_without_points_coils_or_grid() -> None:
     no_points = set_field(THREE_COILS, 8, THREE_CURRENTS, np.zeros((0, 3)))
     no_coils = set_field(np.zeros((0, 5, 3)), 8, np.zeros(0), OFF_COIL_POINTS)

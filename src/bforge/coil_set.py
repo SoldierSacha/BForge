@@ -58,8 +58,10 @@ def curve_set_magnetic_field(
     -------
     Array
         The magnetic field at each point, in T, of shape ``(P, 3)``. A point that is
-        also a point of the grid of a coil gets ``inf`` or ``nan``. No coils give a
-        field of zero.
+        also a point of the grid of a coil gets ``inf`` or ``nan``. A point of a
+        centre line between two points of its grid, where the field of a filament
+        is infinite, gets a finite value that is no field: it grows with the
+        logarithm of ``point_count``. No coils give a field of zero.
 
     Raises
     ------

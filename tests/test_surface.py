@@ -422,6 +422,26 @@ def test_boundary_without_extent_has_no_normal() -> None:
 
     assert_allclose(surface_element_area(circle, 2, 4, 3), np.zeros(12), atol=1e-300)
     assert np.all(np.isnan(np.asarray(surface_normal(circle, 2, 4, 3))))
+    # The area is the length of a vector that vanishes there, so it has no derivative.
+    gradient = jax.grad(lambda coefficients: jnp.sum(surface_element_area(coefficients, 2, 4, 3)))(
+        jnp.asarray(circle)
+    )
+    assert np.all(np.isnan(np.asarray(gradient)))
+
+
+def test_sum_over_the_points_is_exact_for_a_polynomial_summand_alone() -> None:
+    # On the rotating ellipse the summand of the volume, r . N, is a trigonometric
+    # polynomial of order 3 in both angles, and 4 by 2 points sum it exactly: the test
+    # of its volume above. The summand of its area, |N|, is the root of a polynomial
+    # and no polynomial, so the same points leave an error, which more points remove.
+    # The area has no closed form: it is compared with that of 64 by 32 points.
+    def whole_area(grid: tuple[int, int]) -> float:
+        return whole_surface_area_and_volume(ROTATING_ELLIPSE, ELLIPSE_FIELD_PERIODS, *grid)[0]
+
+    converged = whole_area((64, 32))
+
+    assert abs(whole_area((4, 2)) / converged - 1.0) > 1e-4
+    assert_allclose(whole_area((32, 16)), converged, rtol=1e-13)
 
 
 def test_no_poloidal_orders_give_the_origin() -> None:

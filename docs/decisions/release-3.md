@@ -761,6 +761,26 @@ every release.
   failed at 2.5e-9. It takes 128 points now, and section 14.3 of `docs/validation.md`
   has what was then measured: the error of the sum in three arrangements, with the
   alignment of the grid scanned for a circular coil.
+- Added 2026-12-07, with the review of pull request 9b: the docstring of
+  `surface_element_area` said that a sum over the points is exact for a quantity that is
+  a trigonometric polynomial of a low enough order. It is exact where the quantity times
+  the magnitude of the normal vector is one, which is what is summed: the area of the
+  rotating ellipse of the tests, whose quantity is 1, is 9.2e-4 off on 4 by 2 points.
+  The physics review found it, the docstring is corrected and a test holds both sides.
+- Added 2026-12-07, with the review of pull request 9b, for the maintainer to decide:
+  `CLAUDE.md` asks that a function return `nan` or `inf` where a field diverges, at a
+  field point on a conductor. `curve_set_magnetic_field` does so at a point of the grid
+  of a coil, which is what the plan had, and what the three functions of pull request 5
+  that take the same sum say in their docstrings. At a point of a centre line between
+  two points of its grid, where the field of a filament is infinite as well, the sum is
+  finite and no field: on a circle of radius `R` it is
+  `mu_0 I (ln(8 N / pi) + gamma) / (4 pi R)` midway between two of `N` points, with
+  `gamma` the constant of Euler, 0.064 T, 0.085 T and 0.106 T with 16, 64 and 256 points
+  for 300 kA and 2 m. The physics review raised it. The docstring now says what such a
+  point gets, and a test holds that value. Whether the convention is to be read, for a
+  sum over the grid of a coil, as these four functions have it, or whether they are to
+  give `nan` near a centre line, is not decided here: the second needs a rule for how
+  near, and changes three functions that are merged.
 - Added 2026-12-07, with pull request 9b: left out. A boundary without the symmetry of
   a stellarator. The field inside a conductor or at its surface, which
   `winding_pack_set_peak_field` has. The relative squared flux has no target. The

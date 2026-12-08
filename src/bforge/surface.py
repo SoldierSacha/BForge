@@ -273,9 +273,11 @@ def surface_element_area(
     those symmetries has, the integral over the whole surface is :math:`2 N_p` times
     that sum. The sum is then half of a sum over evenly spaced points of a whole field
     period, whose error falls geometrically with the number of points for a smooth
-    surface [2]_. Such a quantity is summed exactly where it is a trigonometric
-    polynomial of an order below :math:`N_\theta` in the poloidal angle and below
-    :math:`2 N_\varphi` in :math:`N_p \varphi`.
+    surface [2]_. It is exact where the quantity times :math:`|\mathbf{N}|`, which is
+    what is summed, is a trigonometric polynomial of an order below
+    :math:`N_\theta` in the poloidal angle and below :math:`2 N_\varphi` in
+    :math:`N_p \varphi`. The area of a torus is, and that of a surface whose
+    :math:`|\mathbf{N}|` is no polynomial is not.
 
     References
     ----------
