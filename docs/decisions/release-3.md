@@ -683,3 +683,102 @@ every release.
   large value, a multiplier that nothing bounds. The lower end of an inequality is
   zero where the multiplier falls by itself within 1e-6: its own condition says that
   it falls by no more.
+- Decided 2026-12-07, by the maintainer: the three things that the search for an end
+  does not see stand as section 13.6 of `docs/validation.md` states them, and the pull
+  request of the search was merged with them.
+- Decided 2026-12-07, by the maintainer, for the pull request that follows it: the
+  ranges had wrong ends where the variables are in units far apart, which section 13.6
+  counts, and the bar for them is that of the search. No end is a wrong number, and an
+  end may be `nan`. The same pull request takes up the changes of the pulls on the
+  limits that cancel, which the third of those three things reaches, and the cost of
+  the search. If three rounds of review do not bring it to that bar, it stops there.
+- Decided 2026-12-07, with that change: the refinement is left as it is. It counts
+  gradients as depending on one another with each gradient over its length and the
+  variables as they are, and for a step within its tolerance that is the test it
+  needs: a gradient that differs from the others only along variables that it
+  depends on by less than 1e-10 of its length is no guide to such a step. The ranges
+  ask another question, which multipliers balance the gradient along every
+  variable, and they now test each gradient that the refinement does not follow with
+  every variable in its own unit. Putting that test into `_factor_gradients` would
+  have changed which gradients the refinement follows, its steps with them, and the
+  2,430 calls of the batteries.
+- Decided 2026-12-07, with that change: where a gradient that the refinement did not
+  follow is independent of those it followed, the multipliers were found without it,
+  and the ranges are given only where those multipliers balance the gradient along
+  every free variable within 16 roundings of the terms. Otherwise both ends of every
+  constraint that holds at the point are `nan`. Through `optimize` that is the
+  common case: with margins whose gradients are (1, s) and (1, 3 s), s of 2**-40, and
+  a cost whose gradient is 3 times the first plus 2 times the second, the refinement
+  verifies the point with the multipliers 5 and 0, which miss the gradient by 4 s
+  along the second variable, and the ranges were 0 to 5 for both where the only
+  multipliers are 3 and 2. Giving the ranges around the multipliers that do balance
+  was not taken up: the refinement verified the point with the others, and
+  `multipliers` would not lie in its own range.
+- Decided 2026-12-07, with that change: every rate that the ranges give the search
+  comes with how far it may be from the number given. The doubt of a coefficient is
+  what 64 roundings of every component of the gradients do to it. The doubt of a
+  change of a pull is 64 roundings of the magnitudes of its terms plus what the
+  doubts of the coefficients do to it, which is far more than 64 roundings of the
+  change where the terms cancel. An end that such a pull sets is then `nan` once 64
+  roundings of the terms are more than a part in a million of the change, at terms
+  about 2**26 times the change, whether or not the rounding of the sum was that
+  large: section 13.6 has the counts.
+- Decided 2026-12-07, with that change: a rate counts as zero where it is no larger
+  than its doubt and comes from a solve in floating point, of which it is then the
+  rounding. This takes the place of the two rules of 2026-12-06 with 1e-10, which
+  were in the unit of the lengths of the gradients and of the terms of a sum, and
+  gave wrong ends: a coefficient of 4e-11 that was no rounding was left out, and so
+  was a change of a pull that was 2e-11 of its terms (section 13.6 has both).
+- Decided 2026-12-07, with that change: where a gradient is a combination of the
+  others to the letter, its coefficients and the changes of the pulls are found in
+  rational arithmetic. Such a rate counts as zero only where it is no larger than
+  a 64th of its doubt, which is what one rounding of each gradient does to it,
+  where the doubt is what 64 roundings do. Between that and its doubt it goes to the
+  search as it is, and the ends that it could set are `nan`. And where the
+  gradients give a coefficient along more free variables than there are
+  independent gradients, it is zero only if it is zero: the other variables then
+  show that the gradient is made of those gradients. With as many variables as
+  gradients every gradient is a combination to the letter, whatever it is, and the
+  64th is what tells a coefficient from the rounding of gradients that depend to
+  rounding: on the 206 degenerate optima of section 13.6, the 29 coefficients of
+  that kind that are within their doubts are all below a 200th of them, and
+  without the rule 20 of those optima have an end that is `nan`. Before these
+  rules, with every coefficient from the solve in floating point and zero within
+  its doubt, 7 of 3,016 points whose coefficients are up to 2**20 apart in size had
+  a wrong end (section 13.6). In one, a coefficient that is 1e-13 came out of the
+  solve as 6e-17, within its doubt, and counted as zero: a multiplier that cannot
+  move was given as going from 0 to 2.
+- Added 2026-12-07, with that change: one thing is outside these rules, and it is
+  for the maintainer to accept or not. With as many independent gradients as free
+  variables, a coefficient that is smaller than what one rounding of the gradients
+  does to it counts as zero also where exact arithmetic has it, since nothing in
+  the gradients tells the two apart. One of those 3,016 points has a wrong end for
+  it: the range of a multiplier that has no upper end is given as one number.
+  Giving `nan` there instead would give it for the 20 optima above too.
+- Decided 2026-12-07, with that change: a set of conditions is certain to bound a
+  function where its shares give the function within the doubts of its rates and
+  of the gains, but for an unknown that no condition of the set feels: there the
+  gain must be nothing to rounding, whatever its doubt. A set of fewer conditions
+  than unknowns bounds a function only if the function is made of its conditions,
+  and a gain along an unknown that they do not feel, which could be zero and is not
+  known to be, does not show that. Without this the last of those 7 points had a
+  rise that nothing bounds given as zero, for a function one of whose gains, 2e-11,
+  was smaller than its doubt.
+- Decided 2026-12-07, with that change: what the second derivatives can change a
+  gradient by, over the move within which two constraints that touch count as
+  dependent, sets the unit of each variable in the solve for a coefficient and what
+  the sum may miss, and is no part of the doubt of the coefficient. Two margins that
+  touch within the tolerance on the point then keep the ranges that the refinement's
+  count of them implies, which the first state of this change lost. And a
+  constraint given twice has the coefficient 1 wherever the point is: with the
+  second derivatives in its doubt, its ranges would be `nan` for any curved
+  constraint.
+- Decided 2026-12-07, with that change: the searches for the ends of one problem
+  share what the function has no part in, the units of each set and what rational
+  arithmetic finds of the sets that floating point does not solve, and the ranges
+  take the working set that the refinement found. A set that floating point does
+  not solve is not put to rational arithmetic where it has more than 1,000 choices of
+  unknowns to solve it from: the end is then `nan`. Whether a set gives a function to
+  the letter is found by elimination and no longer by trying those choices in turn,
+  which the automated review of the pull request of the search found could take
+  186 thousand million tries for eight conditions in 100 unknowns.

@@ -2032,6 +2032,7 @@ request for issue 51.
 | `validation/optimizer_before_after.py` | Every battery with each call of `optimize` or of `refine` made two ways, and the table of the pairs |
 | `validation/optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, with the coefficients of the coils as one array of variables (section 13.6) |
 | `validation/optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers on random linear programs whose function is a sum of their conditions, against exact rational arithmetic (section 13.6) |
+| `validation/optimizer_range_units.py` | The ranges of the multipliers at points where every number is exact, with units far apart and with pulls on the limits that change by sums that cancel, against exact rational arithmetic (section 13.6) |
 
 Each says in its docstring how to run it. The order in which a script draws its random
 numbers is part of it: a seed names the same problem only while that order is kept.
@@ -2590,7 +2591,7 @@ entries of 2026-12-07 in `docs/decisions/release-3.md`). Rates that are within r
 another are taken to depend on one another exactly: those whose smallest singular value
 is no more than 64 roundings of the largest in both scalings, and of which rational
 arithmetic does not show that they are more than 64 roundings, rate by rate, from
-dependent (`_solved_exactly`). The value is then that of the program with those rates
+dependent (`_steadiest_part`). The value is then that of the program with those rates
 dependent, which is not that of the program to the letter. The ranges need it: the
 rates of a constraint given twice, or of three constraints of which one is the sum of
 the others, come out of a factorization equal to rounding and not to the letter. And
@@ -2609,7 +2610,10 @@ search gives 0.0014450010. Each is the value of its float function to the letter
 the search cannot tell such a gain from one that is known. Of the 7,913,032 programs of
 the battery above, 670 have a gain that is more than 64 roundings off, 235 of them at a
 span of 1e1 and 38 at 1e8, the worst by 2.8e4 roundings, which is 6.2e-12 of itself.
-None of them is a wrong number.
+None of them is a wrong number. `_multiplier_ranges` now gives the search the doubt of
+each rate that it computes (the paragraph on units below), so that this third thing is
+outside the rules only for a search that is given no doubts, as the battery above gives
+none.
 
 Reported only, from scratch scripts of this round that are not in the repository:
 programs made of what the search finds hard, 1,500 draws at each of six spans up to 1e8
@@ -2663,7 +2667,7 @@ conditions of which one is the sum of the others in the problem as it was drawn,
 rate that the factorization left 201 roundings off, more than the 64 within which rates
 are taken to be known. The 9 and 31
 problems with a wrong end at 2**20 and 2**27 are those of the factorization that comes
-before the search, as before this change.
+before the search, as before this change. The paragraph on units below takes them up.
 
 Reported only, from the same scripts, on the search itself at a resolution of zero. On
 random programs of 1 to 3 unknowns and 1 to 6 conditions with a function drawn apart
@@ -2700,3 +2704,225 @@ and of the part of the function that were tried.
 The 2,430 calls of the batteries, made again with this change and with the package of
 `a6ce0d4`, are the same in every number. The comparison does not record the ranges: it
 shows that nothing else of a result has changed.
+
+**The ranges where the units are far apart, and pulls that change by sums that cancel.**
+The 9 and 31 problems with a wrong end above came from what `_multiplier_ranges` did
+before the search, and the maintainer set the bar for them on 2026-12-07, before the
+change: the bar of the search. No end is a wrong number at 1e-6, and an end may be
+`nan`. Three things were wrong on the state that was merged with the search (commit
+`334f63a`):
+
+- The refinement counts gradients as depending on one another with each gradient over
+  its length and the variables as they are (`_factor_gradients`). A gradient that is
+  independent of the others only along variables that it depends on by less than 1e-10
+  of its length counts as dependent there, and for a step within the tolerance of the
+  refinement it is no guide. The ranges took it for a combination of the others, which
+  it is not. With the gradients (9, 0), (-9, -3) and (-12, -2), the first variable in a
+  unit 2**40 times smaller than the second, and the multipliers 1, 0 and 2, each range
+  came out as 0 to infinity where the three are 0 to 1, 0 to 1 and 1/2 to 2.
+- A coefficient below 1e-10, with each gradient over its length, counted as zero. With
+  the gradients (0, s), (1, 0) and (1, s) and s of 2**-40, the third is the sum of the
+  other two and its coefficient along the first, each over its length, is s: the range
+  of the first multiplier came out as one number where it is 0 to 4.
+- A change of the pull on a limit counted as zero below 1e-10 of the magnitudes of the
+  terms it is the sum of. Above that it went to the search as known within 64 roundings
+  of itself, which the difference of far larger terms is not: the third of the things
+  that the search does not see. With the gradients (3, 1) and (1, h), h a float 2**-36
+  above 1/3, and the second variable on a limit that the cost pulls it onto by 2**-36,
+  the second multiplier goes up to 2.0000013 and came out as going up to 7.
+
+The coefficients of a dependent gradient along the others also came from the
+factorization of the refinement, by least squares over the variables as they are. With
+the gradients (1, 1), (1, 1 + 2**-20) and twice their sum, an end that is 11 came out
+as 10.999999997, and it now comes out as 11 within 1e-12.
+
+`_multiplier_ranges` now takes from the refinement which gradients it follows, and no
+coefficient (the entries of 2026-12-07 in `docs/decisions/release-3.md`). Each gradient
+that the refinement does not follow is solved for as a combination of the others with
+every variable in the unit of what its sum is known within, by the least squares of the
+search, and it is one where the sum gives each of its components within that. Where it
+is not, it is independent of them: the multipliers were found without it, and the
+ranges are given only if those multipliers balance the gradient along every free
+variable to rounding. Otherwise both ends of every constraint that holds at the point
+are `nan`. Every rate of the programs goes to the search with its doubt, which for a
+change of a pull is 64 roundings of the terms it is the sum of. A rate that comes from
+the solve in floating point and is no larger than its doubt counts as zero, as the
+rounding of that solve. Where a gradient is a combination of the others to the letter,
+its coefficients and the changes of the pulls are found in rational arithmetic, and a
+rate counts as zero only where it is no larger than a 64th of its doubt, which one
+rounding of the gradients could make of nothing. Between that and its doubt it goes
+to the search as it is. A coefficient that the gradients give along more free
+variables than there are independent gradients is zero only if it is zero. In the
+search a set of conditions is certain to bound a function where its shares give the
+function within the doubts, but for an unknown that no condition of the set feels,
+whose gain must be nothing to rounding.
+
+`validation/optimizer_range_units.py` draws points written so that every number is
+exact: linear margins that vanish there, multipliers, and the pulls on the limits. The
+minimized quantity is linear, so that the tolerance of a multiplier is its rounding and
+no range is given as one number for being narrower than it. In the first family the
+gradients are small integers with dependences, each constraint and each variable in a
+unit of 2 to a whole power between -b and b. In the second the gradients along each
+variable on a limit are a combination of those along the free variables, which no
+shift of the multipliers changes, plus 2**-p times small integers: the change of the
+pull is the difference of terms 2**p times larger. The judgement is exact rational
+arithmetic and takes nothing from `bforge`: an end is right where it is infinite with
+the exact one, or within 1e-6 of the largest of the magnitudes of the two exact ends and
+of the multiplier.
+With 300 draws for each row and the seeds 2026, 7 and 31:
+
+| Units up to, either way of 1 | Points | Every end right | An end `nan` | A wrong end |
+|---|---|---|---|---|
+| 1 | 241, 247, 245 | 239, 244, 243 | 2, 3, 2 | 0, 0, 0 |
+| 2**7 | 250, 247, 241 | 248, 245, 240 | 2, 2, 1 | 0, 0, 0 |
+| 2**13 | 250, 247, 241 | 247, 245, 239 | 3, 2, 2 | 0, 0, 0 |
+| 2**20 | 250, 247, 241 | 249, 245, 239 | 1, 2, 2 | 0, 0, 0 |
+| 2**27 | 250, 247, 241 | 249, 245, 240 | 1, 2, 1 | 0, 0, 0 |
+| 2**34 | 250, 247, 241 | 249, 244, 240 | 1, 3, 1 | 0, 0, 0 |
+| 2**40 | 250, 247, 241 | 249, 245, 240 | 1, 2, 1 | 0, 0, 0 |
+| 2**50 | 250, 247, 241 | 249, 244, 240 | 1, 3, 1 | 0, 0, 0 |
+
+| Terms of the change of a pull, over the change | Points | Every end right | An end `nan` | A wrong end |
+|---|---|---|---|---|
+| 1 | 222, 216, 234 | 216, 216, 233 | 6, 0, 1 | 0, 0, 0 |
+| 2**6 | 222, 216, 234 | 216, 216, 233 | 6, 0, 1 | 0, 0, 0 |
+| 2**12 | 222, 216, 234 | 216, 216, 232 | 6, 0, 2 | 0, 0, 0 |
+| 2**18 | 222, 216, 234 | 210, 208, 222 | 12, 8, 12 | 0, 0, 0 |
+| 2**24 | 222, 216, 234 | 165, 147, 161 | 57, 69, 73 | 0, 0, 0 |
+| 2**28 | 222, 216, 234 | 155, 142, 156 | 67, 74, 78 | 0, 0, 0 |
+| 2**31 | 222, 216, 234 | 155, 142, 155 | 67, 74, 79 | 0, 0, 0 |
+
+Reported only: on the state before the change, the same script with the seed 2026 has a
+wrong end in 0, 0, 1, 9, 24, 36, 42 and 54 of the points of the first table, from units
+of 1 up to 2**50, and in 0, 0, 0, 0, 1, 15 and 62 of those of the second.
+
+An end is `nan` in about one point in a hundred of the first family whatever the
+units, and the state before the change has 3 such points of the 241 with no units at
+all: the cost is linear, so that each end is asked for within a tolerance of rounding,
+at which the search does not tell a value of zero from what a condition could add below
+rounding (the battery of the search above). In the second family the points with an end
+that is `nan` grow from terms 2**18 times the change of the pull, and are three in ten
+from 2**24. The change is known within 64 roundings of its terms, which is 2e-7 of it
+at 2**24 and 4e-6 at 2**28, whatever the rounding of the sum was, and an end that the
+pull sets is resolved only while what that leaves open is below a part in a million.
+
+`tests/test_active_set.py` holds these in closed form. For the ranges: the three
+gradients above in units 2**40 apart, beside a variable on a limit that is no part of
+the balance; a coefficient of 2**-40 between gradients over their lengths, where the
+third gradient is the sum of the others to the letter and where it is their sum to
+rounding, and one of 2**-50 that the gradients give to the letter, each of which moves a
+multiplier; a coefficient of 2**-36 to the letter between gradients that are 2**-10
+apart, which is known within 4 times itself, and one of 2**-46 along three variables
+that is 256 times smaller than what it is known within, with no end a number for
+either; a coefficient of 2**-51 that the last place of a gradient makes, in as many
+variables as there are gradients, which moves no multiplier; two gradients that the
+refinement takes for one, with the multipliers that balance the gradient of the cost,
+with that gradient off by 12 and by 64 roundings of its terms, and through `refine`,
+whose multipliers 5 and 0 leave both ranges `nan`; two margins that touch within the
+tolerance on the point, at three distances from the point of contact, whose ranges are
+0 to 2; gradients that the refinement follows and that are 2**-20 and 2**-30 apart,
+with ends that are right to 1e-11 and ends that are `nan`; a pull that changes by the
+difference of two terms near 1/3 that are 2**-10, 2**-36 and 2**-50 apart, with every
+end, the ends on one side and no end resolved where the gradients depend to the
+letter, and where they depend to rounding the same but for the last, which is then the
+rounding of a solve and no condition; a pull that does not change to the letter where
+a coefficient of a third leaves a rounding of its terms in floating point; and a
+coefficient and a change of a pull that are the rounding of a solve in floating point,
+between gradients that depend to rounding and not to the letter, which count as zero.
+For the test of dependence: a component off by 320 and by 512 roundings, either side
+of the 341 at which a gradient is no longer the other; second derivatives that can
+change a component by 8 times the tolerance on the point, with the component off by 7
+and by 10 times it, for three ways of sharing them between the two gradients; a
+gradient tested against one that was found independent before it; a gradient beside no
+other, either side of what its second derivatives can change; gradients that cannot be
+told apart; the rational coefficients of a combination to the letter beside those of
+one to rounding; a gradient that is another to the letter, whatever a solve in
+floating point says of it; and the doubts of the rates of the programs. For the
+search: a rate and a gain in doubt, either side of a part in a million between them;
+doubts of zero, which are not taken as given; a set of fewer conditions than unknowns
+that gives a function within the doubt of a rate, which is certain, and one that does
+not feel an unknown whose gain is in doubt, which is not; the doubts of the shares of a
+set solved in rational arithmetic, from its own rates, with and without such an
+unknown; sets with 780, 1,225 and 1,140 choices of unknowns to be solved from, either
+side of the limit of 1,000, the last of which holds a set that is dependent to rounding
+and is not tried; eight conditions on the last of 100 unknowns; and that the searches
+for the ends of one problem share their work and take the working set of the
+refinement.
+
+Reported only, from scratch scripts that are not in the repository, on the state of
+this change. The problems above with variables on limits, equalities and constraints at
+scales of powers of two, 322, 325, 340, 311 and 337 of them at scales up to 1, 2**7,
+2**13, 2**20 and 2**27 either way, have no wrong end and no end that is `nan`, with the
+scales on the variables, on the constraints and on both. With the scales on the
+variables at 2**34, 2**40 and 2**50, no end of 334, 323 and 336 problems is wrong, and
+one problem at 2**34 has an end that is `nan`. The state before the change has a wrong
+end in 52, 44 and 67 of those. The 206 degenerate optima agree with their linear
+programs in all 206, the 900 corners agree with the exact programs, and so do 990 of the
+1,000 whose gradients span 1e5 and 1e6, with the other 10 given as one number as above.
+The logs of those three are the logs of the state before line for line, but for the
+last digit of three ends of the 1,000, and so are those of the scratch batteries of the
+search on random programs, on programs in other units and on conditions that nearly
+depend. The programs made of what the search finds hard, with their 40 seeds, give the
+counts above again, and the same value for each program that agrees with neither
+judgement or with the letter alone. The committed script was also run with 300 draws
+for each row and each of the seeds 1 to 60: of 213,751 points none has a wrong end, and
+14,745 have an end that is `nan`, 876 of them in the first family.
+
+Reported only, from the same scripts: two hunts for a wrong end beyond the committed
+battery. The first draws points as the first family does, with up to 8 variables and
+each coefficient of a combination a small integer times 2 to a whole power between -s
+and s: 150 draws with each of the seeds 1 to 12, for s of 6, 12 and 20 with no units, s
+of 12 with units up to 2**20 and s of 20 with units up to 2**40. Before the
+coefficients were found in rational arithmetic, 7 of the 3,016 points with s of 20 had a
+wrong end. Of the 7,567 points, 234 now have an end that is `nan`, 2 differ by a range
+narrower than twice the tolerance of its multiplier that is given as one number, and
+one has a wrong end, with s of 20 and units up to 2**40. It has three free variables,
+three independent gradients, and one more gradient that is a combination of them to the
+letter, with a coefficient of 5e-20 along the gradient of an equality, each gradient
+over its length. A 64th of the doubt of that coefficient is 1e-16, so that it counts as
+zero, and the multiplier of the equality is given as one number. In exact arithmetic it
+has no upper end, with the multiplier of the combination rising 3.7e19 times as far.
+This is the thing that the entries of 2026-12-07 in `docs/decisions/release-3.md` leave
+to the maintainer. The second hunt draws points of the kind of the second family, 300
+for each row with each of the seeds 1, 2 and 3: of 4,126 points none has a wrong end,
+and 578 have an end that is `nan`.
+
+The 2,430 calls of the batteries, made again with this change and with the package of
+`334f63a`, are the same in every number. As above, the comparison does not record the
+ranges.
+
+**The cost of the ranges.** The maintainer asked for the time of the ranges on the
+problems of the coil sizes before and after this change. Reported only, from scratch
+scripts that are not in the repository, on 2026-12-07, on macOS on arm64 with 12 cores
+and with other work on the machine. `optimize` was run on the first and on the third
+case of the table of the coil sizes above, and on each with its five constraints given
+three times, which makes of every constraint that holds three with one gradient. Each
+run calls `_multiplier_ranges` once. That call was timed in the run, and its inputs
+were kept and given again to both states one after the other, the best of three calls:
+
+| Case | Constraints that hold, gradients followed | In the run, before | In the run, after | Kept inputs, before | Kept inputs, after |
+|---|---|---|---|---|---|
+| 3 coils of order 3 | 1, 1 | 2.7 ms | 0.36 ms | 1.40 ms | 0.09 ms |
+| The same, each constraint three times | 3, 1 | 105 ms | 9.9 ms | 30.1 ms | 3.14 ms |
+| 4 coils of order 5 | 2, 2 | 6.7 ms | 1.9 ms | 5.85 ms | 0.15 ms |
+| The same, each constraint three times | 6, 2 | 1.03 s | 138 ms | 987 ms | 16.3 ms |
+
+The runs took 36, 81, 220 and 568 s before and 71, 113, 359 and 1,059 s after, with
+more other work on the machine during the second, so that the times in the run are not
+like for like, as those on the kept inputs are. The ranges were at most 1.03 s of a run
+before and 0.14 s after. The ranges of the kept inputs are those of the runs before in
+every number but one end of the last case, which differs by 4e-16 of itself, and the
+runs after give the multipliers and the ranges of the runs before to the five digits
+that were printed. A profile of the last case on the state before has 95% of the call
+in finding the working set again, which the refinement had found, and nearly all of
+that in the test of what curvature the constraints leave (`_has_other_curvature`). The
+ranges now take the working set of the refinement. The refinement still pays that test
+wherever it finds a working set, which this change leaves as it is.
+
+On the search itself: with 24 conditions on 5 unknowns whose rates are small integers
+of rank 4, four ends asked for in turn took 13.8, 13.3, 16.6 and 20.0 s on the state
+before, and 14.5, 0.96, 1.14 and 0.55 s on this one, where the ends share what rational
+arithmetic finds of the sets that floating point does not solve. The first end costs
+what it did. The example of the automated review of the pull request of the search,
+eight conditions on the last of 100 unknowns, was stopped after 90 s without an answer
+on the state before and takes 0.29 s.
