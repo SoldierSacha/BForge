@@ -422,7 +422,9 @@ def test_boundary_without_extent_has_no_normal() -> None:
 
     assert_allclose(surface_element_area(circle, 2, 4, 3), np.zeros(12), atol=1e-300)
     assert np.all(np.isnan(np.asarray(surface_normal(circle, 2, 4, 3))))
-    # The area is the length of a vector that vanishes there, so it has no derivative.
+    # The area is the length of a vector that vanishes here, and the derivative of a
+    # length at zero comes out as nan, although this area is zero whatever the two
+    # coefficients are.
     gradient = jax.grad(lambda coefficients: jnp.sum(surface_element_area(coefficients, 2, 4, 3)))(
         jnp.asarray(circle)
     )
@@ -431,7 +433,7 @@ def test_boundary_without_extent_has_no_normal() -> None:
 
 def test_sum_over_the_points_is_exact_for_a_polynomial_summand_alone() -> None:
     # On the rotating ellipse the summand of the volume, r . N, is a trigonometric
-    # polynomial of order 3 in both angles, and 4 by 2 points sum it exactly: the test
+    # polynomial of order 2 in both angles, and 4 by 2 points sum it exactly: the test
     # of its volume above. The summand of its area, |N|, is the root of a polynomial
     # and no polynomial, so the same points leave an error, which more points remove.
     # The area has no closed form: it is compared with that of 64 by 32 points.
