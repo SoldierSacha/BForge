@@ -2102,12 +2102,19 @@ def _balances(
     The pull along a variable is the component of the gradient less the sum of the
     components of the gradients of the constraints, each times its multiplier [1]_.
     At a point that is within `POINT_TOLERANCE` of the optimum it is allowed to be
-    off by what a move of twice that tolerance changes it by, which is no more than
-    that move times the sum of the magnitudes of the second derivatives of the
-    minimized quantity and of the constraints, each constraint times the magnitude
-    of its multiplier, plus `_END_ACCURACY` of the magnitudes of the terms of the
-    pull: the ends of the ranges are measured from the multipliers and are sought
-    no closer than that.
+    off by what a move of twice that tolerance changes it by with the multipliers as
+    they are, which is no more than that move times the sum of the magnitudes of
+    the second derivatives of the minimized quantity and of the constraints, each
+    constraint times the magnitude of its multiplier, plus `_END_ACCURACY` of the
+    magnitudes of the terms of the pull: the ends of the ranges are measured from
+    the multipliers and are sought no closer than that.
+
+    A move of the point changes the multipliers too. Along a free variable that is
+    counted already: the multipliers of the model of the refinement leave no pull
+    where its step ends, so that the pull at the point is what that step changes.
+    On a variable that a limit holds they change the pull, and the refinement
+    verifies a point whose limit is pulled the wrong way by no more than that (see
+    `_multiplier_tolerances`): such a pull is allowed that tolerance besides.
 
     Where the multipliers were found without a gradient that is independent of the
     others, they are the ones of the point only if that gradient has no part in the
@@ -2126,6 +2133,8 @@ def _balances(
     )
     astray = np.where(working.is_free, np.abs(pull), -working.limit_sign * pull)
     allowed = 2.0 * POINT_TOLERANCE * bends + _END_ACCURACY * terms
+    limit_tolerances, _ = _multiplier_tolerances(expansion, working.base)
+    allowed = np.where(working.is_free, allowed, allowed + limit_tolerances)
     if not is_as_followed:
         allowed = np.where(working.is_free, _SLOPE_NOISE * terms, allowed)
     return bool(np.all(astray <= allowed))

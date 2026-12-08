@@ -3812,6 +3812,68 @@ def test_a_gradient_is_a_combination_within_what_its_components_are_known_within
         assert not dependence.is_as_followed
 
 
+@pytest.mark.parametrize(
+    ("roundings", "is_combination"), [(240.0, True), (320.0, None), (420.0, False)]
+)
+def test_what_the_second_derivatives_change_counts_in_both_tests_of_a_combination(
+    roundings: float, is_combination: bool | None
+) -> None:
+    # The gradients of the test above, where the second derivatives can besides change
+    # the last component of the second by 100 roundings of it over a move of twice the
+    # tolerance on the point. That component may then be off by 128 + 100 = 228
+    # roundings where the others may be off by 128, and it counts for less in the solve:
+    # with each variable in that unit the coefficient is 1 plus d times
+    # (1 / 228**2) / (3 / 128**2 + 1 / 228**2) = 0.095 roundings, which leaves 0.905 d
+    # of the last component. The second gradient is the first where that is no more
+    # than 228, with d of 240. The doubt of the coefficient is still 128 roundings,
+    # what the rounding alone does to it, and it is not the first where 0.905 d is
+    # more than 228 + 128 = 356, with d of 420. With d of 320 it cannot be told, where
+    # without the 100 in the second test the 290 that are left would be more than the
+    # 256 that the rounding and that doubt allow.
+    tilt = roundings * 2.0**-52
+    gradients = np.array([[1.0, 2.0, 3.0, 4.0], [1.0, 2.0, 3.0, 4.0 * (1.0 + tilt)]])
+    bends = np.zeros((2, 4))
+    bends[1, 3] = 100.0 * 2.0**-52 * 4.0 / (2.0 * POINT_TOLERANCE)
+
+    dependence = _dependence((gradients, bends, np.ones(2)), np.array([0]), np.array([1]))
+
+    if is_combination is None:
+        assert dependence is None
+        return
+    assert dependence is not None
+    assert dependence.dependent.tolist() == ([1] if is_combination else [])
+    if is_combination:
+        assert_allclose(dependence.doubts, [[128.0 * 2.0**-52]], rtol=1e-9)
+
+
+@pytest.mark.parametrize(("multiple", "is_combination"), [(1.5, True), (0.75, None)])
+def test_a_coefficient_within_its_doubt_is_left_out_of_the_test_of_a_combination(
+    multiple: float, is_combination: bool | None
+) -> None:
+    # The gradients a = (1, 1, 1) and b = (1, 1 + h, 1), with h of 2**-10, and
+    # a + s b. The sums along the second variable and along another, whose terms come
+    # to 2 each, are known within 64 roundings, which leaves the coefficient along b
+    # known within 4 * 64 roundings over h: 2**-34. With s of 1.5 times that the
+    # coefficient is known, and the two give the third. With s of 0.75 times it the
+    # coefficient is within its doubt and is left out, as the programs would leave it
+    # out: the first alone misses the third by s, far more than a rounding, and with
+    # a coefficient that is not known it cannot be told whether the third is made of
+    # the two.
+    tilt, doubt = 2.0**-10, 2.0**-34
+    first = np.array([1.0, 1.0, 1.0])
+    second = np.array([1.0, 1.0 + tilt, 1.0])
+    third = first + multiple * doubt * second
+
+    combination = active_set._combination(
+        np.array([first, second]), np.zeros((2, 3)), third, np.zeros(3)
+    )
+
+    assert combination is not None
+    assert_allclose(combination[0], [1.0, multiple * doubt], rtol=0.0, atol=1e-12)
+    assert_allclose(combination[1][1], doubt, rtol=1e-6)
+    assert combination[2] is is_combination
+
+
 @pytest.mark.parametrize(("first_bend", "second_bend"), [(1.0, 3.0), (4.0, 0.0), (0.0, 4.0)])
 @pytest.mark.parametrize(("moves", "is_combination"), [(7.0, True), (10.0, False)])
 def test_a_gradient_is_a_combination_within_what_the_second_derivatives_change(
@@ -3958,7 +4020,13 @@ def test_no_rate_is_taken_as_known_better_than_its_rounding() -> None:
 
 @pytest.mark.parametrize(
     ("last_gain", "gives"),
-    [(0.0, (True, True)), (1.0e-6, (False, True)), (3.0e-6, (False, False))],
+    [
+        (0.0, (True, True)),
+        (200.0 * 2.0**-52, (True, True)),
+        (300.0 * 2.0**-52, (False, True)),
+        (1.0e-6, (False, True)),
+        (3.0e-6, (False, False)),
+    ],
 )
 @pytest.mark.parametrize("has_unfelt", [False, True])
 def test_the_doubts_of_the_shares_of_a_set_solved_in_rational_arithmetic(
@@ -3973,9 +4041,11 @@ def test_the_doubts_of_the_shares_of_a_set_solved_in_rational_arithmetic(
     # of the second share is the second of them. The last sum is the first share, 2,
     # which may be off by 2e-9 and its gain by 2e-6: the shares may give a gain that
     # is 1e-6 above 2, and not one that is 3e-6 above it. They are certain to give
-    # only the gain of 2 itself: two conditions make a function of four unknowns only
-    # if the other sums come out as their gains, which a sum that is off by less than
-    # its doubt does not show.
+    # only a gain that is 2 to rounding: two conditions make a function of four
+    # unknowns only if the other sums come out as their gains, which a sum that is off
+    # by less than its doubt does not show. The term and the gain come to 4, of which
+    # 64 roundings are 256 roundings of 1: a gain that is 200 of them above 2 is given,
+    # and one that is 300 above it is not.
     #
     # With a fifth unknown that neither condition feels, and whose gain is 1e-9 known
     # within 1e-6, the shares may still give the gains that they gave, since that gain
@@ -4661,6 +4731,106 @@ def test_ranges_need_multipliers_that_pull_no_variable_away_from_its_limit(
         assert_allclose(ranges, [[0.0, 3.0], [0.0, 3.0]], rtol=0.0, atol=1e-12)
     else:
         assert np.all(np.isnan(ranges))
+
+
+@pytest.mark.parametrize(("off", "is_balanced"), [(3.3e-5, True), (3.9e-5, False)])
+def test_the_second_derivatives_of_a_constraint_count_with_its_multiplier_in_the_balance(
+    off: float, is_balanced: bool
+) -> None:
+    # The margin (u0 - 1/2) - 25 (u0 - 1/2)**2 + (u1 - 1/2) given twice, with the
+    # multipliers 1 and 2 and a linear cost: each goes from 0 to 3. Along the first
+    # variable the terms of the balance come to 6, of which a part in a million is
+    # 6e-6, and the second derivative of each margin is 50: with multipliers that add
+    # up to 3 in magnitude, a move of twice the tolerance on the point, 2e-7, changes
+    # the pull by 3 * 50 * 2e-7 = 3e-5. The multipliers may leave 3.3e-5 of the gradient
+    # there, and not 3.9e-5.
+    centre = jnp.array([0.5, 0.5])
+
+    def margin(point: jax.Array) -> jax.Array:
+        step = point - centre
+        return step[0] - 25.0 * step[0] ** 2 + step[1]
+
+    problem = scaled_problem(
+        2, lambda point: 3.0 * (point[0] + point[1]), [margin, margin], [False, False]
+    )
+    expansion = _expand(problem, np.array([0.5, 0.5]), 1.0)
+    expansion = replace(expansion, gradient=expansion.gradient + np.array([off, 0.0]))
+    multipliers = np.array([1.0, 2.0])
+
+    ranges = _multiplier_ranges(expansion, multipliers)
+
+    assert expansion.margins_hessian[:, 0, 0].tolist() == [-50.0, -50.0]
+    if is_balanced:
+        assert_allclose(ranges, [[0.0, 3.0], [0.0, 3.0]], rtol=0.0, atol=1e-9)
+    else:
+        assert np.all(np.isnan(ranges))
+
+
+@pytest.mark.parametrize(("pull", "is_held"), [(-1.0e-3, True), (-1.9e-3, True), (-2.1e-3, False)])
+def test_a_limit_that_the_refinement_takes_as_held_is_held_for_the_ranges(
+    pull: float, is_held: bool
+) -> None:
+    # The cost K (u0 - a)**2 / 2 + s u1 with K of 1e4, the margin u0 + u1 - 1/2 given
+    # twice, and the point (1/2, 0), with a = 1/2 - 1 / K. The gradient of the cost
+    # there is (1, s): the multipliers add up to 1, each from 0 to 1, and the pull on
+    # the limit of the second variable is s - 1. A move of the point by the tolerance,
+    # 1e-7, changes the first component of the gradient by K times that, 1e-3, and the
+    # multipliers and the pull with it: the refinement takes the limit as held where it
+    # is pulled the wrong way by no more than twice that, and so do the ranges, which
+    # allow 2e-6 more for the terms. With s - 1 of -1e-3 the minimum is 1e-7 from the
+    # point, and through `refine` the ranges are those.
+    stiffness = 1.0e4
+    target = 0.5 - 1.0 / stiffness
+
+    def problem_with(slope: float) -> ScaledProblem:
+        return scaled_problem(
+            2,
+            lambda point: 0.5 * stiffness * (point[0] - target) ** 2 + slope * point[1],
+            [lambda point: point[0] + point[1] - 0.5] * 2,
+            [False, False],
+        )
+
+    held = _expand(problem_with(1.0 - 1.0e-3), np.array([0.5, 0.0]), 1.0)
+    expansion = replace(held, gradient=np.array([held.gradient[0], 1.0 + pull]))
+    multipliers = np.array([1.0, 0.0])
+
+    ranges = _multiplier_ranges(expansion, multipliers, _working_set(held))
+    refined = refine(problem_with(1.0 - 1.0e-3), np.array([0.5, 0.0]), 1.0, 50)
+
+    assert _working_set(held).is_free.tolist() == [True, False]
+    assert_allclose(held.gradient, [1.0, 1.0 - 1.0e-3], rtol=1e-12)
+    assert refined.converged
+    assert_allclose(refined.multiplier_ranges, [[0.0, 1.0], [0.0, 1.0]], rtol=0.0, atol=1e-9)
+    if is_held:
+        assert_allclose(ranges, [[0.0, 1.0], [0.0, 1.0]], rtol=0.0, atol=1e-9)
+    else:
+        assert np.all(np.isnan(ranges))
+
+
+def test_multipliers_found_without_a_gradient_need_not_balance_a_limit_to_rounding() -> None:
+    # The two margins of
+    # `test_ranges_beside_a_gradient_that_was_not_followed_need_multipliers_that_balance`
+    # with a third variable on its lower limit, along which each gradient is 1 and
+    # the cost pulls by 1. The multipliers 3 and 2 balance the two free variables to
+    # the letter. A gradient of the cost that leaves a pull of -5e-6 on the limit,
+    # where the terms come to 10 and a part in a million of them is 1e-5, is within
+    # that of one that leaves none: what must hold to rounding is the balance along
+    # the free variables, which says whether the gradient that was not followed has
+    # a part in it.
+    small = 2.0**-40
+    multipliers = np.array([3.0, 2.0])
+    held = corner_of_linear_margins(
+        [[1.0, small, 1.0], [1.0, 3.0 * small, 1.0]],
+        multipliers,
+        pull=[0.0, 0.0, 1.0],
+        curvature=[1.0, 0.0, 0.0],
+    )
+    expansion = replace(held, gradient=held.gradient + np.array([0.0, 0.0, -1.0 - 5.0e-6]))
+
+    ranges = _multiplier_ranges(expansion, multipliers, _working_set(held))
+
+    assert int(np.sum(_working_set(held).base.is_followed)) == 1
+    assert ranges.tolist() == [[3.0, 3.0], [2.0, 2.0]]
 
 
 @pytest.mark.parametrize("first_multiplier", [-245760.0, -327680.0])

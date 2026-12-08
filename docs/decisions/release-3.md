@@ -802,7 +802,12 @@ every release.
   from the multipliers that the refinement returns, and they are given only where
   those leave no more of the gradient along a free variable, and no more of a pull
   that points away from its limit, than a part in a million of the terms plus what
-  a move of twice the tolerance on the point changes. Otherwise both ends of every
+  a move of twice the tolerance on the point changes with the multipliers as they
+  are. A pull on a limit is allowed besides the tolerance within which the
+  refinement takes a limit as held: a move of the point changes the multipliers
+  too, and the second round of review found that without it the ranges of a point
+  that the refinement verifies, with a limit pulled the wrong way within that
+  tolerance, were `nan`. Otherwise both ends of every
   constraint that holds at the point are `nan`. Where the variables are in units
   2**30 or more either way of 1, the refinement can verify a point with multipliers
   that leave a seventh of the gradient along a variable, since it counts gradients
