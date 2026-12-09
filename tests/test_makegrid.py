@@ -569,16 +569,22 @@ def test_results_are_float64_jax_arrays(tmp_path: Path) -> None:
         assert vertices.shape == (vertex_count, 3)
 
 
-@pytest.mark.parametrize("text", [HEADER, HEADER + "end\n", "periods 7\n", "periods 7"])
-def test_file_without_coils_gives_empty_results(text: str, tmp_path: Path) -> None:
-    coils = read_makegrid_coils(write_coils_file(tmp_path, text))
-
-    assert coils.filament_vertices == ()
-    assert coils.coil_currents.shape == (0,)
-    assert coils.coil_currents.dtype == jnp.float64
-    assert coils.group_numbers == ()
-    assert coils.group_names == ()
-    assert coils.field_period_count == int(text.split()[1])
+@pytest.mark.parametrize(
+    "text",
+    [HEADER, HEADER + "end\n", "periods 7\n", "periods 7", "periods 7\nbegin filament\n"],
+    ids=[
+        "header alone",
+        "header and end",
+        "first line alone",
+        "first line without its line feed",
+        "two lines of the header",
+    ],
+)
+def test_file_without_a_coil_raises_value_error(text: str, tmp_path: Path) -> None:
+    # Decided by the maintainer on 2026-12-08 (docs/decisions/release-3.md): a coils file
+    # has a coil. STELLOPT stops on such a file unless it has a line of `end`.
+    with pytest.raises(ValueError, match="the coils file has no coil"):
+        read_makegrid_coils(write_coils_file(tmp_path, text))
 
 
 def test_points_that_repeat_stay_in_a_coil_that_stellopt_closes(tmp_path: Path) -> None:

@@ -88,16 +88,16 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
     MakegridCoils
         The closed polyline of each coil, in m, the current of each coil, in A, the
         number of its group, its name, and the number of field periods of the file.
-        A file without coils gives no polyline and currents of shape ``(0,)``.
 
     Raises
     ------
     ValueError
         If the file is not text in UTF-8, if its first line does not contain
-        ``periods`` followed by a whole number, if a line of a coil does not start
-        with four decimal numbers, if points are left that no line ends as a coil, if
-        a coil is not a closed polyline, or if a line has a form of the list-directed
-        input of Fortran that the reader does not take. The notes say which.
+        ``periods`` followed by a whole number, if it has no coil, if a line of a
+        coil does not start with four decimal numbers, if points are left that no
+        line ends as a coil, if a coil is not a closed polyline, or if a line has a
+        form of the list-directed input of Fortran that the reader does not take. The
+        notes say which.
     OSError
         If the file cannot be opened.
 
@@ -140,6 +140,8 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
     - Where a line of a coil does not start with four numbers, STELLOPT does not
       check that it read them and goes on with what its variables held. Points after
       the last coil that no line ends are dropped by STELLOPT.
+    - On a file without a coil STELLOPT stops, unless the file has a line of ``end``:
+      it then goes on with one group of no coil.
     - Of the forms of the list-directed input of Fortran, the reader does not take a
       repeat count (``3*0.0``), an empty field between two commas, a name in quotes,
       a semicolon in the fifth field of a line or in a name, a slash right after the
@@ -203,6 +205,11 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
         raise ValueError(
             f"the last {len(points)} lines of points of the coils file belong to no coil: "
             "no line with a group number and a name ends them"
+        )
+    if not polylines:
+        raise ValueError(
+            "the coils file has no coil: nothing but its header is before its line of "
+            f"'{_END_WORD}' or its end"
         )
     return MakegridCoils(
         filament_vertices=tuple(polylines),

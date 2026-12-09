@@ -1002,8 +1002,7 @@ every release.
   and a carriage return before a line feed is dropped, as the compiler of section 15.2
   of `docs/validation.md` does with them: the rules of list-directed input of the
   standard of Fortran name neither. A file of more than 1000 groups is read, where
-  STELLOPT stops. A file without a coil gives no coil, where STELLOPT stops unless the
-  file has a line of `end`, and then has one group of no coil.
+  STELLOPT stops.
 - Added 2026-12-07, in the review of pull request 9c: the reader took any white space
   of Python between two fields, and any line boundary of Python as the end of a line.
   The reviewers ran the statements of STELLOPT on such lines, compiled with the
@@ -1055,3 +1054,18 @@ every release.
   2026-12-06 that one coil of STELLOPT may be committed with its notice. The reference
   codes and the tests read the same file. The statements of
   `validation/stellopt_coils_reader.f90` are under the same licence.
+- Decided 2026-12-08, by the maintainer, at pull request 62: a coils file without a
+  coil raises `ValueError`. As first built, the reader gave such a file an empty set of
+  coils. STELLOPT stops on it unless the file has a line of `end`, and then goes on
+  with one group of no coil (`parse_coils_file` and `read_coils_pass1` of
+  `biotsavart.f`). A file with a first line and nothing else, or with one line of the
+  header missing, raises too: STELLOPT fails to read such a file.
+- Decided 2026-12-08, by the maintainer, at pull request 62: three choices that the
+  plan did not cover are accepted as built. The `filament_vertices` of a coil are its
+  closed polyline. The reader raises `ValueError` for the three kinds of file that its
+  entry of 2026-12-07 lists. And a set of coefficients is within a tolerance where its
+  largest difference is within that fraction of its largest coefficient. What the
+  review of that pull request left is issue 65: the reader takes digits that are not
+  ASCII and a first field in quotes that holds a blank, where the statements of
+  STELLOPT read otherwise, and one message of an error says of Fortran what the
+  docstrings no longer say.
