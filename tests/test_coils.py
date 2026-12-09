@@ -284,6 +284,24 @@ def rotation_of(inputs: Mapping[str, ArrayLike]) -> FloatArray:
     return np.broadcast_to(rotation, (2, POINT_COUNT))
 
 
+def torus_rotation_of(inputs: Mapping[str, ArrayLike]) -> FloatArray:
+    """Rotation at each point of each of the eight coils, the images with that of their coil."""
+    return np.tile(rotation_of(inputs), (2 * FIELD_PERIODS, 1))
+
+
+def torus_peak_field(inputs: Mapping[str, ArrayLike]) -> jax.Array:
+    """`winding_pack_set_peak_field` of the eight coils, in T, of shape ``(8, N)``."""
+    return winding_pack_set_peak_field(
+        ALL_COILS,
+        POINT_COUNT,
+        ALL_CURRENTS,
+        PACK_WIDTH,
+        PACK_RATIO,
+        torus_rotation_of(inputs),
+        SIDE_POINT_COUNT,
+    )
+
+
 def whole_boundary_flux(target: FloatArray | None, *, is_relative: bool) -> float:
     """Sum a squared flux over the four images of the points of half a field period.
 
@@ -459,15 +477,7 @@ def test_largest_field_is_the_smooth_maximum_over_every_sampled_place(two_coils:
     )
     # The places rebuilt here are those of the function that section 7 validated: the
     # largest of each cross-section is what it returns.
-    peak_field = winding_pack_set_peak_field(
-        ALL_COILS,
-        POINT_COUNT,
-        ALL_CURRENTS,
-        PACK_WIDTH,
-        PACK_RATIO,
-        np.tile(rotation, (2 * FIELD_PERIODS, 1)),
-        SIDE_POINT_COUNT,
-    )
+    peak_field = torus_peak_field(inputs)
     assert_allclose(np.max(strength, axis=1), peak_field[:2], rtol=1e-12)
 
     expected = smooth_maximum_of(strength, scale)
@@ -484,16 +494,7 @@ def test_largest_field_has_every_place_in_it_and_not_the_largest_of_each_section
     # largest, so the smooth maximum over the largest of each cross-section is lower.
     inputs, quantities = broad_two_coils
     scale = scale_of(inputs, "smoothing_field_strength")
-    rotation = rotation_of(inputs)
-    peak_field = winding_pack_set_peak_field(
-        ALL_COILS,
-        POINT_COUNT,
-        ALL_CURRENTS,
-        PACK_WIDTH,
-        PACK_RATIO,
-        np.tile(rotation, (2 * FIELD_PERIODS, 1)),
-        SIDE_POINT_COUNT,
-    )
+    peak_field = torus_peak_field(inputs)
 
     of_sections = smooth_maximum_of(peak_field[:2], scale)
     assert float(quantities["peak_coil_field"]) > of_sections + 0.1 * scale
@@ -543,7 +544,7 @@ def test_gaps_between_coils_are_those_from_the_coils_given_to_every_other_coil(
         POINT_COUNT,
         PACK_WIDTH,
         PACK_RATIO,
-        np.tile(rotation_of(inputs), (2 * FIELD_PERIODS, 1)),
+        torus_rotation_of(inputs),
         SIDE_POINT_COUNT,
         smoothing_length,
     )
@@ -1114,6 +1115,12 @@ RECOVERY_CONSTRAINTS: tuple[Constraint, ...] = (
 
 # The limit on the variance of the speed that the second run at the order 2 adds.
 SPEED_VARIANCE_LIMIT = 1.0e-6
+# The inputs of the loop that the recovery does not vary.
+RECOVERY_FIXED_INPUTS: dict[str, ArrayLike] = {
+    name: value
+    for name, value in LOOP_INPUTS.items()
+    if name not in {"coil_set_coefficients", "coil_currents"}
+}
 
 
 def recover_the_loop(
@@ -1143,13 +1150,12 @@ def recover_the_loop(
     start = np.asarray(start_rows, dtype=np.float64)[None]
 
     assembly = loop_assembly(LOOP_TARGET)
-    fixed = {
-        name: value
-        for name, value in LOOP_INPUTS.items()
-        if name not in {"coil_set_coefficients", "coil_currents"}
-    }
     at_start = assembly.evaluate(
-        {**fixed, "coil_set_coefficients": start, "coil_currents": np.array([START_CURRENT])}
+        {
+            **RECOVERY_FIXED_INPUTS,
+            "coil_set_coefficients": start,
+            "coil_currents": np.array([START_CURRENT]),
+        }
     )
     result = optimize(
         assembly,
@@ -1158,7 +1164,7 @@ def recover_the_loop(
             "coil_set_coefficients": (lower, upper),
             "coil_currents": (np.array([CURRENT_LIMITS[0]]), np.array([CURRENT_LIMITS[1]])),
         },
-        fixed=fixed,
+        fixed=RECOVERY_FIXED_INPUTS,
         constraints=constraints,
         start={"coil_set_coefficients": start, "coil_currents": np.array([START_CURRENT])},
     )
@@ -1198,10 +1204,12 @@ def distance_from_the_loop(result: OptimizationResult) -> FloatArray:
 
 
 def test_start_of_the_recovery_is_within_the_constraints_and_off_the_loop() -> None:
-    start = np.zeros((1, 3, 3))
-    start[0] = START_ROWS
     at_start = loop_assembly(LOOP_TARGET).evaluate(
-        {**LOOP_INPUTS, "coil_set_coefficients": start, "coil_currents": np.array([START_CURRENT])}
+        {
+            **LOOP_INPUTS,
+            "coil_set_coefficients": START_ROWS[None],
+            "coil_currents": np.array([START_CURRENT]),
+        }
     )
 
     assert float(at_start["coil_set_length"]) < 7.0

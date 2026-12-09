@@ -194,11 +194,6 @@ def curvatures(case: ModuleType) -> None:
         The module of the tests.
     """
     assembly = case.loop_assembly(case.LOOP_TARGET)
-    fixed = {
-        name: value
-        for name, value in case.LOOP_INPUTS.items()
-        if name not in {"coil_set_coefficients", "coil_currents"}
-    }
     for curve_order in (1, 2):
         row_count = 2 * curve_order + 1
         loop = np.zeros((row_count, 3))
@@ -236,7 +231,7 @@ def curvatures(case: ModuleType) -> None:
             coefficients = jnp.asarray(loop.ravel()).at[places].add(COEFFICIENT_SPAN * scaled[:-1])
             current = case.LOOP_CURRENT + CURRENT_SPAN * scaled[-1]
             inputs = {
-                **fixed,
+                **case.RECOVERY_FIXED_INPUTS,
                 "coil_set_coefficients": coefficients.reshape(1, row_count, 3),
                 "coil_currents": jnp.stack([current]),
             }
