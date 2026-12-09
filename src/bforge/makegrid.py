@@ -140,8 +140,8 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
     - Where a line of a coil does not start with four numbers, STELLOPT does not
       check that it read them and goes on with what its variables held. Points after
       the last coil that no line ends are dropped by STELLOPT.
-    - On a file without a coil STELLOPT stops, unless the file has a line of ``end``:
-      it then goes on with one group of no coil.
+    - On a file without a coil STELLOPT stops, unless a line of ``end`` follows the
+      three lines of the header: it then goes on with one group of no coil.
     - Of the forms of the list-directed input of Fortran, the reader does not take a
       repeat count (``3*0.0``), an empty field between two commas, a name in quotes,
       a semicolon in the fifth field of a line or in a name, a slash right after the

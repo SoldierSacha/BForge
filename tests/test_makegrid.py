@@ -398,9 +398,9 @@ REFUSED: dict[str, tuple[str, str]] = {
     "empty field among the numbers": (HEADER + "1.0,,0.0,2.0\n", "not a decimal number"),
     "points of no coil before end": (
         HEADER + TRIANGLE + TRIANGLE_END + TRIANGLE + "end\n",
-        "no coil",
+        "belong to no coil",
     ),
-    "points of no coil at the end of the file": (HEADER + TRIANGLE, "no coil"),
+    "points of no coil at the end of the file": (HEADER + TRIANGLE, "belong to no coil"),
     "slash before the fourth number": (HEADER + "1.0 0.0 / 0.0 2.0\n", "fewer than four"),
     "slash after the fourth number": (HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 / 1 T\n", "slash"),
     "slash after the group number": (HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 1 / T\n", "slash"),
@@ -571,18 +571,29 @@ def test_results_are_float64_jax_arrays(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    [HEADER, HEADER + "end\n", "periods 7\n", "periods 7", "periods 7\nbegin filament\n"],
+    [
+        HEADER,
+        HEADER + "end\n",
+        "periods 7\n",
+        "periods 7",
+        "periods 7\nbegin filament\n",
+        "periods 7\nbegin filament\nend\n",
+        "periods 7\nend\n",
+    ],
     ids=[
         "header alone",
         "header and end",
         "first line alone",
         "first line without its line feed",
         "two lines of the header",
+        "two lines of the header and end",
+        "first line and end",
     ],
 )
 def test_file_without_a_coil_raises_value_error(text: str, tmp_path: Path) -> None:
     # Decided by the maintainer on 2026-12-08 (docs/decisions/release-3.md): a coils file
-    # has a coil. STELLOPT stops on such a file unless it has a line of `end`.
+    # has a coil. STELLOPT stops on such a file unless a line of `end` follows the three
+    # lines of its header.
     with pytest.raises(ValueError, match="the coils file has no coil"):
         read_makegrid_coils(write_coils_file(tmp_path, text))
 

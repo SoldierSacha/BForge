@@ -1056,10 +1056,10 @@ every release.
   `validation/stellopt_coils_reader.f90` are under the same licence.
 - Decided 2026-12-08, by the maintainer, at pull request 62: a coils file without a
   coil raises `ValueError`. As first built, the reader gave such a file an empty set of
-  coils. STELLOPT stops on it unless the file has a line of `end`, and then goes on
-  with one group of no coil (`parse_coils_file` and `read_coils_pass1` of
-  `biotsavart.f`). A file with a first line and nothing else, or with one line of the
-  header missing, raises too: STELLOPT fails to read such a file.
+  coils. STELLOPT stops on it unless a line of `end` follows the three lines of its
+  header, and then goes on with one group of no coil (`parse_coils_file` and
+  `read_coils_pass1` of `biotsavart.f`). A file with fewer than three lines of header
+  raises too: STELLOPT stops on such a file or fails to read it.
 - Decided 2026-12-08, by the maintainer, at pull request 62: three choices that the
   plan did not cover are accepted as built. The `filament_vertices` of a coil are its
   closed polyline. The reader raises `ValueError` for the three kinds of file that its

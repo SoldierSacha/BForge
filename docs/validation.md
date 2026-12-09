@@ -3219,9 +3219,9 @@ so it does not show which coils STELLOPT leaves open: that is read from
 that STELLOPT does not close, for a file on which STELLOPT goes on without what it
 needs, and for the forms of list-directed input that no coils file was found to use.
 The tests hold each, and `docs/decisions/release-3.md` lists them. It also raises for
-a file without a coil, on which STELLOPT stops unless the file has a line of `end`. It
-does not raise everywhere STELLOPT stops: a file of more than 1000 groups is read,
-where `read_coils_pass1` of STELLOPT stops.
+a file without a coil, on which STELLOPT stops unless a line of `end` follows the three
+lines of the header. It does not raise everywhere STELLOPT stops: a file of more than
+1000 groups is read, where `read_coils_pass1` of STELLOPT stops.
 
 ### 15.3 The loader of SIMSOPT on a coil of STELLOPT: the validation of the reader and the fit together
 
