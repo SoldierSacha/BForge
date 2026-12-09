@@ -61,7 +61,8 @@ def curve_set_magnetic_field(
         also a point of the grid of a coil gets ``inf`` or ``nan``. A point of a
         centre line between two points of its grid, where the field of a filament
         is infinite, gets a finite value that is no field: it grows with the
-        logarithm of ``point_count``. No coils give a field of zero.
+        logarithm of ``point_count``. Near a centre line the result is no field
+        either, as the Notes say. No coils give a field of zero.
 
     Raises
     ------
@@ -86,7 +87,16 @@ def curve_set_magnetic_field(
     :math:`\varphi`. The cross-section of a conductor changes its field at a point by
     the order of the squared ratio of its size to the distance of the point from the
     centre line, which is left out: the result holds outside the conductors and not
-    inside one or at its surface, where `winding_pack_set_peak_field` is the field.
+    inside one or at its surface.
+
+    Near a centre line the sum is not a field. Within a few spacings of the points
+    of a coil it has not converged, and its value depends on where the point falls
+    between two of them. Within the cross-section of a conductor the field of a
+    filament is not that of the conductor, however many points are taken. For a
+    point near or inside a conductor, `winding_pack_magnetic_field` is the field of
+    a coil inside its own rectangular conductor, and `winding_pack_set_peak_field`
+    the largest field strength at the surface of each conductor of a set, in the
+    field of all its coils.
 
     Each integral is summed over the uniform grid of its coil, as in
     `curve_set_force_per_length`. The sum converges geometrically with the number of

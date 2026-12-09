@@ -781,6 +781,12 @@ every release.
   sum over the grid of a coil, as these four functions have it, or whether they are to
   give `nan` near a centre line, is not decided here: the second needs a rule for how
   near, and changes three functions that are merged.
+- Decided 2026-12-08, by the maintainer, for the entry above: `curve_set_magnetic_field`
+  keeps `nan` at a point of the grid of a coil alone, as the plan had it. Near a centre
+  line the sum is not a field, and its docstring says so and names the functions of a
+  winding pack for a point near or inside a conductor: `winding_pack_magnetic_field`
+  and `winding_pack_set_peak_field`. The three functions of pull request 5 are left as
+  they are.
 - Added 2026-12-07, with pull request 9b: left out. A boundary without the symmetry of
   a stellarator. The field inside a conductor or at its surface, which
   `winding_pack_set_peak_field` has. The relative squared flux has no target. The
