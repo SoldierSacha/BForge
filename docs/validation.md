@@ -44,7 +44,13 @@ a curve to the points of a coil against closed forms, the reader against the sta
 with which STELLOPT reads such a file, compiled into a program of their own, and both
 against the loader of SIMSOPT on a coil of STELLOPT. They are validations: their cases
 and tolerances were committed before the functions and their tests were written and
-before either reference was run.
+before either reference was run. Section 2.3 compares the plant's Sudo density limit at
+the two design points of Stellaris with the ratios that the paper prints, at tolerances
+that were committed before the plant was evaluated at the second point: a validation at
+that point, and a consistency check at the first, whose result was worked out before.
+Section 16 checks the values of cfspopcon that a test of
+the reactivity holds against cfspopcon itself, at a tolerance that was committed before
+its script was run.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -58,7 +64,9 @@ The two comparisons do not have the same standing.
 - **The comparison with the Stellaris design point is a consistency check.** Its
   tolerances were set after the results were known, because the investigation of the
   thermal energy came first. Passing them shows that the model and the paper do not
-  contradict each other. It is not a prediction that was put at risk.
+  contradict each other. It is not a prediction that was put at risk. Section 2.3 adds
+  a second design point, at which the comparison of the Sudo density limit is a
+  validation: its tolerances were committed before the plant was evaluated there.
 
 Each function is also tested on its own against its source, in the test file of its
 module. Those tests are not repeated here.
@@ -235,7 +243,7 @@ coolant pumps.
   model of PROCESS for stellarators rests on unpublished sources
   (`docs/decisions/release-1.md`).
 
-## 2. Stellaris design point A: a consistency check
+## 2. Stellaris design points: a consistency check at point A, and the Sudo limit at point B
 
 **Reference.** J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator
 for a prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
@@ -320,6 +328,156 @@ reported and not asserted.
   compare with.
 - *The radial build and the cost.* The paper does not give them in the form of this
   model.
+
+### 2.3 The Sudo density limit at points A and B
+
+**Reference.** Table 5 of Lion et al. (2025), p. 10, prints the ratio ⟨n_e⟩_V / n_Sudo of
+the volume-averaged electron density to the Sudo limit: 1.00 at point A and 1.55 at point
+B. Its caption says that point B would violate the limit, and its text, p. 9, calls the
+ratio at B "slightly greater than one". The paper does not say with which power it
+evaluates the limit, nor on which average of the density. Sudo et al. define n as the
+line-averaged electron density in the confinement scaling of their abstract, set the
+coefficient of the limit by the largest density of Heliotron E (p. 16), and compare the
+limit with the measured average density n̄_e of four devices (their Fig. 7, p. 16).
+Lion et al. (2021), Eq. (20), print the limit without saying either.
+
+**Standing.** At point A the results were worked out before the tolerances were written,
+as said below, so the comparisons at point A are consistency checks. At point B the two
+comparisons of the limit are validations: their tolerances were committed here before the
+plant was evaluated at point B. The fusion power at point B is a consistency check: it
+follows from a number that the script below printed before the tolerances were written,
+although it was not worked out.
+
+**Point B.** The plant is given the inputs of point A, `STELLARIS_INPUTS` of
+`tests/test_plant_validation.py`, except these, from Table 5: `core_electron_density`
+6.89e20 m⁻³, `core_deuterium_density` and `core_tritium_density` 2.60e20 m⁻³ each,
+`core_ion_density` 6.03e20 m⁻³, which is the deuterium, the tritium and the 0.83e20 m⁻³
+of helium ash, as at point A, `core_electron_temperature` 12.25 keV,
+`core_ion_temperature` 11.64 keV, `effective_charge` 1.21 and `auxiliary_heating_power`
+14.77 MW. The helium ash enters the plant only through the ion and the electron density.
+The rotational transform is assumed to be 0.9, as at point A.
+
+**Which density.** The comparison divides the published volume-averaged electron density,
+3.17e20 m⁻³ at point A and 4.21e20 m⁻³ at point B, by the plant's `sudo_density_limit`,
+and compares the ratio with that of Table 5. With the numerator of Table 5 the two ratios
+differ by their limits alone, and the limit is what this section checks. The plant's own
+volume average would add the profile of the helium ash: it is 3.75e20 m⁻³ at point A,
+where the paper has 3.17e20 m⁻³ (section 2.1). The line average is the density that the
+limit bounds, so it is the one that says whether a point is within the limit: the plant
+gives its `line_averaged_density`, which a design compares with `sudo_density_limit`
+through a constraint. Table 5 gives no line average. On the profiles of the paper, with
+the helium ash on the profile of the reaction rate as in section 2.1, the line average is
+1.193 times the volume average at point A and 1.200 times at point B, so a ratio on the
+line average differs from that of Table 5 by this factor for the same limit. The plant's
+line average, with every species on the profile of the fuel, is 0.835 times its peak
+electron density, which is 1.333 times the published volume average at point A and 1.367
+times at point B. The plant's line average over its limit exceeds the ratio of this
+comparison by these factors. The factors of this paragraph, and the plant's line average
+over its limit, are reported only.
+
+**The power.** The plant gives the limit the absorbed power, the power lost by transport
+plus the bremsstrahlung, as Sudo et al. define P (section 9.2).
+
+**What Table 5 implies, known before the tolerances were written.**
+`validation/stellaris_sudo_ratios.py` evaluates Eq. (17) of Sudo et al. at the field,
+major radius and minor radius of Table 5 with each power that the paper prints or that
+its balance gives, and divides the published volume-averaged density by it. The absorbed
+power is that of Eq. (A.2) of the paper, the alpha heating and the auxiliary heating,
+with 95% of the alpha power heating the plasma (its Table 4) and the alpha power a fifth
+of the fusion power, as section 2 takes it: the 3.5 MeV of the alpha particle (p. 5) over
+the 17.5 MeV per reaction that the tritium burn rate of Table 5 gives, 416.57 g/day at
+2700 MW. The script does not evaluate the plant. Its numbers are reported only.
+
+| Power given to the limit | Point A | Point B |
+|---|---|---|
+| Absorbed, f_α P_α + P_aux | 513.0 MW: 0.866 | 527.8 MW: 1.134 |
+| Lost by transport, W / τ_E | 345.7 MW: 1.055 | 267.9 MW: 1.591 |
+| Through the plasma surface, P / S_LCFS of Table 5 times its 327 m² | 385.9 MW: 0.998 | 297.6 MW: 1.510 |
+| Table 5 | 1.00 | 1.55 |
+
+A limit converted to one on the volume average, by multiplying it by the volume average
+over the line average on the profiles of the paper, as PROCESS converts its limit
+(section 1), raises each ratio by the inverse of that factor, 1.193 at point A and 1.200
+at point B, to 1.033, 1.258 and 1.191 at point A and 1.361, 1.910 and 1.813 at point B. Within the rounding of the published ratios, the limit of Table 5
+is at a power of 381 to 389 MW at point A and of 281 to 284 MW at point B if it is the
+limit of Eq. (17), and of 542 to 553 MW and of 404 to 410 MW if it is that limit
+converted to the volume average. No power that the paper prints gives both ratios on
+either average of the density: the power through the plasma surface gives that of point
+A and not that of point B.
+
+**What was known of the plant.** Section 2 gives the plant's power lost by transport at
+point A, 376 MW, and its bremsstrahlung, 128 MW. The plant's results at point A could
+therefore be worked out before the tolerances were written, and were: a ratio of about
+0.87, and a limit about 0.9% below that of Eq. (17) on 513.0 MW. The script above prints
+the volume-averaged electron density at point B on the profiles of the paper, which fixes
+the integral of the reaction rate over the profiles at point B, and with it the plant's
+fusion power there. That product was not formed. The plant's line-averaged electron
+density at point B, 0.835 times its input peak, 5.75e20 m⁻³, was worked out by hand,
+above. It enters the plant's transport loss, but does not by itself give its limit. The
+plant had not been evaluated at point B: its thermal energy, confinement time, transport
+loss, bremsstrahlung and limit there had not been formed.
+
+**Tolerances.** They were written here before the plant was evaluated at point B.
+
+| Comparison | Tolerance | Standing |
+|---|---|---|
+| The published volume-averaged density over the plant's limit, against 1.00 at point A and 1.55 at point B | 5% | A: consistency check. B: validation |
+| The plant's limit against Eq. (17) of Sudo et al. on the absorbed power of the paper's balance, 513.0 MW at point A and 527.8 MW at point B | 5% | A: consistency check. B: validation |
+| The plant's fusion power at point B, against the 2700 MW of Table 5 | 2% | Consistency check |
+
+The 5% is a choice made here, of the size of the latitude that section 2 gives the
+plant's power balance at point A: its required heating within a tenth of the alpha
+heating, about 10% of the absorbed power, which moves the limit, as the square root of
+the power, by about 5%. A power 10% lower raises the ratio by 5.4%, and one 10% higher
+lowers it by 4.7%. That latitude was set after the result at point A was known, and
+carrying it to point B assumes that the plant's balance is as close there. At point B the
+paper's balance needs 527.8 − 267.9 = 260 MW of radiation of all kinds, against
+513.0 − 345.7 = 167 MW at point A, where the plant computes bremsstrahlung alone. The 2%
+are the tolerance of the fusion power at point A in section 2, which was also set after
+the result there was known.
+
+**Expected, and what the test asserts.** From the table above, the first comparison was
+expected to miss at both points, by about −13% at point A and about −27% at point B, and
+the second to pass at point A. The test asserts each row of the table of tolerances at
+each of its points. Where a comparison is within its tolerance, the test asserts that it
+is. Where it misses, the miss is recorded here, the tolerance is not widened, and the test
+asserts that the value lies outside the tolerance, on the side on which it was found. No
+other power, average of the density or conversion is asserted for point B once the
+plant's result there is known: such a comparison is reported only. The plant's line
+average over its limit, and its confinement time, thermal energy and required heating at
+point B, are reported only.
+
+**Result.** The plant was evaluated at point B after the commit that holds the paragraphs
+above.
+
+| Comparison | Point A | Point B | Tolerance | Outcome |
+|---|---|---|---|---|
+| The published volume-averaged density over the plant's limit, against Table 5 | 0.874 against 1.00: −12.6% | 1.156 against 1.55: −25.4% | 5% | Missed at both points |
+| The plant's limit against Eq. (17) on the absorbed power of the paper's balance | 3.629e20 against 3.661e20 m⁻³: −0.9% | 3.641e20 against 3.713e20 m⁻³: −2.0% | 5% | Within at both points |
+| The plant's fusion power at point B | | 2720.1 MW against 2700 MW: +0.75% | 2% | Within |
+
+The validation at point B therefore finds the plant's limit to be that of Eq. (17) on
+the absorbed power of the paper's balance, to 2.0%, and not the limit of Table 5, which it
+misses by 25.4%. The plant does not reproduce the ratios of Table 5. The difference lies
+in the power that Table 5 gives its limit, which the paper does not state and which no
+power that it prints reproduces at both points. `tests/test_plant_validation.py` asserts
+the three rows: the second and third within their tolerance, and the first below the
+published ratio by more than its tolerance.
+
+Reported only, at point B: the plant absorbs 507.4 MW, 297.1 MW lost by transport and
+210.3 MW of bremsstrahlung, against the 527.8 MW of the paper's balance, and needs
+−15.8 MW of heating where the paper has 14.77 MW of auxiliary heating. Its thermal energy
+is 619.2 MJ against 533.14 MJ, +16.1%, from the helium ash as at point A (section 2.1),
+and its confinement time 2.08 s against 1.99 s, +4.7%. The plant's line average over its
+limit is 1.165 at point A and 1.581 at point B: on the line average, which the limit
+bounds, the plant puts both points above it.
+
+Reported only, and found after the result: a check that the tests fail when the plant
+gives the limit its transport loss alone, as PROCESS does, showed that on that power,
+376.1 MW at point A and 297.1 MW at point B, the ratio would be 1.011 and 1.511, +1.1% and
+−2.5% from Table 5. That power was not among those of the table above, and it is not the
+paper's own transport loss, W / τ_E, which gives 1.055 and 1.591. Being chosen after the
+result, it is asserted by no test and says nothing of the power that Lion et al. use.
 
 ## 3. Future work
 
@@ -1098,6 +1256,7 @@ Every integral along a coil is a sum over the uniform grid of its curve paramete
 docstrings say how the error of each sum falls with the number of points. This section
 gives its size, as the docstrings gave it until they were brought in line with the rule
 of `CLAUDE.md`. They did not say how these sizes were found, and no test asserts them.
+The figures of the second item were measured as the end of this section says.
 
 - *The field of a coil on itself.* With `a / |r'|` near 0.01 the error of the sum of
   `curve_self_magnetic_field` is about 1e-3 of the field with 32 points and a few times
@@ -1109,13 +1268,44 @@ of `CLAUDE.md`. They did not say how these sizes were found, and no test asserts
   solenoid are, with points whose spacing along the coils equals the distance between
   them, the error of the sum of `curve_set_force_per_length` is of the order of 1e-2
   of the field of the other coil, and of a few times 1e-5 with half that spacing.
-  Where a coil lies in the plane of another and outside it the error is larger, by up
-  to ten times at a distance of 0.4 of the radius of the other.
+  Where a coil lies in the plane of another and outside it the error is larger. For
+  circles at a distance of 0.39 of the radius of the other it is 5.9e-2 of the field
+  with that spacing, 4.1 times that of circles side by side, and 4.05e-4 with half of
+  it, 10.6 times. The ratio grows with the distance. Within the other, in its plane,
+  the error is smaller than side by side.
 - *The inductances.* With `a / |r'|` near 0.03 the error of the sum of
   `curve_inductance_matrix` for a self-inductance is about 1e-4 of it with 64 points
   and about 1e-5 with 128. For a mutual inductance, with points whose spacing along the
   coils equals the smallest distance between them, it is of the order of 1e-3 of the
   mutual inductance, and of 1e-6 with half that spacing.
+
+**The figure of a coil in the plane of another.** It was measured on 2026-12-09 by
+`validation/other_coil_sum_error.py`, which was committed before it was run, together
+with the figures that it was to give and the rules by which those of coils side by side
+would stand. The coils are circles, and the radius is that of the coil whose field is
+summed. The distance between the coils is d = 2π/N of the radius, with N points on the
+coil whose field is summed, spaced by d, or 2N points, spaced by d / 2. Each figure is
+the largest relative error of the field vector, against the closed form of a circular
+loop, over 32 places of a point in each spacing of the grid. The check through the force
+gives the same figures to the four digits printed. The two arrangements outside the
+other coil in its plane, around it and beside it, give the same figures: they have the
+same point nearest to it.
+
+| Distance, of the radius | Side by side, spacing d | Side by side, spacing d / 2 | In the plane and outside, spacing d | In the plane and outside, spacing d / 2 | Ratio, spacing d | Ratio, spacing d / 2 |
+|---|---|---|---|---|---|---|
+| 0.785 (N = 8) | 2.07e-2 | 6.27e-5 | 1.62e-1 | 2.17e-3 | 7.85 | 34.6 |
+| 0.393 (N = 16) | 1.42e-2 | 3.81e-5 | 5.88e-2 | 4.05e-4 | 4.14 | 10.6 |
+| 0.196 (N = 32) | 1.28e-2 | 3.32e-5 | 3.02e-2 | 1.34e-4 | 2.36 | 4.04 |
+| 0.098 (N = 64) | 1.25e-2 | 3.21e-5 | 2.03e-2 | 6.96e-5 | 1.62 | 2.17 |
+
+The figures of coils side by side stand: at 0.098 of the radius the error is 1.25e-2
+with the spacing d and 3.21e-5 with d / 2, within the 3e-3 to 3e-2 and the 1.5e-5 to
+9.9e-5 that were fixed for them. In the plane and outside, at 0.39 of the radius, the
+ratio is 4.14 with the spacing d and 10.6 with d / 2, and over the four distances it runs
+from 1.62 to 7.85 and from 2.17 to 34.6. "Up to ten times at a distance of 0.4 of the
+radius" therefore held for the spacing d / 2 alone, which the sentence did not say.
+Within the other coil, in its plane, the error is 1.58e-5 to 7.48e-3 with the spacing d
+and 9.54e-11 to 1.38e-5 with d / 2, below that of coils side by side at every distance.
 
 ### 9.8 The strain of a tape: the sum of its two parts
 
@@ -3679,3 +3869,52 @@ through the points has 0.5 (section 15.1). Its loader takes twice the real part 
 transform at every order, and at half the number of points the transform holds the
 whole of that cosine and not half of it. A series with twice that coefficient misses
 each of the points by the coefficient.
+
+## 16. cfspopcon on the reactivity of deuterium and tritium: the values of a test
+
+`tests/test_fusion.py` compares `deuterium_tritium_reactivity` at eight ion temperatures,
+from 0.2 to 100 keV, with values that it attributes to the code cfspopcon 9.0.2, at a
+relative tolerance of 1e-11. No script in the repository produced them, and the reviewer
+of pull request 10 could not run cfspopcon to regenerate them.
+
+**Reference.** cfspopcon 9.0.2, `DTFusionBoschHale.calc_rate_coefficient` in
+`cfspopcon/formulas/fusion_power/fusion_data.py`, which cites Bosch and Hale (1992),
+Eq. (12) and Table VII. `tools/setup_reference.sh` installs it into
+`.reference/cfspopcon_env`, with xarray 2026.4.0, the version of the lock file of
+cfspopcon at its tag v9.0.2.
+
+**Script.** `validation/cfspopcon_reactivity.py` gives cfspopcon each of the eight
+temperatures of the test in keV, and converts the reactivity that it returns, in cm³/s,
+to m³/s with the units of cfspopcon. It stops if the installed cfspopcon is not 9.0.2.
+
+**What was known.** The test passes: `deuterium_tritium_reactivity` agrees with the eight
+values to 1e-11. The reviewer of pull request 10 reproduced all eight from its own
+implementation of the fit to 3.3e-13, and found its coefficients to be those of the source
+of cfspopcon. cfspopcon 9.0.2 was installed, and the source of the function, its
+coefficients included, was read before the tolerance was written. It was not run. What
+this comparison puts at risk is therefore whether the values are those that cfspopcon
+prints, and not the fit.
+
+**Tolerance.** It was written here before the script was run: each value that the script
+prints agrees with that of the test to a relative 1e-12. The test writes 13 significant
+figures, whose rounding is at most 4.4e-13 of a value, and the expression is evaluated in
+double precision.
+
+**What follows.** If every value is within the tolerance, the test takes the values that
+the script prints in place of its own, as `validation/README.md` asks, and its comment
+names the script and this section. The 1e-12 of this section is then recorded here and
+asserted by no test: once the test holds the printed values, nothing is left for it to
+compare. The test goes on comparing `deuterium_tritium_reactivity` with them at its
+tolerance of 1e-11, which dates from pull request 10. This section claims no standing for
+that comparison: it does not know whether the 1e-11 was set before its result was known.
+If a value misses, the miss is recorded here, the test takes the printed values all the
+same, and its tolerance is not widened: a test that then fails is a finding about
+`deuterium_tritium_reactivity`.
+
+**Result.** Every value is within the tolerance. The largest difference is 3.3e-13 of
+the value, at 10 keV, within the rounding of the 13 figures of the test. The test now
+holds the printed values, and its comment names the script and this section. The first
+run stopped in the handling of units of cfspopcon: xarray 2026.12.0, which the
+installation had taken, does not take the argument `output_sizes` that cfspopcon passes
+to `xarray.apply_ufunc`. With xarray 2026.4.0 the script ran as written. Reported only:
+`deuterium_tritium_reactivity` agrees with the printed values to 4.4e-16.
