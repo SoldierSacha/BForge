@@ -44,7 +44,12 @@ a curve to the points of a coil against closed forms, the reader against the sta
 with which STELLOPT reads such a file, compiled into a program of their own, and both
 against the loader of SIMSOPT on a coil of STELLOPT. They are validations: their cases
 and tolerances were committed before the functions and their tests were written and
-before either reference was run.
+before either reference was run. Section 16 is about the assembly of a coil set of a
+stellarator: each of its quantities against the functions of the sections above, called
+on every coil of the torus, and against closed forms on two coaxial loops, and the
+circular coils that `optimize` must recover from the normal field that they produce on a
+torus. Its cases and tolerances were committed before the assembly and its tests were
+written and before any of it was run.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -3679,3 +3684,242 @@ through the points has 0.5 (section 15.1). Its loader takes twice the real part 
 transform at every order, and at half the number of points the transform holds the
 whole of that cosine and not half of it. A series with twice that coefficient misses
 each of the points by the coefficient.
+
+## 16. The assembly of a coil set: the functions it joins, closed forms on two coaxial loops, and circular coils recovered from an axisymmetric target
+
+`stellarator_coils` joins the results of sections 4 to 15 for the coils of a stellarator
+into one assembly, as `stellarator_plant` joins the models of the plant. Its inputs are
+the coils of half a field period, their currents, their winding packs and the tape they
+are wound of. Its quantities are the squared flux and the relative squared flux through
+the plasma boundary, the length of the coils and the variance of their speed, the
+largest force per length, stress, field strength and strain on them, the energy of
+their field, four clearances and two bend radii. `curve_speed_variance` says how
+unevenly the parameter of a curve runs along it. Section 16.1 compares each quantity of
+the assembly with the functions that the sections above validated, called on every coil
+of the torus, and with closed forms on two coaxial loops. Section 16.2 is the validation
+that the plan of pull request 9 names for the assembly: `optimize` must recover circular
+coils from the normal field that they produce on a torus.
+
+The cases and the tolerances of section 16.2 are those of the plan, which the maintainer
+approved on 2026-12-05, and the whole of this section was committed before the assembly
+and its tests were written and before any of it was run. The plan left open the numbers
+of points, the limits and the start of the variables, and the inputs that the flux does
+not depend on. They are fixed here, with an estimate of what the sums leave. Two things
+are added to the plan, each said where it stands: section 16.1, of which the plan had
+nothing, and five constraints of the recovery, which the plan did not name.
+
+### 16.1 The functions that the assembly joins, and closed forms
+
+**Conventions.** The coils given are the `C` coils of half a field period. With `Np`
+field periods, `symmetric_coil_set` and `symmetric_coil_currents` make the `2 Np C`
+coils of the torus of them (section 14.1), and a winding pack of an image has the
+rotation of that of its coil at the same curve parameter: an image is its coil turned as
+a rigid body, and the centroid frame turns with it. Each coil has `N` points and each
+side of a cross-section `S` sampled places. The boundary has the `P` points of half a
+field period.
+
+- `squared_flux` and `relative_squared_flux` are those of the whole boundary: `2 Np`
+  times the sum over the `P` points. A target is given at those points and is taken to
+  have the symmetry of the normal field of a stellarator, which is the same at the image
+  of a point under a turn by a field period and opposite at its image under the half
+  turn about the `x` axis. The relative squared flux has no target.
+- `coil_set_length` is the sum of the lengths of the `C` coils given, and
+  `speed_variance` the mean of `curve_speed_variance` over them.
+- `peak_force_per_length`, `peak_coil_field` and `peak_tape_strain` are smooth maxima
+  over the `C` coils given, in the field of all `2 Np C`: of the magnitude of
+  `winding_pack_set_force_per_length` at their `C N` points, of the field strength at
+  the `4 S C N` sampled places of `winding_pack_set_peak_field`, and of `tape_strain` at
+  their `C N` points. `peak_winding_pack_stress` is the plant's function of the first.
+- `stored_magnetic_energy` is `coil_set_magnetic_energy` of all `2 Np C` coils, with
+  `winding_pack_inductance_matrix`.
+- `coil_coil_distance` and `coil_coil_clearance` are the smooth minima of section 12
+  from the `C` coils given to every other coil of the `2 Np C`, and
+  `coil_plasma_distance` and `coil_plasma_clearance` those from the `P` points to all
+  `2 Np C` coils. `bend_radius` is the smooth minimum of the radius of curvature at the
+  `C N` points, and `turn_bend_radius` that of the turns at the four corners of the
+  winding packs there.
+
+The smooth maximum of the values `g_k` with the scale `s` is
+`s ln sum exp(g_k / s)`, the function of Kreisselmeier and Steinhauser as G. A. Wrenn
+has it (NASA Contractor Report 4220 (1989), Eqs. (3) and (4), with `s` the inverse of
+its multiplier). It is at least the largest value and above it by at most `s ln K` for
+`K` values (Eq. (6)), by `s ln K` exactly where all are equal. The smooth minimum of
+section 12 is the same function of the negated values.
+
+By the symmetry every image of a coil has the values of its coil. A smooth maximum over
+all `2 Np C` coils is therefore that over the `C` coils given plus `s ln(2 Np)`, and a
+smooth minimum over all of them that over the `C` coils less `l ln(2 Np)`, to rounding:
+each value is there `2 Np` times.
+
+**Cases.**
+
+- *Two coils in half a field period of two.* `BASE_COILS` and their currents of section
+  14.1, 100 kA and 130 kA, with 64 points each, about the rotating ellipse of that
+  section on 12 by 5 points. Winding packs of 0.06 m along the normal by 0.04 m, turned
+  by 0.6 rad, with 3 places on a side, and a tape of 4 mm. The scales are
+  `l = 1e-3 m`, 100 N/m, 1e-3 T and a strain of 1e-5. The target, where one is given, is
+  `0.02 T cos(theta) sin(Np phi)` at the poloidal angle `theta` and the toroidal angle
+  `phi` of each point: an arbitrary function, the normal field of no coils.
+- *Two coaxial loops.* One coil in half of one field period: the circle of radius 1 m
+  about the `z` axis in the plane `z = 0.8 m`, traced counter-clockwise seen from
+  above, with 100 kA and 64 points. The symmetry gives it the image in the plane
+  `z = -0.8 m`, traced the other way with the current reversed, which is a loop with
+  the same current in the same sense. The boundary is the torus of major radius 1 m and
+  minor radius 0.3 m about the `z` axis, on 16 by 8 points. Winding packs of 0.06 m
+  along the normal, which is radial, by 0.04 m, not turned, with 3 places on a side, a
+  tape of 4 mm, `l = 1e-3 m`, 10 N/m, 1e-3 T and a strain of 1e-5. This is the reference
+  of section 16.2.
+
+**Expected values.** On the two coils, each quantity is rebuilt in the test from the
+functions of the sections above, called on all eight coils or on each coil of half a
+field period, and nothing is taken from the assembly.
+
+- The squared flux of the whole boundary is the sum, over the four images of the 60
+  points under the turns `R_k` and `Q R_k` of section 14.1, of `squared_flux` of the
+  field that `curve_set_magnetic_field` of the eight coils has there, with the normals
+  turned as the points and the target reversed at the images under `Q R_k`. The relative
+  squared flux is the same sum of `relative_squared_flux`.
+- The largest force is the sum of Wrenn written out for the magnitudes of the rows of
+  the two coils in `winding_pack_set_force_per_length` of the eight, and the stress that
+  force times `winding_pack_ratio` over `winding_pack_width`.
+- The field strength at each place is rebuilt from `winding_pack_magnetic_field` of its
+  coil at the offsets of the place and `curve_set_magnetic_field` of the seven other
+  coils at its position, which `curve_position`, `winding_pack_normal` and
+  `winding_pack_binormal` give. The places are those that the docstring of
+  `side_point_count` describes: `S` on each side, evenly spaced from corner to corner.
+- The energy is `coil_set_magnetic_energy` of `winding_pack_inductance_matrix` of the
+  eight coils, and the strain, the length, the variance of the speed and the two bend
+  radii come from `tape_strain`, `curve_length`, `curve_speed_variance`,
+  `curve_bend_radius` and `winding_pack_bend_radius` of each of the two coils.
+- The distance and the clearance between coils are `curve_set_coil_distance` and
+  `winding_pack_set_coil_clearance` of the eight coils plus `l ln 4`. The distance and
+  the clearance to the plasma are `curve_set_plasma_distance` and
+  `winding_pack_set_plasma_clearance` of the two coils alone to the 240 images of the
+  points: the same gaps as from the 60 points to the eight coils, taken the other way.
+
+On the two loops the expected values are closed forms, and the second loop is written
+out as a coil of its own where a function of the sections above is called.
+
+- The length is `2 pi R`, the variance of the speed zero, and `bend_radius` is
+  `R - l ln N`, all `N` radii being equal.
+- Without a target, the squared flux and the relative squared flux are those of the
+  field of two loops of 100 kA in the same sense, `loop_magnetic_field` at the points
+  moved by 0.8 m either way. With the normal component of that field as the target, the
+  squared flux is zero.
+- The energy is `L I^2 + M I^2`, with `L` the self-inductance of one loop, from
+  `winding_pack_inductance_matrix` of that loop alone, and `M` the mutual inductance of
+  two coaxial circles of Maxwell (Treatise, Art. 701), `0.1780 mu_0 m` here, 4.6% of the
+  `3.88 mu_0 m` that Eq. (92) of arXiv:2310.12087 gives for `L`.
+  Were the current of the image not reversed, the energy would be `L I^2 - M I^2`.
+- Every cross-section of a loop is like every other, so the largest force is the
+  magnitude of `winding_pack_set_force_per_length` of the pair at a point plus
+  `s ln N`, and the largest field lies between the largest of
+  `winding_pack_set_peak_field` of the pair and that plus `s ln(4 S N)`.
+- The centre lines are 1.6 m apart and the winding packs `1.6 - 0.04 = 1.56 m`. The
+  plasma is `0.8 - 0.3 = 0.5 m` from a centre line and `0.5 - 0.02 = 0.48 m` from a
+  winding pack. In each case the nearest sample of one is straight above the nearest of
+  the other: the points of the image are below those of the loop, the 16 poloidal angles
+  include the top of the torus, and its 8 toroidal angles are those of points of the
+  loop. Each result lies between that gap less `l ln K` and the gap.
+- A tape of the width `w` on its side on a circle, at a rotation of a quarter turn, has
+  the strain `w / (2 R)` everywhere (section 12.2), so the largest strain is
+  `w / (2 R) + s ln N`.
+- With the coils of half a field period replaced by any of their images, with its
+  current, the torus has the same coils, and every quantity of the assembly is the same.
+- With every current multiplied by 2, the squared flux, the force, the stress and the
+  energy are multiplied by 4 and the field by 2, the scales of the smooth maxima being
+  multiplied alike, and the relative squared flux and the other quantities do not
+  change.
+
+**Tolerances.** Fixed before the code. The last column says why each can be met.
+
+| Quantity | Case | Expected | Tolerance | What the sums leave |
+|---|---|---|---|---|
+| Every quantity of the assembly | two coils | The functions of the sections above | 1e-12 | Nothing: the same sums in another order. The field of the eight coils at the image of a point is the image of the field, term by term. |
+| Every quantity, with an image in the place of each coil, and with the currents doubled | two coils | The same, and the powers of 2 | 1e-12 | Nothing. |
+| `coil_set_length`, `bend_radius` | two loops | `2 pi R`, `R - l ln N` | 1e-13 | Nothing: the speed and the radius are the same at every point. |
+| `speed_variance` | two loops | 0 | 1e-14, absolute | Rounding of a speed of 1 m. |
+| `squared_flux` and `relative_squared_flux`, without a target | two loops | Those of `loop_magnetic_field` | 1e-10 | The nearest points of the boundary are half a radius from a loop: `cosh(s) = (rho^2 + a^2 + z^2) / (2 a rho) = 1.125`, `s = 0.495` and `exp(-64 * 0.495) = 1.7e-14` of the field. Section 14.3 measured such sums at 5 to 35 times the estimate. |
+| `squared_flux` with the target of the loops, over that without a target | two loops | 0 | 1e-20, absolute | The square of the above. |
+| `stored_magnetic_energy` | two loops | `L I^2 + M I^2` | 1e-10 | Seen from a point of one loop the other is analytic in a strip of `arccosh(1 + 1.6^2 / 2) = 1.47`, and `exp(-64 * 1.47)` is nothing. |
+| `peak_force_per_length` | two loops | The force on the pair plus `s ln N` | 1e-10 | Nothing: the same sums. |
+| `peak_coil_field` | two loops | Between the largest of the pair and that plus `s ln(4 S N)` | The bound | |
+| Two distances and two clearances | two loops | Between the gap less `l ln K` and the gap, with `K` of `N^2`, `4 S N^2`, `2 P N` and `2 P N` | The bound, widened by 1e-9 m | The nearest samples face each other, so the boxes and the sampling add nothing but rounding. |
+| `peak_tape_strain` at a quarter turn | two loops | `w / (2 R) + s ln N` | 1e-10 | Nothing. |
+
+A wrong sign of the current of an image changes the energy by 9%, and the flux, the
+force and the field of the two loops with it. A factor other than `2 Np` shows in the
+flux of the two coils, which is summed over the four images themselves. A side of the
+winding pack taken for the other changes the clearance between the loops by 0.02 m.
+
+### 16.2 Circular coils from an axisymmetric target: the validation
+
+**The case.** The target is the torus of major radius 1 m and minor radius 0.3 m, and
+its target normal field is the normal component of the field of two coaxial circular
+loops of radius 1 m in the planes `z = 0.8 m` and `z = -0.8 m`, with 100 kA each in the
+same sense, from `loop_magnetic_field`. The unknowns are the Fourier coefficients of one
+coil and its current, with one field period: the symmetry supplies the second loop.
+`optimize` minimizes `squared_flux`, and must find the loop of section 16.1.
+
+That loop is a solution: with it the squared flux is zero, to the error of the sums.
+The plan gives the reason why no other coil is: a field without sources inside a torus,
+with a given normal field and no current through the hole, is unique. The difference of
+two such fields is the gradient of a potential that has one value at each point, since
+its integral once around the torus the long way is `mu_0` times the current through the
+hole (the law of Ampère), and a potential without sources whose normal derivative
+vanishes on the boundary is constant (J. D. Jackson, Classical Electrodynamics, 3rd ed.,
+section 1.9). Within the limits below the coil stays above the plane `z = 0` and its
+image below it, so that neither passes through the hole. The argument is for the flux as
+an integral. The test minimizes its sum over 128 points and starts beside the loop: it
+does not show that the sum has no other minimum.
+
+- *Grids.* 64 points on the coil, 16 by 8 points on the torus, 3 places on a side.
+- *Order 1.* The coil is `coil_set_coefficients` of shape `(1, 3, 3)`, and the loop is
+  the rows `(0, 0, 0.8)`, `(0, 1, 0)` and `(1, 0, 0)` m: the constant, the sine and the
+  cosine. Each coefficient varies between 0.25 m below and 0.375 m above its value on
+  the loop, and the current between 75 kA and 137.5 kA. The `x` component of the sine
+  row is held at zero, with equal limits: shifting the origin of the curve parameter
+  changes it at first order, since the `x` component of the cosine row is not zero.
+- *Start.* The rows `(0.10, -0.08, 0.70)`, `(0, 0.90, 0.12)` and `(1.15, 0.05, -0.10)`
+  m, with 80 kA: an ellipse of semi-axes of about 1.15 m and 0.91 m, whose centre is
+  0.16 m from that of the loop and whose plane is tilted by 9 degrees.
+- *Order 2.* The same with two more rows, the sine and the cosine of the second
+  harmonic, which vary between -0.25 m and 0.375 m and start at
+  `(0.03, -0.02, 0.02)` and `(-0.02, 0.03, 0.01)` m.
+- *The other inputs.* Those of the two loops of section 16.1.
+- *Constraints, added to the plan.* `coil_set_length` at most 7 m,
+  `coil_coil_distance` at least 1 m, `coil_plasma_distance` at least 0.2 m,
+  `bend_radius` at least 0.5 m and `peak_force_per_length` at most 10 kN/m. The loop
+  meets each with room: by section 16.1 it has 6.28 m, between 1.59 m and 1.6 m,
+  between 0.49 m and 0.5 m, and 0.996 m, and its force is estimated at 5 kN/m, from the
+  self-force of a ring of 100 kA with a wire of the size of the winding pack,
+  `mu_0 I^2 (ln(8 R / a) - 3/4) / (4 pi R)` with `a = 0.03 m`. The start meets them too,
+  by estimates of the same kind. They are the five kinds of constraint of the problem of
+  section 13.6, and they are here so that the constraints of the assembly go through
+  `optimize` in the case that validates it. None holds at the loop, so they do not
+  change what is recovered.
+
+**Tolerances.** Those of the plan, for both orders.
+
+| Quantity | Expected | Tolerance | Where the plan takes it from |
+|---|---|---|---|
+| Every point of the coil from the circle of the loop, as the distance in the plane through the axis | 0 | 1e-6 m | 16 times the stopping step of the refinement for these limits: 1e-7 of the 0.625 m between the limits of a coefficient |
+| Current | 100 kA | 1e-6, relative | The same, of the 62.5 kA between its limits |
+| `squared_flux` over its value at the start | 0 | 1e-9 | The square of that step over the starting error |
+| `converged`, at the order 1 | True | | The pinned problem has no flat direction |
+| Each multiplier and both ends of its range, added to the plan | 0 | None: the number itself | No constraint holds at the loop, and the multiplier of a constraint that does not limit the optimum is zero |
+
+At the order 2 `converged` is reported and not required. The plan says why: two
+directions are level at the solution. A curve parameter that runs unevenly along the
+circle, by a first harmonic, moves the points of a curve of order 2 off the circle only
+at second order. The multipliers and their ranges are zero unless `converged` is true
+and say nothing where it is not, so at the order 2 they are reported as well.
+
+What the sums leave is far below these tolerances: the field of the coil on the torus is
+that of the loop to about 1e-12 (section 16.1), which moves the minimum by a like
+fraction of a metre and leaves a squared flux of the order of 1e-24 of its starting
+value.
+
+**What was known.** Nothing of this case had been run when it was fixed: neither the
+assembly nor `curve_speed_variance` existed. Section 13.6 has a stage-two problem of
+another target, a rotating ellipse, written without the functions of sections 14 to 16.

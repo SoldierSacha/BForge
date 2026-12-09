@@ -1243,3 +1243,55 @@ every release.
   Where the repository is kept it was 2026-12-05, which is what the entry of that day
   on the six pull requests has, and they say so now. The message of the first commit
   of this pull request still has the other day.
+- Added 2026-12-09, at the start of pull request 9d: its plan, as the entry of
+  2026-12-08 above has it, was confirmed against what pull requests 9a, 9b and 9c and
+  pull requests 60 and 63, on the ranges of the multipliers, left. Nothing of them
+  changes its scope, a name, a case or a tolerance. They supply what it needs: a
+  variable that is an array and an entry that equal limits hold (9a), the boundary, the
+  symmetry, the field of a coil set and the two squared fluxes (9b), and
+  `multiplier_ranges`. It takes nothing from 9c. The eight arguments of
+  `stellarator_coils` and the two of `curve_speed_variance` are names of
+  `docs/quantities.md` as they stand. Of the quantities of the assembly, eleven have
+  their names there, and four are new with the plan: `coil_set_length`,
+  `speed_variance`, `peak_tape_strain` and `turn_bend_radius`, the last for the bend
+  radius of the turns at the corners of a winding pack, which
+  `winding_pack_bend_radius` returns and which had the name `bend_radius` of the
+  centre line.
+- Added 2026-12-09, with pull request 9d, before any code: what the plan left open is
+  read as follows, and the maintainer has not been asked.
+  - *The scales of the smooth maxima.* The plan gives each "a scale in the units of
+    each quantity" and no name. They are inputs of the assembly beside
+    `smoothing_length`: `smoothing_force_per_length`, in N/m, `smoothing_field_strength`,
+    in T, and `smoothing_strain`.
+  - *The length.* `coil_set_length` is the sum of the lengths of the coils given, which
+    are those of half a field period, and not that of the `2 Np` times as many coils of
+    the torus. The plan says "sum of the lengths", and the plan of 9e gives that sum as
+    18.0097 m for the four coils of the published result.
+  - *The variance of the speed of a set.* `speed_variance` is the mean of
+    `curve_speed_variance` over the coils given. A limit on it then allows one coil of
+    `C` as many times that limit.
+  - *The cross-section.* The coils have rectangular winding packs throughout: the force
+    is that of `winding_pack_set_force_per_length`, the energy that of
+    `winding_pack_inductance_matrix`. The winding pack of an image has the rotation of
+    that of its coil, since the centroid frame turns with a coil.
+  - *The target.* It is given at the points of half a field period and applies to
+    `squared_flux` alone: `relative_squared_flux` has none, as pull request 9b left it.
+    The squared flux of the whole boundary is `2 Np` times the sum over those points
+    where the target has the symmetry of the normal field of a stellarator.
+  - *Half a field period against all coils.* The plan says it of the clearances. The
+    largest force and the largest field are taken the same way, on the coils given in
+    the field of all, by functions of `coil_set` that stop at the first coils. The
+    energy is that of all the coils, from the whole inductance matrix: its rows for the
+    coils given would do, at one part in `2 Np` of the cost, and that is left out.
+- Added 2026-12-09, with pull request 9d, before any code: the cases and the tolerances
+  are in section 16 of `docs/validation.md`. Section 16.2 has the case of the plan with
+  its four tolerances, at both orders. The plan left the numbers of points, the limits
+  and the start open, and they are fixed there. The limits of a coefficient are 0.625 m
+  apart, and those of the current 62.5 kA, so that the 1e-6 m and the 1e-6 of the plan
+  are 16 times the 1e-7 of that distance at which the refinement stops, as the plan
+  says they are. Two things are added to the plan. Section 16.1 compares every quantity
+  of the assembly with the functions of pull requests 1 to 9b, called on every coil of
+  the torus, and with closed forms on the two loops. And the recovery has five
+  constraints, none of which holds at the loops: the plan named none, and without one
+  the case that validates the assembly would put none of its constraints through
+  `optimize` and would have no multiplier to report.
