@@ -243,8 +243,8 @@ class _Candidate:
     """The group of members released to reach it."""
     weakly_held: int
     """The group of its members whose multipliers are not clearly positive."""
-    multipliers: NDArray[np.float64]
-    """The multiplier of each constraint."""
+    model: _Solution
+    """The model minimized on it, whose multipliers are those of its constraints."""
 
 
 @dataclass(frozen=True)
@@ -309,6 +309,13 @@ class _Assessment:
     """Whether the move leaves the model unchanged."""
     working: _WorkingSet | None = None
     """The working set of the point, if the point is verified."""
+    model: _Solution | None = None
+    """The model that the point was verified with, if it is verified.
+
+    It is minimized on the working set or on what is left of it once some of its
+    members are released. Its multipliers are ``multipliers`` but for those of
+    inequalities that it has below zero within their tolerance, which are given as zero.
+    """
 
 
 @dataclass(frozen=True)
@@ -420,7 +427,7 @@ def refine(
     If no step is taken at all, the point is converged if some group of its limits
     and constraints balances the gradient with no wrong sign, and the model has no
     way down on that group, nor with its weakly held members released (see
-    `_verified_multipliers`): the second-order conditions [1]_ then hold to within
+    `_verified_model`): the second-order conditions [1]_ then hold to within
     `POINT_TOLERANCE`. Its multipliers are those of the stationary point of the
     model, which is closer than that tolerance.
 
@@ -472,7 +479,9 @@ def refine(
                 point=point,
                 multipliers=assessment.multipliers,
                 multiplier_ranges=(
-                    _multiplier_ranges(expansion, assessment.multipliers, assessment.working)
+                    _multiplier_ranges(
+                        expansion, assessment.multipliers, assessment.working, assessment.model
+                    )
                     if is_verified
                     else np.zeros((expansion.margins.size, 2))
                 ),
@@ -1104,7 +1113,7 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
     can be, the first part found is the step. If none is taken, the rescued moves are
     tried (see `_rescue`), then the steps that put on its limit a variable that stops
     a move at once, then the moves along which the model does not change. If none of
-    those is taken either, `_verified_multipliers` says whether the second-order
+    those is taken either, `_verified_model` says whether the second-order
     conditions hold.
     """
     working = _working_set(expansion)
@@ -1144,14 +1153,16 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
         if trial is not None:
             return _Assessment(trial[0], nothing, MESSAGE_LIMIT, True)
 
-    multipliers = _verified_multipliers(candidates, records, is_exhaustive)
-    if multipliers is None:
+    model = _verified_model(candidates, records, is_exhaustive)
+    if model is None:
         was_refused = any(record.has_way_down for record in records.values())
         return _Assessment(
             None, nothing, MESSAGE_NO_DECREASE if was_refused else MESSAGE_UNVERIFIED
         )
-    multipliers = np.where(expansion.is_equality, multipliers, np.maximum(multipliers, 0.0))
-    return _Assessment(None, multipliers, MESSAGE_VERIFIED, working=working)
+    multipliers = np.where(
+        expansion.is_equality, model.multipliers, np.maximum(model.multipliers, 0.0)
+    )
+    return _Assessment(None, multipliers, MESSAGE_VERIFIED, working=working, model=model)
 
 
 def _working_set(expansion: _Expansion) -> _WorkingSet:
@@ -1280,7 +1291,7 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
             ]
         )
         weakly_held = sum(1 << int(member) for member in np.flatnonzero(is_weak))
-        candidates.append(_Candidate(group, weakly_held, solution.multipliers))
+        candidates.append(_Candidate(group, weakly_held, solution))
     record = _Record(bool(ways or rescues), bool(solution.moves), solution.is_ambiguous)
     return _Release(
         solution, is_free, is_active, ways, landings, settlings, rescues, candidates, record
@@ -1894,10 +1905,10 @@ def _subgroups(group: int) -> Iterator[int]:
     yield 0
 
 
-def _verified_multipliers(
+def _verified_model(
     candidates: list[_Candidate], records: dict[int, _Record], is_exhaustive: bool
-) -> NDArray[np.float64] | None:
-    """Find multipliers for which the second-order conditions were examined and hold.
+) -> _Solution | None:
+    """Find a model whose multipliers the second-order conditions were examined and hold for.
 
     Parameters
     ----------
@@ -1910,8 +1921,8 @@ def _verified_multipliers(
 
     Returns
     -------
-    NDArray[np.float64] or None
-        The multipliers of the first candidate around which the model has no way down:
+    _Solution or None
+        The model of the first candidate around which the model has no way down:
         neither with some of its released members held again, nor with some of its
         weakly held members released. Working sets whose multipliers are one choice
         among several are passed over, since each of them shares its directions with a
@@ -1939,12 +1950,15 @@ def _verified_multipliers(
                 or any(record.has_way_down for record in records.values())
             )
         if not has_way_down:
-            return candidate.multipliers
+            return candidate.model
     return None
 
 
 def _multiplier_ranges(
-    expansion: _Expansion, multipliers: NDArray[np.float64], working: _WorkingSet | None = None
+    expansion: _Expansion,
+    multipliers: NDArray[np.float64],
+    working: _WorkingSet | None = None,
+    model: _Solution | None = None,
 ) -> NDArray[np.float64]:
     """Find how far each multiplier of a verified point can go with the gradient still balanced.
 
@@ -1957,6 +1971,10 @@ def _multiplier_ranges(
     working : _WorkingSet, optional
         The working set of the point, where it is at hand. It is found from
         ``expansion`` otherwise.
+    model : _Solution, optional
+        The model that the point was verified with, where it is at hand (see
+        `_assess`). Otherwise ``multipliers`` are taken to be those of the model of
+        the whole working set.
 
     Returns
     -------
@@ -1999,12 +2017,13 @@ def _multiplier_ranges(
     constraint of the working set is ``nan``.
 
     The ranges are measured from the multipliers given, and they are found only
-    where those balance the gradient as far as the point is known (see `_balances`).
-    Otherwise they are not multipliers of the point, as those that the refinement
-    returns need not be where the variables are in units very far apart, and every
-    end of a constraint of the working set is ``nan``. Where a gradient joined the
-    ones followed, the multipliers given were found without it, and they must
-    balance the gradient for every free variable to rounding.
+    where the multipliers of the model that the point was verified with balance the
+    gradient as far as the point is known (see `_balances`). Otherwise they are not
+    multipliers of the point, as those that the refinement returns need not be where
+    the variables are in units very far apart, and every end of a constraint of the
+    working set is ``nan``. Where a gradient joined the ones followed, the
+    multipliers were found without it, and they must balance the gradient for every
+    free variable to rounding.
 
     Every rate of those programs goes to the search with how far it may be from the
     number given (see `_range_programs`). One that comes from a solve in floating
@@ -2042,8 +2061,10 @@ def _multiplier_ranges(
     if rank == active.size:
         return ranges
     dependence = _dependence((gradients, bends, scales), order[:rank], order[rank:])
+    verifying = working.base if model is None else model
+    tested = multipliers if model is None else model.multipliers
     if dependence is None or not _balances(
-        expansion, working, multipliers, dependence.is_as_followed
+        expansion, working, tested, verifying, dependence.is_as_followed
     ):
         ranges[active] = np.nan
         return ranges
@@ -2074,6 +2095,7 @@ def _balances(
     expansion: _Expansion,
     working: _WorkingSet,
     multipliers: NDArray[np.float64],
+    model: _Solution,
     is_as_followed: bool,
 ) -> bool:
     """Tell whether given multipliers balance the gradient at a point as far as it is known.
@@ -2085,7 +2107,10 @@ def _balances(
     working : _WorkingSet
         The working set of the point.
     multipliers : NDArray[np.float64]
-        One multiplier for each constraint.
+        One multiplier for each constraint, as the model that the point was verified
+        with gives them.
+    model : _Solution
+        That model.
     is_as_followed : bool
         Whether the multipliers were found with every independent gradient of the
         working set (see `_dependence`).
@@ -2109,12 +2134,27 @@ def _balances(
     magnitudes of the terms of the pull: the ends of the ranges are measured from
     the multipliers and are sought no closer than that.
 
-    A move of the point changes the multipliers too. Along a free variable that is
-    counted already: the multipliers of the model of the refinement leave no pull
-    where its step ends, so that the pull at the point is what that step changes.
-    On a variable that a limit holds they change the pull, and the refinement
-    verifies a point whose limit is pulled the wrong way by no more than that (see
-    `_multiplier_tolerances`): such a pull is allowed that tolerance besides.
+    That holds for the multipliers of the model that the refinement verified the
+    point with, as that model gives them. They leave no pull along a free variable
+    where the step of the model ends, so that the pull at the point is what that
+    step changes. The multipliers that `refine` reports are not always those: it
+    gives as zero the multiplier of an inequality that the model has below zero
+    within its tolerance, which moves the pull along every variable that the
+    inequality depends on.
+
+    No multiplier of the model is known better than the rounding of its solve,
+    `_SLOPE_NOISE` of the magnitudes of the terms it is the sum of (see
+    `_multiplier_tolerances`). That leaves each pull as much, times the magnitude of
+    the component of the gradient of the constraint, and it is allowed besides: a
+    multiplier that is zero comes out of the solve as its rounding, which is all of
+    the pull along a variable that nothing else acts on.
+
+    A move of the point changes the multipliers too, and on a variable that a limit
+    holds they change the pull. The refinement verifies a point whose limit is
+    pulled the wrong way by no more than the tolerance that its model gives that
+    pull (see `_has_valid_signs` and `_multiplier_tolerances`), whether the model
+    is that of the whole working set or of what is left of it once some members
+    are released: such a pull is allowed that tolerance besides.
 
     Where the multipliers were found without a gradient that is independent of the
     others, they are the ones of the point only if that gradient has no part in the
@@ -2132,8 +2172,10 @@ def _balances(
         np.abs(expansion.margins_hessian), axis=2
     )
     astray = np.where(working.is_free, np.abs(pull), -working.limit_sign * pull)
+    rounding = _SLOPE_NOISE * (np.abs(model.multiplier_map) @ np.abs(expansion.gradient))
     allowed = 2.0 * POINT_TOLERANCE * bends + _END_ACCURACY * terms
-    limit_tolerances, _ = _multiplier_tolerances(expansion, working.base)
+    allowed = allowed + rounding @ np.abs(expansion.jacobian)
+    limit_tolerances, _ = _multiplier_tolerances(expansion, model)
     allowed = np.where(working.is_free, allowed, allowed + limit_tolerances)
     if not is_as_followed:
         allowed = np.where(working.is_free, _SLOPE_NOISE * terms, allowed)

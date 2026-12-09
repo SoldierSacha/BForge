@@ -4766,7 +4766,7 @@ def test_the_second_derivatives_of_a_constraint_count_with_its_multiplier_in_the
         assert np.all(np.isnan(ranges))
 
 
-@pytest.mark.parametrize(("pull", "is_held"), [(-1.0e-3, True), (-1.9e-3, True), (-2.1e-3, False)])
+@pytest.mark.parametrize(("pull", "is_held"), [(-5.0e-4, True), (-1.9e-3, True), (-2.1e-3, False)])
 def test_a_limit_that_the_refinement_takes_as_held_is_held_for_the_ranges(
     pull: float, is_held: bool
 ) -> None:
@@ -4777,8 +4777,8 @@ def test_a_limit_that_the_refinement_takes_as_held_is_held_for_the_ranges(
     # 1e-7, changes the first component of the gradient by K times that, 1e-3, and the
     # multipliers and the pull with it: the refinement takes the limit as held where it
     # is pulled the wrong way by no more than twice that, and so do the ranges, which
-    # allow 2e-6 more for the terms. With s - 1 of -1e-3 the minimum is 1e-7 from the
-    # point, and through `refine` the ranges are those.
+    # allow 2e-6 more for the terms. With s - 1 of -5e-4 the minimum is 5e-8 from the
+    # point, within the tolerance, and through `refine` the ranges are those.
     stiffness = 1.0e4
     target = 0.5 - 1.0 / stiffness
 
@@ -4790,15 +4790,15 @@ def test_a_limit_that_the_refinement_takes_as_held_is_held_for_the_ranges(
             [False, False],
         )
 
-    held = _expand(problem_with(1.0 - 1.0e-3), np.array([0.5, 0.0]), 1.0)
+    held = _expand(problem_with(1.0 - 5.0e-4), np.array([0.5, 0.0]), 1.0)
     expansion = replace(held, gradient=np.array([held.gradient[0], 1.0 + pull]))
     multipliers = np.array([1.0, 0.0])
 
     ranges = _multiplier_ranges(expansion, multipliers, _working_set(held))
-    refined = refine(problem_with(1.0 - 1.0e-3), np.array([0.5, 0.0]), 1.0, 50)
+    refined = refine(problem_with(1.0 - 5.0e-4), np.array([0.5, 0.0]), 1.0, 50)
 
     assert _working_set(held).is_free.tolist() == [True, False]
-    assert_allclose(held.gradient, [1.0, 1.0 - 1.0e-3], rtol=1e-12)
+    assert_allclose(held.gradient, [1.0, 1.0 - 5.0e-4], rtol=1e-12)
     assert refined.converged
     assert_allclose(refined.multiplier_ranges, [[0.0, 1.0], [0.0, 1.0]], rtol=0.0, atol=1e-9)
     if is_held:
@@ -4807,16 +4807,20 @@ def test_a_limit_that_the_refinement_takes_as_held_is_held_for_the_ranges(
         assert np.all(np.isnan(ranges))
 
 
-def test_multipliers_found_without_a_gradient_need_not_balance_a_limit_to_rounding() -> None:
+@pytest.mark.parametrize(("pull", "is_held"), [(-9.0e-6, True), (-1.1e-5, False)])
+def test_multipliers_found_without_a_gradient_balance_a_limit_as_far_as_the_others(
+    pull: float, is_held: bool
+) -> None:
     # The two margins of
     # `test_ranges_beside_a_gradient_that_was_not_followed_need_multipliers_that_balance`
     # with a third variable on its lower limit, along which each gradient is 1 and
     # the cost pulls by 1. The multipliers 3 and 2 balance the two free variables to
-    # the letter. A gradient of the cost that leaves a pull of -5e-6 on the limit,
-    # where the terms come to 10 and a part in a million of them is 1e-5, is within
-    # that of one that leaves none: what must hold to rounding is the balance along
-    # the free variables, which says whether the gradient that was not followed has
-    # a part in it.
+    # the letter. What must hold to rounding is the balance along the free variables,
+    # which says whether the gradient that was not followed has a part in it. A limit
+    # is allowed what it is allowed with any multipliers: the terms of its pull come
+    # to 10, a part in a million of them is 1e-5, and a move of the first variable by
+    # twice the tolerance changes the multipliers, and the pull, by 2e-7 more. A pull
+    # of -9e-6 on the limit is within that of none, and one of -1.1e-5 is not.
     small = 2.0**-40
     multipliers = np.array([3.0, 2.0])
     held = corner_of_linear_margins(
@@ -4825,12 +4829,125 @@ def test_multipliers_found_without_a_gradient_need_not_balance_a_limit_to_roundi
         pull=[0.0, 0.0, 1.0],
         curvature=[1.0, 0.0, 0.0],
     )
-    expansion = replace(held, gradient=held.gradient + np.array([0.0, 0.0, -1.0 - 5.0e-6]))
+    expansion = replace(held, gradient=held.gradient + np.array([0.0, 0.0, pull - 1.0]))
 
     ranges = _multiplier_ranges(expansion, multipliers, _working_set(held))
 
     assert int(np.sum(_working_set(held).base.is_followed)) == 1
-    assert ranges.tolist() == [[3.0, 3.0], [2.0, 2.0]]
+    if is_held:
+        assert ranges.tolist() == [[3.0, 3.0], [2.0, 2.0]]
+    else:
+        assert np.all(np.isnan(ranges))
+
+
+def test_a_limit_is_held_within_the_tolerance_of_the_model_that_verified_the_point() -> None:
+    # The first variable is free at 1/2, and the other two are on their lower limits.
+    # The margin A = u0 + 2 u1 - 1/2 is given once and B = u0 + u1 + u2 - 1/2 twice.
+    # The cost is K (u0 - 1/2)**2 / 2 + 2 u0 + 3 u1 + (1 - p) u2, with K of 1e4 and p of
+    # 1e-3: its gradient at the point is (2, 3, 1 - p). With a multiplier of 1 for A
+    # and 1 for the two B together, what is left of it is (0, 0, -p): the limit of the
+    # third variable is pulled the wrong way by p. Along (-2, 1, 1) the margins keep
+    # their values and the cost changes by -p e + 2 K e**2, least at e = p / (4 K),
+    # 2.5e-8 from the point and within its tolerance. The multiplier of A is 1 and
+    # those of B share 1, each from 0 to 1.
+    #
+    # The refinement verifies the point with the limit of the second variable
+    # released. In that model a move within the tolerance changes the pull on the
+    # limit of the third variable by 4e-3, and it is held. The model of the whole
+    # working set has both limits take the gradient, and gives that pull a tolerance
+    # of rounding: with it the ranges would not be given.
+    stiffness, wrong_way = 1.0e4, 1.0e-3
+
+    def cost(point: jax.Array) -> jax.Array:
+        pulled = 2.0 * point[0] + 3.0 * point[1] + (1.0 - wrong_way) * point[2]
+        return 0.5 * stiffness * (point[0] - 0.5) ** 2 + pulled
+
+    def first(point: jax.Array) -> jax.Array:
+        return point[0] + 2.0 * point[1] - 0.5
+
+    def second(point: jax.Array) -> jax.Array:
+        return point[0] + point[1] + point[2] - 0.5
+
+    problem = scaled_problem(3, cost, [first, second, second], [False] * 3)
+    expansion = _expand(problem, np.array([0.5, 0.0, 0.0]), 1.0)
+    whole = _working_set(expansion)
+
+    result = refine(problem, np.array([0.5, 0.0, 0.0]), 1.0, 50)
+
+    assert result.converged
+    assert result.point.tolist() == [0.5, 0.0, 0.0]
+    assert whole.is_free.tolist() == [True, False, False]
+    assert _multiplier_tolerances(expansion, whole.base)[0][2] < 1.0e-12
+    assert_allclose(
+        result.multiplier_ranges, [[1.0, 1.0], [0.0, 1.0], [0.0, 1.0]], rtol=0.0, atol=1e-9
+    )
+
+
+@pytest.mark.parametrize(("roundings", "is_balanced"), [(12.0, True), (30.0, False)])
+def test_a_multiplier_of_the_model_is_known_no_better_than_the_rounding_of_its_solve(
+    roundings: float, is_balanced: bool
+) -> None:
+    # The margins A = u1 + u2 - 1 and B = u0 + u2 - 1, B given twice, with the
+    # multipliers 0 for A and 2 for the two B together: the gradient of the cost is
+    # (2, 0, 2). A is independent of B and its multiplier is 0 alone, and those of B
+    # share 2. With G the gradients of A and B, the multipliers are (G G^T)^-1 G times
+    # the gradient of the cost, and the row of A in that matrix is (-1, 2, 1) / 3: its
+    # multiplier is the sum of terms that come to (2 + 0 + 2) / 3 = 4/3, of which 16
+    # roundings are 21.3 roundings of 1. A model that has it at -12 roundings, which
+    # is all of the pull along the second variable, has it at zero as far as it is
+    # known. One that has it at -30 does not balance the gradient there.
+    multipliers = np.array([0.0, 1.0, 1.0])
+    rows = [[0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 0.0, 1.0]]
+    expansion = linear_corner(rows, multipliers, [False] * 3, [0.5] * 3)
+    working = _working_set(expansion)
+    model = replace(working.base, multipliers=np.array([-roundings * 2.0**-52, 2.0, 0.0]))
+
+    ranges = _multiplier_ranges(expansion, multipliers, working, model)
+
+    assert working.base.is_followed.tolist() == [True, True, False]
+    assert_allclose(working.base.multiplier_map[0], [-1.0 / 3.0, 2.0 / 3.0, 1.0 / 3.0], rtol=1e-12)
+    if is_balanced:
+        assert_allclose(ranges, [[0.0, 0.0], [0.0, 2.0], [0.0, 2.0]], rtol=0.0, atol=1e-12)
+    else:
+        assert np.all(np.isnan(ranges))
+
+
+def test_the_balance_is_that_of_the_multipliers_as_the_model_gives_them() -> None:
+    # The first and the third variable are free at 1/2, and the second is on its upper
+    # limit. The margins are A = u0 - u2 and B = -u0 + u1 + u2 - 1, and the cost is
+    # K (u0 - 1/2)**2 / 2 + (u2 - 1/2)**2 / 2 - u0 + (1 - d) u1 + u2, with K of 1e4 and
+    # d of 1e-3: its gradient at the point is (-1, 1 - d, 1). The feasible points are
+    # those with u1 = 1 and u0 = u2, of which the point has the least cost. The
+    # multipliers 0 and 1 balance the gradient along the free variables and leave -d
+    # on the upper limit, the right way, and so do a and 1 + a for any a that is not
+    # negative: A goes from 0 and B from 1, both without end.
+    #
+    # The model of the refinement balances the limit too, with -d and 1 - d, where
+    # -d is within the tolerance of a multiplier that a move of 1e-7 changes by K
+    # times that. `refine` reports 0 and 1 - d, which leave d along the third
+    # variable: the balance that the ranges ask for is that of the multipliers of the
+    # model, and the ranges are measured from the ones reported.
+    stiffness, low = 1.0e4, 1.0e-3
+
+    def cost(point: jax.Array) -> jax.Array:
+        bowl = 0.5 * stiffness * (point[0] - 0.5) ** 2 + 0.5 * (point[2] - 0.5) ** 2
+        return bowl - point[0] + (1.0 - low) * point[1] + point[2]
+
+    problem = scaled_problem(
+        3,
+        cost,
+        [lambda point: point[0] - point[2], lambda point: -point[0] + point[1] + point[2] - 1.0],
+        [False, False],
+    )
+
+    result = refine(problem, np.array([0.5, 1.0, 0.5]), 1.0, 50)
+
+    assert result.converged
+    assert result.point.tolist() == [0.5, 1.0, 0.5]
+    assert result.multipliers[0] == 0.0
+    assert_allclose(result.multipliers[1], 1.0 - low, rtol=1e-9)
+    assert result.multiplier_ranges[0].tolist() == [0.0, np.inf]
+    assert result.multiplier_ranges[1].tolist() == [result.multipliers[1], np.inf]
 
 
 @pytest.mark.parametrize("first_multiplier", [-245760.0, -327680.0])

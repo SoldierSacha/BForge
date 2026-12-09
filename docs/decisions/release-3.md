@@ -807,7 +807,16 @@ every release.
   refinement takes a limit as held: a move of the point changes the multipliers
   too, and the second round of review found that without it the ranges of a point
   that the refinement verifies, with a limit pulled the wrong way within that
-  tolerance, were `nan`. Otherwise both ends of every
+  tolerance, were `nan`. The multipliers that are tested, and that tolerance, are
+  those of the model that the refinement verified the point with, which it hands
+  to the ranges: the third round found points verified with a limit released,
+  whose model gives another limit a tolerance that the model of the whole working
+  set does not, and points where `refine` reports as zero a multiplier that the
+  model has below zero within its tolerance. Each pull is allowed besides what the
+  rounding of the solve of those multipliers leaves of it, 16 roundings of the
+  terms of each multiplier times the component of its gradient: a multiplier that
+  is zero comes out of that solve as its rounding, which is all of the pull along a
+  variable that nothing else acts on. Otherwise both ends of every
   constraint that holds at the point are `nan`. Where the variables are in units
   2**30 or more either way of 1, the refinement can verify a point with multipliers
   that leave a seventh of the gradient along a variable, since it counts gradients
