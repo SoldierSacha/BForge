@@ -76,7 +76,8 @@ def curve_set_deviation_sensitivity(
         :math:`f + \sigma^2 S` to second order in :math:`\sigma`. The result is negative
         where the field crosses much of the boundary nearly along its normal: the flux
         is then near its largest value, and deviations lower it on average. A point of
-        the boundary at which the field is zero gives ``nan``.
+        the boundary that is also a point of the grid of a coil, where the field of
+        `curve_set_magnetic_field` is not finite, gives ``nan``.
 
     Raises
     ------

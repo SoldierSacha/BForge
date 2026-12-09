@@ -462,13 +462,17 @@ def test_mean_flux_of_sampled_coil_sets_grows_by_the_sensitivity(
 # The orders of a deviation, and its variances.
 
 
-def test_series_of_a_deviation_has_the_orders_below_half_the_number_of_points() -> None:
-    # Eight points tell the orders 0 to 3 apart. At a correlation angle of 0.3 rad each
-    # of them has a weight above 1.3, so the result depends on where the series is cut.
-    # The expected value is Eq. (H.10) with the Fourier coefficients of the deviation of
-    # each of the eight coils as the quantities, the series and the sum of the field
-    # being those written in this file.
-    point_count, highest_order, correlation_angle = 8, 3, 0.3
+@pytest.mark.parametrize(("point_count", "highest_order"), [(8, 3), (9, 4)])
+def test_series_of_a_deviation_has_the_orders_below_half_the_number_of_points(
+    point_count: int, highest_order: int
+) -> None:
+    # Eight points tell the orders 0 to 3 apart and nine the orders 0 to 4: an even and
+    # an odd number of points. At a correlation angle of 0.3 rad each of those orders has
+    # a weight above 0.9, so the result depends on where the series is cut. The expected
+    # value is Eq. (H.10) with the Fourier coefficients of the deviation of each of the
+    # eight coils as the quantities, the series and the sum of the field being those
+    # written in this file.
+    correlation_angle = 0.3
     row_count = 2 * highest_order + 1
     harmonic, slope = series_matrices(row_count, point_count)
     padded = np.concatenate([BASE_COILS, np.zeros((2, row_count - 5, 3))], axis=1)
@@ -734,6 +738,21 @@ def test_result_is_float64() -> None:
 
 def test_no_currents_leave_no_field_and_give_nan() -> None:
     assert np.isnan(small_case(coil_currents=np.zeros(2)))
+
+
+def test_boundary_point_on_a_point_of_a_coil_gives_nan() -> None:
+    torus = np.array([[[1.0, 0.0]], [[0.3, 0.3]]])
+    boundary_point = np.asarray(surface_position(torus, FIELD_PERIODS, 4, 1))[0]
+    # The point of a coil at the curve parameter zero is its constant plus its cosine of
+    # the order 1: it is the first point of the boundary, which is at the height zero.
+    coil = np.array(
+        [[[boundary_point[0], boundary_point[1], 0.5], [0.3, 0.0, 0.0], [0.0, 0.0, -0.5]]]
+    )
+
+    sensitivity = curve_set_deviation_sensitivity(coil, 8, [1.0e5], FIELD_PERIODS, torus, 4, 1, 1.0)
+
+    assert boundary_point[2] == 0.0
+    assert np.isnan(sensitivity)
 
 
 def test_no_coils_give_zero() -> None:

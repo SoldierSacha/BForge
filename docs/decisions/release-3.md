@@ -1315,6 +1315,15 @@ every release.
   `test_series_of_a_deviation_has_the_orders_below_half_the_number_of_points` now holds
   the cut, at eight points and an angle of 0.3 rad, against the same equation with the
   Fourier coefficients of a deviation as its quantities and the sums of the test.
+- Added 2026-12-09, in the review of pull request 9f: the test of the cut held it for an
+  even number of points alone. With the cut one order lower for an odd number, every
+  test passed. The physics review found it, and the test now takes eight points and
+  nine. The table of results of section 16.1 of `docs/validation.md` named two rows
+  `c(l) S` and gave `S` in them: at the angle `pi` the two differ by 27%, and the rows
+  now give both. And the docstring said that a point of the boundary at which the field
+  is zero gives `nan`, which the review could confirm for currents that are all zero
+  alone, as the docstring says of the currents. The sentence now says what a test
+  holds: a point of the boundary that is a point of the grid of a coil gives `nan`.
 - Added 2026-12-09, with pull request 9f: the second derivatives are taken by JAX, one
   coefficient of a deviation at a time and forward twice, with the field of the other
   coils held. That is `3 (2 K + 1)` second derivatives for each coil given, `K` being

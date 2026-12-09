@@ -3847,8 +3847,8 @@ assert them. The differences below are those of a run on macOS on arm64.
 |---|---|---|---|
 | `S` of the coaxial pair at an infinite correlation angle | 35.6779 | 8.0e-16 | 1e-8 |
 | `S` of the coaxial pair above the flattened torus | -29.6932 | 4.8e-16 | 1e-8 |
-| `c(l) S` of the coil set of two field periods at `l = 0.4 pi` | 7.95774 | 4.5e-16 | 1e-8 |
-| `c(l) S` of the coil set of two field periods at `l = pi` | 6.91607 | 7.7e-16 | 1e-8 |
+| `S` of the coil set of two field periods at `l = 0.4 pi`, compared as `c(l) S = 7.95780` | 7.95774 | 4.5e-16 | 1e-8 |
+| `S` of the coil set of two field periods at `l = pi`, compared as `c(l) S = 8.79269` | 6.91607 | 7.7e-16 | 1e-8 |
 
 The flux of the coaxial pair through the torus is 1.7668 m^2, and its second
 derivatives in the shift of a loop are 4.2897 in each of the two directions across the
