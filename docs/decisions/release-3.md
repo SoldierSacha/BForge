@@ -683,3 +683,118 @@ every release.
   large value, a multiplier that nothing bounds. The lower end of an inequality is
   zero where the multiplier falls by itself within 1e-6: its own condition says that
   it falls by no more.
+- Added 2026-12-07, with pull request 9b: the boundary of a plasma is given by Fourier
+  coefficients, `plasma_surface_coefficients`, of shape `(M + 1, 2N + 1, 2)`: the cosine
+  coefficients of the distance from the axis and the sine coefficients of the height, of
+  Eqs. (1) and (2) of Lion et al. (2021). This is the representation that the entry of
+  pull request 8 left to this one. It holds a surface with the symmetry of a stellarator
+  and no other. Entry `[m, n + N]` is that of the arrays `rc` and `zs` of SIMSOPT, and a
+  term of the poloidal order 0 and a negative toroidal order is summed like any other.
+  The clearances of pull request 8 keep `plasma_surface_position` and take the points of
+  `surface_position`.
+- Added 2026-12-07, with pull request 9b: the points of a boundary are those of half a
+  field period, at every poloidal angle and at the middles of equal parts of the
+  toroidal angle, which is the range `"half period"` of SIMSOPT. `surface_position`,
+  `surface_normal` and `surface_element_area` each return one row for each point, with
+  the toroidal angle changing fastest, where SIMSOPT has a grid with the toroidal angle
+  first. An area is that of the element of a point, the two steps of the grid included,
+  so that a sum over the points needs no other weight, and the sum for the whole
+  boundary is `2 Np` times that over the points. A grid of the whole torus, which pull
+  request 9f needs for coils that break the symmetry, is left to it.
+- Added 2026-12-07, with pull request 9b: the normal is along the derivative with
+  respect to the toroidal angle crossed with that with respect to the poloidal angle
+  (Landreman and Paul, arXiv:1803.03187, Eq. (16)), as in SIMSOPT. It points out of the
+  boundary where the poloidal angle turns counter-clockwise in the plane of `R` and `Z`,
+  and the functions do not turn it where it does not.
+- Added 2026-12-07, with pull request 9b: the symmetry of a stellarator gives each coil
+  of half a field period the images `R_k r` with its current and `Q R_k r` with its
+  current reversed, `R_k` a turn by `2 pi k / Np` about the `z` axis and `Q` the half
+  turn about the `x` axis, in the order of `coils_via_symmetries` of SIMSOPT.
+  `symmetric_coil_set` maps the coefficients, which a linear map of the position takes
+  as it takes a point, and `symmetric_coil_currents` gives the currents. The cosine
+  and the sine of a turn are the points of a unit circle on the grid of
+  `curve_position`, so that a turn by whole quarter turns is exact.
+- Added 2026-12-07, with pull request 9b: `curve_set_magnetic_field` is the field of a
+  coil set at given points, the sum of the forces of pull request 5 with no coil left
+  out. Its arguments are in the order of the other functions of a coil set, with the
+  points last, where `loop_magnetic_field` and `filament_magnetic_field` of release 0
+  take the points first. It holds the kernel of every coil at every point at once: for
+  the 1024 points and the sixteen coils of 160 points of section 14.2 of
+  `docs/validation.md` that is 63 MB for each array of vectors.
+- Added 2026-12-07, with pull request 9b: `squared_flux` is half the sum over the points
+  of the squared normal field less a target, times the area of each point, and
+  `relative_squared_flux` the same with the normal field over the field strength and no
+  target (Zhu et al. 2018, Eq. (4)). Both have the factor of one half, as SIMSOPT has
+  and Eq. [1] of Wechsung et al. (PNAS 2022) has not. They sum over the points given:
+  with the points of half a field period the result is one part in `2 Np` of what
+  `SquaredFlux` of SIMSOPT returns.
+- Added 2026-12-07, with pull request 9b: the comparisons of section 14 of
+  `docs/validation.md` are validations. Their cases and tolerances, those of the plan
+  that the maintainer approved on 2026-12-05, were committed before the functions and
+  their tests were written and before the script of section 14.2 was run. Every one is
+  met. The closed forms of section 14.1 are met to rounding. Against SIMSOPT 1.11.1, on
+  the boundary of Landreman and Paul at the starting coils of Wechsung et al., the
+  points, the normals, the areas and the order of the coils agree to rounding, the field
+  to 1.3e-10 and the squared flux to 2.6e-10, which is the 1e-7 H/m that SIMSOPT has for
+  `mu_0 / (4 pi)`, and the relative squared flux to rounding. The two numbers that the
+  log of the published optimization prints at its start, 0.2416 and 1.476, are met to
+  the four digits it prints. Section 14.2 states what of the reference side a research
+  agent had computed while the plan was written. Decided by the maintainer on
+  2026-12-05, at the approval of the plan: they count as validations with that stated.
+- Added 2026-12-07, with pull request 9b: four rows were added to those of the plan
+  before the code, each said to be added where it stands: the volume of a rotating
+  ellipse, the area and the volume of the whole boundary against SIMSOPT, the order of
+  the coils against SIMSOPT, and the second number of the published log. The boundary is
+  read from `validation/data/input.LandremanPaul2021_QA`, the file of SIMSOPT 1.11.1
+  unchanged, with the licence of SIMSOPT beside it: the maintainer decided on 2026-12-05
+  that this file may be committed with its notice. The tests read it themselves, in a
+  few lines, so that the reference code and BForge take the boundary from the same
+  bytes.
+- Added 2026-12-07, with pull request 9b: three things were corrected after the tests
+  had run, and none is a tolerance of section 14. The theorem of Trefethen and Weideman
+  on the error of a sum over a period was cited as their Theorem 3.2, from memory: in
+  the preprint, which is the copy that was read, it is Theorem 4.2. The description of
+  the circular coil said that the turned field has no vanishing component at any point:
+  it has one in the plane of the coil and on its axis, and the sentence now says so. And
+  the test that the summed field has no curl was first written with 64 points on a coil
+  and a bound of 1e-9, from a guess of what the sum leaves at 0.79 m from a coil. It
+  failed at 2.5e-9. It takes 128 points now, and section 14.3 of `docs/validation.md`
+  has what was then measured: the error of the sum in three arrangements, with the
+  alignment of the grid scanned for a circular coil.
+- Added 2026-12-07, with the review of pull request 9b: the docstring of
+  `surface_element_area` said that a sum over the points is exact for a quantity that is
+  a trigonometric polynomial of a low enough order. It is exact where the quantity times
+  the magnitude of the normal vector is one, which is what is summed: the area of the
+  rotating ellipse of the tests, whose quantity is 1, is 9.2e-4 off on 4 by 2 points.
+  The physics review found it, the docstring is corrected and a test holds both sides.
+- Added 2026-12-07, with the review of pull request 9b, for the maintainer to decide:
+  `CLAUDE.md` asks that a function return `nan` or `inf` where a field diverges, at a
+  field point on a conductor. `curve_set_magnetic_field` does so at a point of the grid
+  of a coil, which is what the plan had, and what the three functions of pull request 5
+  that take the same sum say in their docstrings. At a point of a centre line between
+  two points of its grid, where the field of a filament is infinite as well, the sum is
+  finite and no field: on a circle of radius `R` it is
+  `mu_0 I (ln(8 N / pi) + gamma) / (4 pi R)` midway between two of `N` points, with
+  `gamma` the constant of Euler, 0.064 T, 0.085 T and 0.106 T with 16, 64 and 256 points
+  for 300 kA and 2 m. The physics review raised it. The docstring now says what such a
+  point gets, and a test holds that value. Whether the convention is to be read, for a
+  sum over the grid of a coil, as these four functions have it, or whether they are to
+  give `nan` near a centre line, is not decided here: the second needs a rule for how
+  near, and changes three functions that are merged.
+- Decided 2026-12-08, by the maintainer, for the entry above: `curve_set_magnetic_field`
+  keeps `nan` at a point of the grid of a coil alone, as the plan had it. Near a centre
+  line the sum is not a field, and its docstring says so and names the functions of a
+  winding pack for a point near or inside a conductor: `winding_pack_magnetic_field`
+  and `winding_pack_set_peak_field`. The three functions of pull request 5 are left as
+  they are.
+- Added 2026-12-08, with pull request 9b: the entries above and section 14 of
+  `docs/validation.md` gave the day on which the maintainer approved the plan of pull
+  request 9 as 2026-12-06, which is the day of the planning session's record in
+  universal time. It was 2026-12-05 where the repository is kept, as the entry of that
+  day on the six pull requests has it, and they now say so. The message of the first
+  commit of this pull request still has the other day.
+- Added 2026-12-07, with pull request 9b: left out. A boundary without the symmetry of
+  a stellarator. The field inside a conductor or at its surface, which
+  `winding_pack_set_peak_field` has. The relative squared flux has no target. The
+  results of pull requests 2 to 8 for a coil set of a stellarator, and the smooth
+  maximum that they need, are pull request 9d.

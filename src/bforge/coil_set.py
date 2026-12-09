@@ -1,4 +1,4 @@
-"""Forces on the coils of a set, the peak field on their conductors and their stress."""
+"""The field of a coil set, the forces on its coils, their peak field and their stress."""
 
 import math
 
@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
-from bforge._validation import as_scalar_set, as_vector_sets
+from bforge._validation import as_scalar_set, as_vector_sets, as_vectors
 from bforge.coil_force import (
     _CIRCULAR_REGULARIZATION,
     _regularized_magnetic_field,
@@ -21,6 +21,118 @@ from bforge.winding_pack import (
     _surface_fractions,
     _surface_places,
 )
+
+# An index that no coil of a set has, for the field of all of them.
+_NO_COIL = -1
+
+
+def curve_set_magnetic_field(
+    coil_set_coefficients: ArrayLike,
+    point_count: int,
+    coil_currents: ArrayLike,
+    position: ArrayLike,
+) -> Array:
+    r"""Magnetic field of a set of coils at given points.
+
+    Each coil is a filament on its centre line, which is given by Fourier coefficients.
+    With the coils of `symmetric_coil_set` and the points of `surface_position`, the
+    result is the field that `squared_flux` takes.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines, in m, of shape ``(C, M, 3)``: for
+        each of the ``C`` coils, the ``curve_coefficients`` of `curve_position`. Rows
+        of zeros pad a coil of lower order.
+    point_count : int
+        Number ``N`` of points of `curve_position` on each coil, over which the
+        integral along it is summed. A value below 1 gives a field of zero. It must be
+        a Python integer and not a traced value when the function is compiled.
+    coil_currents : ArrayLike
+        Current in each coil, in A, of shape ``(C,)``, each flowing in the direction
+        of increasing curve parameter of its coil where it is positive.
+    position : ArrayLike
+        Points at which to evaluate the field, in m, of shape ``(P, 3)``.
+
+    Returns
+    -------
+    Array
+        The magnetic field at each point, in T, of shape ``(P, 3)``. A point that is
+        also a point of the grid of a coil gets ``inf`` or ``nan``. A point of a
+        centre line between two points of its grid, where the field of a filament
+        is infinite, gets a finite value that is no field: it grows with the
+        logarithm of ``point_count``. Near a centre line the result is no field
+        either, as the Notes say. No coils give a field of zero.
+
+    Raises
+    ------
+    ValueError
+        If ``coil_set_coefficients`` does not have shape ``(C, M, 3)``,
+        ``coil_currents`` does not have shape ``(C,)`` for the same number of coils
+        ``C``, or ``position`` does not have shape ``(P, 3)``. One current is not
+        repeated for every coil.
+
+    Notes
+    -----
+    The field is the sum over the coils of the Biot-Savart integral along the centre
+    line :math:`\mathbf{r}_j` of each, Eq. (8) of [1]_,
+
+    .. math::
+
+        \mathbf{B}(\mathbf{x}) = \sum_{j=1}^{C} \frac{\mu_0 I_j}{4 \pi} \int_0^{2 \pi}
+        \frac{\mathbf{r}_j' \times (\mathbf{x} - \mathbf{r}_j)}
+        {|\mathbf{x} - \mathbf{r}_j|^3} \, d\varphi,
+
+    with a prime for the derivative with respect to the curve parameter
+    :math:`\varphi`. The cross-section of a conductor changes its field at a point by
+    the order of the squared ratio of its size to the distance of the point from the
+    centre line, which is left out: the result holds outside the conductors and not
+    inside one or at its surface.
+
+    Near a centre line the sum is not a field. Within a few spacings of the points
+    of a coil it has not converged, and its value depends on where the point falls
+    between two of them. Within the cross-section of a conductor the field of a
+    filament is not that of the conductor, however many points are taken. For a
+    point near or inside a conductor, `winding_pack_magnetic_field` is the field of
+    a coil inside its own rectangular conductor, and `winding_pack_set_peak_field`
+    the largest field strength at the surface of each conductor of a set, in the
+    field of all its coils.
+
+    Each integral is summed over the uniform grid of its coil, as in
+    `curve_set_force_per_length`. The sum converges geometrically with the number of
+    points, at a rate set by the distance of the point from the coil, so a point that
+    is near a coil needs more points than one far from it. Section 14.3 of
+    ``docs/validation.md`` gives the size of its error. The sum has no divergence, to
+    rounding, and no curl off the coils, to the error of the sum.
+
+    The kernels of every coil at every point are held at once, so the memory needed
+    grows as the product of the numbers of points, of coils and of points on a coil.
+
+    References
+    ----------
+    .. [1] S. Hurwitz, M. Landreman and T. M. Antonsen, "Efficient calculation of the
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils", arXiv:2310.09313 (2023), Eq. (8).
+
+    Examples
+    --------
+    Two coaxial circular coils of radius 2 m, 2 m apart, with 1 MA each. At the middle
+    of their axis each has the field
+    :math:`\mu_0 I R^2 / (2 (R^2 + z^2)^{3/2}) = 0.2248` T along the axis:
+
+    >>> import bforge
+    >>> coil_set = [[[0, 0, -1], [0, 2, 0], [2, 0, 0]], [[0, 0, 1], [0, 2, 0], [2, 0, 0]]]
+    >>> field = bforge.curve_set_magnetic_field(coil_set, 16, [1.0e6, 1.0e6], [[0, 0, 0]])
+    >>> print(f"{float(field[0, 2]):.4f}")
+    0.4496
+    """
+    coefficients, currents = _coil_set(coil_set_coefficients, coil_currents)
+    field_points = as_vectors(position, "position")
+    # One group of points, beside a coil that the set does not have: none is left out.
+    field = _other_coils_magnetic_field(
+        coefficients, point_count, currents, jnp.asarray([_NO_COIL]), field_points[None, :, :]
+    )
+    return field[0]
 
 
 def curve_set_force_per_length(
@@ -633,7 +745,7 @@ def _other_coils_magnetic_field(
         Current in each coil, in A, of shape ``(C,)``.
     left_out_coil : Array
         For each of ``G`` groups of field points, the index of the coil whose field
-        is left out, of shape ``(G,)``.
+        is left out, of shape ``(G,)``. An index that no coil has leaves out none.
     position : Array
         Field points of each group, in m, of shape ``(G, P, 3)``.
 
