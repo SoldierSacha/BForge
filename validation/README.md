@@ -87,8 +87,14 @@ and variables in units far apart and with pulls on the limits that change by sum
 cancel. Its judgement is exact rational arithmetic too, and it fails if an end is a
 wrong number.
 
+`coil_recovery.py` is no battery either. It runs the recovery of circular coils that
+`tests/test_coils.py` asserts, which it takes from that file, from other starts and with
+the variance of the speed bounded, and prints the eigenvalues of the second derivatives
+of the squared flux at the loops. A run takes about half a minute.
+
 | Script | What it runs | Section of `docs/validation.md` |
 |---|---|---|
+| `coil_recovery.py` | `optimize` on the recovery of circular coils from their normal field on a torus, by itself | 16.2 |
 | `optimizer_assemblies.py` | `optimize` on smooth and on polynomial problems | 13.2 |
 | `optimizer_generic.py` | `optimize` on random quadratic problems, one family with a steep variable | 13.2 |
 | `optimizer_end_to_end.py` | `optimize` on convex problems in physical units, against an enumeration of the conditions for a minimum | 13.2 |

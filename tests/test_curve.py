@@ -8,7 +8,10 @@ to the vertices of a polyline come from the series through given points of S. G.
 Johnson, "Notes on FFT-based differentiation", MIT Applied Mathematics (2011),
 section 2, and from the curve that the vertices were taken from. Section 15.1 of
 ``docs/validation.md`` has the cases of the fit and their tolerances, which were
-committed before the fit was written.
+committed before the fit was written. Those of the variance of the speed come from
+curves whose speed is known in closed form, with the variance as F. Wechsung et al.,
+PNAS 119, e2202084119 (2022), Supporting Information, name it before their Eq. [4]:
+that of the incremental arc length, here over the square of its mean.
 
 Of the invariants CLAUDE.md lists, symmetry applies and is tested: translation,
 rotation, reflection, scaling and reversal of the direction, and for the fit
@@ -35,6 +38,7 @@ from bforge import (
     curve_filament_vertices,
     curve_length,
     curve_position,
+    curve_speed_variance,
     curve_tangent,
     curve_torsion,
     filament_curve_coefficients,
@@ -51,7 +55,7 @@ POINT_FUNCTIONS: list[CurveFunction] = [
     curve_torsion,
     curve_filament_vertices,
 ]
-ALL_FUNCTIONS: list[CurveFunction] = [*POINT_FUNCTIONS, curve_length]
+ALL_FUNCTIONS: list[CurveFunction] = [*POINT_FUNCTIONS, curve_length, curve_speed_variance]
 
 # A proper rotation: 0.7 rad about z, then 1.1 rad about x.
 ROTATION: FloatArray = np.array(
@@ -468,10 +472,12 @@ def test_no_points_gives_empty_results_and_no_length() -> None:
     for curve_function, expected_shape in zip(POINT_FUNCTIONS, expected_shapes, strict=True):
         assert curve_function(GENERAL_CURVE, 0).shape == expected_shape
     assert np.isnan(float(curve_length(GENERAL_CURVE, 0)))
+    assert np.isnan(float(curve_speed_variance(GENERAL_CURVE, 0)))
+    assert np.isnan(float(curve_speed_variance(GENERAL_CURVE, -2)))
 
 
 def test_results_are_float64_jax_arrays_of_the_documented_shapes() -> None:
-    expected_shapes = [(6, 3), (6, 3), (6,), (6,), (7, 3), ()]
+    expected_shapes = [(6, 3), (6, 3), (6,), (6,), (7, 3), (), ()]
     integer_coefficients = [[0, 0, 0], [0, 2, 0], [2, 0, 1]]
     for curve_function, expected_shape in zip(ALL_FUNCTIONS, expected_shapes, strict=True):
         result = curve_function(np.asarray(integer_coefficients), 6)
@@ -506,6 +512,114 @@ def test_gradient_with_respect_to_coefficients_matches_finite_differences() -> N
         - total(jnp.asarray(GENERAL_CURVE - step * direction))
     ) / (2.0 * step)
     assert_allclose(jnp.sum(gradient * direction), finite_difference, rtol=1e-7)
+
+
+def uneven_curve(amplitude: jax.Array | float) -> jax.Array:
+    """A closed curve whose speed is ``A + B cos(phi)``, as coefficients of order 2, in m.
+
+    The curve is ``x = cos(phi) + (e / 4) cos(2 phi)``, ``y = sin(phi) + (e / 4) sin(2 phi)``
+    and ``z = B sin(phi)``, with ``e`` the amplitude. Its squared speed is
+    ``1 + e^2 / 4 + e cos(phi) + B^2 cos(phi)^2``, which is the square of
+    ``A + B cos(phi)`` for ``A^2 = 1 + e^2 / 4`` and ``B = e / (2 A)``.
+    """
+    mean_speed = jnp.sqrt(1.0 + 0.25 * jnp.asarray(amplitude) ** 2)
+    speed_amplitude = amplitude / (2.0 * mean_speed)
+    return jnp.stack(
+        [
+            jnp.zeros(3),
+            jnp.stack([0.0, 1.0, speed_amplitude]),
+            jnp.asarray([1.0, 0.0, 0.0]),
+            jnp.stack([0.0, 0.25 * amplitude, 0.0]),
+            jnp.stack([0.25 * amplitude, 0.0, 0.0]),
+        ]
+    )
+
+
+def test_curve_traced_at_a_constant_speed_has_no_variance_of_the_speed() -> None:
+    circle = np.array([[0.3, -1.0, 2.0], [0.0, 2.0, 0.0], [2.0, 0.0, 0.0]])
+    for point_count in (1, 4, 64):
+        assert_allclose(curve_speed_variance(circle, point_count), 0.0, atol=1e-28)
+
+
+@pytest.mark.parametrize("amplitude", [0.2, 1.0, 1.9])
+def test_speed_variance_of_a_curve_whose_speed_is_a_cosine(amplitude: float) -> None:
+    # The speed A + B cos(phi) has the mean A and the variance B^2 / 2, so the result
+    # is B^2 / (2 A^2) = e^2 / (8 (1 + e^2 / 4)^2). The speed is of order 1 and its
+    # square of order 2, so three points or more sum both exactly.
+    expected = amplitude**2 / (8.0 * (1.0 + 0.25 * amplitude**2) ** 2)
+    for point_count in (3, 5, 64):
+        assert_allclose(
+            curve_speed_variance(uneven_curve(amplitude), point_count), expected, rtol=1e-13
+        )
+
+
+def test_speed_variance_of_an_ellipse_matches_the_complete_elliptic_integral() -> None:
+    # The squared speed a^2 sin^2 + b^2 cos^2 has the mean (a^2 + b^2) / 2, and the
+    # speed the mean L / (2 pi) with L = 4 a E(1 - b^2 / a^2) the circumference, so the
+    # variance over the squared mean is (a^2 + b^2) / 2 / (2 a E / pi)^2 - 1.
+    semi_major, semi_minor = 2.0, 1.0
+    ellipse = np.array([[0.0, 0.0, 0.0], [0.0, semi_minor, 0.0], [semi_major, 0.0, 0.0]])
+    mean_speed = 2.0 * semi_major * ellipe(1.0 - (semi_minor / semi_major) ** 2) / np.pi
+    expected = 0.5 * (semi_major**2 + semi_minor**2) / mean_speed**2 - 1.0
+    assert_allclose(curve_speed_variance(ellipse, 128), expected, rtol=1e-12)
+    # The value of the docstring.
+    assert_allclose(expected, 0.0515, rtol=1e-3)
+
+
+def test_speed_variance_belongs_to_the_parameter_and_not_to_the_curve() -> None:
+    # The unit circle with the parameter phi + d sin(phi) in the place of phi is the
+    # same circle, traced at the speed 1 + d cos(phi): the variance of the speed over
+    # the squared mean is d^2 / 2, where the circle traced evenly has none. The curve
+    # of order 24 through 64 of its points is that circle to rounding, since the
+    # harmonics of cos(phi + d sin(phi)) fall as the Bessel functions J_n(d).
+    unevenness = 0.3
+    parameter = 2.0 * np.pi * np.arange(64) / 64
+    angle = parameter + unevenness * np.sin(parameter)
+    points = np.stack([np.cos(angle), np.sin(angle), np.zeros(64)], axis=1)
+    curve = filament_curve_coefficients(np.concatenate([points, points[:1]]), 24)
+
+    position = np.asarray(curve_position(curve, 200))
+    assert_allclose(np.hypot(position[:, 0], position[:, 1]), 1.0, rtol=1e-12)
+    assert_allclose(curve_speed_variance(curve, 64), 0.5 * unevenness**2, rtol=1e-10)
+
+
+def test_speed_variance_does_not_change_when_the_curve_is_moved_turned_or_reversed() -> None:
+    expected = curve_speed_variance(GENERAL_CURVE, 32)
+    assert float(expected) > 1e-3
+    moved = GENERAL_CURVE.copy()
+    moved[0] += np.array([0.4, -2.0, 1.5])
+    assert_allclose(curve_speed_variance(moved, 32), expected, rtol=1e-13)
+    assert_allclose(curve_speed_variance(GENERAL_CURVE @ ROTATION.T, 32), expected, rtol=1e-13)
+    # Reversing the direction reverses the sign of every sine row.
+    reversed_curve = GENERAL_CURVE.copy()
+    reversed_curve[1::2] *= -1.0
+    assert_allclose(curve_speed_variance(reversed_curve, 32), expected, rtol=1e-13)
+
+
+@pytest.mark.parametrize("length_scale", [1e-30, 1e-3, 1e3, 1e30])
+def test_speed_variance_does_not_change_with_the_size_of_the_curve(length_scale: float) -> None:
+    assert_allclose(
+        curve_speed_variance(length_scale * GENERAL_CURVE, 32),
+        curve_speed_variance(GENERAL_CURVE, 32),
+        rtol=1e-13,
+    )
+
+
+def test_speed_variance_of_a_single_point_is_nan() -> None:
+    assert np.isnan(float(curve_speed_variance(np.array([[1.0, 2.0, 3.0]]), 8)))
+    assert np.isnan(float(curve_speed_variance(np.zeros((3, 3)), 8)))
+
+
+def test_gradient_of_the_speed_variance_with_respect_to_the_unevenness_of_a_curve() -> None:
+    # With f = e^2 / (8 A^4) and A^2 = 1 + e^2 / 4: df/de = e (2 - e^2 / 2) / (8 A^6).
+    amplitude = 0.7
+    mean_speed_squared = 1.0 + 0.25 * amplitude**2
+    expected = amplitude * (2.0 - 0.5 * amplitude**2) / (8.0 * mean_speed_squared**3)
+
+    def variance(curve_amplitude: jax.Array) -> jax.Array:
+        return curve_speed_variance(uneven_curve(curve_amplitude), 16)
+
+    assert_allclose(jax.grad(variance)(jnp.asarray(amplitude)), expected, rtol=1e-12)
 
 
 def test_compiled_functions_match_the_interpreted_ones() -> None:

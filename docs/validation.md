@@ -49,7 +49,10 @@ stellarator: each of its quantities against the functions of the sections above,
 on every coil of the torus, and against closed forms on two coaxial loops, and the
 circular coils that `optimize` must recover from the normal field that they produce on a
 torus. Its cases and tolerances were committed before the assembly and its tests were
-written and before any of it was run.
+written and before any of it was run. One of them is not met: a coil of order 2 ends
+1.1e-6 m from the circle, where the tolerance is 1e-6 m. Section 16.2 says why, and
+adds a run with the variance of the speed of the coil bounded, which is a consistency
+check.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -3852,6 +3855,50 @@ force and the field of the two loops with it. A factor other than `2 Np` shows i
 flux of the two coils, which is summed over the four images themselves. A side of the
 winding pack taken for the other changes the clearance between the loops by 0.02 m.
 
+**A second set of inputs, added after the tests had first run.** With the scales fixed
+above, a smooth maximum of the two coils is its largest sample to rounding, and a smooth
+minimum its smallest. The comparison then cannot tell the smooth maximum over every
+sampled place from one over the largest of each cross-section, nor the rotation of the
+winding pack of one coil from that of the other: with either changed in the code, every
+test passed. The two coils are therefore taken a second time, with scales of the size of
+the differences between the samples, `l = 0.05 m`, 5 kN/m, 0.1 T and a strain of 1e-3,
+and with winding packs turned by `0.6 + 0.3 sin(phi)` rad on the first coil and by
+`-0.2 + 0.4 cos(2 phi)` rad on the second, `phi` the curve parameter. The expected
+values are rebuilt the same way and the tolerance is the same 1e-12. Every sample then
+has a weight, and a clearance of that set is no length of the coils: three of the four
+are negative. The images and the doubled currents are taken on this set.
+
+**Result.** Every quantity is within its tolerance. The tests that assert them are in
+`tests/test_coils.py`, those of the two coils from
+`test_squared_flux_is_that_of_the_whole_boundary` to
+`test_quantities_follow_the_powers_of_the_currents` and those of the two loops from
+`test_loop_has_its_circumference_an_even_speed_and_its_radius` to
+`test_tape_on_its_side_on_the_loop_has_the_strain_of_its_bend`. The differences below
+are those of a run on macOS on arm64, on 2026-12-09.
+
+| Quantity | Case | Largest difference | Tolerance |
+|---|---|---|---|
+| Every quantity of the assembly, with the scales fixed above | two coils | 3.2e-16, in the squared flux | 1e-12 |
+| Every quantity, with the second set of inputs | two coils | 3.4e-16, in the distance between coils | 1e-12 |
+| `squared_flux` with the target, which changes it by 31% | two coils | 4.9e-16 | 1e-12 |
+| Every quantity, with an image in the place of each coil or of the first alone, and with the currents doubled | two coils | 5.6e-16, and none | 1e-12 |
+| `coil_set_length`, `bend_radius` | two loops | none: the same numbers | 1e-13 |
+| `speed_variance` | two loops | 1.5e-33 | 1e-14, absolute |
+| `squared_flux` and `relative_squared_flux`, without a target | two loops | 4.9e-14, 1.8e-13 | 1e-10 |
+| `squared_flux` with the target of the loops, over that without a target | two loops | 8.0e-27 | 1e-20, absolute |
+| `stored_magnetic_energy`, 51.0 kJ | two loops | 1.4e-16 | 1e-10 |
+| `peak_force_per_length`, 5.46 kN/m | two loops | 1.3e-15 | 1e-10 |
+| `peak_coil_field`, 0.7693 T | two loops | Between 0.7652 T and 0.7718 T | The bound |
+| `coil_coil_distance`, `coil_coil_clearance`, `coil_plasma_distance`, `coil_plasma_clearance` | two loops | Below their gaps by 4.8 mm, 6.4 mm, 2.9 mm and 2.9 mm, of at most 8.3 mm, 10.8 mm, 9.7 mm and 9.7 mm | The bound |
+| `turn_bend_radius`, `peak_tape_strain` at a quarter turn | two loops | none: the same numbers | 1e-12, 1e-10 |
+
+The self-inductance of a loop is `3.8809 mu_0 m`, so the mutual inductance is 4.59% of
+it. The force on a loop, 5.42 kN/m before the offset of the smooth maximum, is within
+a tenth of the 5 kN/m at which section 16.2 estimates it. The turns at the corners of a
+loop follow circles of the radii 0.97 m and 1.03 m, and `turn_bend_radius` is the smooth
+minimum of those written out: that row is added here, the plan and the lines above
+having no closed form for it.
+
 ### 16.2 Circular coils from an axisymmetric target: the validation
 
 **The case.** The target is the torus of major radius 1 m and minor radius 0.3 m, and
@@ -3868,10 +3915,12 @@ two such fields is the gradient of a potential that has one value at each point,
 its integral once around the torus the long way is `mu_0` times the current through the
 hole (the law of Ampère), and a potential without sources whose normal derivative
 vanishes on the boundary is constant (J. D. Jackson, Classical Electrodynamics, 3rd ed.,
-section 1.9). Within the limits below the coil stays above the plane `z = 0` and its
-image below it, so that neither passes through the hole. The argument is for the flux as
-an integral. The test minimizes its sum over 128 points and starts beside the loop: it
-does not show that the sum has no other minimum.
+section 1.9). Within the limits below, a coil of order 1 stays above the plane `z = 0`,
+by 0.019 m or more, and its image below it, so that neither passes through the hole. This
+sentence first said so of both orders: the limits of the second harmonics let a coil of
+order 2 reach below that plane. The argument is for the flux as an integral. The test
+minimizes its sum over 128 points and starts beside the loop: it does not show that the
+sum has no other minimum.
 
 - *Grids.* 64 points on the coil, 16 by 8 points on the torus, 3 places on a side.
 - *Order 1.* The coil is `coil_set_coefficients` of shape `(1, 3, 3)`, and the loop is
@@ -3923,3 +3972,76 @@ value.
 **What was known.** Nothing of this case had been run when it was fixed: neither the
 assembly nor `curve_speed_variance` existed. Section 13.6 has a stage-two problem of
 another target, a rotating ellipse, written without the functions of sections 14 to 16.
+
+**Result.** At the order 1 every tolerance is met, and the minimum is verified. At the
+order 2 the current and the flux are within their tolerances and the points of the coil
+are not: they end 1.10e-6 m from the circle, where the plan allows 1e-6 m. The numbers
+are those of a run on macOS on arm64, on 2026-12-09. The call of `optimize` took 16 s
+at the order 1 and 22 s at the order 2, each in a process of its own that had compiled
+nothing before, on a machine that another test run was loading. A second call in the
+same process took 10 s to 11 s at the order 1, or a little less, and 12 s to 17 s at
+the order 2.
+
+| Quantity | Order 1 | Order 2 | Tolerance |
+|---|---|---|---|
+| Largest distance of a point of the coil from the circle | 3.4e-13 m | 1.10e-6 m: not met | 1e-6 m |
+| Current, relative | 8.0e-13 | 2.9e-11 | 1e-6 |
+| `squared_flux` over its value at the start | 1.6e-25 | 4.3e-12 | 1e-9 |
+| `converged` | True | False | True at the order 1 |
+| Each of the five multipliers and both ends of its range | 0 | 0, as for any result that is not converged | 0 at the order 1 |
+| Iterations | 22 | 117 | |
+| `speed_variance` of the coil | 8e-29 | 2.0e-3 | |
+
+At the order 1 `optimize` ends with "the second-order conditions for a local minimum
+hold", and at the order 2 with "no step that the derivatives point to lowers the
+minimized quantity". The five constraints are met with the room that section 16.1 gives
+them, at both orders.
+
+**Why the points of the coil of order 2 are where they are.** The plan foresaw that two
+directions are level at the loop, and did not require `converged`. It took the
+tolerances to hold all the same, and that of the points does not. At the loop, with
+each variable counted over the distance between its limits, the second derivatives of
+the squared flux have at the order 1 nine eigenvalues between 4.6e-3 of the largest and
+the largest, and at the order 2 thirteen in that range and two that are rounding,
+-1.6e-14 of the largest. Along those
+directions the curve parameter runs unevenly along the circle, and a curve of order 2
+follows the circle less and less well as it does: the coil ends with a variance of its
+speed of 2.0e-3, a parameter that runs up to 6% faster or slower than evenly, and
+there its points are a micrometre off the circle. Where the search stops along such a
+direction turns on rounding. From seven starts, the one above, three whose second
+harmonics differ from it by up to 8 roundings and three by up to 1%, the points end
+between 1.01e-6 m and 1.27e-6 m from the circle and the flux between 3.6e-12 and
+5.7e-12 of its starting value, with `converged` false in each. The tolerance of the
+plan on the points is met in none of the seven, and that on the flux in all. No
+tolerance is set here in its place: `tests/test_coils.py` asserts the current and the
+flux of this case and not its points. `validation/coil_recovery.py` runs the case by
+itself, from the start above or from the six others, with or without a limit of the
+variance of the speed, and prints the numbers of this section that no test asserts,
+with those eigenvalues.
+
+At the order 1 the same seven changes of the start, applied to the constant and the
+sine row, give a verified minimum each time, within 1.1e-12 m of the circle.
+
+**The same case with the variance of the speed bounded: a consistency check.** Added
+after the result above was known. `stellarator_coils` has `speed_variance` for those
+directions, and with a sixth constraint, `speed_variance` at most 1e-6, the coil of
+order 2 is within the three tolerances of the plan.
+
+| Quantity | Order 2, `speed_variance` at most 1e-6 | Tolerance |
+|---|---|---|
+| Largest distance of a point of the coil from the circle | 4.7e-12 m | 1e-6 m |
+| Current, relative | 1.1e-11 | 1e-6 |
+| `squared_flux` over its value at the start | 2.4e-23 | 1e-9 |
+| `converged` | False, after 27 iterations and 18 s | Not required |
+| `speed_variance` of the coil | 9.5e-7 | |
+
+With the limit at 1e-4 the coil ends with a variance of 1.0e-4 and its points 2.5e-9 m
+from the circle. The distance follows the square of the variance of the speed: it is
+0.27 m times that square without the bound and 0.25 m times it with the limit at 1e-4,
+and with the limit at 1e-6 it is what rounding leaves. The directions are bounded and
+still level, and `optimize` does not verify the minimum:
+`test_optimizer_recovers_the_loop_from_its_normal_field` asserts the three tolerances
+of the plan for the order 1 and for this run, and
+`test_coil_of_order_2_drifts_along_its_parameter_unless_its_speed_is_bounded` that the
+coil without the bound has a variance of its speed above 1e-4 and ends more than a
+hundred times farther from the circle than the coil with it.

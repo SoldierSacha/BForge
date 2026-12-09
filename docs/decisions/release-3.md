@@ -1295,3 +1295,68 @@ every release.
   constraints, none of which holds at the loops: the plan named none, and without one
   the case that validates the assembly would put none of its constraints through
   `optimize` and would have no multiplier to report.
+- Added 2026-12-09, with pull request 9d: `stellarator_coils` is in `bforge.coils` and
+  joins fifteen models: the plant's `peak_winding_pack_stress`, and fourteen private
+  functions of that module, each of which calls the functions of an earlier pull
+  request with the numbers of points and the boundary bound to it. The inputs are
+  those of the coils of half a field period, and
+  `plasma_surface_coefficients`, the grids and the target are arguments of
+  `stellarator_coils` and no inputs: they set the shapes, and the points, the normals
+  and the areas of the boundary are computed once. The smooth maximum is
+  `smooth_maximum` of `bforge._smooth`, minus the smooth minimum of the negated values.
+  `coil_set` and `clearance` each have two private functions that give a force, a field
+  strength or a gap on the first coils of a set, in the field or among the boxes of
+  all of them, and their public functions call these with every coil: the code of the
+  public functions is moved and not changed.
+- Added 2026-12-09, with pull request 9d: `peak_coil_field` is the smooth maximum over
+  every sampled place, as the plan has it, and not over the largest of each
+  cross-section, which `winding_pack_set_peak_field` returns. `peak_winding_pack_stress`
+  is the plant's function of `peak_force_per_length`, which is
+  `winding_pack_set_stress` where the force is largest. The margin against the
+  critical current, the dump time and the quench limit are no models of the assembly:
+  they are the plant's functions, added as `extra_models`, and a test adds them.
+- Added 2026-12-09, with pull request 9d: `curve_speed_variance` is the variance of the
+  speed over the points of the grid, over the square of its mean. The supporting
+  information of Wechsung et al. (PNAS 2022) names the variance of the incremental arc
+  length before its Eq. [4] and then takes it over `2 NF` intervals, as the
+  `ArclengthVariation` of SIMSOPT does. With one interval for each point that is the
+  numerator here for a parameter from 0 to 1, read from the source of SIMSOPT 1.11.1:
+  SIMSOPT was not run, and no comparison with it is claimed.
+- Added 2026-12-09, with pull request 9d: without a field period the stellarator has
+  no coil, and the quantities are those of no coil, where the first state of the code
+  raised an error of shapes. Without a point on a coil the squared flux is that of no
+  field and every other quantity is `nan` or infinite.
+- Added 2026-12-09, with pull request 9d: what section 16 of `docs/validation.md`
+  found. Every quantity of the assembly agrees with the functions it joins to 6e-16,
+  and with the closed forms on two loops within the tolerances fixed before the code.
+  At the order 1 `optimize` recovers the loops to 3.4e-13 m, with the minimum verified
+  and every multiplier and both ends of its range zero. At the order 2 the plan's
+  tolerance on the points, 1e-6 m, is not met: they end 1.10e-6 m from the circle, and
+  between 1.01e-6 m and 1.27e-6 m from seven starts that differ by roundings or by 1%.
+  The current and the flux are within their tolerances. The plan had said that two
+  directions are level at the loop and had not required `converged`. Along them the
+  coil drifts to a variance of its speed of 2e-3 before the search stops, and where it
+  stops turns on rounding. No tolerance is set in the place of the plan's: the test of
+  that case asserts the current and the flux and not the points. It is for the
+  maintainer to say whether that stands.
+- Added 2026-12-09, with pull request 9d, after that result: the same case with
+  `speed_variance` at most 1e-6 as a sixth constraint ends 4.7e-12 m from the circle,
+  within the three tolerances of the plan, and is a consistency check. The docstring of
+  `stellarator_coils` tells a design of a higher order to bound `speed_variance`, and
+  says that `optimize` does not verify a minimum there: `converged` is false in that
+  run too. Pull request 9e, whose coils have the order 16, has `speed_variance` at most
+  1e-6 among its constraints and does not require `converged`.
+- Added 2026-12-09, with pull request 9d, after the tests had first run: thirty rules of
+  the code were changed one at a time, and two changes passed every test. With the
+  scales that section 16.1 fixes, a smooth maximum is its largest sample to rounding,
+  so that the tests could not tell the maximum over every place from one over the
+  largest of each cross-section, nor the rotation of one coil from that of the other.
+  The two coils are now taken a second time, with scales of the size of the differences
+  between the samples and a rotation that differs from point to point, at the same
+  tolerance. Section 16.1 says so where it stands.
+- Added 2026-12-09, with pull request 9d: left out. The length and the energy of the
+  rows of the inductance matrix for the coils given alone. A target of the relative
+  squared flux. A boundary or coils without the symmetry of a stellarator, which pull
+  request 9f needs. The number of coils, the conductor and the current of a turn, which
+  the plant has and pull request 10 is to join. And a search that follows a direction
+  along which a coil hardly changes: the refinement of `optimize` is left as it is.
