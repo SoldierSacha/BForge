@@ -1034,7 +1034,7 @@ every release.
   fit of the polyline of a curve gives its coefficients back to rounding.
 - Added 2026-12-07, with pull request 9c: the comparisons of section 15 of
   `docs/validation.md` are validations. Their cases and tolerances, those of the plan
-  that the maintainer approved on 2026-12-06, were committed before the reader, the fit
+  that the maintainer approved on 2026-12-05, were committed before the reader, the fit
   and their tests were written and before either reference was run. Every one is met,
   to rounding. A set of coefficients is within a tolerance where its largest difference
   is within that fraction of its largest coefficient: the plan did not say, and the
@@ -1051,7 +1051,8 @@ every release.
 - Added 2026-12-07, with pull request 9c: `validation/data/coils.COIL_OPT_FREE_first_coil`
   is the first coil of a coils file of STELLOPT, 132 of its lines, each unchanged, with
   the licence of STELLOPT in `validation/data/README.md`. The maintainer decided on
-  2026-12-06 that one coil of STELLOPT may be committed with its notice. The reference
+  2026-12-05, at the approval of the plan, that one coil of STELLOPT may be committed
+  with its notice. The reference
   codes and the tests read the same file. The statements of
   `validation/stellopt_coils_reader.f90` are under the same licence.
 - Decided 2026-12-08, by the maintainer, at pull request 62: a coils file without a
@@ -1069,3 +1070,9 @@ every release.
   ASCII and a first field in quotes that holds a blank, where the statements of
   STELLOPT read otherwise, and one message of an error says of Fortran what the
   docstrings no longer say.
+- Added 2026-12-08, with pull request 9c: section 15 of `docs/validation.md` and two
+  entries above gave 2026-12-06 as the day on which the maintainer approved the plan of
+  pull request 9. That is the day of the planning session's record in universal time.
+  Where the repository is kept it was 2026-12-05, which is what the entry of that day
+  on the six pull requests has, and they say so now. The message of the first commit
+  of this pull request still has the other day.

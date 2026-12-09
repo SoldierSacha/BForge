@@ -2998,7 +2998,7 @@ coils file, and section 15.3 compares the two together with the loader of SIMSOP
 coil of STELLOPT.
 
 The cases and the tolerances are those of the plan of pull request 9, which the
-maintainer approved on 2026-12-06, and were committed here before the functions and
+maintainer approved on 2026-12-05, and were committed here before the functions and
 their tests were written and before the program of section 15.2 and the script of
 section 15.3 were run. The plan has four rows: the example of the page of MAKEGRID with
 the field at its centre, the round trip of a Fourier curve, five forms of a coils file
