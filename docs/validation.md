@@ -2719,7 +2719,7 @@ the starting coils of a published coil optimization. Section 14.3 reports what t
 of the functions leave, which no test asserts.
 
 The cases and the tolerances of both sections were fixed in the plan of pull request 9,
-which the maintainer approved on 2026-12-06, and were committed here before the
+which the maintainer approved on 2026-12-05, and were committed here before the
 functions and their tests were written and before the script of section 14.2 was run.
 The plan left the numbers of points of each case open. They are fixed here, with an
 estimate of the error of each sum that says why the tolerance of the plan can be met.
@@ -2896,7 +2896,7 @@ the planning session, told not to optimize with SIMSOPT, evaluated SIMSOPT 1.11.
 these starting coils and reported a relative squared flux of 2.415737e-01 and a mean
 field strength of 0.3328950 T, and read the value of the published log. BForge had not
 been run on the case, and the functions did not exist. The maintainer decided on
-2026-12-06, at the approval of the plan, that the comparisons count as validations with
+2026-12-05, at the approval of the plan, that the comparisons count as validations with
 this stated: every tolerance was fixed while the side of BForge was unknown.
 
 **Script.** `validation/simsopt_stage_two.py`, run with the SIMSOPT of

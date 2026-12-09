@@ -730,7 +730,7 @@ every release.
   `SquaredFlux` of SIMSOPT returns.
 - Added 2026-12-07, with pull request 9b: the comparisons of section 14 of
   `docs/validation.md` are validations. Their cases and tolerances, those of the plan
-  that the maintainer approved on 2026-12-06, were committed before the functions and
+  that the maintainer approved on 2026-12-05, were committed before the functions and
   their tests were written and before the script of section 14.2 was run. Every one is
   met. The closed forms of section 14.1 are met to rounding. Against SIMSOPT 1.11.1, on
   the boundary of Landreman and Paul at the starting coils of Wechsung et al., the
@@ -740,13 +740,13 @@ every release.
   log of the published optimization prints at its start, 0.2416 and 1.476, are met to
   the four digits it prints. Section 14.2 states what of the reference side a research
   agent had computed while the plan was written. Decided by the maintainer on
-  2026-12-06, at the approval of the plan: they count as validations with that stated.
+  2026-12-05, at the approval of the plan: they count as validations with that stated.
 - Added 2026-12-07, with pull request 9b: four rows were added to those of the plan
   before the code, each said to be added where it stands: the volume of a rotating
   ellipse, the area and the volume of the whole boundary against SIMSOPT, the order of
   the coils against SIMSOPT, and the second number of the published log. The boundary is
   read from `validation/data/input.LandremanPaul2021_QA`, the file of SIMSOPT 1.11.1
-  unchanged, with the licence of SIMSOPT beside it: the maintainer decided on 2026-12-06
+  unchanged, with the licence of SIMSOPT beside it: the maintainer decided on 2026-12-05
   that this file may be committed with its notice. The tests read it themselves, in a
   few lines, so that the reference code and BForge take the boundary from the same
   bytes.
@@ -787,6 +787,12 @@ every release.
   winding pack for a point near or inside a conductor: `winding_pack_magnetic_field`
   and `winding_pack_set_peak_field`. The three functions of pull request 5 are left as
   they are.
+- Added 2026-12-08, with pull request 9b: the entries above and section 14 of
+  `docs/validation.md` gave the day on which the maintainer approved the plan of pull
+  request 9 as 2026-12-06, which is the day of the planning session's record in
+  universal time. It was 2026-12-05 where the repository is kept, as the entry of that
+  day on the six pull requests has it, and they now say so. The message of the first
+  commit of this pull request still has the other day.
 - Added 2026-12-07, with pull request 9b: left out. A boundary without the symmetry of
   a stellarator. The field inside a conductor or at its surface, which
   `winding_pack_set_peak_field` has. The relative squared flux has no target. The
