@@ -1360,3 +1360,32 @@ every release.
   request 9f needs. The number of coils, the conductor and the current of a turn, which
   the plant has and pull request 10 is to join. And a search that follows a direction
   along which a coil hardly changes: the refinement of `optimize` is left as it is.
+- Added 2026-12-09, in the review of pull request 9d: five statements were corrected,
+  and no number of the code or of the tests changes.
+  - The closed form of the mutual inductance of two coaxial circles was credited to
+    Art. 701 of Maxwell's Treatise and to a problem of Jackson. The first edition of the
+    Treatise, which is the copy that is saved, prints the double integral and beside it
+    a closed form with another prefactor, sign and modulus (p. 306). The physics review
+    found it. The expression of the tests is that integral in complete elliptic
+    integrals, and the tests and section 16.1 now say so. The problem of Jackson was
+    not opened and is no longer named. `tests/test_inductance.py`,
+    `tests/test_coil_force.py` and `tests/test_coil_set.py` have the earlier wording and
+    are left to a pull request of their own.
+  - Section 16.2 cited a section of Jackson for the potential whose normal derivative
+    vanishes. It was not opened, and the first identity of Green is written out in its
+    place.
+  - The docstring of `stellarator_coils` gave Eq. (4) of Zhu et al. for the squared
+    flux. It is the relative squared flux, as `flux.py` has it.
+  - The docstring of `curve_speed_variance` said how it compares with the
+    `ArclengthVariation` of SIMSOPT. That is now in section 9.10 of
+    `docs/validation.md`, and the file of SIMSOPT that was read is saved and listed in
+    `validation/papers.md`. The physics reviewer ran SIMSOPT 1.11.1 for the review and
+    reports that the two agree to 16 digits on a curve of order 3: that run is not in
+    the repository.
+  - Section 16 said that the whole of it was committed before the code. Its cases and
+    tolerances were.
+- Added 2026-12-09, in the review of pull request 9d: left as it is. The docstring of
+  `stellarator_coils` says that the derivative of the largest force is `nan` where a
+  point of a coil bears no force. The physics review found that those of
+  `peak_winding_pack_stress` and of `peak_coil_field` are `nan` without a current too,
+  which the docstring does not say.

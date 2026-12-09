@@ -518,11 +518,11 @@ def curve_speed_variance(curve_coefficients: ArrayLike, point_count: int) -> Arr
 
     A curve keeps its shape when its parameter is replaced by a function of itself,
     so that an optimization of the coefficients has directions along which the curve
-    does not change. The variance of the incremental arc length :math:`|\Gamma'|` is
-    what [1]_ names to take them away. The ``ArclengthVariation`` of SIMSOPT [2]_
-    with one interval for each point is the numerator above for a parameter that
-    runs from 0 to 1, in m^2, and the result here is that over the square of the
-    length of the curve, so that it does not change with the size of the curve.
+    does not change. The variance of the incremental arc length :math:`|\Gamma'|`,
+    which is the speed, is what [1]_ names to take them away. The result here is that
+    variance over the square of the mean speed, so that it does not change with the
+    size of the curve. Section 9.10 of ``docs/validation.md`` says how it compares
+    with what [1]_ and SIMSOPT then take.
 
     References
     ----------
@@ -530,10 +530,6 @@ def curve_speed_variance(curve_coefficients: ArrayLike, point_count: int) -> Arr
        stellarator quasi-symmetry can be achieved with electromagnetic coils", PNAS
        119, e2202084119 (2022), DOI 10.1073/pnas.2202084119, Supporting Information,
        the paragraph before Eq. [4].
-    .. [2] M. Landreman et al., "SIMSOPT: A flexible framework for stellarator
-       optimization", J. Open Source Softw. 6, 3525 (2021), DOI 10.21105/joss.03525,
-       class ``ArclengthVariation`` in ``src/simsopt/geo/curveobjectives.py``,
-       https://github.com/hiddenSymmetries/simsopt.
 
     Examples
     --------

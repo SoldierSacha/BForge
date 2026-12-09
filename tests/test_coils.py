@@ -10,7 +10,8 @@ Expected values come from three places, and none from the assembly:
   each coil of half a field period, as the sections of ``docs/validation.md`` that
   validated them have them;
 - closed forms on two coaxial loops: the circumference of a circle, the mutual
-  inductance of two coaxial circles of Maxwell (Treatise, Art. 701), the field of
+  inductance of two coaxial circles, which is the double integral of Art. 701 of
+  Maxwell's Treatise written in complete elliptic integrals, the field of
   `loop_magnetic_field`, and the bound of the Kreisselmeier-Steinhauser function,
   Eq. (6) of G. A. Wrenn, NASA Contractor Report 4220 (1989), which is reached where
   all values are equal;
@@ -779,10 +780,12 @@ def test_flux_vanishes_with_the_normal_field_of_the_two_loops_as_the_target(
 def coaxial_mutual_inductance(coil_radius: float, distance: float) -> float:
     """Mutual inductance of two coaxial circles of one radius with parallel currents, in H.
 
-    Maxwell's formula (J. C. Maxwell, A Treatise on Electricity and Magnetism, Art. 701;
-    J. D. Jackson, Classical Electrodynamics, 3rd ed., problem 5.34):
+    The double integral along the two circles of J. C. Maxwell, A Treatise on
+    Electricity and Magnetism, vol. 2, 1st ed. (1873), Art. 701, times
+    ``mu_0 / (4 pi)`` for SI units, written in complete elliptic integrals:
     ``M = mu_0 R [(2/k - k) K(k^2) - (2/k) E(k^2)]`` with
-    ``k^2 = 4 R^2 / (4 R^2 + d^2)``.
+    ``k^2 = 4 R^2 / (4 R^2 + d^2)``. The closed form that this edition prints beside
+    the integral has another prefactor, sign and modulus, and is not this one.
     """
     modulus_squared = 4.0 * coil_radius**2 / (4.0 * coil_radius**2 + distance**2)
     modulus = np.sqrt(modulus_squared)

@@ -181,12 +181,13 @@ def stellarator_coils(
     symmetry of a stellarator and :math:`N_p` field periods, Eqs. (332) to (334) of
     [1]_, so every image of a coil bears what its coil bears, and the largest force,
     field and strain and the smallest gap of the stellarator are those of the coils
-    given. The squared flux through the boundary, Eq. (4) of [2]_, is :math:`2 N_p`
-    times that through the part of it in half a field period where the target has the
-    symmetry of the normal component of such a field: the same at the image of a
-    point under a turn by a field period, and opposite at its image under the half
-    turn about the ``x`` axis. The target is given on half a field period and is
-    taken to be so elsewhere.
+    given. The relative squared flux through the boundary, the integral of Eq. (4) of
+    [2]_, is :math:`2 N_p` times that through the part of it in half a field period.
+    So is the squared flux, which is that integral without the division by the field
+    strength, where the target has the symmetry of the normal component of such a
+    field: the same at the image of a point under a turn by a field period, and
+    opposite at its image under the half turn about the ``x`` axis. The target is
+    given on half a field period and is taken to be so elsewhere.
 
     **Smooth maxima and minima.** A largest value is the Kreisselmeier-Steinhauser
     function of the sampled values :math:`g_k` with the scale :math:`s`, Eqs. (3) and

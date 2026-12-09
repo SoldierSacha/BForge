@@ -1165,6 +1165,21 @@ no test:
   of -10 with a temperature exponent of -2 or below. With a temperature on the axis of
   -15 keV it is `nan` for all six.
 
+### 9.10 The variance of the speed of a curve: Wechsung et al. and SIMSOPT
+
+`curve_speed_variance` is the variance of the speed of a curve over the points of its
+grid, over the square of the mean speed. The supporting information of F. Wechsung et
+al. (PNAS 119, e2202084119 (2022)) names the variance of the incremental arc length as
+one way to keep the parameter of a coil even, in the paragraph before its Eq. [4], and
+then takes another: the variance of the means of the incremental arc length over
+`2 NF` intervals of the parameter, for a coil of the order `NF`. The
+`ArclengthVariation` of SIMSOPT 1.11.1 (`src/simsopt/geo/curveobjectives.py`) is, as
+its source reads, the variance of those means over a number of intervals that it is
+given, in m^2, with the parameter running from 0 to 1. With one interval for each point
+that is `4 pi^2` times the variance of the speed here, and `curve_speed_variance` is it
+over the square of the length of the curve as the grid sums it. No test compares the
+two, and no run of SIMSOPT for it is recorded here.
+
 ## 10. An audit of the sources of the fits and tables of constants
 
 On 2026-11-29 the source of every fit and table of constants in `src/` was read again by
@@ -3704,12 +3719,16 @@ that the plan of pull request 9 names for the assembly: `optimize` must recover 
 coils from the normal field that they produce on a torus.
 
 The cases and the tolerances of section 16.2 are those of the plan, which the maintainer
-approved on 2026-12-05, and the whole of this section was committed before the assembly
-and its tests were written and before any of it was run. The plan left open the numbers
-of points, the limits and the start of the variables, and the inputs that the flux does
-not depend on. They are fixed here, with an estimate of what the sums leave. Two things
-are added to the plan, each said where it stands: section 16.1, of which the plan had
-nothing, and five constraints of the recovery, which the plan did not name.
+approved on 2026-12-05, and the cases and the tolerances of both sections were committed
+here before the assembly and its tests were written and before any of it was run. The
+plan left open the numbers of points, the limits and the start of the variables, and the
+inputs that the flux does not depend on. They are fixed here, with an estimate of what
+the sums leave. Two things are added to the plan, each said where it stands: section
+16.1, of which the plan had nothing, and five constraints of the recovery, which the
+plan did not name. The results came with the code, and two things came after the tests
+had first run, each said where it stands as well: a second set of inputs of the two
+coils, in section 16.1, and the recovery with the variance of the speed bounded, in
+section 16.2.
 
 ### 16.1 The functions that the assembly joins, and closed forms
 
@@ -3811,8 +3830,13 @@ out as a coil of its own where a function of the sections above is called.
   squared flux is zero.
 - The energy is `L I^2 + M I^2`, with `L` the self-inductance of one loop, from
   `winding_pack_inductance_matrix` of that loop alone, and `M` the mutual inductance of
-  two coaxial circles of Maxwell (Treatise, Art. 701), `0.1780 mu_0 m` here, 4.6% of the
-  `3.88 mu_0 m` that Eq. (92) of arXiv:2310.12087 gives for `L`.
+  two coaxial circles: the double integral of Art. 701 of Maxwell's Treatise, written in
+  complete elliptic integrals as `tests/test_coils.py` has it, `0.1780 mu_0 m` here, 4.6%
+  of the `3.88 mu_0 m` that Eq. (92) of arXiv:2310.12087 gives for `L`. This line first
+  credited the closed form to that article. The first edition, which is the copy that
+  was read, prints beside the integral a closed form with another prefactor, sign and
+  modulus (p. 306), which gives `-0.0066 mu_0 m` here: the review of the pull request
+  found it, and the integral itself is `0.1780 mu_0 m`.
   Were the current of the image not reversed, the energy would be `L I^2 - M I^2`.
 - Every cross-section of a loop is like every other, so the largest force is the
   magnitude of `winding_pack_set_force_per_length` of the pair at a point plus
@@ -3914,8 +3938,11 @@ with a given normal field and no current through the hole, is unique. The differ
 two such fields is the gradient of a potential that has one value at each point, since
 its integral once around the torus the long way is `mu_0` times the current through the
 hole (the law of Ampère), and a potential without sources whose normal derivative
-vanishes on the boundary is constant (J. D. Jackson, Classical Electrodynamics, 3rd ed.,
-section 1.9). Within the limits below, a coil of order 1 stays above the plane `z = 0`,
+vanishes on the boundary is constant: by the first identity of Green the integral of the
+square of its gradient over the torus is that of the potential times its normal
+derivative over the boundary, less that of the potential times its Laplacian over the
+torus, and both vanish. Within the limits below, a coil of order 1 stays above the plane
+`z = 0`,
 by 0.019 m or more, and its image below it, so that neither passes through the hole. This
 sentence first said so of both orders: the limits of the second harmonics let a coil of
 order 2 reach below that plane. The argument is for the flux as an integral. The test
