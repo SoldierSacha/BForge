@@ -520,6 +520,159 @@ every release.
   e2202084119 (2022)) and makes the two checks on optimized coils that pull requests 3
   and 5 left. 9f is the sensitivity to manufacturing tolerances. The plans of 9c to 9f
   are confirmed again when each starts.
+- Added 2026-12-08: the plan of pull request 9 that the maintainer approved on
+  2026-12-05 was kept in the record of the planning session alone, and this file had the
+  entry above for it. The four entries that follow have its parts for pull requests 9d, 9e
+  and 9f and what the approval decided, so that the sessions that build them read them
+  here. The names, the cases, the numbers and the tolerances are those of the plan as it
+  was approved. Its sentences are recast: where it said "I", these entries say "the plan".
+  They are a plan and no results: the functions of 9d, 9e and 9f did not exist when it
+  was written, and each part is confirmed again when its pull request starts, with what
+  the earlier ones changed. In the table of the plan, 9d needs 9a and 9b, 9e needs 9d
+  and 9f needs 9b.
+- Added 2026-12-08, the plan of pull request 9d as approved on 2026-12-05: the assembly
+  of a coil set.
+
+  ```python
+  stellarator_coils(field_period_count, point_count, side_point_count, plasma_surface_coefficients,
+                    poloidal_point_count, toroidal_point_count, target_normal_field=None,
+                    extra_models=None) -> Assembly
+  curve_speed_variance(curve_coefficients, point_count) -> Array   # dimensionless
+  ```
+
+  `stellarator_coils` is to a coil set what `stellarator_plant` is to the plant. Its
+  inputs are the coils of half a field period. Its outputs carry the names of the plant,
+  so that the constraints read the same and pull request 10 can join the two.
+
+  | From | Quantity | How |
+  |---|---|---|
+  | 9b | `squared_flux`, `relative_squared_flux` | Whole surface: `2 Np` times the sum over half a field period |
+  | Pull request 1 | `coil_set_length`, `speed_variance` | Sum of the lengths; mean squared relative deviation of the speed |
+  | Pull requests 2 and 5 | `peak_force_per_length`, `peak_winding_pack_stress` | Smooth maximum; the stress function of the plant |
+  | Pull requests 3 and 5 | `peak_coil_field` | Smooth maximum over every sampled place |
+  | Pull request 4 | `stored_magnetic_energy` | `coil_set_magnetic_energy` |
+  | Pull request 6 | `peak_tape_strain` | Smooth maximum |
+  | Pull requests 6 and 7 | Margin, dump time, quench limit | The functions of the plant as `extra_models`, from `peak_coil_field` and the energy |
+  | Pull request 8 | Four clearances, `bend_radius`, `turn_bend_radius` | As in pull request 8, for the coils of half a field period against all coils |
+
+  The smooth maximum is the Kreisselmeier-Steinhauser function of `_smooth` (Wrenn,
+  Eqs. (3), (4) and (6)), with a scale in the units of each quantity. For the origin of
+  the curve parameter, the docstring says to hold one coefficient of the first harmonic
+  of each coil, with equal limits.
+
+  The validation is an axisymmetric target that must recover circular coils, and it runs
+  in the tests. The target is a torus of major radius 1 m and minor radius 0.3 m, and its
+  target normal field is that of two coaxial circular loops of radius 1 m at
+  `z = ±0.8 m` with 1e5 A, from `loop_magnetic_field`. The unknown is one coil of order 1
+  and its current, with one field period: the symmetry supplies the second loop. The
+  start is a shifted, tilted ellipse with 0.8 of the current. The plan gives as the
+  reason why the case is exact that a field without sources inside a torus, with a given
+  normal field and no current through the hole, is unique.
+
+  | Quantity | Tolerance | Where the plan takes it from |
+  |---|---|---|
+  | Every point of the coil from the reference circle | 1e-6 m | 16 times the stopping step of the refinement for these limits |
+  | Current | 1e-6, relative | The same |
+  | Flux over its starting value | 1e-9 | The square of that step over the starting error |
+  | `converged` | True | "The pinned problem has no flat direction" |
+
+  A second case, of order 2, has the same tolerances. Its `converged` is reported and not
+  required: the plan says that two directions are level at the solution.
+- Added 2026-12-08, the plan of pull request 9e as approved on 2026-12-05: the published
+  result, and the two checks on optimized coils. It changes nothing in the library:
+  scripts go under `validation/` and results into `docs/validation.md`. The plan's
+  preparation found that the published result is that of Wechsung et al. (PNAS 119,
+  e2202084119 (2022)), four coils in half a field period, of order 16, on the boundary of
+  Landreman and Paul, that its optimized coils exist only in a Git LFS archive of a
+  repository with no licence, and that in its case of 18 m all eight starts reach the same
+  minimiser with the length constraint alone active.
+
+  At the published optimum of 18 m, which is 399 numbers read from `.reference/`:
+
+  | Quantity | Reference | Tolerance |
+  |---|---|---|
+  | Relative flux | 4.761e-06, the published log | 3e-4 |
+  | Relative flux | SIMSOPT 1.11.1 | 1e-9 |
+  | Sum of the lengths | 18.009728971755838 m | 1e-12 |
+  | Largest curvature of each coil | The published log | 1e-10 |
+
+  BForge's own optimization of that case starts from the published starting circles. It
+  minimizes `relative_squared_flux` with the sum of the lengths at most 18.009729 m,
+  `bend_radius` at least 0.2 m, the distance between coils at least 0.1 m and
+  `speed_variance` at most 1e-6. It has 396 variables and runs for hours offline: the
+  plan says that one set of second derivatives of the flux took about 95 s.
+  `converged`, the mean squared curvature and the distance between the two coil sets are
+  reported and not required.
+
+  | Quantity | Tolerance |
+  |---|---|
+  | Flux against 4.761e-06 | 5% |
+  | Each coil length | 1% |
+  | Each free current | 1% |
+
+  The 5% is an estimate of the plan: it says that the flux varies as the 19th power of
+  the length between the published cases of 18 m and 20 m, so that 5% is 0.26% in length.
+
+  The plan's deferred item 2: on those optimized coils, with winding packs of 0.06 m by
+  0.04 m, the peak field with the other coils as bundles of filaments is compared with
+  the peak field with them as filaments on their centre lines. The plan expects at most
+  1% of the peak field, from the quadrupole term `(a² − b²)/(12 d²)`, and calls it a
+  consistency check. Its deferred item 3: `f` of section 5.2 of `docs/validation.md` is
+  measured where the field of each coil peaks, and the bound of pull request 3,
+  `f < 0.01`, is the stated expectation.
+- Added 2026-12-08, the plan of pull request 9f as approved on 2026-12-05: the
+  sensitivity to manufacturing tolerances.
+
+  ```python
+  curve_set_deviation_sensitivity(coil_set_coefficients, point_count, coil_currents, field_period_count,
+                                  plasma_surface_coefficients, poloidal_point_count, toroidal_point_count,
+                                  correlation_angle) -> Array   # dimensionless
+  ```
+
+  Every coil of the torus deviates independently. Each Cartesian component of a deviation
+  is a Gaussian process in the curve parameter, with the standard deviation `σ` and the
+  periodic kernel of Wechsung et al. (Nucl. Fusion 62, 076034, Eqs. (2) and (3)). The
+  result is `S`, such that the expected relative squared flux is `f + σ² S` to second
+  order: `S = ½ tr(H K)` (JCGM 100:2008, Eq. (H.10)). The tolerance of a design is then
+  `σ = sqrt(Δf / S)`. The plan says that the kernel is diagonal in the Fourier
+  coefficients, so that only the diagonal of the Hessian is needed, and that the flux is
+  taken over the whole torus, because one displaced coil breaks the symmetry.
+
+  | Reference case | Expected | Tolerance |
+  |---|---|---|
+  | Infinite correlation angle, which is rigid shifts, on the coaxial pair | Half the Laplacian of the flux in the shift of each loop, from `loop_magnetic_field` | 1e-8 |
+  | Seeded sampling with the kernel as printed | `f + σ² S` | Four standard errors |
+
+  At a constrained optimum one realization also varies at first order. The function does
+  not return that, and the plan has its docstring say so.
+- Added 2026-12-08: what the approval of 2026-12-05 decided. The plan put six questions,
+  each with a recommended answer, and asked for approval "with the recommended answers to
+  the six questions". The maintainer answered "Approve the plan".
+  1. How the six plans are approved: 9a and 9b as written, and the scope, the names, the
+     cases and the tolerances of 9c to 9f, each of which is confirmed again when it
+     starts, with what the earlier ones changed.
+  2. The axisymmetric case of 9d is a manufactured target that circular loops produce
+     exactly. The other reading, circular coils around a torus with no normal field, has
+     no exact answer for a finite number of coils.
+  3. The comparisons with SIMSOPT count as validations, with it stated in
+     `docs/validation.md` that the reference side was read during planning and partly
+     computed by a research agent: the plan says that every tolerance is still at risk,
+     because the side of BForge is unknown.
+  4. Data of other projects may be committed, with notices, for the boundary coefficients
+     of the configuration of Landreman and Paul (SIMSOPT, MIT licence) and for one coil of
+     STELLOPT (MIT licence). The 399 numbers of the published coils, which have no
+     licence, are not committed: they stay in `.reference/` with a pinned SHA-256, so that
+     their comparison is offline.
+  5. Equal limits hold an entry of a variable of `optimize` fixed. An entry of pull
+     request 9a below records it.
+  6. For issue 55, `optimize` reports the ranges of the multipliers, and which set
+     `multipliers` reports is left unchanged. An entry of pull request 9a below records
+     it.
+
+  The plan named no new dependency. It said that no source audit was run, because nothing
+  in it takes a fit, a correlation or a table of constants. Its one citation marked to
+  confirm, which the approval accepted, was Nocedal and Wright, Theorem 12.1, for pull
+  request 9a.
 - Added 2026-12-05, with pull request 9a: a variable of `optimize` is a number or an
   array, with the shape to which its two limits broadcast, and the varied entries of
   all variables are optimized as one vector. A start broadcasts to that shape and does
