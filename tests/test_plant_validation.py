@@ -448,11 +448,13 @@ def test_sudo_limit_is_eq_17_on_the_absorbed_power_of_the_paper(
     stellaris_points: dict[str, dict[str, jax.Array]], point: str, auxiliary_power: float
 ) -> None:
     # Section 2.3 of docs/validation.md. The absorbed power of the balance of the paper,
-    # its Eq. (A.2), is the alpha heating, 95% of a fifth of the 2700 MW of fusion power
-    # (Tables 4 and 5), plus the auxiliary heating of Table 5: 513.0 MW at point A and
-    # 527.8 MW at point B. The plant gives the limit its own absorbed power, the transport
-    # loss plus the bremsstrahlung. Found: -0.9% at A, known before the tolerance was
-    # written, and -2.0% at B.
+    # its Eq. (A.2), is the alpha heating, 95% (Table 4) of a fifth of the 2700 MW of
+    # fusion power (Table 5), plus the auxiliary heating of Table 5: 513.0 MW at point A
+    # and 527.8 MW at point B. The fifth is the 3.5 MeV of the alpha particle (p. 5) over
+    # the 17.5 MeV per reaction that the tritium burn rate of Table 5 gives, 416.57 g/day
+    # at 2700 MW. The plant gives the limit its own absorbed power, the transport loss
+    # plus the bremsstrahlung. Found: -0.9% at A, known before the tolerance was written,
+    # and -2.0% at B.
     absorbed_power = 0.95 * 0.2 * 2700.0 * MEGAWATT + auxiliary_power
     limit = stellaris_points[point]["sudo_density_limit"]
 

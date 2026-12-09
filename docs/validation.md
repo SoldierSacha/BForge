@@ -384,8 +384,9 @@ major radius and minor radius of Table 5 with each power that the paper prints o
 its balance gives, and divides the published volume-averaged density by it. The absorbed
 power is that of Eq. (A.2) of the paper, the alpha heating and the auxiliary heating,
 with 95% of the alpha power heating the plasma (its Table 4) and the alpha power a fifth
-of the fusion power, as section 2 takes it. The script does not evaluate the plant. Its
-numbers are reported only.
+of the fusion power, as section 2 takes it: the 3.5 MeV of the alpha particle (p. 5) over
+the 17.5 MeV per reaction that the tritium burn rate of Table 5 gives, 416.57 g/day at
+2700 MW. The script does not evaluate the plant. Its numbers are reported only.
 
 | Power given to the limit | Point A | Point B |
 |---|---|---|

@@ -51,7 +51,8 @@ MAGNETIC_FIELD_STRENGTH = 9.0
 PLASMA_SURFACE_AREA = 327.0
 ALPHA_HEATING_FRACTION = 0.95
 # The alpha power over the fusion power: the 3.5 MeV of the alpha particle (p. 5 and
-# Appendix A) over 17.5 MeV, as section 2 of docs/validation.md takes it.
+# Appendix A) over the 17.5 MeV per reaction that the tritium burn rate of Table 5 gives,
+# 416.57 g/day at 2700 MW, as section 2 of docs/validation.md takes it.
 ALPHA_POWER_FRACTION = 0.2
 DENSITY_PEAKING = 0.35
 TEMPERATURE_PEAKING = 1.2
