@@ -1289,3 +1289,51 @@ every release.
   printed, in which no Fourier series enters. It holds the variances of the orders and
   the division by the value at zero to 1e-8, where the sampling of the plan holds them
   to a few per cent.
+- Added 2026-12-09, with pull request 9f: the comparisons of sections 16.1 and 16.2 of
+  `docs/validation.md` are validations. Their cases and tolerances were committed before
+  the function and its tests were written, and every one is met. `S` of the coaxial
+  pair at an infinite angle and `c(l) S` of a coil set of two field periods at the
+  angles `0.4 pi` and `pi` agree with their expected values to rounding, at a tolerance
+  of 1e-8. The mean flux of 2,000 pairs of sampled coil sets is at 0.05 standard errors
+  from `f + sigma^2 c S`, at a tolerance of four, with a standard error of 0.59% of the
+  growth.
+- Added 2026-12-09, with pull request 9f: `S` can be negative, which the plan did not
+  say. Where the field crosses much of the boundary nearly along its normal, the
+  relative squared flux is near its largest value, half the area, and deviations lower
+  it on average. A probe found it after the first results, for the coaxial pair above
+  a torus flattened to 0.02 m, and a second case of the closed form was added to
+  section 16.1 at the tolerance of the first, before its comparison was run: `S` is
+  -29.69 there, to rounding. The docstring gives the tolerance `sqrt(Delta f / S)`
+  where `S` is positive.
+- Added 2026-12-09, with pull request 9f: two things were corrected after the tests had
+  run, and neither is a tolerance of section 16. A test of the value at zero of the
+  kernel as printed took `1 + 2 exp(-2) + 2 exp(-8)` for it at the angle `pi`, by hand:
+  the term of three whole turns, `2 exp(-18)`, is 2.4e-8 of the sum, and the test now
+  has it. And no test held where the series of a deviation is cut: with the cut at a
+  quarter of the number of points every test passed, because at the angles of section
+  16 the orders beyond it have no variance to speak of.
+  `test_series_of_a_deviation_has_the_orders_below_half_the_number_of_points` now holds
+  the cut, at eight points and an angle of 0.3 rad, against the same equation with the
+  Fourier coefficients of a deviation as its quantities and the sums of the test.
+- Added 2026-12-09, with pull request 9f: the second derivatives are taken by JAX, one
+  coefficient of a deviation at a time and forward twice, with the field of the other
+  coils held. That is `3 (2 K + 1)` second derivatives for each coil given, `K` being
+  `(N - 1) // 2`, whatever the correlation angle, since the cut follows the number of
+  points alone. For four coils with 128 points and 1024 points of the boundary one call
+  takes about 4 s. The currents and the lengths need no scaling: with the lengths of a
+  case multiplied by 1e30 and its currents by 1e-30, and the other way round, the
+  result is the same to rounding, which a test holds.
+- Added 2026-12-09, with pull request 9f: what the function does not give, and section
+  16.3 of `docs/validation.md` measures for one coil set. The flux of one coil set as
+  built differs from that of the design at first order in its deviations, wherever the
+  design is no minimum of the flux in every deviation: its spread is 22 times the
+  growth of its mean at 1 mm and follows `sigma`. The terms of fourth order are
+  `(sigma / 0.2 m)^2` of the growth for coils that pass 0.2 m from the boundary. And
+  the result is that of the sums over the points of a coil, which resolve a deviation
+  as they resolve the coil.
+- Added 2026-12-09, with pull request 9f: left out. Deviations that keep the symmetries
+  of the coil set, which Wechsung et al. (arXiv:2203.10164) add as a systematic error
+  beside the independent one. Deviations of the currents. Any quantity but the relative
+  squared flux: the sensitivity of the squared flux with a target, or of a property of
+  the plasma. The first-order spread of one coil set. And the grid of a whole torus as
+  a public function: it is built privately, from the points of half a field period.
