@@ -803,11 +803,11 @@ every release.
   those leave no more of the gradient along a free variable, and no more of a pull
   that points away from its limit, than a part in a million of the terms plus what
   a move of twice the tolerance on the point changes with the multipliers as they
-  are. A pull on a limit is allowed besides the tolerance within which the
-  refinement takes a limit as held: a move of the point changes the multipliers
-  too, and the second round of review found that without it the ranges of a point
-  that the refinement verifies, with a limit pulled the wrong way within that
-  tolerance, were `nan`. Otherwise both ends of every
+  are. A pull on a limit is allowed besides the tolerance that the model of the
+  whole working set gives it: a move of the point changes the multipliers too, and
+  the second round of review found that without it the ranges of a point that the
+  refinement verifies with that model, with a limit pulled the wrong way within
+  that tolerance, were `nan`. Otherwise both ends of every
   constraint that holds at the point are `nan`. Where the variables are in units
   2**30 or more either way of 1, the refinement can verify a point with multipliers
   that leave a seventh of the gradient along a variable, since it counts gradients
@@ -816,6 +816,20 @@ every release.
   left as it is. This does not reach every such point: multipliers that balance
   within a part in a million and no better leave ends that are off by about as
   much, and section 13.6 has the counts.
+- Decided 2026-12-08, by the maintainer, after the third round of review: the rule
+  that a rate no larger than one rounding of the gradients counts as zero is kept.
+  The third round found that the balance asked of the multipliers still refuses
+  points that the refinement verifies, where it verified them with a limit released
+  or reports as zero a multiplier that its model has below zero within tolerance.
+  One more round was allowed, as the last, to hand the model that verified the
+  point to the ranges and to test the multipliers as that model gives them, with
+  the state of the third round to be kept if its review found anything that must
+  be fixed. It did: the multipliers of the model have their zeros at the rounding
+  of its factorization, which `refine` had hidden by reporting them as zero, and
+  the ranges of other verified points became `nan`. The commit was reverted. The
+  ranges of a point that the refinement verifies are therefore `nan` in the two
+  cases above, which section 13.6 counts, and making the balance that of the
+  refinement is work to follow with the refinement itself.
 - Decided 2026-12-07, with that change: what the second derivatives can change a
   gradient by, over the move within which two constraints that touch count as
   dependent, sets the unit of each variable in the solve for a coefficient and what

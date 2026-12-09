@@ -2109,12 +2109,18 @@ def _balances(
     magnitudes of the terms of the pull: the ends of the ranges are measured from
     the multipliers and are sought no closer than that.
 
-    A move of the point changes the multipliers too. Along a free variable that is
-    counted already: the multipliers of the model of the refinement leave no pull
-    where its step ends, so that the pull at the point is what that step changes.
-    On a variable that a limit holds they change the pull, and the refinement
-    verifies a point whose limit is pulled the wrong way by no more than that (see
-    `_multiplier_tolerances`): such a pull is allowed that tolerance besides.
+    A move of the point changes the multipliers too, and on a variable that a limit
+    holds they change the pull. Such a pull is allowed besides the tolerance that
+    the model of the whole working set gives it (see `_multiplier_tolerances`).
+
+    This asks more than the refinement does in two cases, in which the ranges of a
+    point that it verifies are ``nan`` (section 13.6 of ``docs/validation.md`` has
+    counts). The refinement can verify a point with the model of what is left of
+    the working set once a limit is released, and that model can give another limit
+    a larger tolerance than the model of the whole set does. And `refine` reports
+    as zero the multiplier of an inequality that its model has below zero within
+    its tolerance: the multipliers tested here are the ones reported, which then
+    leave, along a free variable, what that multiplier balanced.
 
     Where the multipliers were found without a gradient that is independent of the
     others, they are the ones of the point only if that gradient has no part in the

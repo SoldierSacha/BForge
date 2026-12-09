@@ -2752,8 +2752,8 @@ ranges are measured from the multipliers given, and they are found only where th
 leave no more of the gradient along a free variable, and no more of a pull that points
 away from its limit, than a part in a million of the terms plus what a move of twice
 the tolerance on the point changes with the multipliers as they are. A pull on a limit
-is allowed besides what the refinement allows it when it verifies the point, since a
-move of the point changes the multipliers too. Every rate of the programs goes to the search with
+is allowed besides the tolerance that the model of the whole working set gives it,
+since a move of the point changes the multipliers too. Every rate of the programs goes to the search with
 its doubt, which for a change of a pull is 64 roundings of the terms it is the sum of.
 A rate that comes from the solve in floating point and is no larger than its doubt
 counts as zero, as the rounding of that solve. Where a gradient is a combination of the
@@ -2999,7 +2999,8 @@ refinement takes the limit as held, since a move within its tolerance changes th
 multipliers and the pull with them. The first answer to the first round allowed a pull
 only what such a move changes with the multipliers as they are, and every end was `nan`
 where the two states before it gave each multiplier as going from 0 to 1. A pull on a
-limit is now allowed what the refinement allows it besides. The round also named rules
+limit is now allowed besides the tolerance that the model of the whole working set
+gives it. The round also named rules
 that no test held, each of which a test now holds either side of its number: the part
 of the second derivatives of the constraints in that balance, that multipliers found
 without a gradient need not balance a limit to rounding, that a coefficient within its
@@ -3013,6 +3014,42 @@ gradient is made of the others, where one that no gradient depends on no longer 
 The reviewer added such a variable to 154 points of constraints repeated to a last
 place: the ends of 97 of them turn to `nan` on this state, and of none on the state
 before the change.
+
+**What the third and the fourth round found, and what stands.** The balance still
+refuses points that the refinement verifies, in two ways. It takes the tolerance of a
+limit from the model of the whole working set, where the refinement can verify a point
+with the model of what is left once a limit is released, which can give another limit
+a larger tolerance. And it tests the multipliers that `refine` reports, which are not
+those of its model where the model has the multiplier of an inequality below zero
+within its tolerance: `refine` gives that one as zero, which leaves along a free
+variable what it balanced. The third reviewer gave an example of each, of which the
+state before the change gives the ranges and this state gives every end as `nan`:
+the margins u0 + 2 u1 - 1/2 and u0 + u1 + u2 - 1/2, the second given twice, with the
+cost 1e4 (u0 - 1/2)**2 / 2 + 2 u0 + 3 u1 + (1 - 1e-3) u2 at (1/2, 0, 0), where the ranges
+are 1, 0 to 1 and 0 to 1; and the margins u0 - u2 and -u0 + u1 + u2 - 1 with the cost
+1e4 (u0 - 1/2)**2 / 2 + (u2 - 1/2)**2 / 2 - u0 + (1 - 1e-3) u1 + u2 at (1/2, 1, 1/2),
+where the state before the change gives 0 and 0.999, each without an upper end. The
+reviewer drew quadratic problems with stiff costs at points within the tolerance of
+their minimum, 12,000 draws with the seeds 1, 2 and 3, and found 4,344 that the
+refinement verifies with a gradient that depends on the others: this state refuses 138
+of them, and the state after the first round refused 338. Where it gives numbers they
+are those of the first state of this change, in all 4,206.
+
+A fourth round, which the maintainer allowed as the last on 2026-12-08, handed the
+model that the refinement verified the point with to the ranges, which tested the
+balance with the multipliers of that model as it gives them and took the tolerance of
+a limit from it (commit `8f0452d`). It refused none of those 4,344 points. Its review
+found that it gave every end as `nan` at other points that the refinement verifies
+and whose ranges this state gives: a multiplier that is zero comes out of the model as
+the rounding of its factorization, below zero or above, and where `refine` had
+reported it as zero it was now all of the pull along a variable that nothing else
+acts on. With four free variables, the margins P = (0, 1, 1, 0) given twice,
+W = (0, 1, 2, 0) and Z = (1, -1, -1, 1), a gradient of the cost of 2 P + W and a
+curvature of 1e4 along the first variable, the ranges are 0 to 2 twice, 1 and 0, which
+this state and the two before it give and that commit did not. The reviewer counted
+132 such points of 594 on a grid of small whole numbers of that kind, and 147 of 289
+random draws. The commit was reverted, as the maintainer had set, and the two ways
+above stand.
 
 **The cost of the ranges.** The maintainer asked for the time of the ranges on the
 problems of the coil sizes before and after this change. Reported only, from scratch
