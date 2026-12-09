@@ -89,6 +89,11 @@ BASE_COILS: FloatArray = np.stack(
     ]
 )
 BASE_CURRENTS: FloatArray = np.array([1.0e5, 1.3e5])
+# The currents of the eight coils of the torus, in the order of `images`: the images
+# under the half turn about the x axis carry their currents reversed.
+EIGHT_CURRENTS: FloatArray = np.concatenate(
+    [BASE_CURRENTS, -BASE_CURRENTS, BASE_CURRENTS, -BASE_CURRENTS]
+)
 # The rotating ellipse of tests/test_surface.py, with two field periods: entry
 # [m, n + 1] holds R_mn and Z_mn.
 ROTATING_ELLIPSE: FloatArray = np.array(
@@ -186,17 +191,16 @@ def curve_points(curve_coefficients: FloatArray, point_count: int) -> tuple[Floa
 def eight_coils() -> tuple[FloatArray, FloatArray, FloatArray]:
     """Positions, tangents and currents of the eight coils of the set, at their points.
 
-    The positions and the tangents have shape ``(8, 32, 3)``. The images under the half
-    turn about the x axis carry their currents reversed.
+    The positions and the tangents have shape ``(8, 32, 3)``, and the currents are
+    ``EIGHT_CURRENTS``.
     """
     points = [curve_points(coil, POINT_COUNT) for coil in BASE_COILS]
     position = np.stack([point[0] for point in points])
     tangent = np.stack([point[1] for point in points])
-    currents = np.concatenate([BASE_CURRENTS, -BASE_CURRENTS, BASE_CURRENTS, -BASE_CURRENTS])
     return (
         images(position).reshape(8, POINT_COUNT, 3),
         images(tangent).reshape(8, POINT_COUNT, 3),
-        currents,
+        EIGHT_CURRENTS,
     )
 
 
@@ -469,7 +473,6 @@ def test_series_of_a_deviation_has_the_orders_below_half_the_number_of_points() 
     harmonic, slope = series_matrices(row_count, point_count)
     padded = np.concatenate([BASE_COILS, np.zeros((2, row_count - 5, 3))], axis=1)
     coil_rows = jnp.asarray(images(padded).reshape(8, row_count, 3))
-    currents = np.concatenate([BASE_CURRENTS, -BASE_CURRENTS, BASE_CURRENTS, -BASE_CURRENTS])
     boundary = whole_ellipse()
     order = (np.arange(row_count) + 1) // 2
     weight = np.where(order == 0, 1.0, 2.0 * np.exp(-0.5 * (order * correlation_angle) ** 2))
@@ -482,7 +485,7 @@ def test_series_of_a_deviation_has_the_orders_below_half_the_number_of_points() 
 
         def flux_of_deviation(deviation: jax.Array, coil: int = coil) -> jax.Array:
             rows = coil_rows.at[coil].add(deviation)
-            return coil_points_flux(harmonic @ rows, slope @ rows, currents, boundary)
+            return coil_points_flux(harmonic @ rows, slope @ rows, EIGHT_CURRENTS, boundary)
 
         second_derivatives = jax.hessian(flux_of_deviation)(jnp.zeros((row_count, 3)))
         own = np.einsum("mcmc->mc", np.asarray(second_derivatives))
@@ -514,9 +517,7 @@ def test_variances_of_one_order_by_hand() -> None:
 def test_covariance_of_the_series_is_the_kernel_over_its_value_at_zero() -> None:
     row_count = POINT_COUNT - 1
     angle = 2.0 * np.pi * np.arange(POINT_COUNT) / POINT_COUNT
-    row = np.arange(row_count)
-    phase = ((row + 1) // 2)[None, :] * angle[:, None]
-    harmonic = np.where(row[None, :] % 2 == 1, np.sin(phase), np.cos(phase))
+    harmonic, _ = series_matrices(row_count, POINT_COUNT)
 
     variance = np.asarray(_deviation_variance(row_count, SOURCE_ANGLE))
     covariance = (harmonic * variance) @ harmonic.T
@@ -675,10 +676,12 @@ def test_derivative_with_respect_to_a_current_is_that_of_a_difference() -> None:
     )
 
 
-def test_derivative_with_respect_to_the_angle_is_that_of_a_difference() -> None:
-    def of_angle(correlation_angle: float | jax.Array) -> jax.Array:
-        return small_case(correlation_angle=correlation_angle)
+def of_angle(correlation_angle: float | jax.Array) -> jax.Array:
+    """The sensitivity of the coarse case at the given correlation angle."""
+    return small_case(correlation_angle=correlation_angle)
 
+
+def test_derivative_with_respect_to_the_angle_is_that_of_a_difference() -> None:
     step = 1.0e-4
     difference = (of_angle(SOURCE_ANGLE + step) - of_angle(SOURCE_ANGLE - step)) / (2.0 * step)
 
@@ -686,9 +689,6 @@ def test_derivative_with_respect_to_the_angle_is_that_of_a_difference() -> None:
 
 
 def test_derivative_with_respect_to_an_infinite_angle_is_nan() -> None:
-    def of_angle(correlation_angle: float | jax.Array) -> jax.Array:
-        return small_case(correlation_angle=correlation_angle)
-
     assert np.isnan(jax.grad(of_angle)(np.inf))
 
 
@@ -702,8 +702,8 @@ def test_function_compiles_and_maps_over_the_angle(small_sensitivity: float) -> 
         compiled(BASE_COILS, BASE_CURRENTS, SOURCE_ANGLE), small_sensitivity, rtol=1e-10
     )
     assert_allclose(
-        jax.vmap(lambda angle: small_case(correlation_angle=angle))(angles),
-        [small_sensitivity, float(small_case(correlation_angle=np.inf))],
+        jax.vmap(of_angle)(angles),
+        [small_sensitivity, float(of_angle(np.inf))],
         rtol=1e-10,
     )
 
