@@ -3832,8 +3832,8 @@ out as a coil of its own where a function of the sections above is called.
   `winding_pack_inductance_matrix` of that loop alone, and `M` the mutual inductance of
   two coaxial circles: the double integral of Art. 701 of Maxwell's Treatise, written in
   complete elliptic integrals as `tests/test_coils.py` has it, `0.1780 mu_0 m` here, 4.6%
-  of the `3.88 mu_0 m` that Eq. (92) of arXiv:2310.12087 gives for `L`. This line first
-  credited the closed form to that article. The first edition, which is the copy that
+  of the `3.88 mu_0 m` that Eq. (92) of arXiv:2310.12087 gives for `L`. The first
+  edition, which is the copy that
   was read, prints beside the integral a closed form with another prefactor, sign and
   modulus (p. 306), which gives `-0.0066 mu_0 m` here: the review of the pull request
   found it, and the integral itself is `0.1780 mu_0 m`.
