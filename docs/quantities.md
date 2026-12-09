@@ -24,6 +24,7 @@ them.
 | Arc-length step of a field line | `step_length` | m |
 | Fourier coefficients of a closed curve, rows in the order constant, sine 1, cosine 1, sine 2, ... | `curve_coefficients` | m |
 | Number of points on the uniform grid of a curve parameter | `point_count` | 1 |
+| Highest order of the Fourier series of a closed curve | `curve_order` | 1 |
 | Curvature and torsion of a curve | `curve_curvature`, `curve_torsion` | 1/m |
 | Length of a curve | `curve_length` | m |
 | Radius of the circular cross-section of a conductor | `conductor_radius` | m |
@@ -93,6 +94,13 @@ them.
 | Smallest gap between the winding packs of two coils, and between the plasma and a winding pack. Negative where they overlap | `coil_coil_clearance`, `coil_plasma_clearance` | m |
 | Smallest radius of curvature of the centre line of a coil, or of the turns at the corners of its winding pack | `bend_radius` | m |
 | Points of the last closed flux surface, of shape `(P, 3)` | `plasma_surface_position` | m |
+| Fourier coefficients of the last closed flux surface, of shape `(M + 1, 2N + 1, 2)`: entry `[m, n + N]` holds the cosine coefficient of the distance from the axis and the sine coefficient of the height, for the poloidal order `m` and the toroidal order `n` | `plasma_surface_coefficients` | m |
+| Number of field periods of a stellarator | `field_period_count` | 1 |
+| Number of points on the grid of the poloidal angle of a surface, and of its toroidal angle in half a field period | `poloidal_point_count`, `toroidal_point_count` | 1 |
+| Unit normal of the last closed flux surface at each of its points, of shape `(P, 3)` | `plasma_surface_normal` | 1 |
+| Area of the surface that each of its points stands for, of shape `(P,)` | `surface_element_area` | m^2 |
+| Normal component that the field of the coils is to have at each point of the last closed flux surface, of shape `(P,)` | `target_normal_field` | T |
+| Half the integral over a surface of the squared normal component of the magnetic field, and of its square over the squared field strength | `squared_flux`, `relative_squared_flux` | T^2·m^2, m^2 |
 | Length of a smooth minimum: values within a few of it of the smallest share its weight | `smoothing_length` | m |
 | Neutron power per area of first wall, and its peak over its average | `neutron_wall_load`, `wall_load_peaking` | W/m^2, 1 |
 | Fast-neutron fluence at the superconductor | `coil_neutron_fluence` | m^-2 |
@@ -131,6 +139,8 @@ them.
 | Argument | Name in code |
 |---|---|
 | Function that gives the magnetic field at points | `field_function` |
+| Path of a file to read | `file_path` |
+| Number of the group of each coil of a coils file of MAKEGRID, and its name | `group_numbers`, `group_names` |
 | Number of steps of a field line, of turns of a Poincaré section and of steps in each turn | `step_count`, `turn_count`, `steps_per_turn` |
 | Models of an assembly by the name of the quantity each computes, and those added to a plant | `models`, `extra_models` |
 | Name of a quantity in a constraint, and the value or the quantity that bounds it | `quantity`, `bound` |

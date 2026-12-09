@@ -23,9 +23,10 @@ freedom away: the component along the axis of the first cosine row, which a shif
 origin changes at first order for a coil that starts in a plane through the axis. With
 ``free``, every coefficient varies.
 
-The symmetry, the field and the surface are written out here. They are not functions of
-``bforge`` yet, and this script is no test of them: it is a consistency check of the
-optimizer on a problem of that size and kind.
+The symmetry, the field and the surface are written out here, as they were when section
+13.6 was produced: ``bforge`` had no functions for them until pull request 9b of release
+3. This script is no test of them: it is a consistency check of the optimizer on a
+problem of that size and kind.
 """
 
 import math

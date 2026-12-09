@@ -1,10 +1,11 @@
-"""Tests of the forces, the peak field and the stress of a coil set.
+"""Tests of the forces, the peak field, the stress and the field of a coil set.
 
 The force per length on a coil is that of a filament in the regularized field of the
 coil itself (S. Hurwitz, M. Landreman and T. M. Antonsen, arXiv:2310.09313, Eq. (21);
 M. Landreman, S. Hurwitz and T. M. Antonsen, arXiv:2310.12087, Eq. (14)) and in the field
 of the other coils (Eq. (8) of the first). The stress is that of J. Lion et al., Nucl.
-Fusion 61, 126021 (2021), Eq. (44). Expected values come from closed forms that are
+Fusion 61, 126021 (2021), Eq. (44). The field of a coil set at given points is the sum
+of Eq. (8) over every coil. Expected values come from closed forms that are
 stated beside each test, from the field of a circular loop and of a polyline, which
 release 0 validated, from the inductance matrix of pull request 4 by the principle of
 virtual work, and from the self-force and the field in the conductor of one coil, which
@@ -13,7 +14,9 @@ pull requests 2 and 3 validated. None comes from the code under test.
 The stack of turns is compared with a thin solenoid at a tolerance that was fixed in the
 plan of pull request 5, before this code existed, from the closed forms of the same
 test: section 7.2 of ``docs/validation.md``. The comparisons with SIMSOPT at the end are
-the validation: their tolerances were fixed before SIMSOPT was run.
+the validation: their tolerances were fixed before SIMSOPT was run. The field of a
+circular coil is compared with that of a loop at a tolerance that section 14.1 of
+``docs/validation.md`` had before `curve_set_magnetic_field` existed.
 
 Of the invariants CLAUDE.md lists, these apply and are tested: linearity in
 ``coil_current`` (the force and the stress are quadratic in the currents of the set, the
@@ -21,8 +24,10 @@ force that one coil exerts on another linear in each, and the peak field linear)
 symmetry (rotation, translation, scaling, the order of the coils, the equal and opposite
 forces of the coils on each other, and a winding pack laid on its side) and the far-field
 limit, in which two loops are two dipoles and the field of a distant coil is uniform over
-a winding pack. Zero divergence does not apply: a force per length is known on a line
-only, and the field is sampled on the surface of a conductor only.
+a winding pack. Zero divergence does not apply to them: a force per length is known on a
+line only, and the peak field is sampled on the surface of a conductor only. The field
+at given points is tested for all four: zero divergence, linearity in the currents,
+symmetry and the field of a dipole far away.
 """
 
 from collections.abc import Callable
@@ -44,6 +49,7 @@ from bforge import (
     curve_position,
     curve_self_force_per_length,
     curve_set_force_per_length,
+    curve_set_magnetic_field,
     curve_tangent,
     filament_magnetic_field,
     loop_magnetic_field,
@@ -88,6 +94,19 @@ TWO_COILS: FloatArray = np.stack([GENERAL_CURVE, OTHER_CURVE])
 THREE_COILS: FloatArray = np.stack([GENERAL_CURVE, OTHER_CURVE, THIRD_CURVE])
 TWO_CURRENTS: FloatArray = np.array([3.0e5, -1.7e5])
 THREE_CURRENTS: FloatArray = np.array([3.0e5, -1.7e5, 2.2e5])
+
+# Seven points that are 0.78 m or more from each of the three curves.
+OFF_COIL_POINTS: FloatArray = np.array(
+    [
+        [0.0, 0.0, 0.0],
+        [0.2, 0.1, 0.9],
+        [-1.5, -1.2, 1.0],
+        [1.8, -1.5, -1.0],
+        [-0.4, 0.6, -1.1],
+        [3.0, 1.0, 0.5],
+        [-2.5, 0.3, 2.0],
+    ]
+)
 
 COIL_RADIUS = 2.0
 COIL_CURRENT = 3.0e5
@@ -1060,7 +1079,16 @@ def mean_stress(coil_set_coefficients: jax.Array, coil_currents: jax.Array) -> j
     return jnp.mean(stress) / 1.0e6
 
 
-@pytest.mark.parametrize("quantity", [weighted_force, mean_peak_field, mean_stress])
+FIELD_WEIGHTS: FloatArray = np.random.default_rng(6).normal(size=(7, 3))
+
+
+def weighted_field(coil_set_coefficients: jax.Array, coil_currents: jax.Array) -> jax.Array:
+    """Weighted sum of the components of the field of a coil set at seven points, in T."""
+    field = curve_set_magnetic_field(coil_set_coefficients, 12, coil_currents, OFF_COIL_POINTS)
+    return jnp.sum(FIELD_WEIGHTS * field)
+
+
+@pytest.mark.parametrize("quantity", [weighted_force, mean_peak_field, mean_stress, weighted_field])
 def test_gradient_matches_a_finite_difference(
     quantity: Callable[[jax.Array, jax.Array], jax.Array],
 ) -> None:
@@ -1227,8 +1255,9 @@ def test_no_coils_give_empty_results() -> None:
 def every_function(
     coil_set: FloatArray, coil_currents: FloatArray
 ) -> list[Callable[[], jax.Array]]:
-    """The four functions of a coil set, each ready to be called on the same arguments."""
+    """The five functions of a coil set, each ready to be called on the same arguments."""
     return [
+        lambda: curve_set_magnetic_field(coil_set, 4, coil_currents, OFF_COIL_POINTS),
         lambda: curve_set_force_per_length(coil_set, 4, coil_currents, CONDUCTOR_RADIUS),
         lambda: winding_pack_set_force_per_length(
             coil_set, 4, coil_currents, PACK_WIDTH, PACK_RATIO
@@ -1253,6 +1282,266 @@ def test_wrong_shapes_of_the_currents_raise(wrong_shape: tuple[int, ...]) -> Non
     for function in every_function(TWO_COILS, np.ones(wrong_shape)):
         with pytest.raises(ValueError, match=r"coil_currents must have shape \(2,\)"):
             function()
+
+
+# The field of a coil set at given points.
+
+# Where the field of a circular coil is taken, with the radius of the coil as the unit of
+# length: the distance from its axis, the angle about the axis in rad, and the height
+# above its plane. Three points are in the plane of the coil and four beside it.
+LOOP_POINT_COORDINATES: FloatArray = np.array(
+    [
+        [0.5, 0.0, 0.0],
+        [1.6, 0.9, 0.0],
+        [3.0, 1.8, 0.0],
+        [1.0, 2.7, 0.5],
+        [0.7, 3.6, -0.4],
+        [1.3, 4.5, 1.0],
+        [0.0, 0.0, 0.8],
+    ]
+)
+LOOP_POINTS: FloatArray = COIL_RADIUS * np.stack(
+    [
+        LOOP_POINT_COORDINATES[:, 0] * np.cos(LOOP_POINT_COORDINATES[:, 1]),
+        LOOP_POINT_COORDINATES[:, 0] * np.sin(LOOP_POINT_COORDINATES[:, 1]),
+        LOOP_POINT_COORDINATES[:, 2],
+    ],
+    axis=1,
+)
+
+
+def set_field(
+    coil_set: FloatArray, point_count: int, coil_currents: FloatArray, position: FloatArray
+) -> FloatArray:
+    """Field of a coil set at given points, in T, as a NumPy array."""
+    field: FloatArray = np.asarray(
+        curve_set_magnetic_field(coil_set, point_count, coil_currents, position)
+    )
+    return field
+
+
+@pytest.mark.parametrize("is_turned_and_moved", [False, True])
+def test_field_of_a_circular_coil_is_that_of_a_loop(is_turned_and_moved: bool) -> None:
+    # Section 14.1 of docs/validation.md, at a tolerance fixed before the code. The
+    # nearest of the points, at 1.6 radii in the plane of the coil, leaves the sum over
+    # 128 points an error of the order of exp(-128 ln(1.6)) = 7e-27.
+    coil_set = circle_coefficients(COIL_RADIUS)[None]
+    position = LOOP_POINTS
+    expected = np.asarray(loop_magnetic_field(LOOP_POINTS, COIL_RADIUS, COIL_CURRENT))
+    if is_turned_and_moved:
+        coil_set = coil_set @ ROTATION.T
+        coil_set[0, 0] += TRANSLATION
+        position = position @ ROTATION.T + TRANSLATION
+        expected = expected @ ROTATION.T
+
+    field = set_field(coil_set, 128, np.array([COIL_CURRENT]), position)
+
+    assert largest_relative_difference(field, expected) < 1e-10
+    if is_turned_and_moved:
+        # Beside the coil and off its axis, the turned field has all three components.
+        # In the plane of the coil and on its axis the field is along the axis, which
+        # this rotation leaves without a component along x.
+        beside = expected[3:6]
+        assert np.min(np.abs(beside)) > 1e-3 * np.max(np.abs(beside))
+
+
+def test_field_of_a_coil_set_is_that_of_its_polylines() -> None:
+    # The field of a polyline of 2000 segments through each centre line, which release
+    # 0 validated. Section 4 of docs/validation.md estimates the error of such a
+    # polyline as 1.9e-6 of the field.
+    of_each_coil = [
+        filament_magnetic_field(OFF_COIL_POINTS, curve_filament_vertices(curve, 2000), current)
+        for curve, current in zip(THREE_COILS, THREE_CURRENTS, strict=True)
+    ]
+    expected: FloatArray = np.sum(np.asarray(of_each_coil), axis=0)
+
+    field = set_field(THREE_COILS, 64, THREE_CURRENTS, OFF_COIL_POINTS)
+
+    assert largest_relative_difference(field, expected) < 1e-5
+
+
+def test_field_is_the_sum_of_the_fields_of_the_coils_and_linear_in_each_current() -> None:
+    point_count = 32
+    each_alone = [
+        set_field(THREE_COILS[coil : coil + 1], point_count, np.array([1.0]), OFF_COIL_POINTS)
+        for coil in range(3)
+    ]
+
+    field = set_field(THREE_COILS, point_count, THREE_CURRENTS, OFF_COIL_POINTS)
+
+    expected = np.einsum("c,cpi->pi", THREE_CURRENTS, np.asarray(each_alone))
+    assert_allclose(field, expected, rtol=1e-12, atol=1e-12 * np.max(np.abs(expected)))
+
+
+def field_jacobian(point: FloatArray) -> FloatArray:
+    """Jacobian d B_i / d x_j of the field of the three coils at one point, in T/m."""
+
+    def field_at(single_point: jax.Array) -> jax.Array:
+        return curve_set_magnetic_field(THREE_COILS, 128, THREE_CURRENTS, single_point[None, :])[0]
+
+    jacobian: FloatArray = np.asarray(jax.jacfwd(field_at)(jnp.asarray(point)))
+    return jacobian
+
+
+@pytest.mark.parametrize("point", OFF_COIL_POINTS)
+def test_field_has_no_divergence(point: FloatArray) -> None:
+    # Each term of the sum over a coil is the curl of a vector potential, so the
+    # divergence vanishes term by term, to rounding.
+    jacobian = field_jacobian(point)
+
+    assert abs(np.trace(jacobian)) < 1e-12 * np.linalg.norm(jacobian)
+
+
+@pytest.mark.parametrize("point", OFF_COIL_POINTS)
+def test_field_has_no_curl_off_the_coils(point: FloatArray) -> None:
+    # The law of Ampère where no current flows. It holds for the integral along a
+    # closed coil and not term by term, so the sum must have converged: section 14.3
+    # of docs/validation.md has what it leaves at these points for fewer points on a
+    # coil than the 128 taken here.
+    jacobian = field_jacobian(point)
+
+    assert np.linalg.norm(jacobian - jacobian.T) < 1e-12 * np.linalg.norm(jacobian)
+
+
+def test_field_far_from_a_coil_is_that_of_a_dipole() -> None:
+    # A loop of radius R with the current I has the moment m = I pi R^2 along its axis,
+    # and far away the field mu_0 (3 (m . e) e - m) / (4 pi r^3) along the direction e
+    # (D. J. Griffiths, Introduction to Electrodynamics, 4th ed., Eq. (5.89)). The next
+    # term is smaller by the order of (R / r)^2, which is 2.5e-5 at 200 radii.
+    distance = 200.0 * COIL_RADIUS
+    directions = np.array(
+        [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.6, 0.0, 0.8], [0.48, -0.64, 0.6], [0.0, 0.8, -0.6]]
+    )
+    moment = COIL_CURRENT * np.pi * COIL_RADIUS**2 * np.array([0.0, 0.0, 1.0])
+    expected = (
+        MU_0
+        / (4.0 * np.pi * distance**3)
+        * (3.0 * (directions @ moment)[:, None] * directions - moment)
+    )
+
+    field = set_field(
+        circle_coefficients(COIL_RADIUS)[None], 16, np.array([COIL_CURRENT]), distance * directions
+    )
+
+    assert largest_relative_difference(field, expected) < 2e-4
+
+
+def test_field_turns_and_moves_with_the_coil_set() -> None:
+    point_count = 32
+    moved_coils = THREE_COILS @ ROTATION.T
+    moved_coils[:, 0, :] += TRANSLATION
+
+    moved = set_field(
+        moved_coils, point_count, THREE_CURRENTS, OFF_COIL_POINTS @ ROTATION.T + TRANSLATION
+    )
+
+    expected = set_field(THREE_COILS, point_count, THREE_CURRENTS, OFF_COIL_POINTS) @ ROTATION.T
+    assert largest_relative_difference(moved, expected) < 1e-12
+
+
+def test_field_scales_inversely_with_the_size() -> None:
+    # With every length three times larger and the same currents, the field at the
+    # scaled points is three times smaller.
+    point_count = 32
+
+    scaled = set_field(3.0 * THREE_COILS, point_count, THREE_CURRENTS, 3.0 * OFF_COIL_POINTS)
+
+    expected = set_field(THREE_COILS, point_count, THREE_CURRENTS, OFF_COIL_POINTS) / 3.0
+    assert largest_relative_difference(scaled, expected) < 1e-12
+
+
+def test_field_does_not_depend_on_the_order_of_the_coils_or_on_rows_of_zeros() -> None:
+    point_count = 32
+    field = set_field(THREE_COILS, point_count, THREE_CURRENTS, OFF_COIL_POINTS)
+    order = [2, 0, 1]
+    padded = np.concatenate([THREE_COILS, np.zeros((3, 4, 3))], axis=1)
+
+    reordered = set_field(THREE_COILS[order], point_count, THREE_CURRENTS[order], OFF_COIL_POINTS)
+    with_zeros = set_field(padded, point_count, THREE_CURRENTS, OFF_COIL_POINTS)
+
+    assert largest_relative_difference(reordered, field) < 1e-12
+    assert largest_relative_difference(with_zeros, field) < 1e-12
+
+
+def test_field_compiles_and_is_float64() -> None:
+    compiled = jax.jit(
+        lambda coefficients, currents, position: curve_set_magnetic_field(
+            coefficients, 12, currents, position
+        )
+    )
+    integer_circles = [[[0, 0, 0], [0, 2, 0], [2, 0, 0]], [[0, 0, 3], [0, 2, 0], [2, 0, 0]]]
+
+    field = curve_set_magnetic_field(integer_circles, 4, [1, 2], [[0, 0, 1], [1, 0, 1], [5, 1, 0]])
+
+    assert isinstance(field, jax.Array)
+    assert field.dtype == jnp.float64
+    assert field.shape == (3, 3)
+    assert (
+        largest_relative_difference(
+            np.asarray(compiled(THREE_COILS, THREE_CURRENTS, OFF_COIL_POINTS)),
+            set_field(THREE_COILS, 12, THREE_CURRENTS, OFF_COIL_POINTS),
+        )
+        < 1e-12
+    )
+
+
+def test_field_point_on_a_point_of_a_coil_has_no_finite_field() -> None:
+    # The first point of the grid of the first coil, and a point off every coil.
+    point_count = 8
+    on_the_coil = np.asarray(curve_position(GENERAL_CURVE, point_count))[:1]
+    position = np.concatenate([on_the_coil, OFF_COIL_POINTS[:1]])
+
+    field = set_field(THREE_COILS, point_count, THREE_CURRENTS, position)
+
+    assert not np.all(np.isfinite(field[0]))
+    assert np.all(np.isfinite(field[1]))
+
+
+@pytest.mark.parametrize("point_count", [64, 256])
+def test_field_point_on_a_centre_line_between_points_of_the_grid_gets_a_finite_value(
+    point_count: int,
+) -> None:
+    # On a circle of radius R, a point of the grid at the angle theta from the field
+    # point adds 1 / (4 R |sin(theta / 2)|) to the sum along z, because r' x (x - r) is
+    # R^2 (1 - cos(theta)) and |x - r|^3 is R^3 (2 - 2 cos(theta))^(3/2). For a field
+    # point midway between two points of the grid, theta / 2 is (j + 1/2) pi / N, and
+    # the sum of 1 / sin of those angles is (2 N / pi) (ln(8 N / pi) + gamma) for large
+    # N, with gamma the constant of Euler: the part 1 / x of 1 / sin(x) gives a
+    # harmonic sum and the rest an integral. The field of the sum is therefore
+    # mu_0 I (ln(8 N / pi) + gamma) / (4 pi R), which grows without limit with N: it is
+    # no field. What this leaves out is of the order of 1 / N^2.
+    coil_set = circle_coefficients(COIL_RADIUS)[None]
+    half_step = np.pi / point_count
+    position = COIL_RADIUS * np.array([[np.cos(half_step), np.sin(half_step), 0.0]])
+
+    field = set_field(coil_set, point_count, np.array([COIL_CURRENT]), position)
+
+    expected = (
+        MU_0
+        * COIL_CURRENT
+        * (np.log(8.0 * point_count / np.pi) + np.euler_gamma)
+        / (4.0 * np.pi * COIL_RADIUS)
+    )
+    assert_allclose(field[0, 2], expected, rtol=1e-4)
+    assert_allclose(field[0, :2], np.zeros(2), atol=1e-12 * expected)
+
+
+def test_field_without_points_coils_or_grid() -> None:
+    no_points = set_field(THREE_COILS, 8, THREE_CURRENTS, np.zeros((0, 3)))
+    no_coils = set_field(np.zeros((0, 5, 3)), 8, np.zeros(0), OFF_COIL_POINTS)
+
+    assert no_points.shape == (0, 3)
+    assert_allclose(no_coils, np.zeros((7, 3)), atol=1e-300)
+    # A coil without points on its grid carries no current anywhere.
+    for point_count in (0, -2):
+        no_grid = set_field(THREE_COILS, point_count, THREE_CURRENTS, OFF_COIL_POINTS)
+        assert_allclose(no_grid, np.zeros((7, 3)), atol=1e-300)
+
+
+@pytest.mark.parametrize("wrong_shape", [(3,), (2, 2), (1, 2, 3), ()])
+def test_wrong_shapes_of_the_field_points_raise(wrong_shape: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match=r"position must have shape \(N, 3\)"):
+        curve_set_magnetic_field(THREE_COILS, 8, THREE_CURRENTS, np.ones(wrong_shape))
 
 
 # Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of

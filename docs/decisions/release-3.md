@@ -520,6 +520,159 @@ every release.
   e2202084119 (2022)) and makes the two checks on optimized coils that pull requests 3
   and 5 left. 9f is the sensitivity to manufacturing tolerances. The plans of 9c to 9f
   are confirmed again when each starts.
+- Added 2026-12-08: the plan of pull request 9 that the maintainer approved on
+  2026-12-05 was kept in the record of the planning session alone, and this file had the
+  entry above for it. The four entries that follow have its parts for pull requests 9d, 9e
+  and 9f and what the approval decided, so that the sessions that build them read them
+  here. The names, the cases, the numbers and the tolerances are those of the plan as it
+  was approved. Its sentences are recast: where it said "I", these entries say "the plan".
+  They are a plan and no results: the functions of 9d, 9e and 9f did not exist when it
+  was written, and each part is confirmed again when its pull request starts, with what
+  the earlier ones changed. In the table of the plan, 9d needs 9a and 9b, 9e needs 9d
+  and 9f needs 9b.
+- Added 2026-12-08, the plan of pull request 9d as approved on 2026-12-05: the assembly
+  of a coil set.
+
+  ```python
+  stellarator_coils(field_period_count, point_count, side_point_count, plasma_surface_coefficients,
+                    poloidal_point_count, toroidal_point_count, target_normal_field=None,
+                    extra_models=None) -> Assembly
+  curve_speed_variance(curve_coefficients, point_count) -> Array   # dimensionless
+  ```
+
+  `stellarator_coils` is to a coil set what `stellarator_plant` is to the plant. Its
+  inputs are the coils of half a field period. Its outputs carry the names of the plant,
+  so that the constraints read the same and pull request 10 can join the two.
+
+  | From | Quantity | How |
+  |---|---|---|
+  | 9b | `squared_flux`, `relative_squared_flux` | Whole surface: `2 Np` times the sum over half a field period |
+  | Pull request 1 | `coil_set_length`, `speed_variance` | Sum of the lengths; mean squared relative deviation of the speed |
+  | Pull requests 2 and 5 | `peak_force_per_length`, `peak_winding_pack_stress` | Smooth maximum; the stress function of the plant |
+  | Pull requests 3 and 5 | `peak_coil_field` | Smooth maximum over every sampled place |
+  | Pull request 4 | `stored_magnetic_energy` | `coil_set_magnetic_energy` |
+  | Pull request 6 | `peak_tape_strain` | Smooth maximum |
+  | Pull requests 6 and 7 | Margin, dump time, quench limit | The functions of the plant as `extra_models`, from `peak_coil_field` and the energy |
+  | Pull request 8 | Four clearances, `bend_radius`, `turn_bend_radius` | As in pull request 8, for the coils of half a field period against all coils |
+
+  The smooth maximum is the Kreisselmeier-Steinhauser function of `_smooth` (Wrenn,
+  Eqs. (3), (4) and (6)), with a scale in the units of each quantity. For the origin of
+  the curve parameter, the docstring says to hold one coefficient of the first harmonic
+  of each coil, with equal limits.
+
+  The validation is an axisymmetric target that must recover circular coils, and it runs
+  in the tests. The target is a torus of major radius 1 m and minor radius 0.3 m, and its
+  target normal field is that of two coaxial circular loops of radius 1 m at
+  `z = ±0.8 m` with 1e5 A, from `loop_magnetic_field`. The unknown is one coil of order 1
+  and its current, with one field period: the symmetry supplies the second loop. The
+  start is a shifted, tilted ellipse with 0.8 of the current. The plan gives as the
+  reason why the case is exact that a field without sources inside a torus, with a given
+  normal field and no current through the hole, is unique.
+
+  | Quantity | Tolerance | Where the plan takes it from |
+  |---|---|---|
+  | Every point of the coil from the reference circle | 1e-6 m | 16 times the stopping step of the refinement for these limits |
+  | Current | 1e-6, relative | The same |
+  | Flux over its starting value | 1e-9 | The square of that step over the starting error |
+  | `converged` | True | "The pinned problem has no flat direction" |
+
+  A second case, of order 2, has the same tolerances. Its `converged` is reported and not
+  required: the plan says that two directions are level at the solution.
+- Added 2026-12-08, the plan of pull request 9e as approved on 2026-12-05: the published
+  result, and the two checks on optimized coils. It changes nothing in the library:
+  scripts go under `validation/` and results into `docs/validation.md`. The plan's
+  preparation found that the published result is that of Wechsung et al. (PNAS 119,
+  e2202084119 (2022)), four coils in half a field period, of order 16, on the boundary of
+  Landreman and Paul, that its optimized coils exist only in a Git LFS archive of a
+  repository with no licence, and that in its case of 18 m all eight starts reach the same
+  minimiser with the length constraint alone active.
+
+  At the published optimum of 18 m, which is 399 numbers read from `.reference/`:
+
+  | Quantity | Reference | Tolerance |
+  |---|---|---|
+  | Relative flux | 4.761e-06, the published log | 3e-4 |
+  | Relative flux | SIMSOPT 1.11.1 | 1e-9 |
+  | Sum of the lengths | 18.009728971755838 m | 1e-12 |
+  | Largest curvature of each coil | The published log | 1e-10 |
+
+  BForge's own optimization of that case starts from the published starting circles. It
+  minimizes `relative_squared_flux` with the sum of the lengths at most 18.009729 m,
+  `bend_radius` at least 0.2 m, the distance between coils at least 0.1 m and
+  `speed_variance` at most 1e-6. It has 396 variables and runs for hours offline: the
+  plan says that one set of second derivatives of the flux took about 95 s.
+  `converged`, the mean squared curvature and the distance between the two coil sets are
+  reported and not required.
+
+  | Quantity | Tolerance |
+  |---|---|
+  | Flux against 4.761e-06 | 5% |
+  | Each coil length | 1% |
+  | Each free current | 1% |
+
+  The 5% is an estimate of the plan: it says that the flux varies as the 19th power of
+  the length between the published cases of 18 m and 20 m, so that 5% is 0.26% in length.
+
+  The plan's deferred item 2: on those optimized coils, with winding packs of 0.06 m by
+  0.04 m, the peak field with the other coils as bundles of filaments is compared with
+  the peak field with them as filaments on their centre lines. The plan expects at most
+  1% of the peak field, from the quadrupole term `(a² − b²)/(12 d²)`, and calls it a
+  consistency check. Its deferred item 3: `f` of section 5.2 of `docs/validation.md` is
+  measured where the field of each coil peaks, and the bound of pull request 3,
+  `f < 0.01`, is the stated expectation.
+- Added 2026-12-08, the plan of pull request 9f as approved on 2026-12-05: the
+  sensitivity to manufacturing tolerances.
+
+  ```python
+  curve_set_deviation_sensitivity(coil_set_coefficients, point_count, coil_currents, field_period_count,
+                                  plasma_surface_coefficients, poloidal_point_count, toroidal_point_count,
+                                  correlation_angle) -> Array   # dimensionless
+  ```
+
+  Every coil of the torus deviates independently. Each Cartesian component of a deviation
+  is a Gaussian process in the curve parameter, with the standard deviation `σ` and the
+  periodic kernel of Wechsung et al. (Nucl. Fusion 62, 076034, Eqs. (2) and (3)). The
+  result is `S`, such that the expected relative squared flux is `f + σ² S` to second
+  order: `S = ½ tr(H K)` (JCGM 100:2008, Eq. (H.10)). The tolerance of a design is then
+  `σ = sqrt(Δf / S)`. The plan says that the kernel is diagonal in the Fourier
+  coefficients, so that only the diagonal of the Hessian is needed, and that the flux is
+  taken over the whole torus, because one displaced coil breaks the symmetry.
+
+  | Reference case | Expected | Tolerance |
+  |---|---|---|
+  | Infinite correlation angle, which is rigid shifts, on the coaxial pair | Half the Laplacian of the flux in the shift of each loop, from `loop_magnetic_field` | 1e-8 |
+  | Seeded sampling with the kernel as printed | `f + σ² S` | Four standard errors |
+
+  At a constrained optimum one realization also varies at first order. The function does
+  not return that, and the plan has its docstring say so.
+- Added 2026-12-08: what the approval of 2026-12-05 decided. The plan put six questions,
+  each with a recommended answer, and asked for approval "with the recommended answers to
+  the six questions". The maintainer answered "Approve the plan".
+  1. How the six plans are approved: 9a and 9b as written, and the scope, the names, the
+     cases and the tolerances of 9c to 9f, each of which is confirmed again when it
+     starts, with what the earlier ones changed.
+  2. The axisymmetric case of 9d is a manufactured target that circular loops produce
+     exactly. The other reading, circular coils around a torus with no normal field, has
+     no exact answer for a finite number of coils.
+  3. The comparisons with SIMSOPT count as validations, with it stated in
+     `docs/validation.md` that the reference side was read during planning and partly
+     computed by a research agent: the plan says that every tolerance is still at risk,
+     because the side of BForge is unknown.
+  4. Data of other projects may be committed, with notices, for the boundary coefficients
+     of the configuration of Landreman and Paul (SIMSOPT, MIT licence) and for one coil of
+     STELLOPT (MIT licence). The 399 numbers of the published coils, which have no
+     licence, are not committed: they stay in `.reference/` with a pinned SHA-256, so that
+     their comparison is offline.
+  5. Equal limits hold an entry of a variable of `optimize` fixed. An entry of pull
+     request 9a below records it.
+  6. For issue 55, `optimize` reports the ranges of the multipliers, and which set
+     `multipliers` reports is left unchanged. An entry of pull request 9a below records
+     it.
+
+  The plan named no new dependency. It said that no source audit was run, because nothing
+  in it takes a fit, a correlation or a table of constants. Its one citation marked to
+  confirm, which the approval accepted, was Nocedal and Wright, Theorem 12.1, for pull
+  request 9a.
 - Added 2026-12-05, with pull request 9a: a variable of `optimize` is a number or an
   array, with the shape to which its two limits broadcast, and the varied entries of
   all variables are optimized as one vector. A start broadcasts to that shape and does
@@ -850,3 +1003,243 @@ every release.
   the letter is found by elimination and no longer by trying those choices in turn,
   which the automated review of the pull request of the search found could take
   186 thousand million tries for eight conditions in 100 unknowns.
+- Added 2026-12-07, with pull request 9b: the boundary of a plasma is given by Fourier
+  coefficients, `plasma_surface_coefficients`, of shape `(M + 1, 2N + 1, 2)`: the cosine
+  coefficients of the distance from the axis and the sine coefficients of the height, of
+  Eqs. (1) and (2) of Lion et al. (2021). This is the representation that the entry of
+  pull request 8 left to this one. It holds a surface with the symmetry of a stellarator
+  and no other. Entry `[m, n + N]` is that of the arrays `rc` and `zs` of SIMSOPT, and a
+  term of the poloidal order 0 and a negative toroidal order is summed like any other.
+  The clearances of pull request 8 keep `plasma_surface_position` and take the points of
+  `surface_position`.
+- Added 2026-12-07, with pull request 9b: the points of a boundary are those of half a
+  field period, at every poloidal angle and at the middles of equal parts of the
+  toroidal angle, which is the range `"half period"` of SIMSOPT. `surface_position`,
+  `surface_normal` and `surface_element_area` each return one row for each point, with
+  the toroidal angle changing fastest, where SIMSOPT has a grid with the toroidal angle
+  first. An area is that of the element of a point, the two steps of the grid included,
+  so that a sum over the points needs no other weight, and the sum for the whole
+  boundary is `2 Np` times that over the points. A grid of the whole torus, which pull
+  request 9f needs for coils that break the symmetry, is left to it.
+- Added 2026-12-07, with pull request 9b: the normal is along the derivative with
+  respect to the toroidal angle crossed with that with respect to the poloidal angle
+  (Landreman and Paul, arXiv:1803.03187, Eq. (16)), as in SIMSOPT. It points out of the
+  boundary where the poloidal angle turns counter-clockwise in the plane of `R` and `Z`,
+  and the functions do not turn it where it does not.
+- Added 2026-12-07, with pull request 9b: the symmetry of a stellarator gives each coil
+  of half a field period the images `R_k r` with its current and `Q R_k r` with its
+  current reversed, `R_k` a turn by `2 pi k / Np` about the `z` axis and `Q` the half
+  turn about the `x` axis, in the order of `coils_via_symmetries` of SIMSOPT.
+  `symmetric_coil_set` maps the coefficients, which a linear map of the position takes
+  as it takes a point, and `symmetric_coil_currents` gives the currents. The cosine
+  and the sine of a turn are the points of a unit circle on the grid of
+  `curve_position`, so that a turn by whole quarter turns is exact.
+- Added 2026-12-07, with pull request 9b: `curve_set_magnetic_field` is the field of a
+  coil set at given points, the sum of the forces of pull request 5 with no coil left
+  out. Its arguments are in the order of the other functions of a coil set, with the
+  points last, where `loop_magnetic_field` and `filament_magnetic_field` of release 0
+  take the points first. It holds the kernel of every coil at every point at once: for
+  the 1024 points and the sixteen coils of 160 points of section 14.2 of
+  `docs/validation.md` that is 63 MB for each array of vectors.
+- Added 2026-12-07, with pull request 9b: `squared_flux` is half the sum over the points
+  of the squared normal field less a target, times the area of each point, and
+  `relative_squared_flux` the same with the normal field over the field strength and no
+  target (Zhu et al. 2018, Eq. (4)). Both have the factor of one half, as SIMSOPT has
+  and Eq. [1] of Wechsung et al. (PNAS 2022) has not. They sum over the points given:
+  with the points of half a field period the result is one part in `2 Np` of what
+  `SquaredFlux` of SIMSOPT returns.
+- Added 2026-12-07, with pull request 9b: the comparisons of section 14 of
+  `docs/validation.md` are validations. Their cases and tolerances, those of the plan
+  that the maintainer approved on 2026-12-05, were committed before the functions and
+  their tests were written and before the script of section 14.2 was run. Every one is
+  met. The closed forms of section 14.1 are met to rounding. Against SIMSOPT 1.11.1, on
+  the boundary of Landreman and Paul at the starting coils of Wechsung et al., the
+  points, the normals, the areas and the order of the coils agree to rounding, the field
+  to 1.3e-10 and the squared flux to 2.6e-10, which is the 1e-7 H/m that SIMSOPT has for
+  `mu_0 / (4 pi)`, and the relative squared flux to rounding. The two numbers that the
+  log of the published optimization prints at its start, 0.2416 and 1.476, are met to
+  the four digits it prints. Section 14.2 states what of the reference side a research
+  agent had computed while the plan was written. Decided by the maintainer on
+  2026-12-05, at the approval of the plan: they count as validations with that stated.
+- Added 2026-12-07, with pull request 9b: four rows were added to those of the plan
+  before the code, each said to be added where it stands: the volume of a rotating
+  ellipse, the area and the volume of the whole boundary against SIMSOPT, the order of
+  the coils against SIMSOPT, and the second number of the published log. The boundary is
+  read from `validation/data/input.LandremanPaul2021_QA`, the file of SIMSOPT 1.11.1
+  unchanged, with the licence of SIMSOPT beside it: the maintainer decided on 2026-12-05
+  that this file may be committed with its notice. The tests read it themselves, in a
+  few lines, so that the reference code and BForge take the boundary from the same
+  bytes.
+- Added 2026-12-07, with pull request 9b: three things were corrected after the tests
+  had run, and none is a tolerance of section 14. The theorem of Trefethen and Weideman
+  on the error of a sum over a period was cited as their Theorem 3.2, from memory: in
+  the preprint, which is the copy that was read, it is Theorem 4.2. The description of
+  the circular coil said that the turned field has no vanishing component at any point:
+  it has one in the plane of the coil and on its axis, and the sentence now says so. And
+  the test that the summed field has no curl was first written with 64 points on a coil
+  and a bound of 1e-9, from a guess of what the sum leaves at 0.79 m from a coil. It
+  failed at 2.5e-9. It takes 128 points now, and section 14.3 of `docs/validation.md`
+  has what was then measured: the error of the sum in three arrangements, with the
+  alignment of the grid scanned for a circular coil.
+- Added 2026-12-07, with the review of pull request 9b: the docstring of
+  `surface_element_area` said that a sum over the points is exact for a quantity that is
+  a trigonometric polynomial of a low enough order. It is exact where the quantity times
+  the magnitude of the normal vector is one, which is what is summed: the area of the
+  rotating ellipse of the tests, whose quantity is 1, is 9.2e-4 off on 4 by 2 points.
+  The physics review found it, the docstring is corrected and a test holds both sides.
+- Added 2026-12-07, with the review of pull request 9b, for the maintainer to decide:
+  `CLAUDE.md` asks that a function return `nan` or `inf` where a field diverges, at a
+  field point on a conductor. `curve_set_magnetic_field` does so at a point of the grid
+  of a coil, which is what the plan had, and what the three functions of pull request 5
+  that take the same sum say in their docstrings. At a point of a centre line between
+  two points of its grid, where the field of a filament is infinite as well, the sum is
+  finite and no field: on a circle of radius `R` it is
+  `mu_0 I (ln(8 N / pi) + gamma) / (4 pi R)` midway between two of `N` points, with
+  `gamma` the constant of Euler, 0.064 T, 0.085 T and 0.106 T with 16, 64 and 256 points
+  for 300 kA and 2 m. The physics review raised it. The docstring now says what such a
+  point gets, and a test holds that value. Whether the convention is to be read, for a
+  sum over the grid of a coil, as these four functions have it, or whether they are to
+  give `nan` near a centre line, is not decided here: the second needs a rule for how
+  near, and changes three functions that are merged.
+- Decided 2026-12-08, by the maintainer, for the entry above: `curve_set_magnetic_field`
+  keeps `nan` at a point of the grid of a coil alone, as the plan had it. Near a centre
+  line the sum is not a field, and its docstring says so and names the functions of a
+  winding pack for a point near or inside a conductor: `winding_pack_magnetic_field`
+  and `winding_pack_set_peak_field`. The three functions of pull request 5 are left as
+  they are.
+- Added 2026-12-08, with pull request 9b: the entries above and section 14 of
+  `docs/validation.md` gave the day on which the maintainer approved the plan of pull
+  request 9 as 2026-12-06, which is the day of the planning session's record in
+  universal time. It was 2026-12-05 where the repository is kept, as the entry of that
+  day on the six pull requests has it, and they now say so. The message of the first
+  commit of this pull request still has the other day.
+- Added 2026-12-07, with pull request 9b: left out. A boundary without the symmetry of
+  a stellarator. The field inside a conductor or at its surface, which
+  `winding_pack_set_peak_field` has. The relative squared flux has no target. The
+  results of pull requests 2 to 8 for a coil set of a stellarator, and the smooth
+  maximum that they need, are pull request 9d.
+- Added 2026-12-07, with pull request 9c: `read_makegrid_coils` reads a coils file of
+  MAKEGRID as STELLOPT reads it (`parse_coils_file` and `read_coils_pass2` of
+  `LIBSTELL/Sources/Modules/biotsavart.f`, commit `8f29271`), and not as the page of
+  MAKEGRID describes it, which is an example and leaves most of this open. The first
+  line has `periods` and the number of field periods, and the two lines after it are
+  not read. A line with a group number and a name ends a coil. The current of a coil is
+  that of its first line, the point of its last line is left out whatever it is, and
+  the coil is closed to its first point. A line that begins with `end` ends the file,
+  and a file may stop without one after a coil. What is before a line with
+  `** coils_dot_starts_below **` is not read: the plan did not name that line, and the
+  parser has it. The points are in m and the currents in A, because STELLOPT takes
+  `mu_0 / (4 pi)` as 1e-7 H/m: neither the page nor the parser states a unit for
+  them.
+- Added 2026-12-07, with pull request 9c: the `filament_vertices` of a coil are its
+  closed polyline, the points of the file with the last left out and the first
+  repeated, where the plan counted the four points of the example of the page. That
+  is what `filament_vertices` means in `filament_magnetic_field` and in
+  `curve_filament_vertices`: a coil of the reader goes into the field functions and
+  into the fit as it is. The coils of a file have different numbers of points, so
+  `MakegridCoils` holds one array for each coil and not one array for the set.
+- Added 2026-12-07, with pull request 9c: the reader returns the group number and the
+  name of each coil, where MAKEGRID keeps one name for a group, that of its last coil.
+  It returns the number of field periods and does nothing with it, and it applies no
+  symmetry: a coils file lists every coil of the torus, and MAKEGRID sums the coils as
+  they are listed.
+- Added 2026-12-07, with pull request 9c: the reader raises `ValueError` for three kinds
+  of file. The plan had the first for coils of one and of two lines alone.
+  - *A coil that is no closed polyline.* STELLOPT reads a coil of one line as a
+    circular coil about the `z` axis. `bsc_construct_coil` of
+    `LIBSTELL/Sources/Modules/bsc_T.f` leaves out every point that repeats the one
+    before it and a last point that repeats the first, and closes a coil only if three
+    points or more are left: with two it is one straight segment. The reader counts
+    the points the same way and refuses a coil with fewer than three. It keeps the
+    repeated points of a coil that it accepts, which change no field and which the fit
+    takes as points of the curve, as SIMSOPT does.
+  - *A file on which STELLOPT goes on without what it needs.* A line of a coil that
+    does not start with four numbers, a blank line among them: STELLOPT does not check
+    that it read the numbers. Points after the last coil that no line ends: STELLOPT
+    drops them. A first line without `periods` or without a whole number as its second
+    field: STELLOPT stops on the first and does not check the second.
+  - *A form of list-directed input that no coils file was found to use.* A repeat
+    count, an empty field between two commas, a name in quotes, a slash right after
+    the four numbers or after the group number, where Fortran stops reading and
+    leaves its variables as they were, and a number that is not decimal (`INF`,
+    `NaN`, a hexadecimal number). Fortran reads each of them. The reader refuses them
+    and does not guess.
+- Added 2026-12-07, with pull request 9c: the file is read as text in UTF-8, and a line
+  is read whole, where STELLOPT reads its first 200 characters. A tab separates fields
+  and a carriage return before a line feed is dropped, as the compiler of section 15.2
+  of `docs/validation.md` does with them: the rules of list-directed input of the
+  standard of Fortran name neither. A file of more than 1000 groups is read, where
+  STELLOPT stops.
+- Added 2026-12-07, in the review of pull request 9c: the reader took any white space
+  of Python between two fields, and any line boundary of Python as the end of a line.
+  The reviewers ran the statements of STELLOPT on such lines, compiled with the
+  compiler of section 15.2 into programs of their own, which are not in the
+  repository, and report that the statements read nothing, or less, where the reader
+  read a point: a no-break space between two numbers, a form feed within a line. A
+  blank, a tab and a comma now separate fields and nothing else does, and a line ends
+  at a line feed, at a carriage return or at the two together. A semicolon in the
+  fifth field of a line or in a name is refused: the reviewers report that the
+  compiler fails the read there, so that the line ends no coil, where the rules of
+  list-directed input take a semicolon as a character of a name (J3/18-007r1,
+  sections 13.10.2 and 13.10.3.1). A repeat count or a semicolon in the first two
+  fields of the first line is refused too. The fit said that the curve passes through
+  the points from the order `N / 2`: it does from `(N - 1) / 2` for an odd number of
+  points, where the series has as many coefficients as there are points, and the
+  docstring says so now.
+- Added 2026-12-07, with pull request 9c: `filament_curve_coefficients` gives the series
+  through the points of a closed polyline that oscillates least between them (S. G.
+  Johnson, "Notes on FFT-based differentiation", section 2), cut at `curve_order`. The
+  parameter of a point is its index, whatever the distances between the points, which
+  is the convention of SIMSOPT. For an even number of points the cosine of half that
+  number has the coefficient of that series, and not twice it as in SIMSOPT, so that
+  the curve passes through the points at that order. An order above half the number of
+  points adds rows of zeros, where sums over the points alone would repeat the lower
+  orders. Below half the number of points the result is the closest curve of its order
+  to the points, each at its parameter. The last vertex of the polyline is left out
+  whatever it is, as STELLOPT leaves out the last point of a coil. The harmonics are
+  those of `curve_position`, counted in whole numbers of quarter turns, so that the
+  fit of the polyline of a curve gives its coefficients back to rounding.
+- Added 2026-12-07, with pull request 9c: the comparisons of section 15 of
+  `docs/validation.md` are validations. Their cases and tolerances, those of the plan
+  that the maintainer approved on 2026-12-05, were committed before the reader, the fit
+  and their tests were written and before either reference was run. Every one is met,
+  to rounding. A set of coefficients is within a tolerance where its largest difference
+  is within that fraction of its largest coefficient: the plan did not say, and the
+  section fixed it before the script of SIMSOPT was run. Taken one by one, the 123
+  coefficients of the coil of STELLOPT differ from those of SIMSOPT by up to 3.7e-12 of
+  themselves, which the 1e-12 of the plan would not have allowed.
+- Added 2026-12-07, with pull request 9c: the forms of a coils file "as the Fortran
+  parser reads them" are held to the statements of STELLOPT themselves, which the plan
+  did not ask for. `validation/stellopt_coils_reader.f90` has the statements that read
+  a file, and `validation/stellopt_coils_reader.py` compiles them with gfortran and runs
+  them on nine texts, the five forms of the plan and four more. It is not MAKEGRID:
+  STELLOPT was not built, and which coils STELLOPT leaves open is read from its source.
+  Section 15.2 says what the program read and what it does not decide.
+- Added 2026-12-07, with pull request 9c: `validation/data/coils.COIL_OPT_FREE_first_coil`
+  is the first coil of a coils file of STELLOPT, 132 of its lines, each unchanged, with
+  the licence of STELLOPT in `validation/data/README.md`. The maintainer decided on
+  2026-12-05, at the approval of the plan, that one coil of STELLOPT may be committed
+  with its notice. The reference
+  codes and the tests read the same file. The statements of
+  `validation/stellopt_coils_reader.f90` are under the same licence.
+- Decided 2026-12-08, by the maintainer, at pull request 62: a coils file without a
+  coil raises `ValueError`. As first built, the reader gave such a file an empty set of
+  coils. STELLOPT stops on it unless a line of `end` follows the three lines of its
+  header, and then goes on with one group of no coil (`parse_coils_file` and
+  `read_coils_pass1` of `biotsavart.f`). A file with fewer than three lines of header
+  raises too: STELLOPT stops on such a file or fails to read it.
+- Decided 2026-12-08, by the maintainer, at pull request 62: three choices that the
+  plan did not cover are accepted as built. The `filament_vertices` of a coil are its
+  closed polyline. The reader raises `ValueError` for the three kinds of file that its
+  entry of 2026-12-07 lists. And a set of coefficients is within a tolerance where its
+  largest difference is within that fraction of its largest coefficient. What the
+  review of that pull request left is issue 65: the reader takes digits that are not
+  ASCII and a first field in quotes that holds a blank, where the statements of
+  STELLOPT read otherwise, and one message of an error says of Fortran what the
+  docstrings no longer say.
+- Added 2026-12-08, with pull request 9c: section 15 of `docs/validation.md` and two
+  entries above gave 2026-12-06 as the day on which the maintainer approved the plan of
+  pull request 9. That is the day of the planning session's record in universal time.
+  Where the repository is kept it was 2026-12-05, which is what the entry of that day
+  on the six pull requests has, and they say so now. The message of the first commit
+  of this pull request still has the other day.

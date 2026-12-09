@@ -4,7 +4,15 @@ import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
 
-from bforge._validation import as_scalar_set, as_square_matrix, as_vector_sets, as_vectors
+from bforge._validation import (
+    as_counted_vectors,
+    as_scalar_set,
+    as_scalars,
+    as_square_matrix,
+    as_surface_coefficients,
+    as_vector_sets,
+    as_vectors,
+)
 
 
 def test_converts_integers_to_a_float64_jax_array() -> None:
@@ -88,3 +96,66 @@ def test_wrong_number_of_scalars_raises_value_error_naming_the_argument(
 ) -> None:
     with pytest.raises(ValueError, match=r"coil_currents must have shape \(3,\)"):
         as_scalar_set(np.zeros(shape), 3, "coil_currents")
+
+
+def test_converts_any_number_of_integer_scalars_to_a_float64_jax_array() -> None:
+    scalars = as_scalars([1, 2, 3], "coil_currents")
+
+    assert isinstance(scalars, jax.Array)
+    assert scalars.dtype == jnp.float64
+    assert_array_equal(scalars, [1.0, 2.0, 3.0])
+    assert as_scalars(np.empty(0), "coil_currents").shape == (0,)
+
+
+@pytest.mark.parametrize("shape", [(), (3, 1), (1, 3), (2, 2, 2)])
+def test_scalars_that_are_not_one_row_raise_value_error_naming_the_argument(
+    shape: tuple[int, ...],
+) -> None:
+    with pytest.raises(ValueError, match=r"coil_currents must have shape \(C,\)"):
+        as_scalars(np.zeros(shape), "coil_currents")
+
+
+def test_converts_a_counted_set_of_integer_vectors_to_a_float64_jax_array() -> None:
+    vectors = as_counted_vectors([[1, 2, 3], [4, 5, 6]], 2, "plasma_surface_normal")
+
+    assert isinstance(vectors, jax.Array)
+    assert vectors.dtype == jnp.float64
+    assert_array_equal(vectors, [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    assert as_counted_vectors(np.empty((0, 3)), 0, "plasma_surface_normal").shape == (0, 3)
+
+
+@pytest.mark.parametrize("shape", [(3,), (1, 3), (3, 3), (2, 2), (1, 2, 3), ()])
+def test_wrong_number_of_vectors_raises_value_error_naming_the_argument(
+    shape: tuple[int, ...],
+) -> None:
+    # One vector is not repeated for every item.
+    with pytest.raises(ValueError, match=r"plasma_surface_normal must have shape \(2, 3\)"):
+        as_counted_vectors(np.zeros(shape), 2, "plasma_surface_normal")
+
+
+def test_converts_integer_surface_coefficients_to_a_float64_jax_array() -> None:
+    coefficients = as_surface_coefficients([[[3, 0]], [[1, 1]]], "plasma_surface_coefficients")
+
+    assert isinstance(coefficients, jax.Array)
+    assert coefficients.dtype == jnp.float64
+    assert_array_equal(coefficients, [[[3.0, 0.0]], [[1.0, 1.0]]])
+
+
+def test_accepts_surface_coefficients_of_no_poloidal_order_and_of_several_toroidal_orders() -> None:
+    name = "plasma_surface_coefficients"
+
+    assert as_surface_coefficients(np.empty((0, 3, 2)), name).shape == (0, 3, 2)
+    assert as_surface_coefficients(np.zeros((4, 7, 2)), name).shape == (4, 7, 2)
+
+
+@pytest.mark.parametrize(
+    "shape", [(), (3,), (2, 3), (2, 2, 2), (2, 0, 2), (2, 4, 2), (2, 3, 3), (2, 3, 1), (1, 2, 3, 2)]
+)
+def test_wrong_shape_of_surface_coefficients_raises_value_error_naming_the_argument(
+    shape: tuple[int, ...],
+) -> None:
+    # The toroidal orders run from -N to N, so the second axis has an odd length.
+    with pytest.raises(
+        ValueError, match=r"plasma_surface_coefficients must have shape \(M \+ 1, 2N \+ 1, 2\)"
+    ):
+        as_surface_coefficients(np.zeros(shape), "plasma_surface_coefficients")

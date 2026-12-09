@@ -24,6 +24,7 @@ from bforge.coil_force import (
 )
 from bforge.coil_set import (
     curve_set_force_per_length,
+    curve_set_magnetic_field,
     winding_pack_set_force_per_length,
     winding_pack_set_peak_field,
     winding_pack_set_stress,
@@ -52,9 +53,11 @@ from bforge.curve import (
     curve_position,
     curve_tangent,
     curve_torsion,
+    filament_curve_coefficients,
 )
 from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
+from bforge.flux import relative_squared_flux, squared_flux
 from bforge.fusion import deuterium_tritium_reactivity, fusion_power
 from bforge.geometry import (
     blanket_volume,
@@ -84,6 +87,7 @@ from bforge.magnets import (
     stored_magnetic_energy,
     superconductor_current_density,
 )
+from bforge.makegrid import MakegridCoils, read_makegrid_coils
 from bforge.neutronics import coil_neutron_fluence, neutron_wall_load
 from bforge.optimization import (
     Constraint,
@@ -113,6 +117,8 @@ from bforge.power import (
     thermal_power,
 )
 from bforge.quench import dump_time, hot_spot_temperature, quench_current_density_limit
+from bforge.surface import surface_element_area, surface_normal, surface_position
+from bforge.symmetry import symmetric_coil_currents, symmetric_coil_set
 from bforge.tape import tape_bending_strain, tape_strain, tape_torsional_strain
 from bforge.winding_pack import (
     winding_pack_binormal,
@@ -137,6 +143,7 @@ __all__ = [
     "YEAR",
     "Assembly",
     "Constraint",
+    "MakegridCoils",
     "OptimizationResult",
     "assemble",
     "at_least",
@@ -168,6 +175,7 @@ __all__ = [
     "curve_self_magnetic_field",
     "curve_set_coil_distance",
     "curve_set_force_per_length",
+    "curve_set_magnetic_field",
     "curve_set_plasma_distance",
     "curve_tangent",
     "curve_torsion",
@@ -175,6 +183,7 @@ __all__ = [
     "direct_capital_cost",
     "dump_time",
     "equal_to",
+    "filament_curve_coefficients",
     "filament_magnetic_field",
     "filament_vector_potential",
     "first_wall_area",
@@ -202,15 +211,23 @@ __all__ = [
     "plasma_surface_area",
     "poincare_section",
     "quench_current_density_limit",
+    "read_makegrid_coils",
     "rebco_critical_current_density",
     "rebco_temperature_margin",
+    "relative_squared_flux",
     "required_coil_distance",
     "shield_volume",
+    "squared_flux",
     "stellarator_plant",
     "stored_magnetic_energy",
     "structure_volume",
     "sudo_density_limit",
     "superconductor_current_density",
+    "surface_element_area",
+    "surface_normal",
+    "surface_position",
+    "symmetric_coil_currents",
+    "symmetric_coil_set",
     "tape_bending_strain",
     "tape_strain",
     "tape_torsional_strain",
