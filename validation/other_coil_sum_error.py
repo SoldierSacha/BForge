@@ -26,10 +26,10 @@ that spacing. ``curve_set_magnetic_field`` sums the field of the source coil ove
 grid, which is the sum that ``curve_set_force_per_length`` adds to the field of a coil
 itself. It is evaluated at 32 times as many points along the field coil as there are on
 the source coil, which put a point of the grid of the field coil at 32 places in each
-spacing of its grid, and
-compared with the closed form of the field of a circular loop, in complete elliptic
-integrals of SciPy. The error printed is the largest, over these points, of the norm of
-the difference of the two field vectors over the norm of the closed form.
+spacing of its grid, and compared with the closed form of the field of a circular loop,
+in complete elliptic integrals of SciPy. The error printed is the largest, over these
+points, of the norm of the difference of the two field vectors over the norm of the
+closed form.
 
 The force check repeats the measurement with ``curve_set_force_per_length``: the force
 per length on the field coil in the set of both coils, less that on the field coil
@@ -49,7 +49,6 @@ from scipy.special import ellipe, ellipk
 
 import bforge
 
-MU_0 = 1.25663706127e-6
 SOURCE_RADIUS = 1.0
 CURRENT = 1.0
 CONDUCTOR_RADIUS = 1.0e-3
@@ -140,7 +139,7 @@ def loop_field(position: np.ndarray) -> np.ndarray:
     first_kind = ellipk(modulus_squared)
     second_kind = ellipe(modulus_squared)
     scale = (
-        MU_0
+        bforge.MU_0
         * CURRENT
         / (8.0 * np.pi * SOURCE_RADIUS)
         * np.sqrt(modulus_squared)
@@ -185,12 +184,8 @@ def field_error(arrangement: str, distance: float, point_count: int) -> float:
         form, dimensionless.
     """
     centre, radius = field_coil(arrangement, distance)
-    angle = (
-        2.0
-        * np.pi
-        * np.arange(point_count * PLACES_PER_SPACING)
-        / (point_count * PLACES_PER_SPACING)
-    )
+    field_point_count = point_count * PLACES_PER_SPACING
+    angle = 2.0 * np.pi * np.arange(field_point_count) / field_point_count
     position = np.stack(
         [
             centre[0] + radius * np.cos(angle),

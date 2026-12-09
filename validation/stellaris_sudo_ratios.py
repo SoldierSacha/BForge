@@ -56,8 +56,10 @@ ALPHA_POWER_FRACTION = 0.2
 DENSITY_PEAKING = 0.35
 TEMPERATURE_PEAKING = 1.2
 MIDPOINT_COUNT = 400000
+# The largest error of a ratio of Table 5, which is rounded to two decimals.
+RATIO_ROUNDING = 0.005
 # Table 5, in SI units: densities in m^-3, the peak ion temperature in J, the energy in J,
-# the confinement time in s, powers in W and the power through the surface in W/m^2.
+# the confinement time in s, powers in W and the power per surface area in W/m^2.
 DESIGN_POINTS = {
     "A": {
         "ratio": 1.00,
@@ -69,7 +71,7 @@ DESIGN_POINTS = {
         "confinement_time": 1.46,
         "fusion_power": 2700.0 * MEGAWATT,
         "auxiliary_heating_power": 0.0,
-        "power_through_the_surface": 1.18 * MEGAWATT,
+        "power_per_surface_area": 1.18 * MEGAWATT,
     },
     "B": {
         "ratio": 1.55,
@@ -81,13 +83,16 @@ DESIGN_POINTS = {
         "confinement_time": 1.99,
         "fusion_power": 2700.0 * MEGAWATT,
         "auxiliary_heating_power": 14.77 * MEGAWATT,
-        "power_through_the_surface": 0.91 * MEGAWATT,
+        "power_per_surface_area": 0.91 * MEGAWATT,
     },
 }
 
 
 def sudo_limit(power: float) -> float:
     """Return the Sudo limit of Eq. (17) of Sudo et al. (1990) at the size of Table 5.
+
+    The limit is 0.25 (P B / (a^2 R))^(1/2) in 1e20 m^-3, with the power P in MW, the
+    field B in T and the minor and major radii a and R in m.
 
     Parameters
     ----------
@@ -108,7 +113,7 @@ def sudo_limit(power: float) -> float:
 
 
 def power_of_limit(limit: float) -> float:
-    """Return the power at which the Sudo limit at the size of Table 5 has a value.
+    """Return the power at which ``sudo_limit`` gives a limit: the inverse of that function.
 
     Parameters
     ----------
@@ -142,16 +147,17 @@ def electron_density(point: dict[str, float], profile_variable: np.ndarray) -> n
     Returns
     -------
     np.ndarray
-        The electron density of the fuel and of the helium ash, in m^-3.
+        The electron density of the fuel and of the helium ash, with two electrons to each
+        helium nucleus, in m^-3.
     """
     ion_temperature = point["peak_ion_temperature"] * profile_variable**TEMPERATURE_PEAKING
+    fuel_density = point["peak_fuel_density"] * profile_variable**DENSITY_PEAKING
     reaction_rate = profile_variable ** (2.0 * DENSITY_PEAKING) * np.asarray(
         deuterium_tritium_reactivity(ion_temperature)
     )
     peak_reaction_rate = float(deuterium_tritium_reactivity(point["peak_ion_temperature"]))
-    return point["peak_fuel_density"] * profile_variable**DENSITY_PEAKING + (
-        2.0 * point["peak_helium_density"] * reaction_rate / peak_reaction_rate
-    )
+    helium_density = point["peak_helium_density"] * reaction_rate / peak_reaction_rate
+    return fuel_density + 2.0 * helium_density
 
 
 def ratio_of_averages(point: dict[str, float]) -> tuple[float, float]:
@@ -178,13 +184,38 @@ def ratio_of_averages(point: dict[str, float]) -> tuple[float, float]:
     return volume_average, line_average / volume_average
 
 
+def powers_of_the_paper(point: dict[str, float]) -> dict[str, float]:
+    """Return each power that the paper prints or that its balance gives, by its label.
+
+    Parameters
+    ----------
+    point : dict[str, float]
+        One of ``DESIGN_POINTS``.
+
+    Returns
+    -------
+    dict[str, float]
+        The absorbed power of the balance of Eq. (A.2) of the paper, the power lost by
+        transport and the power through the plasma surface, in W.
+    """
+    absorbed_power = (
+        ALPHA_HEATING_FRACTION * point["fusion_power"] * ALPHA_POWER_FRACTION
+        + point["auxiliary_heating_power"]
+    )
+    return {
+        "absorbed, f_alpha P_alpha + P_aux": absorbed_power,
+        "lost by transport, W / tau_E": point["thermal_energy"] / point["confinement_time"],
+        "through the surface, (P / S) S": point["power_per_surface_area"] * PLASMA_SURFACE_AREA,
+    }
+
+
 def main() -> None:
     """Print, for each design point, the implied limit and the ratio of each power."""
     for name, point in DESIGN_POINTS.items():
         density = point["volume_averaged_electron_density"]
         implied_limit = density / point["ratio"]
-        highest_limit = density / (point["ratio"] - 0.005)
-        lowest_limit = density / (point["ratio"] + 0.005)
+        highest_limit = density / (point["ratio"] - RATIO_ROUNDING)
+        lowest_limit = density / (point["ratio"] + RATIO_ROUNDING)
         volume_average, line_over_volume = ratio_of_averages(point)
         sys.stdout.write(
             f"Point {name}: implied limit {implied_limit:.4e} ({lowest_limit:.4e} to "
@@ -197,16 +228,7 @@ def main() -> None:
             f"({power_of_limit(lowest_limit * line_over_volume):.4e} to "
             f"{power_of_limit(highest_limit * line_over_volume):.4e})\n"
         )
-        powers = {
-            "absorbed, f_alpha P_alpha + P_aux": ALPHA_HEATING_FRACTION
-            * point["fusion_power"]
-            * ALPHA_POWER_FRACTION
-            + point["auxiliary_heating_power"],
-            "lost by transport, W / tau_E": point["thermal_energy"] / point["confinement_time"],
-            "through the surface, (P / S) S": point["power_through_the_surface"]
-            * PLASMA_SURFACE_AREA,
-        }
-        for label, power in powers.items():
+        for label, power in powers_of_the_paper(point).items():
             ratio = density / sudo_limit(power)
             sys.stdout.write(
                 f"  {label}: {power:.4e} W, ratio {ratio:.4f}, "
