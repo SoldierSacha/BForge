@@ -1,9 +1,10 @@
 # Validation against reference codes
 
-BForge is compared with SIMSOPT and with PROCESS. Neither is a dependency, and nothing
-here runs in the tests or in CI. `docs/validation.md` records each comparison, and the
-tests hold the numbers that the reference code printed. The batteries of the optimizer,
-at the end, are of another kind: they run `bforge` itself on random problems.
+BForge is compared with SIMSOPT, with PROCESS and with cfspopcon. None is a dependency,
+and nothing here runs in the tests or in CI. `docs/validation.md` records each comparison,
+and the tests hold the numbers that the reference code printed. Two kinds of script
+compare with no reference code: the scripts that evaluate published numbers or `bforge`,
+and the batteries of the optimizer, at the end, which run `bforge` on random problems.
 
 ## Setting up
 
@@ -11,10 +12,10 @@ at the end, are of another kind: they run `bforge` itself on random problems.
 tools/setup_reference.sh
 ```
 
-This installs SIMSOPT and PROCESS at their pinned versions into `.reference/`, which
-git ignores, and makes `.reference/papers/` for the sources of `validation/papers.md`.
-The versions are at the top of the script and in sections 1 and 4 of
-`docs/validation.md`.
+This installs SIMSOPT, PROCESS and cfspopcon at their pinned versions into
+`.reference/`, which git ignores, and makes `.reference/papers/` for the sources of
+`validation/papers.md`. The versions are at the top of the script and in sections 1, 4
+and 16 of `docs/validation.md`.
 
 ## Running a comparison
 
@@ -59,6 +60,20 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `simsopt_stage_two.py` | SIMSOPT | 14.2 |
 | `stellopt_coils_reader.py` | The statements with which STELLOPT reads a coils file, in `stellopt_coils_reader.f90` | 15.2 |
 | `simsopt_makegrid.py` | SIMSOPT | 15.3 |
+| `cfspopcon_reactivity.py` | cfspopcon | 16 |
+
+## Scripts that evaluate published numbers or `bforge`
+
+Two scripts run with the project's interpreter, from the root of the repository, and
+compare with no reference code. `stellaris_sudo_ratios.py` evaluates the limit of Sudo
+et al. with the numbers of a published table, and takes from `bforge` only the
+reactivity, for the profile of the helium ash, and does not evaluate the plant.
+`other_coil_sum_error.py` measures the error of a sum of `bforge` against a closed form.
+
+| Script | What it evaluates | Section of `docs/validation.md` |
+|---|---|---|
+| `stellaris_sudo_ratios.py` | The Sudo limit at the points of Table 5 of Lion et al. (2025), with each power that the paper prints or that its balance gives | 2.3 |
+| `other_coil_sum_error.py` | The sum for the field of another coil, against the closed form of a circular loop | 9.7 |
 
 ## Batteries of the optimizer
 
@@ -66,7 +81,7 @@ The scripts whose names begin with `optimizer_` run `optimize` and the refinemen
 follows it on random problems, with the project's own interpreter and from the root of
 the repository, for example
 `uv run python -W ignore validation/optimizer_degenerate_starts.py curved`. Unlike the
-scripts above they import `bforge`. What they take from nowhere in `bforge` is the
+scripts of the first table they import `bforge`. What they take from nowhere in `bforge` is the
 judgement of a result, which is SciPy's SLSQP from many starts. They are consistency
 checks, and section 13 of `docs/validation.md` says what each found. A seed names the
 same problem only while the order of the random draws in a script is kept.
