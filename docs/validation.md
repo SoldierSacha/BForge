@@ -2748,16 +2748,13 @@ within their doubts give it: the multipliers were then found without it, and the
 are given only if those multipliers balance the gradient along every free variable to
 rounding. Between the two it cannot be told, and both ends of every constraint that
 holds at the point are `nan`, as they are where the multipliers do not balance. The
-ranges are measured from the multipliers given, and they are found only where the
-multipliers of the model that the refinement verified the point with, as that model
-gives them, leave no more of the gradient along a free variable, and no more of a pull
-that points away from its limit, than a part in a million of the terms plus what a move
-of twice the tolerance on the point changes with the multipliers as they are. A pull
-on a limit is allowed besides the tolerance that this model gives it, since a move of
-the point changes the multipliers too, and every pull what the rounding of the solve
-of those multipliers leaves of it. Every rate of the programs goes to the search
-with its doubt, which for a change of a pull is 64 roundings of the terms it is the sum
-of.
+ranges are measured from the multipliers given, and they are found only where those
+leave no more of the gradient along a free variable, and no more of a pull that points
+away from its limit, than a part in a million of the terms plus what a move of twice
+the tolerance on the point changes with the multipliers as they are. A pull on a limit
+is allowed besides what the refinement allows it when it verifies the point, since a
+move of the point changes the multipliers too. Every rate of the programs goes to the search with
+its doubt, which for a change of a pull is 64 roundings of the terms it is the sum of.
 A rate that comes from the solve in floating point and is no larger than its doubt
 counts as zero, as the rounding of that solve. Where a gradient is a combination of the
 others to the letter, its coefficients and the changes of the pulls are found in
@@ -2827,67 +2824,63 @@ third gradient is the sum of the others to the letter and where it is their sum 
 rounding, and one of 2**-50 that the gradients give to the letter, each of which moves a
 multiplier; a coefficient of 2**-36 to the letter between gradients that are 2**-10
 apart, which is known within 4 times itself, and one of 2**-46 along three variables
-that is 256 times smaller than what it is known within, with no end a number for either;
-a coefficient of 2**-51 that the last place of a gradient makes, in as many variables as
-there are gradients, which moves no multiplier; two gradients that the refinement takes
-for one, with the multipliers that balance the gradient of the cost, with that gradient
-off by 12 and by 20 roundings of its terms, and through `refine`, whose multipliers 5
-and 0 leave both ranges `nan`; two margins that touch within the tolerance on the point,
-at three distances from the point of contact, whose ranges are 0 to 2; gradients that
-the refinement follows and that are 2**-20 and 2**-30 apart, with ends that are right to
-1e-11 and ends that are `nan`; a pull that changes by the difference of two terms near
-1/3 that are 2**-10, 2**-36 and 2**-50 apart, with every end, the ends on one side and
-no end resolved where the gradients depend to the letter, and where they depend to
-rounding the same but for the last, which is then the rounding of a solve and no
-condition; a pull that does not change to the letter where a coefficient of a third
-leaves a rounding of its terms in floating point; a pull that changes to the letter by
-3, 5, 192 and 384 last places of a gradient along a variable on a limit that the cost
-does not pull it onto, where the doubt of the change is 256 of them and a 64th of it 4:
-nothing, not known twice, and known; a coefficient and a change of a pull that are the
-rounding of a solve in floating point, between gradients that depend to rounding and not
-to the letter, which count as zero; the four margins of the first round of review, two
-of them 2**-30 apart, where a multiplier without an end is given no lower end; gradients
-2**-30 apart and a third 2**-36 off their sum, with every end `nan`; multipliers that
-leave 5e-6 and 7e-6 of a gradient whose terms come to 6, either side of a part in a
-million of them, and 9e-6 and 1.1e-5 where a curvature of 20 allows 4e-6 more; a pull of
-5e-6 and of 7e-6 away from a limit; a margin with a second derivative of 50 and
-multipliers that add up to 3, which allow 3e-5 more, either side of it; a limit that is
-pulled the wrong way by 5e-4 and 1.9e-3 where a move within the tolerance changes the
-multipliers by 1e-3, which the refinement takes as held, and by 2.1e-3, which it does
-not; multipliers found without a gradient, which balance a limit as far as any others
-do, with a pull of 9e-6 and of 1.1e-5 away from it where the terms come to 10; a point
-that the refinement verifies with one limit released, in whose model a move within the
-tolerance changes the pull on another limit by 4e-3 where the model of the whole working
-set gives that pull a tolerance of rounding, and which is pulled the wrong way by 1e-3;
-a point where `refine` reports as zero a multiplier that its model has at -1e-3, within
-its tolerance, which leaves 1e-3 of the gradient along a free variable; a multiplier
-that is zero and that a model has at -12 and at -30 roundings, where the terms of its
-solve leave it known within 21, and it is all of the pull along one variable; and the
-point in units 2**66 apart that the refinement verified with multipliers that leave a
-seventh of the gradient, with those and with the ones that balance it and turn a pull
-away from its limit. For the test of dependence: a component off by 160, by 192 and 320,
-and by 384 roundings, where a gradient is the other below 171, is not above 341, and
-cannot be told from it between; the same with second derivatives that can change that
-component by 100 roundings, at 240, 320 and 420; a coefficient that is 1.5 times and
-0.75 times its doubt, which is kept and left out; second derivatives that can change a
-component by 8 times the tolerance on the point, with the component off by 7 and by 10
-times it, for three ways of sharing them between the two gradients; a gradient tested
-against one that was found independent before it; a gradient beside no other, either
-side of what its second derivatives can change; gradients that cannot be told apart; the
-rational coefficients of a combination to the letter beside those of one to rounding; a
-gradient that is another to the letter, whatever a solve in floating point says of it; a
-third variable that no gradient depends on, which changes nothing; and the doubts of the
-rates of the programs. For the search: a rate and a gain in doubt, either side of a part
-in a million between them; doubts of zero, which are not taken as given; a set of fewer
-conditions than unknowns that gives a function within the doubt of a rate, and one that
-does not feel an unknown whose gain is in doubt, neither of which is certain; the doubts
-of the shares of a set solved in rational arithmetic, from its own rates, with a sum
-that it gives to the letter, sums that are 200 and 300 roundings off where 256 count as
-rounding, one within its doubt and one outside it, and with and without such an unknown;
-sets with 990, 1,035 and 1,140 choices of unknowns to be solved from, either side of the
-limit of 1,000, the last of which holds a set that is dependent to rounding and is not
-tried; eight conditions on the last of 100 unknowns; and that the searches for the ends
-of one problem share their work and take the working set of the refinement.
+that is 256 times smaller than what it is known within, with no end a number for
+either; a coefficient of 2**-51 that the last place of a gradient makes, in as many
+variables as there are gradients, which moves no multiplier; two gradients that the
+refinement takes for one, with the multipliers that balance the gradient of the cost,
+with that gradient off by 12 and by 20 roundings of its terms, and through `refine`,
+whose multipliers 5 and 0 leave both ranges `nan`; two margins that touch within the
+tolerance on the point, at three distances from the point of contact, whose ranges are
+0 to 2; gradients that the refinement follows and that are 2**-20 and 2**-30 apart,
+with ends that are right to 1e-11 and ends that are `nan`; a pull that changes by the
+difference of two terms near 1/3 that are 2**-10, 2**-36 and 2**-50 apart, with every
+end, the ends on one side and no end resolved where the gradients depend to the
+letter, and where they depend to rounding the same but for the last, which is then the
+rounding of a solve and no condition; a pull that does not change to the letter where
+a coefficient of a third leaves a rounding of its terms in floating point; a pull
+that changes to the letter by 3, 5, 192 and 384 last places of a gradient along a
+variable on a limit that the cost does not pull it onto, where the doubt of the change
+is 256 of them and a 64th of it 4: nothing, not known twice, and known; a coefficient
+and a change of a pull that are the rounding of a solve in floating point, between
+gradients that depend to rounding and not to the letter, which count as zero; the four
+margins of the first round of review, two of them 2**-30 apart, where a multiplier
+without an end is given no lower end; gradients 2**-30 apart and a third 2**-36 off
+their sum, with every end `nan`; multipliers that leave 5e-6 and 7e-6 of a gradient
+whose terms come to 6, either side of a part in a million of them, and 9e-6 and 1.1e-5
+where a curvature of 20 allows 4e-6 more; a pull of 5e-6 and of 7e-6 away from a limit;
+a margin with a second derivative of 50 and multipliers that add up to 3, which allow
+3e-5 more, either side of it; a limit that is pulled the wrong way by 1e-3 and 1.9e-3
+where a move within the tolerance changes the multipliers by 1e-3, which the
+refinement takes as held, and by 2.1e-3, which it does not; multipliers found without
+a gradient, which need not balance a limit to rounding; and the point in units 2**66
+apart that the refinement verified with multipliers that leave a seventh of the
+gradient, with those and with the ones that balance it and turn a pull away from its
+limit.
+For the test of dependence: a component off by 160, by 192 and 320, and by 384
+roundings, where a gradient is the other below 171, is not above 341, and cannot be
+told from it between; the same with second derivatives that can change that component
+by 100 roundings, at 240, 320 and 420; a coefficient that is 1.5 times and 0.75 times
+its doubt, which is kept and left out; second derivatives that can
+change a component by 8 times the tolerance on the point, with the component off by 7
+and by 10 times it, for three ways of sharing them between the two gradients; a
+gradient tested against one that was found independent before it; a gradient beside no
+other, either side of what its second derivatives can change; gradients that cannot be
+told apart; the rational coefficients of a combination to the letter beside those of
+one to rounding; a gradient that is another to the letter, whatever a solve in
+floating point says of it; a third variable that no gradient depends on, which changes
+nothing; and the doubts of the rates of the programs. For the
+search: a rate and a gain in doubt, either side of a part in a million between them;
+doubts of zero, which are not taken as given; a set of fewer conditions than unknowns
+that gives a function within the doubt of a rate, and one that does not feel an unknown
+whose gain is in doubt, neither of which is certain; the doubts of the shares of a set
+solved in rational arithmetic, from its own rates, with a sum that it gives to the
+letter, sums that are 200 and 300 roundings off where 256 count as rounding, one
+within its doubt and one outside it, and with and without such an
+unknown; sets with 990, 1,035 and 1,140 choices of unknowns to be solved from, either
+side of the limit of 1,000, the last of which holds a set that is dependent to rounding
+and is not tried; eight conditions on the last of 100 unknowns; and that the searches
+for the ends of one problem share their work and take the working set of the
+refinement.
 
 Reported only, from scratch scripts that are not in the repository, on the state of
 this change. The problems above with variables on limits, equalities and constraints at
@@ -3021,30 +3014,6 @@ The reviewer added such a variable to 154 points of constraints repeated to a la
 place: the ends of 97 of them turn to `nan` on this state, and of none on the state
 before the change.
 
-**What the third round of review found.** The balance still refused points that the
-refinement verifies, in two ways. It took the tolerance of a limit from the model of
-the whole working set, where the refinement had verified the point with the model of
-what is left once a limit is released, and the two differ where that model follows a
-gradient that the whole set does not. And it tested the multipliers that `refine`
-reports, which are not those of the model where the model has the multiplier of an
-inequality below zero within its tolerance: `refine` gives that one as zero, which
-moves the pull along every variable that the inequality depends on. The tests above
-hold an example of each, of which the state before the change gives the ranges. The
-refinement now hands the model that it verified the point with to the ranges,
-which take the tolerance of a limit from it and test the balance with its multipliers
-as it gives them. Reported only, from the reviewer's scripts: of 12,000 quadratic
-problems with stiff costs, drawn at points within the tolerance of their minimum with
-the seeds 1, 2 and 3, the refinement verifies 4,344 with a gradient that depends on
-the others. The ranges refused 338 of them after the first round and 138 after the
-second, and refuse none now: the ranges of all 4,344 are those of the first state of
-this change. Testing the multipliers of the model as it gives them needed one thing
-more. A multiplier that is zero comes out of the solve of the model as its rounding,
-which `refine` reports as zero where it is negative. Along a variable that nothing else
-acts on, that rounding times the gradient of the constraint is all of the pull, and one
-of the review's points through `refine` at units up to 2**30 lost its ranges to it.
-Each pull is now allowed what the rounding of the multipliers of the model leaves of
-it, and that point has its ranges again.
-
 **The cost of the ranges.** The maintainer asked for the time of the ranges on the
 problems of the coil sizes before and after this change. Reported only, from scratch
 scripts that are not in the repository, on 2026-12-07 and the night after, on macOS on
@@ -3057,15 +3026,15 @@ three calls:
 
 | Case | Constraints that hold, gradients followed | In the run, before | In the run, after | Kept inputs, before | Kept inputs, after |
 |---|---|---|---|---|---|
-| 3 coils of order 3 | 1, 1 | 2.7 ms | 0.17 ms | 1.38 ms | 0.09 ms |
-| The same, each constraint three times | 3, 1 | 105 ms | 4.7 ms | 29.9 ms | 3.14 ms |
-| 4 coils of order 5 | 2, 2 | 6.7 ms | 0.27 ms | 6.09 ms | 0.15 ms |
-| The same, each constraint three times | 6, 2 | 1.03 s | 82.4 ms | 971 ms | 16.4 ms |
+| 3 coils of order 3 | 1, 1 | 2.7 ms | 0.14 ms | 1.41 ms | 0.09 ms |
+| The same, each constraint three times | 3, 1 | 105 ms | 6.0 ms | 29.5 ms | 3.23 ms |
+| 4 coils of order 5 | 2, 2 | 6.7 ms | 0.23 ms | 6.32 ms | 0.15 ms |
+| The same, each constraint three times | 6, 2 | 1.03 s | 32.9 ms | 994 ms | 17.2 ms |
 
-The runs took 36, 81, 220 and 568 s before and 29, 49, 189 and 713 s after, with other
+The runs took 36, 81, 220 and 568 s before and 28, 45, 165 and 506 s after, with other
 work on the machine that was not the same for the two, so that the times in the run are
 not like for like, as those on the kept inputs are. The ranges were at most 1.03 s of a
-run before and 0.082 s after. The ranges of the kept inputs are those of the runs before
+run before and 0.033 s after. The ranges of the kept inputs are those of the runs before
 in every number but one end of the last case, which differs by 4e-16 of itself, and the
 runs after give the multipliers and the ranges of the runs before to the five digits
 that were printed. A profile of the last case on the state before has 95% of the call in
@@ -3076,7 +3045,7 @@ it finds a working set, which this change leaves as it is.
 
 On the search itself: with 24 conditions on 5 unknowns whose rates are small integers
 of rank 4, four ends asked for in turn took 6.31, 6.29, 6.29 and 6.25 s on the state
-before, and 6.30, 0.27, 0.28 and 0.27 s on this one, where the ends share what rational
+before, and 6.22, 0.27, 0.27 and 0.27 s on this one, where the ends share what rational
 arithmetic finds of the sets that floating point does not solve. The first end costs
 what it did. The example of the automated review of the pull request of the search,
 eight conditions on the last of 100 unknowns, was stopped after 90 s without an answer
