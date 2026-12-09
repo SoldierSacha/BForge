@@ -3866,7 +3866,8 @@ of pull request 10 could not run cfspopcon to regenerate them.
 **Reference.** cfspopcon 9.0.2, `DTFusionBoschHale.calc_rate_coefficient` in
 `cfspopcon/formulas/fusion_power/fusion_data.py`, which cites Bosch and Hale (1992),
 Eq. (12) and Table VII. `tools/setup_reference.sh` installs it into
-`.reference/cfspopcon_env`.
+`.reference/cfspopcon_env`, with xarray 2026.4.0, the version of the lock file of
+cfspopcon at its tag v9.0.2.
 
 **Script.** `validation/cfspopcon_reactivity.py` gives cfspopcon each of the eight
 temperatures of the test in keV, and converts the reactivity that it returns, in cm³/s,
@@ -3895,3 +3896,11 @@ that comparison: it does not know whether the 1e-11 was set before its result wa
 If a value misses, the miss is recorded here, the test takes the printed values all the
 same, and its tolerance is not widened: a test that then fails is a finding about
 `deuterium_tritium_reactivity`.
+
+**Result.** Every value is within the tolerance. The largest difference is 3.3e-13 of
+the value, at 10 keV, within the rounding of the 13 figures of the test. The test now
+holds the printed values, and its comment names the script and this section. The first
+run stopped in the handling of units of cfspopcon: xarray 2026.12.0, which the
+installation had taken, does not take the argument `output_sizes` that cfspopcon passes
+to `xarray.apply_ufunc`. With xarray 2026.4.0 the script ran as written. Reported only:
+`deuterium_tritium_reactivity` agrees with the printed values to 4.4e-16.

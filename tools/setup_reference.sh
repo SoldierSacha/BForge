@@ -14,6 +14,10 @@ SIMSOPT_VERSION=1.11.1
 PROCESS_COMMIT=ab6f6ab7b19be51f7f8fab00b3c012729aa360c2
 # Section 16 of docs/validation.md.
 CFSPOPCON_VERSION=9.0.2
+# cfspopcon 9.0.2 calls xarray.apply_ufunc with the argument output_sizes, which xarray
+# 2026.12.0 does not take. This is the version of xarray of the lock file of cfspopcon at
+# its tag v9.0.2.
+CFSPOPCON_XARRAY_VERSION=2026.4.0
 PYTHON_VERSION=3.12
 REFERENCE=.reference
 SIMSOPT_PYTHON=$REFERENCE/simsopt_env/bin/python
@@ -57,13 +61,14 @@ if [ "$(installed_process_commit)" != "$PROCESS_COMMIT" ]; then
     echo "$PROCESS_COMMIT" > "$PROCESS_STAMP"
 fi
 
-installed_cfspopcon_version() {
-    "$CFSPOPCON_PYTHON" -c "from importlib.metadata import version; import cfspopcon; print(version('cfspopcon'))" 2>/dev/null || true
+installed_cfspopcon_versions() {
+    "$CFSPOPCON_PYTHON" -c "from importlib.metadata import version; import cfspopcon; print(version('cfspopcon'), version('xarray'))" 2>/dev/null || true
 }
 
-if [ "$(installed_cfspopcon_version)" != "$CFSPOPCON_VERSION" ]; then
+if [ "$(installed_cfspopcon_versions)" != "$CFSPOPCON_VERSION $CFSPOPCON_XARRAY_VERSION" ]; then
     [ -x "$CFSPOPCON_PYTHON" ] || uv venv --python "$PYTHON_VERSION" "$REFERENCE/cfspopcon_env"
-    uv pip install --python "$CFSPOPCON_PYTHON" "cfspopcon==$CFSPOPCON_VERSION"
+    uv pip install --python "$CFSPOPCON_PYTHON" "cfspopcon==$CFSPOPCON_VERSION" \
+        "xarray==$CFSPOPCON_XARRAY_VERSION"
 fi
 
 echo "SIMSOPT $SIMSOPT_VERSION: $SIMSOPT_PYTHON"
