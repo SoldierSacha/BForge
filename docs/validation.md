@@ -446,6 +446,38 @@ plant's result there is known: such a comparison is reported only. The plant's l
 average over its limit, and its confinement time, thermal energy and required heating at
 point B, are reported only.
 
+**Result.** The plant was evaluated at point B after the commit that holds the paragraphs
+above.
+
+| Comparison | Point A | Point B | Tolerance | Outcome |
+|---|---|---|---|---|
+| The published volume-averaged density over the plant's limit, against Table 5 | 0.874 against 1.00: −12.6% | 1.156 against 1.55: −25.4% | 5% | Missed at both points |
+| The plant's limit against Eq. (17) on the absorbed power of the paper's balance | 3.629e20 against 3.661e20 m⁻³: −0.9% | 3.641e20 against 3.713e20 m⁻³: −2.0% | 5% | Within at both points |
+| The plant's fusion power at point B | | 2720.1 MW against 2700 MW: +0.75% | 2% | Within |
+
+The validation at point B therefore finds the plant's limit to be that of Eq. (17) on
+the absorbed power of the paper's balance, to 2.0%, and not the limit of Table 5, which it
+misses by 25.4%. The plant does not reproduce the ratios of Table 5. The difference lies
+in the power that Table 5 gives its limit, which the paper does not state and which no
+power that it prints reproduces at both points. `tests/test_plant_validation.py` asserts
+the three rows: the second and third within their tolerance, and the first below the
+published ratio by more than its tolerance.
+
+Reported only, at point B: the plant absorbs 507.4 MW, 297.1 MW lost by transport and
+210.3 MW of bremsstrahlung, against the 527.8 MW of the paper's balance, and needs
+−15.8 MW of heating where the paper has 14.77 MW of auxiliary heating. Its thermal energy
+is 619.2 MJ against 533.14 MJ, +16.1%, from the helium ash as at point A (section 2.1),
+and its confinement time 2.08 s against 1.99 s, +4.7%. The plant's line average over its
+limit is 1.165 at point A and 1.581 at point B: on the line average, which the limit
+bounds, the plant puts both points above it.
+
+Reported only, and found after the result: a check that the tests fail when the plant
+gives the limit its transport loss alone, as PROCESS does, showed that on that power,
+376.1 MW at point A and 297.1 MW at point B, the ratio would be 1.011 and 1.511, +1.1% and
+−2.5% from Table 5. That power was not among those of the table above, and it is not the
+paper's own transport loss, W / τ_E, which gives 1.055 and 1.591. Being chosen after the
+result, it is asserted by no test and says nothing of the power that Lion et al. use.
+
 ## 3. Future work
 
 - **A model of the helium ash.** The alpha particle balance of Lion et al. (2025),
