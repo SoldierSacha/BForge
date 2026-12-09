@@ -81,7 +81,11 @@ their coefficients as one array of variables, and takes minutes.
 `optimizer_range_ends.py` runs no optimization: it calls the search for an end of the
 range of a multiplier, a private function of `src/bforge/_active_set.py`, on random linear
 programs, and its judgement is exact rational arithmetic. It fails if a value is a wrong
-number.
+number. `optimizer_range_units.py` calls the function that writes those programs,
+`_multiplier_ranges`, at points written so that every number is exact, with constraints
+and variables in units far apart and with pulls on the limits that change by sums that
+cancel. Its judgement is exact rational arithmetic too, and it fails if an end is a
+wrong number.
 
 | Script | What it runs | Section of `docs/validation.md` |
 |---|---|---|
@@ -92,6 +96,7 @@ number.
 | `optimizer_before_after.py` | The batteries with every call made two ways, and the table of the pairs | 13.2, 13.5, 13.6 |
 | `optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, at the size of a coil set | 13.6 |
 | `optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers, on programs made the way those are, against exact rational arithmetic | 13.6 |
+| `optimizer_range_units.py` | The ranges of the multipliers at points whose units are far apart or whose pulls cancel, against exact rational arithmetic | 13.6 |
 | `optimizer_degenerate_starts.py` | The refinement from beside degenerate stationary points | 13.3 |
 | `optimizer_differential.py` | The refinement against itself with one rule changed, or as at a revision | 13.4, 13.5 |
 | `optimizer_oracle.py` | The judges of a result, with and without feasibility slack | 13.1 |
