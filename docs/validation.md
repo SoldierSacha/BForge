@@ -1255,6 +1255,7 @@ Every integral along a coil is a sum over the uniform grid of its curve paramete
 docstrings say how the error of each sum falls with the number of points. This section
 gives its size, as the docstrings gave it until they were brought in line with the rule
 of `CLAUDE.md`. They did not say how these sizes were found, and no test asserts them.
+The figures of the second item were measured as the end of this section says.
 
 - *The field of a coil on itself.* With `a / |r'|` near 0.01 the error of the sum of
   `curve_self_magnetic_field` is about 1e-3 of the field with 32 points and a few times
@@ -1266,32 +1267,44 @@ of `CLAUDE.md`. They did not say how these sizes were found, and no test asserts
   solenoid are, with points whose spacing along the coils equals the distance between
   them, the error of the sum of `curve_set_force_per_length` is of the order of 1e-2
   of the field of the other coil, and of a few times 1e-5 with half that spacing.
-  Where a coil lies in the plane of another and outside it the error is larger, by up
-  to ten times at a distance of 0.4 of the radius of the other.
+  Where a coil lies in the plane of another and outside it the error is larger. For
+  circles at a distance of 0.39 of the radius of the other it is 5.9e-2 of the field
+  with that spacing, 4.1 times that of circles side by side, and 4.05e-4 with half of
+  it, 10.6 times. The ratio grows with the distance. Within the other, in its plane,
+  the error is smaller than side by side.
 - *The inductances.* With `a / |r'|` near 0.03 the error of the sum of
   `curve_inductance_matrix` for a self-inductance is about 1e-4 of it with 64 points
   and about 1e-5 with 128. For a mutual inductance, with points whose spacing along the
   coils equals the smallest distance between them, it is of the order of 1e-3 of the
   mutual inductance, and of 1e-6 with half that spacing.
 
-**The figure of a coil in the plane of another, to be measured.** Two reviews measured
-the "ten times" of the second item and did not find the same figure. It is to be replaced
-by what `validation/other_coil_sum_error.py` measures, which was committed before it was
-run. The coils are circles, and the radius is that of the coil whose field is summed. The
-figure that will replace it is the largest relative error of the field vector at a point
-of a coil in the plane of the other and outside it, around it or beside it, and its ratio
-to that of coils side by side at the same distance. They are given at the distance
-2π/16 = 0.39 of the radius, with the points spaced by that distance and by half of it,
-with the range of the ratio over the distances 2π/N of the radius for N = 8, 16, 32 and
-64. Every figure is the column `field` of the script, and the larger of the two
-arrangements outside the other coil in its plane. The figures of coils side by side in
-the sentence before are checked against the same column for `side by side` at the
-distance 2π/64 = 0.098 of the radius, near that of section 7.2: "of the order of 1e-2"
-stands if the error with the spacing d is from 3e-3 to 3e-2, and "a few times 1e-5" if
-the error with the spacing d / 2 is from 1.5e-5 to 9.9e-5. Otherwise the printed value,
-to one significant figure, replaces it. Section 7.2 gives 3e-5 for the second, at 0.1 of
-the radius with 128 points, and pull request 21 gave 1.2e-2 for the first. A coil within
-the other, and the check through the force, are reported only.
+**The figure of a coil in the plane of another.** It was measured on 2026-12-09 by
+`validation/other_coil_sum_error.py`, which was committed before it was run, together
+with the figures that it was to give and the rules by which those of coils side by side
+would stand. The coils are circles, and the radius is that of the coil whose field is
+summed. The distance between the coils is d = 2π/N of the radius, with N points on the
+coil whose field is summed, spaced by d, or 2N points, spaced by d / 2. Each figure is
+the largest relative error of the field vector, against the closed form of a circular
+loop, over 32 places of a point in each spacing of the grid. The check through the force
+gives the same figures to the four digits printed. The two arrangements outside the
+other coil in its plane, around it and beside it, give the same figures: they have the
+same point nearest to it.
+
+| Distance, of the radius | Side by side, spacing d | Side by side, spacing d / 2 | In the plane and outside, spacing d | In the plane and outside, spacing d / 2 | Ratio, spacing d | Ratio, spacing d / 2 |
+|---|---|---|---|---|---|---|
+| 0.785 (N = 8) | 2.07e-2 | 6.27e-5 | 1.62e-1 | 2.17e-3 | 7.85 | 34.6 |
+| 0.393 (N = 16) | 1.42e-2 | 3.81e-5 | 5.88e-2 | 4.05e-4 | 4.14 | 10.6 |
+| 0.196 (N = 32) | 1.28e-2 | 3.32e-5 | 3.02e-2 | 1.34e-4 | 2.36 | 4.04 |
+| 0.098 (N = 64) | 1.25e-2 | 3.21e-5 | 2.03e-2 | 6.96e-5 | 1.62 | 2.17 |
+
+The figures of coils side by side stand: at 0.098 of the radius the error is 1.25e-2
+with the spacing d and 3.21e-5 with d / 2, within the 3e-3 to 3e-2 and the 1.5e-5 to
+9.9e-5 that were fixed for them. In the plane and outside, at 0.39 of the radius, the
+ratio is 4.14 with the spacing d and 10.6 with d / 2, and over the four distances it runs
+from 1.62 to 7.85 and from 2.17 to 34.6. "Up to ten times at a distance of 0.4 of the
+radius" therefore held for the spacing d / 2 alone, which the sentence did not say.
+Within the other coil, in its plane, the error is 1.58e-5 to 7.48e-3 with the spacing d
+and 9.54e-11 to 1.38e-5 with d / 2, below that of coils side by side at every distance.
 
 ### 9.8 The strain of a tape: the sum of its two parts
 
