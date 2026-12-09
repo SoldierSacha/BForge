@@ -3048,8 +3048,19 @@ W = (0, 1, 2, 0) and Z = (1, -1, -1, 1), a gradient of the cost of 2 P + W and a
 curvature of 1e4 along the first variable, the ranges are 0 to 2 twice, 1 and 0, which
 this state and the two before it give and that commit did not. The reviewer counted
 132 such points of 594 on a grid of small whole numbers of that kind, and 147 of 289
-random draws. The commit was reverted, as the maintainer had set, and the two ways
-above stand.
+random draws. The commit was reverted, as the maintainer had set.
+
+The same review showed a third way in which this state refuses a point that the
+refinement verifies, which that commit did not remove either. Where the rounding of a
+multiplier that is zero is above zero, `refine` reports it as it is. Along a variable
+that nothing else acts on and that nothing curves, the terms of the pull are that
+rounding times the gradient of the constraint and nothing more, so that a part in a
+million of them does not cover it. With P = (0, 1, 2, 0) given twice, W = (0, 3, 1, 0)
+and Z = (1, 1, 1, 1), a gradient of the cost of (0, 5, 5, 0) and the same curvature, the
+refinement verifies the point with the multiplier of Z at 5.6e-16. The state before the
+change and the first state of this change give the ranges 0 to 2 twice, 1 and that
+multiplier, and this state gives every end as `nan`. The reviewer counted 452 such
+points of the 594 and 133 of the 289. The three ways stand.
 
 **The cost of the ranges.** The maintainer asked for the time of the ranges on the
 problems of the coil sizes before and after this change. Reported only, from scratch

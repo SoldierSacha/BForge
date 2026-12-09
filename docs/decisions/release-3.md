@@ -825,10 +825,12 @@ every release.
   point to the ranges and to test the multipliers as that model gives them, with
   the state of the third round to be kept if its review found anything that must
   be fixed. It did: the multipliers of the model have their zeros at the rounding
-  of its factorization, which `refine` had hidden by reporting them as zero, and
-  the ranges of other verified points became `nan`. The commit was reverted. The
-  ranges of a point that the refinement verifies are therefore `nan` in the two
-  cases above, which section 13.6 counts, and making the balance that of the
+  of its factorization, of which `refine` had hidden those below zero by reporting
+  them as zero, and the ranges of other verified points became `nan`. The commit
+  was reverted. The ranges of a point that the refinement verifies are therefore
+  `nan` in the two cases above and in a third that the same review showed, a zero
+  that the model has at a rounding above zero along a variable that nothing else
+  acts on. Section 13.6 counts the three, and making the balance that of the
   refinement is work to follow with the refinement itself.
 - Decided 2026-12-07, with that change: what the second derivatives can change a
   gradient by, over the move within which two constraints that touch count as

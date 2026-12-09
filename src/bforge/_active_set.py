@@ -2113,14 +2113,17 @@ def _balances(
     holds they change the pull. Such a pull is allowed besides the tolerance that
     the model of the whole working set gives it (see `_multiplier_tolerances`).
 
-    This asks more than the refinement does in two cases, in which the ranges of a
-    point that it verifies are ``nan`` (section 13.6 of ``docs/validation.md`` has
+    This asks more than the refinement does in three cases, in which the ranges of
+    a point that it verifies are ``nan`` (section 13.6 of ``docs/validation.md`` has
     counts). The refinement can verify a point with the model of what is left of
     the working set once a limit is released, and that model can give another limit
-    a larger tolerance than the model of the whole set does. And `refine` reports
-    as zero the multiplier of an inequality that its model has below zero within
-    its tolerance: the multipliers tested here are the ones reported, which then
-    leave, along a free variable, what that multiplier balanced.
+    a larger tolerance than the model of the whole set does. `refine` reports as
+    zero the multiplier of an inequality that its model has below zero within its
+    tolerance: the multipliers tested here are the ones reported, which then leave,
+    along a free variable, what that multiplier balanced. And a multiplier that is
+    zero can come out of the model as a rounding above zero, which is reported as
+    it is: along a variable that nothing else acts on and that nothing curves, it
+    is all of the pull, and a part in a million of the terms does not cover it.
 
     Where the multipliers were found without a gradient that is independent of the
     others, they are the ones of the point only if that gradient has no part in the
