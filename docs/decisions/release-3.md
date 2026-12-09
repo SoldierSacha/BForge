@@ -1346,3 +1346,12 @@ every release.
   squared flux: the sensitivity of the squared flux with a target, or of a property of
   the plasma. The first-order spread of one coil set. And the grid of a whole torus as
   a public function: it is built privately, from the points of half a field period.
+- Decided 2026-12-09, by the maintainer, at pull request 69: the kernel over its value
+  at zero and the cut of the series of a deviation at the orders that the points of a
+  coil tell apart are accepted as built. The docstring of
+  `curve_set_deviation_sensitivity` gains a sentence on what a negative `S` means: the
+  coils are not at a minimum of the flux with respect to such deviations, so that random
+  errors lower it on average, and at an optimized coil set it should be positive. What
+  the review of that pull request found outside its change is issue 70:
+  `relative_squared_flux` gives a finite number where the fields of the coils cancel to
+  rounding only, and `curve_set_deviation_sensitivity` with it.

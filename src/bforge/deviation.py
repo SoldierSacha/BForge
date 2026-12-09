@@ -74,10 +74,12 @@ def curve_set_deviation_sensitivity(
         :math:`\sigma` the standard deviation of each Cartesian component of the
         deviation of a point of a coil, in m, the expected flux of the coils as built is
         :math:`f + \sigma^2 S` to second order in :math:`\sigma`. The result is negative
-        where the field crosses much of the boundary nearly along its normal: the flux
-        is then near its largest value, and deviations lower it on average. A point of
-        the boundary that is also a point of the grid of a coil, where the field of
-        `curve_set_magnetic_field` is not finite, gives ``nan``.
+        where the field crosses much of the boundary nearly along its normal, and the
+        flux is then near its largest value. A negative result means that the coils are
+        not at a minimum of the flux with respect to such deviations, so that random
+        errors lower it on average: at an optimized coil set it should be positive. A
+        point of the boundary that is also a point of the grid of a coil, where the
+        field of `curve_set_magnetic_field` is not finite, gives ``nan``.
 
     Raises
     ------
