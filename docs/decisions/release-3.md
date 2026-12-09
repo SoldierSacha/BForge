@@ -951,3 +951,128 @@ every release.
   `winding_pack_set_peak_field` has. The relative squared flux has no target. The
   results of pull requests 2 to 8 for a coil set of a stellarator, and the smooth
   maximum that they need, are pull request 9d.
+- Added 2026-12-07, with pull request 9c: `read_makegrid_coils` reads a coils file of
+  MAKEGRID as STELLOPT reads it (`parse_coils_file` and `read_coils_pass2` of
+  `LIBSTELL/Sources/Modules/biotsavart.f`, commit `8f29271`), and not as the page of
+  MAKEGRID describes it, which is an example and leaves most of this open. The first
+  line has `periods` and the number of field periods, and the two lines after it are
+  not read. A line with a group number and a name ends a coil. The current of a coil is
+  that of its first line, the point of its last line is left out whatever it is, and
+  the coil is closed to its first point. A line that begins with `end` ends the file,
+  and a file may stop without one after a coil. What is before a line with
+  `** coils_dot_starts_below **` is not read: the plan did not name that line, and the
+  parser has it. The points are in m and the currents in A, because STELLOPT takes
+  `mu_0 / (4 pi)` as 1e-7 H/m: neither the page nor the parser states a unit for
+  them.
+- Added 2026-12-07, with pull request 9c: the `filament_vertices` of a coil are its
+  closed polyline, the points of the file with the last left out and the first
+  repeated, where the plan counted the four points of the example of the page. That
+  is what `filament_vertices` means in `filament_magnetic_field` and in
+  `curve_filament_vertices`: a coil of the reader goes into the field functions and
+  into the fit as it is. The coils of a file have different numbers of points, so
+  `MakegridCoils` holds one array for each coil and not one array for the set.
+- Added 2026-12-07, with pull request 9c: the reader returns the group number and the
+  name of each coil, where MAKEGRID keeps one name for a group, that of its last coil.
+  It returns the number of field periods and does nothing with it, and it applies no
+  symmetry: a coils file lists every coil of the torus, and MAKEGRID sums the coils as
+  they are listed.
+- Added 2026-12-07, with pull request 9c: the reader raises `ValueError` for three kinds
+  of file. The plan had the first for coils of one and of two lines alone.
+  - *A coil that is no closed polyline.* STELLOPT reads a coil of one line as a
+    circular coil about the `z` axis. `bsc_construct_coil` of
+    `LIBSTELL/Sources/Modules/bsc_T.f` leaves out every point that repeats the one
+    before it and a last point that repeats the first, and closes a coil only if three
+    points or more are left: with two it is one straight segment. The reader counts
+    the points the same way and refuses a coil with fewer than three. It keeps the
+    repeated points of a coil that it accepts, which change no field and which the fit
+    takes as points of the curve, as SIMSOPT does.
+  - *A file on which STELLOPT goes on without what it needs.* A line of a coil that
+    does not start with four numbers, a blank line among them: STELLOPT does not check
+    that it read the numbers. Points after the last coil that no line ends: STELLOPT
+    drops them. A first line without `periods` or without a whole number as its second
+    field: STELLOPT stops on the first and does not check the second.
+  - *A form of list-directed input that no coils file was found to use.* A repeat
+    count, an empty field between two commas, a name in quotes, a slash right after
+    the four numbers or after the group number, where Fortran stops reading and
+    leaves its variables as they were, and a number that is not decimal (`INF`,
+    `NaN`, a hexadecimal number). Fortran reads each of them. The reader refuses them
+    and does not guess.
+- Added 2026-12-07, with pull request 9c: the file is read as text in UTF-8, and a line
+  is read whole, where STELLOPT reads its first 200 characters. A tab separates fields
+  and a carriage return before a line feed is dropped, as the compiler of section 15.2
+  of `docs/validation.md` does with them: the rules of list-directed input of the
+  standard of Fortran name neither. A file of more than 1000 groups is read, where
+  STELLOPT stops.
+- Added 2026-12-07, in the review of pull request 9c: the reader took any white space
+  of Python between two fields, and any line boundary of Python as the end of a line.
+  The reviewers ran the statements of STELLOPT on such lines, compiled with the
+  compiler of section 15.2 into programs of their own, which are not in the
+  repository, and report that the statements read nothing, or less, where the reader
+  read a point: a no-break space between two numbers, a form feed within a line. A
+  blank, a tab and a comma now separate fields and nothing else does, and a line ends
+  at a line feed, at a carriage return or at the two together. A semicolon in the
+  fifth field of a line or in a name is refused: the reviewers report that the
+  compiler fails the read there, so that the line ends no coil, where the rules of
+  list-directed input take a semicolon as a character of a name (J3/18-007r1,
+  sections 13.10.2 and 13.10.3.1). A repeat count or a semicolon in the first two
+  fields of the first line is refused too. The fit said that the curve passes through
+  the points from the order `N / 2`: it does from `(N - 1) / 2` for an odd number of
+  points, where the series has as many coefficients as there are points, and the
+  docstring says so now.
+- Added 2026-12-07, with pull request 9c: `filament_curve_coefficients` gives the series
+  through the points of a closed polyline that oscillates least between them (S. G.
+  Johnson, "Notes on FFT-based differentiation", section 2), cut at `curve_order`. The
+  parameter of a point is its index, whatever the distances between the points, which
+  is the convention of SIMSOPT. For an even number of points the cosine of half that
+  number has the coefficient of that series, and not twice it as in SIMSOPT, so that
+  the curve passes through the points at that order. An order above half the number of
+  points adds rows of zeros, where sums over the points alone would repeat the lower
+  orders. Below half the number of points the result is the closest curve of its order
+  to the points, each at its parameter. The last vertex of the polyline is left out
+  whatever it is, as STELLOPT leaves out the last point of a coil. The harmonics are
+  those of `curve_position`, counted in whole numbers of quarter turns, so that the
+  fit of the polyline of a curve gives its coefficients back to rounding.
+- Added 2026-12-07, with pull request 9c: the comparisons of section 15 of
+  `docs/validation.md` are validations. Their cases and tolerances, those of the plan
+  that the maintainer approved on 2026-12-05, were committed before the reader, the fit
+  and their tests were written and before either reference was run. Every one is met,
+  to rounding. A set of coefficients is within a tolerance where its largest difference
+  is within that fraction of its largest coefficient: the plan did not say, and the
+  section fixed it before the script of SIMSOPT was run. Taken one by one, the 123
+  coefficients of the coil of STELLOPT differ from those of SIMSOPT by up to 3.7e-12 of
+  themselves, which the 1e-12 of the plan would not have allowed.
+- Added 2026-12-07, with pull request 9c: the forms of a coils file "as the Fortran
+  parser reads them" are held to the statements of STELLOPT themselves, which the plan
+  did not ask for. `validation/stellopt_coils_reader.f90` has the statements that read
+  a file, and `validation/stellopt_coils_reader.py` compiles them with gfortran and runs
+  them on nine texts, the five forms of the plan and four more. It is not MAKEGRID:
+  STELLOPT was not built, and which coils STELLOPT leaves open is read from its source.
+  Section 15.2 says what the program read and what it does not decide.
+- Added 2026-12-07, with pull request 9c: `validation/data/coils.COIL_OPT_FREE_first_coil`
+  is the first coil of a coils file of STELLOPT, 132 of its lines, each unchanged, with
+  the licence of STELLOPT in `validation/data/README.md`. The maintainer decided on
+  2026-12-05, at the approval of the plan, that one coil of STELLOPT may be committed
+  with its notice. The reference
+  codes and the tests read the same file. The statements of
+  `validation/stellopt_coils_reader.f90` are under the same licence.
+- Decided 2026-12-08, by the maintainer, at pull request 62: a coils file without a
+  coil raises `ValueError`. As first built, the reader gave such a file an empty set of
+  coils. STELLOPT stops on it unless a line of `end` follows the three lines of its
+  header, and then goes on with one group of no coil (`parse_coils_file` and
+  `read_coils_pass1` of `biotsavart.f`). A file with fewer than three lines of header
+  raises too: STELLOPT stops on such a file or fails to read it.
+- Decided 2026-12-08, by the maintainer, at pull request 62: three choices that the
+  plan did not cover are accepted as built. The `filament_vertices` of a coil are its
+  closed polyline. The reader raises `ValueError` for the three kinds of file that its
+  entry of 2026-12-07 lists. And a set of coefficients is within a tolerance where its
+  largest difference is within that fraction of its largest coefficient. What the
+  review of that pull request left is issue 65: the reader takes digits that are not
+  ASCII and a first field in quotes that holds a blank, where the statements of
+  STELLOPT read otherwise, and one message of an error says of Fortran what the
+  docstrings no longer say.
+- Added 2026-12-08, with pull request 9c: section 15 of `docs/validation.md` and two
+  entries above gave 2026-12-06 as the day on which the maintainer approved the plan of
+  pull request 9. That is the day of the planning session's record in universal time.
+  Where the repository is kept it was 2026-12-05, which is what the entry of that day
+  on the six pull requests has, and they say so now. The message of the first commit
+  of this pull request still has the other day.
