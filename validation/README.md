@@ -102,8 +102,16 @@ and variables in units far apart and with pulls on the limits that change by sum
 cancel. Its judgement is exact rational arithmetic too, and it fails if an end is a
 wrong number.
 
+`coil_recovery.py` is no battery either. It runs the recovery of circular coils that
+`tests/test_coils.py` asserts, which it takes from that file, from other starts, with
+the variance of the speed bounded and with the first harmonics of the speed held by
+equalities, and prints the eigenvalues of the second derivatives of the squared flux at
+the loops and where a search ends as the refinement sees it, for which it calls private
+functions of `src/bforge/_active_set.py`. A run takes about half a minute.
+
 | Script | What it runs | Section of `docs/validation.md` |
 |---|---|---|
+| `coil_recovery.py` | `optimize` on the recovery of circular coils from their normal field on a torus, by itself | 18.2 |
 | `optimizer_assemblies.py` | `optimize` on smooth and on polynomial problems | 13.2 |
 | `optimizer_generic.py` | `optimize` on random quadratic problems, one family with a steep variable | 13.2 |
 | `optimizer_end_to_end.py` | `optimize` on convex problems in physical units, against an enumeration of the conditions for a minimum | 13.2 |
@@ -116,3 +124,16 @@ wrong number.
 | `optimizer_differential.py` | The refinement against itself with one rule changed, or as at a revision | 13.4, 13.5 |
 | `optimizer_oracle.py` | The judges of a result, with and without feasibility slack | 13.1 |
 | `optimizer_problems.py` | The random quadratic problems of the last three | 13.1 |
+
+## Sampling of the deviations of the coils
+
+`deviation_sampling.py` imports `bforge` too, and runs from the root of the repository:
+`uv run python validation/deviation_sampling.py`. It draws coil sets whose coils deviate
+from their design with the covariance that the source of the kernel prints, and sums
+their fluxes, with the functions of `tests/test_deviation.py`, which it loads by its
+path. It is no validation: section 17.3 of `docs/validation.md` gives what it prints as
+reported only. It takes a few minutes.
+
+| Script | What it runs | Section of `docs/validation.md` |
+|---|---|---|
+| `deviation_sampling.py` | The mean flux of sampled coil sets for other seeds and larger deviations, and `curve_set_deviation_sensitivity` against the number of points on a coil | 17.3 |

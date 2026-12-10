@@ -38,6 +38,16 @@ CALLS_WITH_A_CURRENT: dict[str, Callable[[ArrayLike], jax.Array]] = {
     "curve_self_magnetic_field": lambda current: bforge.curve_self_magnetic_field(
         CIRCLE, 16, current, 0.05
     ),
+    "curve_set_deviation_sensitivity": lambda current: bforge.curve_set_deviation_sensitivity(
+        [[[0.0, 0.0, 0.8], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]],
+        8,
+        jnp.full(1, current),
+        1,
+        [[[1.0, 0.0]], [[0.3, 0.3]]],
+        4,
+        2,
+        1.0,
+    ),
     "curve_set_force_per_length": lambda current: bforge.curve_set_force_per_length(
         TWO_CIRCLES, 16, jnp.full(2, current), 0.05
     ),
@@ -142,9 +152,11 @@ def test_public_names_are_exported() -> None:
         "curve_self_force_per_length",
         "curve_self_magnetic_field",
         "curve_set_coil_distance",
+        "curve_set_deviation_sensitivity",
         "curve_set_force_per_length",
         "curve_set_magnetic_field",
         "curve_set_plasma_distance",
+        "curve_speed_variance",
         "curve_tangent",
         "curve_torsion",
         "deuterium_tritium_reactivity",
@@ -186,6 +198,7 @@ def test_public_names_are_exported() -> None:
         "required_coil_distance",
         "shield_volume",
         "squared_flux",
+        "stellarator_coils",
         "stellarator_plant",
         "stored_magnetic_energy",
         "structure_volume",

@@ -1243,6 +1243,335 @@ every release.
   Where the repository is kept it was 2026-12-05, which is what the entry of that day
   on the six pull requests has, and they say so now. The message of the first commit
   of this pull request still has the other day.
+- Added 2026-12-09, with pull request 9f: the plan of 2026-12-05 was confirmed against
+  what pull requests 9a to 9c merged, before any code. Its name, its signature, its
+  model, its result and its two reference cases with their tolerances stand. The
+  functions of pull request 9b that it builds on have the names it assumed. The coils
+  that `curve_set_deviation_sensitivity` takes are those of half a field period, as
+  `symmetric_coil_set` takes them, which is why it takes the number of field periods,
+  and every coil of the torus deviates on its own. The grid of the whole torus, which
+  the entry of pull request 9b left to this one, is the points of `surface_position`
+  with their images under the two symmetries, and stays private. The flux `f` of
+  `f + sigma^2 S` is the relative squared flux of the whole boundary, `2 Np` times what
+  the points of half a field period give. The plan named no boundary for its first
+  case and no coil set, angle, standard deviation or number of samples for its second:
+  section 17 of `docs/validation.md` fixes them, and was committed before the function
+  and its tests.
+- Added 2026-12-09, with pull request 9f, for the maintainer to decide: the plan has
+  the kernel of Wechsung et al. (Nucl. Fusion 62, 076034 (2022), Eqs. (2) and (3)) as
+  printed, calls `sigma` the standard deviation, and takes an infinite correlation angle
+  as rigid shifts. The three do not hold together. The kernel as printed is a Gaussian
+  summed over whole turns of the curve parameter, and the sum adds to the variance at a
+  point: it is `sigma^2 c(l)` with `c(l) = sum_j exp(-2 pi^2 j^2 / l^2)`, which is
+  `1 + 7.5e-6` at the angle `0.4 pi` of the source, 1.2713 at `pi` and without limit as
+  the angle grows, so that the first case of the plan has no value. The function
+  divides the kernel by its value at zero. `sigma` is then the standard deviation of
+  each component of a deviation at every point, at every angle, and an infinite angle
+  is a rigid shift, as the first case has it. What it costs: with the kernel as printed
+  the expected flux is `f + sigma^2 c(l) S`, and the docstring says so. The sampling of
+  the second case draws from the kernel as printed and is compared with that. The other
+  choice, the kernel as printed, would leave `sigma` as the source has it, 11% below
+  the standard deviation at the angle `pi`, and would make the first case a limit of
+  `S sqrt(2 pi) / l`.
+- Added 2026-12-09, with pull request 9f: the plan says that the kernel is diagonal in
+  the Fourier coefficients, and names no highest order. The series of a deviation is not
+  that of its coil: a circular coil has the order 1, and at the angle `0.4 pi` a
+  deviation has 4% of its variance in the orders above 1. The function cuts the series
+  of a deviation at the order `(N - 1) // 2` for `N` points on a coil, the orders that
+  the points tell apart, and divides the variances by their sum over those orders.
+  The cut follows `point_count` alone, which sets the shapes of the arrays, so that the
+  angle may be a traced value. What is cut off is `2 exp(-n^2 l^2 / 2)` of the variance
+  for each order `n` beyond it.
+- Added 2026-12-09, with pull request 9f: one row is added to the two of the plan, in
+  section 17.1 of `docs/validation.md`, at the tolerance of the closed form: `S` from
+  the second derivatives of the flux with respect to the positions and the tangents at
+  the points of each coil and the covariance of Eq. (5) of the source with the kernel as
+  printed, in which no Fourier series enters. It holds the variances of the orders and
+  the division by the value at zero to 1e-8, where the sampling of the plan holds them
+  to a few per cent.
+- Added 2026-12-09, with pull request 9f: the comparisons of sections 17.1 and 17.2 of
+  `docs/validation.md` are validations. Their cases and tolerances were committed before
+  the function and its tests were written, and every one is met. `S` of the coaxial
+  pair at an infinite angle and `c(l) S` of a coil set of two field periods at the
+  angles `0.4 pi` and `pi` agree with their expected values to rounding, at a tolerance
+  of 1e-8. The mean flux of 2,000 pairs of sampled coil sets is at 0.05 standard errors
+  from `f + sigma^2 c S`, at a tolerance of four, with a standard error of 0.59% of the
+  growth.
+- Added 2026-12-09, with pull request 9f: `S` can be negative, which the plan did not
+  say. Where the field crosses much of the boundary nearly along its normal, the
+  relative squared flux is near its largest value, half the area, and deviations lower
+  it on average. A probe found it after the first results, for the coaxial pair above
+  a torus flattened to 0.02 m, and a second case of the closed form was added to
+  section 17.1 at the tolerance of the first, before its comparison was run: `S` is
+  -29.69 there, to rounding. The docstring gives the tolerance `sqrt(Delta f / S)`
+  where `S` is positive.
+- Added 2026-12-09, with pull request 9f: two things were corrected after the tests had
+  run, and neither is a tolerance of section 17. A test of the value at zero of the
+  kernel as printed took `1 + 2 exp(-2) + 2 exp(-8)` for it at the angle `pi`, by hand:
+  the term of three whole turns, `2 exp(-18)`, is 2.4e-8 of the sum, and the test now
+  has it. And no test held where the series of a deviation is cut: with the cut at a
+  quarter of the number of points every test passed, because at the angles of section
+  17 the orders beyond it have no variance to speak of.
+  `test_series_of_a_deviation_has_the_orders_below_half_the_number_of_points` now holds
+  the cut, at eight points and an angle of 0.3 rad, against the same equation with the
+  Fourier coefficients of a deviation as its quantities and the sums of the test.
+- Added 2026-12-09, in the review of pull request 9f: the test of the cut held it for an
+  even number of points alone. With the cut one order lower for an odd number, every
+  test passed. The physics review found it, and the test now takes eight points and
+  nine. The table of results of section 17.1 of `docs/validation.md` named two rows
+  `c(l) S` and gave `S` in them: at the angle `pi` the two differ by 27%, and the rows
+  now give both. And the docstring said that a point of the boundary at which the field
+  is zero gives `nan`, which the review could confirm for currents that are all zero
+  alone, as the docstring says of the currents. The sentence now says what a test
+  holds: a point of the boundary that is a point of the grid of a coil gives `nan`.
+- Added 2026-12-09, with pull request 9f: the second derivatives are taken by JAX, one
+  coefficient of a deviation at a time and forward twice, with the field of the other
+  coils held. That is `3 (2 K + 1)` second derivatives for each coil given, `K` being
+  `(N - 1) // 2`, whatever the correlation angle, since the cut follows the number of
+  points alone. For four coils with 128 points and 1024 points of the boundary one call
+  takes about 4 s. The currents and the lengths need no scaling: with the lengths of a
+  case multiplied by 1e30 and its currents by 1e-30, and the other way round, the
+  result is the same to rounding, which a test holds.
+- Added 2026-12-09, with pull request 9f: what the function does not give, and section
+  17.3 of `docs/validation.md` measures for one coil set. The flux of one coil set as
+  built differs from that of the design at first order in its deviations, wherever the
+  design is no minimum of the flux in every deviation: its spread is 22 times the
+  growth of its mean at 1 mm and follows `sigma`. The terms of fourth order are
+  `(sigma / 0.2 m)^2` of the growth for coils that pass 0.2 m from the boundary. And
+  the result is that of the sums over the points of a coil, which resolve a deviation
+  as they resolve the coil.
+- Added 2026-12-09, with pull request 9f: left out. Deviations that keep the symmetries
+  of the coil set, which Wechsung et al. (arXiv:2203.10164) add as a systematic error
+  beside the independent one. Deviations of the currents. Any quantity but the relative
+  squared flux: the sensitivity of the squared flux with a target, or of a property of
+  the plasma. The first-order spread of one coil set. And the grid of a whole torus as
+  a public function: it is built privately, from the points of half a field period.
+- Decided 2026-12-09, by the maintainer, at pull request 69: the kernel over its value
+  at zero and the cut of the series of a deviation at the orders that the points of a
+  coil tell apart are accepted as built. The docstring of
+  `curve_set_deviation_sensitivity` gains a sentence on what a negative `S` means: the
+  coils are not at a minimum of the flux with respect to such deviations, so that random
+  errors lower it on average, and at an optimized coil set it should be positive. What
+  the review of that pull request found outside its change is issue 70:
+  `relative_squared_flux` gives a finite number where the fields of the coils cancel to
+  rounding only, and `curve_set_deviation_sensitivity` with it.
+- Added 2026-12-09, with the merge of `main` into pull request 9f: pull request 72 had
+  given `docs/validation.md` a section 16, on the values of cfspopcon that a test of
+  the reactivity holds, while this pull request was open with a section 16 of its own.
+  The section on the deviations of the coils is now section 17. The entries above, the
+  docstring of `curve_set_deviation_sensitivity`, its tests, `validation/README.md` and
+  `validation/deviation_sampling.py` say 17 where they said 16. Its cases, its
+  tolerances and its results are as they were committed.
+- Added 2026-12-09, at the start of pull request 9d: its plan, as the entry of
+  2026-12-08 above has it, was confirmed against what pull requests 9a, 9b and 9c and
+  pull requests 60 and 63, on the ranges of the multipliers, left. Nothing of them
+  changes its scope, a name, a case or a tolerance. They supply what it needs: a
+  variable that is an array and an entry that equal limits hold (9a), the boundary, the
+  symmetry, the field of a coil set and the two squared fluxes (9b), and
+  `multiplier_ranges`. It takes nothing from 9c. The eight arguments of
+  `stellarator_coils` and the two of `curve_speed_variance` are names of
+  `docs/quantities.md` as they stand. Of the quantities of the assembly, eleven have
+  their names there, and four are new with the plan: `coil_set_length`,
+  `speed_variance`, `peak_tape_strain` and `turn_bend_radius`, the last for the bend
+  radius of the turns at the corners of a winding pack, which
+  `winding_pack_bend_radius` returns and which had the name `bend_radius` of the
+  centre line.
+- Added 2026-12-09, with pull request 9d, before any code: what the plan left open is
+  read as follows, and the maintainer has not been asked.
+  - *The scales of the smooth maxima.* The plan gives each "a scale in the units of
+    each quantity" and no name. They are inputs of the assembly beside
+    `smoothing_length`: `smoothing_force_per_length`, in N/m, `smoothing_field_strength`,
+    in T, and `smoothing_strain`.
+  - *The length.* `coil_set_length` is the sum of the lengths of the coils given, which
+    are those of half a field period, and not that of the `2 Np` times as many coils of
+    the torus. The plan says "sum of the lengths", and the plan of 9e gives that sum as
+    18.0097 m for the four coils of the published result.
+  - *The variance of the speed of a set.* `speed_variance` is the mean of
+    `curve_speed_variance` over the coils given. A limit on it then allows one coil of
+    `C` as many times that limit.
+  - *The cross-section.* The coils have rectangular winding packs throughout: the force
+    is that of `winding_pack_set_force_per_length`, the energy that of
+    `winding_pack_inductance_matrix`. The winding pack of an image has the rotation of
+    that of its coil, since the centroid frame turns with a coil.
+  - *The target.* It is given at the points of half a field period and applies to
+    `squared_flux` alone: `relative_squared_flux` has none, as pull request 9b left it.
+    The squared flux of the whole boundary is `2 Np` times the sum over those points
+    where the target has the symmetry of the normal field of a stellarator.
+  - *Half a field period against all coils.* The plan says it of the clearances. The
+    largest force and the largest field are taken the same way, on the coils given in
+    the field of all, by functions of `coil_set` that stop at the first coils. The
+    energy is that of all the coils, from the whole inductance matrix: its rows for the
+    coils given would do, at one part in `2 Np` of the cost, and that is left out.
+- Added 2026-12-09, with pull request 9d, before any code: the cases and the tolerances
+  are in section 18 of `docs/validation.md`. Section 18.2 has the case of the plan with
+  its four tolerances, at both orders. The plan left the numbers of points, the limits
+  and the start open, and they are fixed there. The limits of a coefficient are 0.625 m
+  apart, and those of the current 62.5 kA, so that the 1e-6 m and the 1e-6 of the plan
+  are 16 times the 1e-7 of that distance at which the refinement stops, as the plan
+  says they are. Two things are added to the plan. Section 18.1 compares every quantity
+  of the assembly with the functions of pull requests 1 to 9b, called on every coil of
+  the torus, and with closed forms on the two loops. And the recovery has five
+  constraints, none of which holds at the loops: the plan named none, and without one
+  the case that validates the assembly would put none of its constraints through
+  `optimize` and would have no multiplier to report.
+- Added 2026-12-09, with pull request 9d: `stellarator_coils` is in `bforge.coils` and
+  joins fifteen models: the plant's `peak_winding_pack_stress`, and fourteen private
+  functions of that module, each of which calls the functions of an earlier pull
+  request with the numbers of points and the boundary bound to it. The inputs are
+  those of the coils of half a field period, and
+  `plasma_surface_coefficients`, the grids and the target are arguments of
+  `stellarator_coils` and no inputs: they set the shapes, and the points, the normals
+  and the areas of the boundary are computed once. The smooth maximum is
+  `smooth_maximum` of `bforge._smooth`, minus the smooth minimum of the negated values.
+  `coil_set` and `clearance` each have two private functions that give a force, a field
+  strength or a gap on the first coils of a set, in the field or among the boxes of
+  all of them, and their public functions call these with every coil: the code of the
+  public functions is moved and not changed.
+- Added 2026-12-09, with pull request 9d: `peak_coil_field` is the smooth maximum over
+  every sampled place, as the plan has it, and not over the largest of each
+  cross-section, which `winding_pack_set_peak_field` returns. `peak_winding_pack_stress`
+  is the plant's function of `peak_force_per_length`, which is
+  `winding_pack_set_stress` where the force is largest. The margin against the
+  critical current, the dump time and the quench limit are no models of the assembly:
+  they are the plant's functions, added as `extra_models`, and a test adds them.
+- Added 2026-12-09, with pull request 9d: `curve_speed_variance` is the variance of the
+  speed over the points of the grid, over the square of its mean. The supporting
+  information of Wechsung et al. (PNAS 2022) names the variance of the incremental arc
+  length before its Eq. [4] and then takes it over `2 NF` intervals, as the
+  `ArclengthVariation` of SIMSOPT does. With one interval for each point that is the
+  numerator here for a parameter from 0 to 1, read from the source of SIMSOPT 1.11.1:
+  SIMSOPT was not run, and no comparison with it is claimed.
+- Added 2026-12-09, with pull request 9d: without a field period the stellarator has
+  no coil, and the quantities are those of no coil, where the first state of the code
+  raised an error of shapes. Without a point on a coil the squared flux is that of no
+  field and every other quantity is `nan` or infinite.
+- Added 2026-12-09, with pull request 9d: what section 18 of `docs/validation.md`
+  found. Every quantity of the assembly agrees with the functions it joins to 6e-16,
+  and with the closed forms on two loops within the tolerances fixed before the code.
+  At the order 1 `optimize` recovers the loops to 3.4e-13 m, with the minimum verified
+  and every multiplier and both ends of its range zero. At the order 2 the plan's
+  tolerance on the points, 1e-6 m, is not met: they end 1.10e-6 m from the circle, and
+  between 1.01e-6 m and 1.27e-6 m from seven starts that differ by roundings or by 1%.
+  The current and the flux are within their tolerances. The plan had said that two
+  directions are level at the loop and had not required `converged`. Along them the
+  coil drifts to a variance of its speed of 2e-3 before the search stops, and where it
+  stops turns on rounding. No tolerance is set in the place of the plan's: the test of
+  that case asserts the current and the flux and not the points. It is for the
+  maintainer to say whether that stands.
+- Added 2026-12-09, with pull request 9d, after that result: the same case with
+  `speed_variance` at most 1e-6 as a sixth constraint ends 4.7e-12 m from the circle,
+  within the three tolerances of the plan, and is a consistency check. The docstring of
+  `stellarator_coils` tells a design of a higher order to bound `speed_variance`, and
+  says that `optimize` does not verify a minimum there: `converged` is false in that
+  run too. Pull request 9e, whose coils have the order 16, has `speed_variance` at most
+  1e-6 among its constraints and does not require `converged`.
+- Added 2026-12-09, with pull request 9d, after the tests had first run: thirty rules of
+  the code were changed one at a time, and two changes passed every test. With the
+  scales that section 18.1 fixes, a smooth maximum is its largest sample to rounding,
+  so that the tests could not tell the maximum over every place from one over the
+  largest of each cross-section, nor the rotation of one coil from that of the other.
+  The two coils are now taken a second time, with scales of the size of the differences
+  between the samples and a rotation that differs from point to point, at the same
+  tolerance. Section 18.1 says so where it stands.
+- Added 2026-12-09, with pull request 9d: left out. The length and the energy of the
+  rows of the inductance matrix for the coils given alone. A target of the relative
+  squared flux. A boundary or coils without the symmetry of a stellarator, which pull
+  request 9f needs. The number of coils, the conductor and the current of a turn, which
+  the plant has and pull request 10 is to join. And a search that follows a direction
+  along which a coil hardly changes: the refinement of `optimize` is left as it is.
+- Added 2026-12-09, in the review of pull request 9d: five statements were corrected,
+  and no number of the code or of the tests changes.
+  - The closed form of the mutual inductance of two coaxial circles was credited to
+    Art. 701 of Maxwell's Treatise and to a problem of Jackson. The first edition of the
+    Treatise, which is the copy that is saved, prints the double integral and beside it
+    a closed form with another prefactor, sign and modulus (p. 306). The physics review
+    found it. The expression of the tests is that integral in complete elliptic
+    integrals, and the tests and section 18.1 now say so. The problem of Jackson was
+    not opened and is no longer named. `tests/test_inductance.py`,
+    `tests/test_coil_force.py` and `tests/test_coil_set.py` have the earlier wording and
+    are left to a pull request of their own.
+  - Section 18.2 cited a section of Jackson for the potential whose normal derivative
+    vanishes. It was not opened, and the first identity of Green is written out in its
+    place.
+  - The docstring of `stellarator_coils` gave Eq. (4) of Zhu et al. for the squared
+    flux. It is the relative squared flux, as `flux.py` has it.
+  - The docstring of `curve_speed_variance` said how it compares with the
+    `ArclengthVariation` of SIMSOPT. That is now in section 9.10 of
+    `docs/validation.md`, and the file of SIMSOPT that was read is saved and listed in
+    `validation/papers.md`. The physics reviewer ran SIMSOPT 1.11.1 for the review and
+    reports that the two agree to 16 digits on a curve of order 3: that run is not in
+    the repository.
+  - Section 18 said that the whole of it was committed before the code. Its cases and
+    tolerances were.
+- Added 2026-12-09, in the review of pull request 9d: left as it is. The docstring of
+  `stellarator_coils` says that the derivative of the largest force is `nan` where a
+  point of a coil bears no force. The physics review found that those of
+  `peak_winding_pack_stress` and of `peak_coil_field` are `nan` without a current too,
+  which the docstring does not say.
+- Decided 2026-12-09, by the maintainer, at pull request 71: the case of the order 2
+  stands as it is recorded. The tolerance of the plan on the points of the coil is not
+  met and stays so, the test asserts the current and the flux of that case, and the run
+  with the variance of the speed bounded stays a consistency check. Four readings of
+  what the plan left open are accepted: the names `smoothing_force_per_length`,
+  `smoothing_field_strength` and `smoothing_strain`, `coil_set_length` as the sum over
+  the coils given, `speed_variance` of a set as the mean over its coils, and the target
+  on `squared_flux` alone.
+- Added 2026-12-09, at pull request 71, at the maintainer's request: why the run with
+  the variance of the speed bounded is not verified. `optimize` ends it with "no step
+  that the derivatives point to lowers the minimized quantity". Nothing holds the point:
+  the variance is 5% inside its bound, whose gradient vanishes at an even parameter. The
+  two level directions of the case without the bound remain, the parameter running
+  unevenly by its first harmonic, and the bound only limits how far along them the coil
+  may lie. The second derivatives of the squared flux along them are zero and come out
+  as rounding, -2.9e-13 and -1.4e-14 beside thirteen from 2.0e-2 to 4.4: the refinement
+  takes the first for a negative curvature, and the way down that its model then has is
+  one that the squared flux does not confirm. Section 18.2 of `docs/validation.md` has
+  the numbers, and `validation/coil_recovery.py` prints them.
+- Added 2026-12-09, at pull request 71, reported only: with two equalities in the place
+  of the bound, the means of the speed times the cosine and times the sine of the curve
+  parameter held at zero, the minimum of the coil of order 2 is verified, 4.1e-13 m from
+  the circle, with the multipliers of the two equalities at rounding and unique. No test
+  asserts it and nothing of the library changes for it.
+- Added 2026-12-09, at pull request 71, for pull request 9e, whose plan is confirmed
+  when it starts: a circle written as a coil of the order 16 has 30 such directions, and
+  the coils of 9e, which are no circles, are to be expected to have directions that are
+  nearly as level. With `speed_variance` at most 1e-6, as its plan has it, the coils are
+  held near where an even parameter would have them, the limit being on the mean over
+  the four coils, so that one of them may have four times it. `optimize` is not to be
+  expected to report the result as converged, which the plan does not require. Every
+  multiplier and range
+  then comes back as zero, that of the length included. Multipliers, or a verified
+  minimum, would need the parameter of each coil held by equalities whose gradients do
+  not vanish, which the plan does not have.
+- Added 2026-12-09, in the review of the commit that the entries above came with: three
+  statements of section 18.2 were corrected. The step on which the run without the
+  bound ends has a largest component of 5.2e-4, where the section gave 1.1e-3, the
+  figure of a run with a limit of 1 on the variance that is not in the repository. The
+  distance of 0.25 m times the
+  square of the variance was measured with the limit at 1e-4, and with the limit at
+  1e-6 the distance is what rounding leaves. And the limit of 9e is on the mean over
+  its four coils, so that it holds one coil only to four times it. The script now
+  prints that largest component with three digits.
+- Added 2026-12-09, with the merge of `main` into pull request 71: pull requests 72 and
+  69 had given `docs/validation.md` its sections 16 and 17 while this pull request was
+  open with a section 16 of its own. The section on the assembly of a coil set is now
+  section 18. The entries above, the docstring of `stellarator_coils`, its tests,
+  `validation/README.md` and `validation/coil_recovery.py` say 18 where they said 16.
+  Its cases, its tolerances and its results are as they were committed.
+- Decided 2026-12-09, by the maintainer, at pull request 71: three more things stand as
+  they are recorded. Two further readings of what the plan left open: the coils have
+  rectangular winding packs throughout, and the largest force and the largest field are
+  taken over the coils given, in the field of all. The review of the commit that the
+  maintainer asked for after the first report of the pull request counts as a second
+  review with its own rounds. And the run times of section 18.2 of
+  `docs/validation.md` and the rounding-level differences of section 18.1 are as they
+  were reported, without a reviewer having measured them again. What the review of the
+  pull request found outside its change is issue 74
+  (<https://github.com/SoldierSacha/BForge/issues/74>): three test files credit the
+  closed form of the mutual inductance of two coaxial circles to Art. 701 of Maxwell's
+  Treatise, whose first edition prints another, and the docstring of
+  `symmetric_coil_set` cites a file of SIMSOPT that `validation/papers.md` does not
+  list.
 - Decided 2026-12-09, by the maintainer, after pull request 72: the plant's Sudo density
   limit keeps the absorbed power, as the entry of 2026-11-29 in
   `docs/decisions/release-1.md` has it. Section 2.3 of `docs/validation.md` compares it

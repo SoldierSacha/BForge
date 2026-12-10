@@ -467,6 +467,88 @@ def curve_length(curve_coefficients: ArrayLike, point_count: int) -> Array:
     return 2.0 * jnp.pi * jnp.mean(speed)
 
 
+def curve_speed_variance(curve_coefficients: ArrayLike, point_count: int) -> Array:
+    r"""Variance of the speed along a closed curve, over the square of its mean speed.
+
+    The speed is the magnitude of the derivative of the position with respect to the
+    curve parameter. The result says how unevenly the parameter runs along the curve.
+    It belongs to the coefficients and not to the curve alone: the same curve with
+    another parameter has another value.
+
+    Parameters
+    ----------
+    curve_coefficients : ArrayLike
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``, in the row
+        order of `curve_position`.
+    point_count : int
+        Number ``N`` of points of `curve_position` over which the speed is averaged.
+        A few times the highest order of the coefficients is enough for a smooth
+        curve. A value below 1 gives ``nan``. It must be a Python integer and not a
+        traced value when the function is compiled.
+
+    Returns
+    -------
+    Array
+        The variance of the speed over the square of its mean, dimensionless, a
+        scalar. It is never negative, and zero where the speed is the same at every
+        point, so that the parameter is the arc length times a constant. A curve
+        whose speed is zero at every point, which is a single point, gives ``nan``.
+
+    Raises
+    ------
+    ValueError
+        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+
+    Notes
+    -----
+    With :math:`v = |\mathbf{r}'|` the speed, a prime for the derivative with respect
+    to the curve parameter :math:`\varphi`, and :math:`\bar v` the mean of the speed
+    over the parameter, the result is
+
+    .. math::
+
+        \sigma^2 = \frac{1}{\bar v^2} \, \frac{1}{2 \pi} \int_0^{2 \pi}
+            (v - \bar v)^2 \, d\varphi
+        \approx \frac{1}{\bar v^2} \, \frac{1}{N} \sum_{j=0}^{N-1} (v_j - \bar v)^2,
+        \qquad \bar v \approx \frac{1}{N} \sum_{j=0}^{N-1} v_j,
+
+    with :math:`v_j` the speed at the point :math:`2 \pi j / N`. The mean speed is
+    `curve_length` over :math:`2 \pi`, and both sums converge as that of
+    `curve_length` does.
+
+    A curve keeps its shape when its parameter is replaced by a function of itself,
+    so that an optimization of the coefficients has directions along which the curve
+    does not change. The variance of the incremental arc length :math:`|\Gamma'|`,
+    which is the speed, is what [1]_ names to take them away. The result here is that
+    variance over the square of the mean speed, so that it does not change with the
+    size of the curve. Section 9.10 of ``docs/validation.md`` says how it compares
+    with what [1]_ and SIMSOPT then take.
+
+    References
+    ----------
+    .. [1] F. Wechsung, M. Landreman, A. Giuliani, A. Cerfon and G. Stadler, "Precise
+       stellarator quasi-symmetry can be achieved with electromagnetic coils", PNAS
+       119, e2202084119 (2022), DOI 10.1073/pnas.2202084119, Supporting Information,
+       the paragraph before Eq. [4].
+
+    Examples
+    --------
+    A circle traced at a constant speed, and an ellipse of semi-axes 2 m and 1 m,
+    whose parameter runs faster along its long sides:
+
+    >>> import bforge
+    >>> circle = [[0, 0, 0], [0, 2, 0], [2, 0, 0]]
+    >>> print(f"{float(bforge.curve_speed_variance(circle, 8)):.4f}")
+    0.0000
+    >>> ellipse = [[0, 0, 0], [0, 1, 0], [2, 0, 0]]
+    >>> print(f"{float(bforge.curve_speed_variance(ellipse, 64)):.4f}")
+    0.0515
+    """
+    speed = _norm(_curve_derivative(curve_coefficients, point_count, 1))
+    mean_speed = jnp.mean(speed)
+    return jnp.mean((speed - mean_speed) ** 2) / mean_speed**2
+
+
 def _curve_derivative(
     curve_coefficients: ArrayLike, point_count: int, derivative_order: int
 ) -> Array:
