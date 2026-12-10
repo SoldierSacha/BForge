@@ -1572,3 +1572,16 @@ every release.
   Treatise, whose first edition prints another, and the docstring of
   `symmetric_coil_set` cites a file of SIMSOPT that `validation/papers.md` does not
   list.
+- Decided 2026-12-09, by the maintainer, after pull request 72: the plant's Sudo density
+  limit keeps the absorbed power, as the entry of 2026-11-29 in
+  `docs/decisions/release-1.md` has it. Section 2.3 of `docs/validation.md` compares it
+  with the ratios of the volume-averaged density to the Sudo limit that Lion et al.
+  (2025) print for the design points A and B of Stellaris, in their Table 5. With the
+  published density, the plant's ratios are 12.6% and 25.4% below the published ones:
+  the plant's limit is 14% and 34% above the limit that those ratios imply. The paper
+  does not say which power its limit takes. On the plant's power lost by transport, which
+  is the power that the code of PROCESS gives its limit, the ratios would be within 2.5%
+  of the published ones. That comparison was found after the result, and no test asserts
+  it. A user who compares the plant's limit with one from the literature should check
+  which power each takes: the conventions differ, and at these points the difference is
+  of that size.
