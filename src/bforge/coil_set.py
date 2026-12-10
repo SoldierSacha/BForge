@@ -452,13 +452,56 @@ def winding_pack_set_peak_field(
     5.18
     """
     coefficients, currents = _coil_set(coil_set_coefficients, coil_currents)
-    coil_count = coefficients.shape[0]
-    grid_point_count = max(point_count, 0)
-    width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
-    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
     rotation = jnp.broadcast_to(
-        jnp.asarray(winding_pack_rotation, dtype=jnp.float64), (coil_count, grid_point_count)
+        jnp.asarray(winding_pack_rotation, dtype=jnp.float64),
+        (coefficients.shape[0], max(point_count, 0)),
     )
+    winding_pack = (
+        jnp.asarray(winding_pack_width, dtype=jnp.float64),
+        jnp.asarray(winding_pack_ratio, dtype=jnp.float64),
+        rotation,
+    )
+    field_strength = _first_coils_field_strength(
+        coefficients, point_count, currents, winding_pack, side_point_count
+    )
+    return jnp.max(field_strength, axis=1)
+
+
+def _first_coils_field_strength(
+    coefficients: Array,
+    point_count: int,
+    coil_currents: Array,
+    winding_pack: tuple[Array, Array, Array],
+    side_point_count: int,
+) -> Array:
+    """Field strength at the sampled places of the conductors of the first coils of a set.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre lines of every coil, in m, of shape
+        ``(C, M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter of each
+        coil.
+    coil_currents : Array
+        Current in each coil, in A, of shape ``(C,)``.
+    winding_pack : tuple[Array, Array, Array]
+        The width of the winding packs in m and its ratio to the other side, scalars,
+        and the rotation of the pack at each point of each of the first ``F`` coils,
+        in rad and of shape ``(F, N)``. The field is given on those coils.
+    side_point_count : int
+        Number ``S`` of places on each of the four sides of a cross-section.
+
+    Returns
+    -------
+    Array
+        The strength of the field of all ``C`` coils at each sampled place of each
+        cross-section of the first ``F`` coils, in T, of shape ``(F, 4 S, N)``.
+    """
+    width, ratio, rotation = winding_pack
+    first_coil_count = rotation.shape[0]
+    grid_point_count = max(point_count, 0)
     normal_fraction, binormal_fraction = _surface_fractions(side_point_count)
     place_count = normal_fraction.shape[0]
 
@@ -496,16 +539,17 @@ def winding_pack_set_peak_field(
         )
         return own_field, place
 
-    own_field, place = jax.vmap(field_and_places)(coefficients, currents, rotation)
+    own_field, place = jax.vmap(field_and_places)(
+        coefficients[:first_coil_count], coil_currents[:first_coil_count], rotation
+    )
     other_field = _other_coils_magnetic_field(
         coefficients,
         point_count,
-        currents,
-        jnp.repeat(jnp.arange(coil_count), place_count),
-        place.reshape(coil_count * place_count, grid_point_count, 3),
+        coil_currents,
+        jnp.repeat(jnp.arange(first_coil_count), place_count),
+        place.reshape(first_coil_count * place_count, grid_point_count, 3),
     )
-    field_strength = _norm(own_field + other_field.reshape(own_field.shape))
-    return jnp.max(field_strength, axis=1)
+    return _norm(own_field + other_field.reshape(own_field.shape))
 
 
 def winding_pack_set_stress(
@@ -710,18 +754,60 @@ def _set_force_per_length(
         ``coil_currents`` does not have shape ``(C,)`` for the same ``C``.
     """
     coefficients, currents = _coil_set(coil_set_coefficients, coil_currents)
+    return _first_coils_force_per_length(
+        coefficients, point_count, currents, regularization_length, coefficients.shape[0]
+    )
+
+
+def _first_coils_force_per_length(
+    coefficients: Array,
+    point_count: int,
+    coil_currents: Array,
+    regularization_length: Array,
+    first_coil_count: int,
+) -> Array:
+    """Force per length on the first coils of a set, in the field of all its coils.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre lines of every coil, in m, of shape
+        ``(C, M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter of each
+        coil.
+    coil_currents : Array
+        Current in each coil, in A, of shape ``(C,)``.
+    regularization_length : Array
+        Length whose square is added to the squared distance between two points of
+        the same centre line, in m, a scalar, as for `_set_force_per_length`.
+    first_coil_count : int
+        Number ``F`` of coils, the first of the set, on which the force is given.
+
+    Returns
+    -------
+    Array
+        The force per length at each point of each of the first ``F`` coils, from its
+        own field and from that of every other coil of the set, in N/m, of shape
+        ``(F, N, 3)``.
+    """
+    first_coefficients = coefficients[:first_coil_count]
+    first_currents = coil_currents[:first_coil_count]
     self_field: Array = jax.vmap(
         lambda curve, current: _regularized_magnetic_field(
             curve, point_count, current, regularization_length
         )
-    )(coefficients, currents)
-    position = _coil_set_derivative(coefficients, point_count, 0)
+    )(first_coefficients, first_currents)
     other_field = _other_coils_magnetic_field(
-        coefficients, point_count, currents, jnp.arange(coefficients.shape[0]), position
+        coefficients,
+        point_count,
+        coil_currents,
+        jnp.arange(first_coil_count),
+        _coil_set_derivative(first_coefficients, point_count, 0),
     )
     force_per_length: Array = jax.vmap(
         lambda curve, current, field: curve_force_per_length(curve, point_count, current, field)
-    )(coefficients, currents, self_field + other_field)
+    )(first_coefficients, first_currents, self_field + other_field)
     return force_per_length
 
 

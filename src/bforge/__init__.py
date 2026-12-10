@@ -29,6 +29,7 @@ from bforge.coil_set import (
     winding_pack_set_peak_field,
     winding_pack_set_stress,
 )
+from bforge.coils import stellarator_coils
 from bforge.conductor import copper_heat_capacity, copper_resistivity, helium_heat_capacity
 from bforge.constants import (
     DT_ALPHA_ENERGY,
@@ -51,6 +52,7 @@ from bforge.curve import (
     curve_filament_vertices,
     curve_length,
     curve_position,
+    curve_speed_variance,
     curve_tangent,
     curve_torsion,
     filament_curve_coefficients,
@@ -179,6 +181,7 @@ __all__ = [
     "curve_set_force_per_length",
     "curve_set_magnetic_field",
     "curve_set_plasma_distance",
+    "curve_speed_variance",
     "curve_tangent",
     "curve_torsion",
     "deuterium_tritium_reactivity",
@@ -220,6 +223,7 @@ __all__ = [
     "required_coil_distance",
     "shield_volume",
     "squared_flux",
+    "stellarator_coils",
     "stellarator_plant",
     "stored_magnetic_energy",
     "structure_volume",

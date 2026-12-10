@@ -27,6 +27,8 @@ them.
 | Highest order of the Fourier series of a closed curve | `curve_order` | 1 |
 | Curvature and torsion of a curve | `curve_curvature`, `curve_torsion` | 1/m |
 | Length of a curve | `curve_length` | m |
+| Variance of the speed of a curve, the magnitude of the derivative of its position with respect to its parameter, over the square of the mean of that speed, and the mean of it over the coils of a coil set | `curve_speed_variance`, `speed_variance` | 1 |
+| Sum of the lengths of the coils of a coil set | `coil_set_length` | m |
 | Radius of the circular cross-section of a conductor | `conductor_radius` | m |
 | Force per length of coil | `force_per_length` | N/m |
 | Fourier coefficients of the centre lines of a coil set, of shape `(C, M, 3)`: one `curve_coefficients` for each coil, padded with rows of zeros | `coil_set_coefficients` | m |
@@ -90,9 +92,11 @@ them.
 | Stress with which the force on a winding pack presses on its insulation, and its largest value in a coil set | `winding_pack_stress`, `peak_winding_pack_stress` | Pa |
 | Width of a superconducting tape | `tape_width` | m |
 | Strain at the edge of a wound tape from bending in its plane, from twisting, and their sum | `tape_bending_strain`, `tape_torsional_strain`, `tape_strain` | 1 |
+| Largest strain of the wound tape of a coil set | `peak_tape_strain` | 1 |
 | Smallest distance between the centre lines of two coils of a coil set | `coil_coil_distance` | m |
 | Smallest gap between the winding packs of two coils, and between the plasma and a winding pack. Negative where they overlap | `coil_coil_clearance`, `coil_plasma_clearance` | m |
 | Smallest radius of curvature of the centre line of a coil, or of the turns at the corners of its winding pack | `bend_radius` | m |
+| Smallest radius of curvature of the turns at the corners of a winding pack, where `bend_radius` is that of the centre line | `turn_bend_radius` | m |
 | Points of the last closed flux surface, of shape `(P, 3)` | `plasma_surface_position` | m |
 | Fourier coefficients of the last closed flux surface, of shape `(M + 1, 2N + 1, 2)`: entry `[m, n + N]` holds the cosine coefficient of the distance from the axis and the sine coefficient of the height, for the poloidal order `m` and the toroidal order `n` | `plasma_surface_coefficients` | m |
 | Number of field periods of a stellarator | `field_period_count` | 1 |
@@ -103,6 +107,7 @@ them.
 | Half the integral over a surface of the squared normal component of the magnetic field, and of its square over the squared field strength | `squared_flux`, `relative_squared_flux` | T^2·m^2, m^2 |
 | Angle of the curve parameter over which the deviation of a coil from its design stays correlated: the length scale of its Gaussian kernel | `correlation_angle` | rad |
 | Length of a smooth minimum: values within a few of it of the smallest share its weight | `smoothing_length` | m |
+| Scale of a smooth maximum of a force per length, of a field strength and of a strain: values within a few of it of the largest share its weight | `smoothing_force_per_length`, `smoothing_field_strength`, `smoothing_strain` | N/m, T, 1 |
 | Neutron power per area of first wall, and its peak over its average | `neutron_wall_load`, `wall_load_peaking` | W/m^2, 1 |
 | Fast-neutron fluence at the superconductor | `coil_neutron_fluence` | m^-2 |
 | Time at full power | `full_power_time` | s |

@@ -114,8 +114,7 @@ def curve_set_coil_distance(
     0.5000
     """
     coefficients = as_vector_sets(coil_set_coefficients, "coil_set_coefficients")
-    segments = _tangent_segments(coefficients, point_count)
-    return _smallest_gap_between_coils(segments[0], segments, _segment_gaps, smoothing_length)
+    return _first_coils_distance(coefficients, point_count, smoothing_length, coefficients.shape[0])
 
 
 def curve_set_plasma_distance(
@@ -386,22 +385,11 @@ def winding_pack_set_coil_clearance(
     """
     coefficients = as_vector_sets(coil_set_coefficients, "coil_set_coefficients")
     coil_count = coefficients.shape[0]
-    width, ratio, rotation = _winding_pack(
+    winding_pack = _winding_pack(
         coil_count, point_count, winding_pack_width, winding_pack_ratio, winding_pack_rotation
     )
-    normal_fraction, binormal_fraction = _surface_fractions(side_point_count)
-    place: Array = jax.vmap(
-        lambda curve, coil_rotation: _surface_places(
-            curve, point_count, (width, ratio, coil_rotation), normal_fraction, binormal_fraction
-        )
-    )(coefficients, rotation)
-    place_count = normal_fraction.shape[0] * max(point_count, 0)
-    half_sides = (0.5 * width, 0.5 * width / ratio)
-    return _smallest_gap_between_coils(
-        place.reshape(coil_count, place_count, 3),
-        _winding_pack_boxes(coefficients, point_count, half_sides, rotation),
-        partial(_box_gaps, half_sides=half_sides),
-        smoothing_length,
+    return _first_coils_clearance(
+        coefficients, point_count, winding_pack, side_point_count, smoothing_length, coil_count
     )
 
 
@@ -548,6 +536,90 @@ def winding_pack_set_plasma_clearance(
     half_sides = (0.5 * width, 0.5 * width / ratio)
     return _smallest_gap_to_points(
         plasma,
+        _winding_pack_boxes(coefficients, point_count, half_sides, rotation),
+        partial(_box_gaps, half_sides=half_sides),
+        smoothing_length,
+    )
+
+
+def _first_coils_distance(
+    coefficients: Array, point_count: int, smoothing_length: ArrayLike, first_coil_count: int
+) -> Array:
+    """Smooth minimum of the distances from the first centre lines of a set to the others.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre lines of every coil, in m, of shape
+        ``(C, M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter of each coil.
+    smoothing_length : ArrayLike
+        Length of the smooth minimum, in m, a scalar.
+    first_coil_count : int
+        Number ``F`` of coils, the first of the set, from whose points the distances
+        are taken.
+
+    Returns
+    -------
+    Array
+        The smooth minimum of the distances from every point of each of the first
+        ``F`` coils to every tangent segment of every other coil of the set, in m, a
+        scalar. With ``F = C`` it is `curve_set_coil_distance`.
+    """
+    segments = _tangent_segments(coefficients, point_count)
+    return _smallest_gap_between_coils(
+        segments[0][:first_coil_count], segments, _segment_gaps, smoothing_length
+    )
+
+
+def _first_coils_clearance(
+    coefficients: Array,
+    point_count: int,
+    winding_pack: tuple[Array, Array, Array],
+    side_point_count: int,
+    smoothing_length: ArrayLike,
+    first_coil_count: int,
+) -> Array:
+    """Smooth minimum of the gaps from the first winding packs of a set to the others.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre lines of every coil, in m, of shape
+        ``(C, M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter of each coil.
+    winding_pack : tuple[Array, Array, Array]
+        The width of the winding packs in m and its ratio to the other side, scalars,
+        and the rotation of the pack at each point of each coil, in rad and of shape
+        ``(C, N)``.
+    side_point_count : int
+        Number ``S`` of places on each of the four sides of a cross-section.
+    smoothing_length : ArrayLike
+        Length of the smooth minimum, in m, a scalar.
+    first_coil_count : int
+        Number ``F`` of coils, the first of the set, from the surface of whose winding
+        packs the gaps are taken.
+
+    Returns
+    -------
+    Array
+        The smooth minimum of the gaps from every sampled place of each of the first
+        ``F`` winding packs to every box of every other coil of the set, in m, a
+        scalar. With ``F = C`` it is `winding_pack_set_coil_clearance`.
+    """
+    width, ratio, rotation = winding_pack
+    normal_fraction, binormal_fraction = _surface_fractions(side_point_count)
+    place: Array = jax.vmap(
+        lambda curve, coil_rotation: _surface_places(
+            curve, point_count, (width, ratio, coil_rotation), normal_fraction, binormal_fraction
+        )
+    )(coefficients[:first_coil_count], rotation[:first_coil_count])
+    place_count = normal_fraction.shape[0] * max(point_count, 0)
+    half_sides = (0.5 * width, 0.5 * width / ratio)
+    return _smallest_gap_between_coils(
+        place.reshape(first_coil_count, place_count, 3),
         _winding_pack_boxes(coefficients, point_count, half_sides, rotation),
         partial(_box_gaps, half_sides=half_sides),
         smoothing_length,
@@ -756,10 +828,10 @@ def _smallest_gap_between_coils(
     Parameters
     ----------
     position : Array
-        Points of each coil, in m, of shape ``(C, Q, 3)``.
+        Points of each of the first ``F`` coils, in m, of shape ``(F, Q, 3)``.
     boxes : tuple[Array, ...]
-        Arrays that describe the boxes of the coils, each with the coils along its
-        first axis.
+        Arrays that describe the boxes of all ``C`` coils, each with the coils along
+        its first axis.
     gaps : _GapFunction
         Function that gives the gaps from points to the boxes of one coil, in m.
     smoothing_length : ArrayLike
@@ -768,10 +840,11 @@ def _smallest_gap_between_coils(
     Returns
     -------
     Array
-        The smooth minimum over every point of each coil and every box of every other
-        coil, in m, a scalar. Fewer than two coils give ``inf``.
+        The smooth minimum over every point of each of the first ``F`` coils and every
+        box of every other coil, in m, a scalar. Fewer than two coils give ``inf``.
     """
-    coil = jnp.arange(position.shape[0])
+    first_coils = jnp.arange(position.shape[0])
+    coil = jnp.arange(boxes[0].shape[0])
 
     def gap_of_coil(first: tuple[Array, Array]) -> Array:
         """Smooth minimum of the gaps from the points of one coil to the other coils.
@@ -811,7 +884,7 @@ def _smallest_gap_between_coils(
         gap_to_each_coil: Array = jax.lax.map(gap_to_coil, (coil, boxes))
         return smooth_minimum(gap_to_each_coil, smoothing_length)
 
-    gap_of_each_coil: Array = jax.lax.map(gap_of_coil, (coil, position))
+    gap_of_each_coil: Array = jax.lax.map(gap_of_coil, (first_coils, position))
     return smooth_minimum(gap_of_each_coil, smoothing_length)
 
 
