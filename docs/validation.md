@@ -4072,3 +4072,87 @@ of the plan for the order 1 and for this run, and
 `test_coil_of_order_2_drifts_along_its_parameter_unless_its_speed_is_bounded` that the
 coil without the bound has a variance of its speed above 1e-4 and ends more than a
 hundred times farther from the circle than the coil with it.
+
+**Why the run with the bound is not verified.** Asked by the maintainer at the pull
+request, and looked at after the results above. `optimize` ends that run with "no step
+that the derivatives point to lowers the minimized quantity". Its first stage, SLSQP,
+ends with "Optimization terminated successfully" after 26 iterations, and the refinement
+takes one step, which moves no variable by more than 1.5e-6 of the distance between its
+limits. Where it ends, with each variable counted over the distance between its limits
+and the squared flux over the scale that `optimize` gives it:
+
+- Nothing holds the point. No variable is on a limit and the six constraints have room:
+  the variance of the speed is 9.48e-7, 5% inside its bound.
+- The squared flux is 2.4e-23 of its starting value, and no component of its gradient
+  is above 6e-13.
+- Thirteen of the fifteen eigenvalues of its second derivatives lie between 2.0e-2 and
+  4.4, and two are rounding: -2.9e-13 and -1.4e-14.
+- Those two directions are the two level directions of the case without the bound: the
+  parameter of the coil running unevenly by its first harmonic, `phi + e cos(phi)` or
+  `phi + e sin(phi)` in the place of `phi`. The plane of the two lowest eigenvectors and
+  the plane of those two changes of the coil, taken to first order and as the closest
+  curve of order 2, make angles whose cosines are 0.999999 and 0.999997.
+
+The bound limits how far the coil may lie along those directions, to a parameter that
+runs unevenly by 0.14%, and inside it nothing tells one such coil from another. Along
+the lowest eigenvector the squared flux is 1.3e-11 of its start at a step of 1e-3 of the
+distance between the limits, either way, and 1.3e-7 at 1e-2: it rises as the fourth
+power of the step, with no term of the second order. Over the same steps of 1e-3 the
+variance of the speed goes to 1.1e-7 one way and to 4.1e-6, past its bound, the other.
+
+The refinement takes a curvature for zero where it is within 64 roundings of the terms
+it is summed from. Its model counts one direction of that plane as level and takes
+another for a negative curvature, so that it has a way down along it in either sense, to
+the limits of the variables. Over the whole of such a move the model predicts a fall of
+9e-14 and the squared flux rises by 4.5e-2. Over a shorter part it has no fall to show:
+it is 4e-24 at the point and cannot be negative, and the refinement takes it as known
+within 3.2e-14. A way down of the model that the minimized quantity does not confirm is
+what the message reports. The minimum is therefore not verified because the second
+derivatives along a level direction are zero and come out of the sums as rounding of
+either sign, here a negative one beyond what the refinement allows. Whether such a
+point passes turns on that rounding, and `converged` is not to be expected where a
+direction is level, with the bound or without it.
+
+**How the run without the bound ends.** The case of the plan at the order 2 ends with
+the same message for another reason. Its first stage stops after 24 iterations and the
+refinement takes 93 steps down the valley, which move a variable by up to 5.9e-2 of the
+distance between its limits. At the end the two lowest eigenvalues are 3.1e-8 and
+6.5e-8, where they are rounding at an even parameter. The one move of the model is the
+step to its stationary point, whose largest component is 1.1e-3. The model predicts a
+fall of 3.4e-14 over it, just above the 3.2e-14 within which the squared flux is taken
+as known, and the squared flux rises by 4.4e-14 instead.
+
+**The two directions held by equalities: reported only.** The gradient of the variance
+of the speed vanishes where the parameter is even, so a bound on it holds no direction
+there. Two equalities whose gradients do not vanish were tried in its place, as extra
+models of the assembly: the mean over the coil of the speed times `cos(phi)`, and of the
+speed times `sin(phi)`, each over the mean speed, equal to zero. With them the minimum
+of the coil of order 2 is verified.
+
+| Quantity | Order 2, first harmonics of the speed held at zero | Tolerance |
+|---|---|---|
+| Largest distance of a point of the coil from the circle | 4.1e-13 m | 1e-6 m |
+| Current, relative | 7.8e-13 | 1e-6 |
+| `squared_flux` over its value at the start | 2.2e-25 | 1e-9 |
+| `converged` | True, after 25 iterations | Not required |
+| Multipliers of the two equalities, each with both ends of its range | -1e-29 and -4e-29 T^2 m^2 | |
+
+The five multipliers of the other constraints and their ranges are zero. No test asserts
+this run, and it is no case of the plan: `validation/coil_recovery.py` makes it, with
+`pinned`, and prints what the paragraphs above report, with `end 2 1e-6` and `end 2`.
+
+**What this says of pull request 9e.** Its plan has coils of the order 16, with
+`speed_variance` at most 1e-6, and reports `converged` without requiring it. A circle
+written as a coil of the order `K` has `2 (K - 1)` directions of this kind, one pair for
+each harmonic below `K` by which its parameter can run unevenly: 30 at the order 16. The
+coils of 9e are no circles, and how level their directions are depends on how little of
+their shape is in their highest harmonics, which this case does not say. What it shows
+is to be expected there all the same. The bound keeps a coil where an even parameter
+would have it: here the distance from the circle follows 0.25 m times the square of the
+variance. And `optimize` is not to be expected to report the result as converged, so
+that every multiplier and both ends of every range come back as zero, that of the length
+included, which is the one constraint that the plan expects to hold. If 9e is to have
+its multipliers, or a minimum that is verified, the parameter of each coil has to be
+held by equalities whose gradients do not vanish, as many for each coil as it has such
+directions, which its plan does not have. A step of the refinement costs a set of second
+derivatives, and the search here took 93 of them without the bound and one with it.

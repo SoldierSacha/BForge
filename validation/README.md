@@ -88,9 +88,11 @@ cancel. Its judgement is exact rational arithmetic too, and it fails if an end i
 wrong number.
 
 `coil_recovery.py` is no battery either. It runs the recovery of circular coils that
-`tests/test_coils.py` asserts, which it takes from that file, from other starts and with
-the variance of the speed bounded, and prints the eigenvalues of the second derivatives
-of the squared flux at the loops. A run takes about half a minute.
+`tests/test_coils.py` asserts, which it takes from that file, from other starts, with
+the variance of the speed bounded and with the first harmonics of the speed held by
+equalities, and prints the eigenvalues of the second derivatives of the squared flux at
+the loops and where a search ends as the refinement sees it, for which it calls private
+functions of `src/bforge/_active_set.py`. A run takes about half a minute.
 
 | Script | What it runs | Section of `docs/validation.md` |
 |---|---|---|

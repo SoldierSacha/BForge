@@ -1389,3 +1389,36 @@ every release.
   point of a coil bears no force. The physics review found that those of
   `peak_winding_pack_stress` and of `peak_coil_field` are `nan` without a current too,
   which the docstring does not say.
+- Decided 2026-12-09, by the maintainer, at pull request 71: the case of the order 2
+  stands as it is recorded. The tolerance of the plan on the points of the coil is not
+  met and stays so, the test asserts the current and the flux of that case, and the run
+  with the variance of the speed bounded stays a consistency check. Four readings of
+  what the plan left open are accepted: the names `smoothing_force_per_length`,
+  `smoothing_field_strength` and `smoothing_strain`, `coil_set_length` as the sum over
+  the coils given, `speed_variance` of a set as the mean over its coils, and the target
+  on `squared_flux` alone.
+- Added 2026-12-09, at pull request 71, at the maintainer's request: why the run with
+  the variance of the speed bounded is not verified. `optimize` ends it with "no step
+  that the derivatives point to lowers the minimized quantity". Nothing holds the point:
+  the variance is 5% inside its bound, whose gradient vanishes at an even parameter. The
+  two level directions of the case without the bound remain, the parameter running
+  unevenly by its first harmonic, and the bound only limits how far along them the coil
+  may lie. The second derivatives of the squared flux along them are zero and come out
+  as rounding, -2.9e-13 and -1.4e-14 beside thirteen from 2.0e-2 to 4.4: the refinement
+  takes the first for a negative curvature, and the way down that its model then has is
+  one that the squared flux does not confirm. Section 16.2 of `docs/validation.md` has
+  the numbers, and `validation/coil_recovery.py` prints them.
+- Added 2026-12-09, at pull request 71, reported only: with two equalities in the place
+  of the bound, the means of the speed times the cosine and times the sine of the curve
+  parameter held at zero, the minimum of the coil of order 2 is verified, 4.1e-13 m from
+  the circle, with the multipliers of the two equalities at rounding and unique. No test
+  asserts it and nothing of the library changes for it.
+- Added 2026-12-09, at pull request 71, for pull request 9e, whose plan is confirmed
+  when it starts: a circle written as a coil of the order 16 has 30 such directions, and
+  the coils of 9e, which are no circles, are to be expected to have directions that are
+  nearly as level. With `speed_variance` at most 1e-6, as its plan has it, a coil is held
+  where an even parameter would have it, and `optimize` is not to be expected to report
+  the result as converged, which the plan does not require. Every multiplier and range
+  then comes back as zero, that of the length included. Multipliers, or a verified
+  minimum, would need the parameter of each coil held by equalities whose gradients do
+  not vanish, which the plan does not have.
