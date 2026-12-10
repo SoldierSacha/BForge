@@ -1558,3 +1558,17 @@ every release.
   section 18. The entries above, the docstring of `stellarator_coils`, its tests,
   `validation/README.md` and `validation/coil_recovery.py` say 18 where they said 16.
   Its cases, its tolerances and its results are as they were committed.
+- Decided 2026-12-09, by the maintainer, at pull request 71: three more things stand as
+  they are recorded. Two further readings of what the plan left open: the coils have
+  rectangular winding packs throughout, and the largest force and the largest field are
+  taken over the coils given, in the field of all. The review of the commit that the
+  maintainer asked for after the first report of the pull request counts as a second
+  review with its own rounds. And the run times of section 18.2 of
+  `docs/validation.md` and the rounding-level differences of section 18.1 are as they
+  were reported, without a reviewer having measured them again. What the review of the
+  pull request found outside its change is issue 74
+  (<https://github.com/SoldierSacha/BForge/issues/74>): three test files credit the
+  closed form of the mutual inductance of two coaxial circles to Art. 701 of Maxwell's
+  Treatise, whose first edition prints another, and the docstring of
+  `symmetric_coil_set` cites a file of SIMSOPT that `validation/papers.md` does not
+  list.
