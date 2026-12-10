@@ -39,6 +39,7 @@ from bforge._active_set import (
     _expand,
     _floats,
     _furthest,
+    _has_other_curvature,
     _has_valid_signs,
     _kept_ranges,
     _Leeway,
@@ -3967,6 +3968,26 @@ def test_gradients_that_cannot_be_told_apart_give_no_combination(
 
     assert np.all(np.isnan(ranges[:2]))
     assert ranges[2].tolist() == [0.0, 0.0]
+
+
+@pytest.mark.parametrize(("stretch", "is_other"), [(4.0e-13, False), (7.0e-13, True)])
+def test_another_curvature_is_one_beyond_the_rounding_of_its_terms(
+    stretch: float, is_other: bool
+) -> None:
+    # One constraint followed, with the second derivatives C = [[1, 0.9], [0.9, 1]], and
+    # two whose gradients are its own: the first with C to the letter, which differs by
+    # nothing, the second with (1 + s) C. Along the tangent direction (1, -1) / sqrt(2)
+    # the second differs from C by s (1 - 0.9 - 0.9 + 1) / 2, which is s / 10. Its terms,
+    # with the magnitudes of the direction, come to (2 + s) (1 + 0.9 + 0.9 + 1) / 2, about
+    # 3.8, and are known within 64 roundings of themselves. s / 10 is 47 roundings of 3.8
+    # for s of 4e-13, within that, and 83 for s of 7e-13, beyond it. Without the
+    # magnitudes the terms would cancel to 0.2, and s / 10 would be 900 roundings of that
+    # for s of 4e-13.
+    curvature = np.array([[1.0, 0.9], [0.9, 1.0]])
+    curvatures = np.stack([curvature, curvature, (1.0 + stretch) * curvature])
+    tangent = np.array([[1.0], [-1.0]]) / math.sqrt(2.0)
+
+    assert _has_other_curvature(curvatures, np.array([[1.0, 1.0]]), tangent) is is_other
 
 
 @pytest.mark.parametrize(
