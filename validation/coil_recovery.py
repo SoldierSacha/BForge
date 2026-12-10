@@ -381,7 +381,7 @@ def moves_of_the_model(record: dict[str, object], expansion: object) -> None:
         curvature = float(move @ release.solution.hessian @ move)
         slope = float(release.solution.slope @ move)
         write(
-            f"  move of largest component {np.max(np.abs(move)):.3f}: slope {slope:.2e}, "
+            f"  move of largest component {np.max(np.abs(move)):.2e}: slope {slope:.2e}, "
             f"curvature {curvature:.2e}, of which the constraints allow {reach:.2e} to first order"
         )
         for fraction in dict.fromkeys((1.0, reach, 0.01 * reach)):
@@ -482,13 +482,8 @@ def pinned_recovery(case: ModuleType) -> None:
 
         return model
 
-    assembly = bforge.stellarator_coils(
-        1,
-        case.POINT_COUNT,
-        case.SIDE_POINT_COUNT,
-        case.TORUS,
-        *case.TORUS_GRID,
-        target_normal_field=case.LOOP_TARGET,
+    assembly = case.loop_assembly(
+        case.LOOP_TARGET,
         extra_models={
             "speed_cosine": speed_harmonic(np.cos(parameter)),
             "speed_sine": speed_harmonic(np.sin(parameter)),

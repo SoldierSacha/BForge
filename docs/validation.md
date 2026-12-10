@@ -4118,7 +4118,7 @@ the same message for another reason. Its first stage stops after 24 iterations a
 refinement takes 93 steps down the valley, which move a variable by up to 5.9e-2 of the
 distance between its limits. At the end the two lowest eigenvalues are 3.1e-8 and
 6.5e-8, where they are rounding at an even parameter. The one move of the model is the
-step to its stationary point, whose largest component is 1.1e-3. The model predicts a
+step to its stationary point, whose largest component is 5.2e-4. The model predicts a
 fall of 3.4e-14 over it, just above the 3.2e-14 within which the squared flux is taken
 as known, and the squared flux rises by 4.4e-14 instead.
 
@@ -4147,9 +4147,12 @@ written as a coil of the order `K` has `2 (K - 1)` directions of this kind, one 
 each harmonic below `K` by which its parameter can run unevenly: 30 at the order 16. The
 coils of 9e are no circles, and how level their directions are depends on how little of
 their shape is in their highest harmonics, which this case does not say. What it shows
-is to be expected there all the same. The bound keeps a coil where an even parameter
-would have it: here the distance from the circle follows 0.25 m times the square of the
-variance. And `optimize` is not to be expected to report the result as converged, so
+is to be expected there all the same. The bound keeps a coil near where an even
+parameter would have it: here, with the limit at 1e-4, the distance from the circle was
+0.25 m times the square of the variance, and with the limit at 1e-6 it was the 5e-12 m
+that rounding leaves. In 9e the limit is on `speed_variance`, the mean over the four
+coils, so that one coil may have four times it. And `optimize` is not to be expected to
+report the result as converged, so
 that every multiplier and both ends of every range come back as zero, that of the length
 included, which is the one constraint that the plan expects to hold. If 9e is to have
 its multipliers, or a minimum that is verified, the parameter of each coil has to be

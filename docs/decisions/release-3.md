@@ -1416,9 +1416,20 @@ every release.
 - Added 2026-12-09, at pull request 71, for pull request 9e, whose plan is confirmed
   when it starts: a circle written as a coil of the order 16 has 30 such directions, and
   the coils of 9e, which are no circles, are to be expected to have directions that are
-  nearly as level. With `speed_variance` at most 1e-6, as its plan has it, a coil is held
-  where an even parameter would have it, and `optimize` is not to be expected to report
-  the result as converged, which the plan does not require. Every multiplier and range
+  nearly as level. With `speed_variance` at most 1e-6, as its plan has it, the coils are
+  held near where an even parameter would have them, the limit being on the mean over
+  the four coils, so that one of them may have four times it. `optimize` is not to be
+  expected to report the result as converged, which the plan does not require. Every
+  multiplier and range
   then comes back as zero, that of the length included. Multipliers, or a verified
   minimum, would need the parameter of each coil held by equalities whose gradients do
   not vanish, which the plan does not have.
+- Added 2026-12-09, in the review of the commit that the entries above came with: three
+  statements of section 16.2 were corrected. The step on which the run without the
+  bound ends has a largest component of 5.2e-4, where the section gave 1.1e-3, the
+  figure of a run with a limit of 1 on the variance that is not in the repository. The
+  distance of 0.25 m times the
+  square of the variance was measured with the limit at 1e-4, and with the limit at
+  1e-6 the distance is what rounding leaves. And the limit of 9e is on the mean over
+  its four coils, so that it holds one coil only to four times it. The script now
+  prints that largest component with three digits.
