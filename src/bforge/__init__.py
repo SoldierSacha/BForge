@@ -55,6 +55,7 @@ from bforge.curve import (
     curve_torsion,
     filament_curve_coefficients,
 )
+from bforge.deviation import curve_set_deviation_sensitivity
 from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.flux import relative_squared_flux, squared_flux
@@ -174,6 +175,7 @@ __all__ = [
     "curve_self_force_per_length",
     "curve_self_magnetic_field",
     "curve_set_coil_distance",
+    "curve_set_deviation_sensitivity",
     "curve_set_force_per_length",
     "curve_set_magnetic_field",
     "curve_set_plasma_distance",

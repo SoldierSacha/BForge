@@ -50,7 +50,11 @@ that were committed before the plant was evaluated at the second point: a valida
 that point, and a consistency check at the first, whose result was worked out before.
 Section 16 checks the values of cfspopcon that a test of
 the reactivity holds against cfspopcon itself, at a tolerance that was committed before
-its script was run.
+its script was run. Section 17 is about the sensitivity of the squared flux
+to deviations of the coils from their design: a closed form for rigid shifts, the
+covariance of the deviations as its source prints it, and the mean over sampled coil
+sets. They are validations: their cases and tolerances were committed before the
+function and its tests were written.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -3918,3 +3922,299 @@ run stopped in the handling of units of cfspopcon: xarray 2026.12.0, which the
 installation had taken, does not take the argument `output_sizes` that cfspopcon passes
 to `xarray.apply_ufunc`. With xarray 2026.4.0 the script ran as written. Reported only:
 `deuterium_tritium_reactivity` agrees with the printed values to 4.4e-16.
+
+## 17. The sensitivity of the squared flux to deviations of the coils: a closed form, the covariance as printed and sampling
+
+`curve_set_deviation_sensitivity` gives the number `S` by which the expected relative
+squared flux of a coil set grows with the variance of the deviations of its coils from
+their design: with deviations of the standard deviation `sigma`, the expected value is
+`f + sigma^2 S` to second order. Section 17.1 compares it with a closed form and with
+the same number taken from the covariance of the deviations as its source prints it.
+Section 17.2 compares it with the mean over sampled coil sets. Section 17.3 reports what
+no test asserts.
+
+The plan of pull request 9, which the maintainer approved on 2026-12-05, had two rows
+for this function:
+
+| Reference case | Expected | Tolerance |
+|---|---|---|
+| Infinite correlation angle, which is rigid shifts, on the coaxial pair | Half the Laplacian of the flux in the shift of each loop, from `loop_magnetic_field` | 1e-8 |
+| Seeded sampling with the kernel as printed | `f + sigma^2 S` | Four standard errors |
+
+They were confirmed on 2026-12-09, when the pull request started, against what pull
+request 9b had merged, and were committed here before the function and its tests were
+written. The plan left open the boundary of the first row, the coil set, the correlation
+angle, the standard deviation and the number of samples of the second, and the numbers
+of points of both. They are fixed here, with an estimate that says why each tolerance
+can be met. One row is added to those of the plan, in section 17.1: the same number
+from the covariance as printed, with no sampling. Its tolerance is that of the closed
+form. A second boundary was added to the closed form after the first results, at the
+same tolerance and before its comparison was run: section 17.1 says why.
+
+The confirmation settled two things that the plan left open or had against itself, and
+the entry of 2026-12-09 of `docs/decisions/release-3.md` has both. The kernel is
+divided by its value at zero, and the series of a deviation is cut at the orders that
+the points of a coil tell apart. The conventions below state them.
+
+### 17.1 A closed form and the covariance as printed: the validation
+
+**Conventions.** The coils that the function takes are those of half a field period.
+`symmetric_coil_set` and `symmetric_coil_currents` give the `2 Np C` coils of the torus,
+and each of them deviates on its own: a coil whose centre line is `r(phi)` is built as
+`r(phi) + Xi(phi)`. Each Cartesian component of `Xi` is a Gaussian process in the curve
+parameter, with the mean zero and the covariance `sigma^2 rho(phi - phi')`, and the
+components and the coils are independent of one another. `f` is the relative squared
+flux of the whole boundary: `relative_squared_flux` summed over the
+`2 Np Ntheta Nphi` points of the torus, which are the points of `surface_position` and
+their images under the two symmetries. One displaced coil breaks both symmetries, so
+the points of half a field period do not stand for the others.
+
+The kernel that the source prints is `k(d) = sigma^2 exp(-d^2 / (2 l^2))`, summed over
+whole turns to make it periodic, `k~(d) = sum_j k(d + 2 pi j)` (F. Wechsung et al.,
+Nucl. Fusion 62, 076034 (2022), Eqs. (2) and (3) in the numbering of the preprint
+arXiv:2106.12137v1, which is the copy that was read). `l` is the correlation angle. By
+the summation formula of Poisson for a Gaussian (NIST Digital Library of Mathematical
+Functions, Eq. 1.8.16, with `x = d / (2 pi)` and `omega = 2 pi^2 / l^2`),
+
+`k~(d) = sigma^2 l / sqrt(2 pi) * sum_n w_n cos(n d)`, with `w_0 = 1` and
+`w_n = 2 exp(-n^2 l^2 / 2)` for the orders `n` from 1.
+
+A process with that covariance is a Fourier series whose coefficients are independent,
+with the variance `sigma^2 l w_n / sqrt(2 pi)` for the sine and for the cosine of the
+order `n`: `cos(n (phi - phi'))` is `cos(n phi) cos(n phi') + sin(n phi) sin(n phi')`.
+So the covariance of the deviations is diagonal in the Fourier coefficients of a
+deviation, and `S` needs the second derivative of the flux with respect to each
+coefficient alone.
+
+The function departs from the kernel as printed in two ways.
+
+- *The value at zero.* `k~(0)` is `sigma^2 c(l)` with
+  `c(l) = sum_j exp(-2 pi^2 j^2 / l^2)`: the sum over whole turns adds to the variance
+  at a point. `c` is `1 + 7.5e-6` at `l = 0.4 pi`, which is the angle of the source,
+  1.2713 at `l = pi`, and it grows as `l / sqrt(2 pi)` without limit. The function
+  takes `rho(d) = k~(d) / k~(0)`, so that `sigma` is the standard deviation of a
+  component of the deviation at every point of a coil, whatever the angle, and an
+  infinite angle is a rigid shift of each coil with that standard deviation in each
+  direction. With the kernel as printed the expected flux is `f + sigma^2 c(l) S`.
+- *The cut.* The series of a deviation is cut at the order `K = (N - 1) // 2`, with `N`
+  the number of points on a coil: the orders below half the number of points, which
+  are those that the points tell apart. The variances are divided by their sum over
+  the orders that are kept, so `rho(d) = sum_n w_n cos(n d) / sum_n w_n` over the
+  orders 0 to `K`. What the cut leaves out is `w_n` beyond `K`: with 32 points and
+  `l = 0.4 pi` the first order left out has `w_16 = 3e-88`.
+
+**Cases.**
+
+- *The coaxial pair.* One coil in half a field period, with one field period: the
+  circle of radius 1 m about the `z` axis in the plane `z = 0.8 m`, with 100 kA
+  counter-clockwise seen from `+z`, on 96 points. Its image under the half turn about
+  the `x` axis is the circle in the plane `z = -0.8 m` with its current in the same
+  sense. They are the two loops of the plan of pull request 9d. The boundary is the
+  torus of the major radius 1 m and the minor radius 0.3 m of that plan, on 12
+  poloidal by 8 toroidal points of half a field period, which is 192 points of the
+  torus. The correlation angle is infinite.
+- *The coaxial pair above a flattened torus.* Added on 2026-12-09, after the results
+  below were in. A probe of the function had given a negative `S` for a boundary that
+  the field of the pair crosses nearly along its normal, and no case held a negative
+  `S`. The loops and their points are those of the first case. The boundary has the
+  major radius 1 m and a cross-section that is an ellipse of the semi-axes 0.3 m along
+  `R` and 0.02 m along `Z`, on the same 12 by 8 points. Its comparison with the closed
+  form was fixed here, at the tolerance of the first case, before it was run: the probe
+  had run the function alone, on another grid.
+- *A coil set of two field periods.* `BASE_COILS` and `BASE_CURRENTS` of
+  `tests/test_symmetry.py`, which section 14.1 describes: two coils in half a field
+  period, of 100 kA and 130 kA, which the symmetry makes eight. They have 32 points
+  each. The boundary is the rotating ellipse of section 14.1, with two field periods,
+  on 12 by 5 points of half a field period, which is 240 points of the torus. The
+  centre lines pass at 0.13 m or more from it. The correlation angles are `0.4 pi`,
+  which is that of the source, and `pi`.
+
+**Expected values.**
+
+- *Rigid shifts.* With the two loops shifted by `d_1` and `d_2`, the field at a point
+  `x` is that of a loop at `x - c_1 - d_1` plus that of a loop at `x - c_2 - d_2`, with
+  `c_1` and `c_2` the centres, from `loop_magnetic_field`, which release 0 validated.
+  The points of the torus, their normals `(cos(theta) cos(phi), cos(theta) sin(phi),
+  sin(theta))` and their areas `a (R0 + a cos(theta))` times the two steps of the grid
+  are written out in the test. At an infinite correlation angle the deviation of a coil
+  is the same at each of its points, a shift whose three components are independent
+  with the variance `sigma^2`, and the shifts of the two loops are independent. The
+  expected value of a function of quantities with a covariance is its value plus half
+  the sum of its second derivatives times the covariances, to second order (JCGM
+  100:2008, Eq. (H.10)), so `S` is half the Laplacian of the flux in `d_1` plus half
+  that in `d_2`. JAX takes the second derivatives from the closed form of the field.
+  For the flattened torus, with the semi-axes `a` along `R` and `b` along `Z`, the
+  normal is along `(b cos(theta) cos(phi), b cos(theta) sin(phi), a sin(theta))` and
+  the area of an element is
+  `(R0 + a cos(theta)) sqrt(a^2 sin^2(theta) + b^2 cos^2(theta))` times the two steps
+  of the grid.
+- *The covariance as printed.* The same equation with the positions and the tangents
+  of a coil at its points as the quantities, and no Fourier series. A sum written in
+  the test gives the field of the eight coils from the positions `r_j` and the tangents
+  `r'_j` of each at its 32 points, `mu_0 I / (2 N) sum_j r'_j x (x - r_j) /
+  |x - r_j|^3`, and JAX takes all second derivatives of the flux with respect to the
+  `6 N` numbers of one coil. The covariance of the deviations of those numbers is
+  Eq. (5) of the source: `k~` between two positions, `-k~''` between two tangents and
+  `-k~'` and `k~'` between a position and a tangent, with the kernel as printed, the
+  sum over whole turns taken from `j = -5` to 5. Half the sum of the products, over
+  the three components and the eight coils, with `sigma = 1`, is `c(l) S`.
+
+**Tolerances.** That of the first row is the plan's. The other two rows are added, with
+the same tolerance: the third before the code, and the second after the first results,
+as its case says. The last column says why each can be met, estimated by hand before
+its comparison was run.
+
+| Quantity | Case | Expected | Tolerance | What is left |
+|---|---|---|---|---|
+| `S` at an infinite correlation angle | coaxial pair | Half the Laplacian of the flux in the shift of each loop | 1e-8 | The sums over the 96 points of a loop. A point of the torus at a complex curve parameter meets the loop where `cosh(s) = (1 + rho^2 + h^2) / (2 rho)`, for a point at the distance `rho` from the axis and the height `h` above the loop: the nearest, at `rho = 1 m` and `h = 0.5 m`, has `s = 0.495`, and `exp(-96 * 0.495) = 2e-21` (section 14.1 has the theorem). Two derivatives with respect to a position multiply that by `(N ds/dx)^2`, some 1e4. The same points of the torus are on both sides. Rounding is left. |
+| `S` at an infinite correlation angle | coaxial pair above a flattened torus | The same | 1e-8 | The same sums, further from the loops: the nearest point is 0.78 m below a loop, `s = 0.76` and `exp(-96 * 0.76) = 2e-32`. Rounding is left. |
+| `c(l) S` at `l = 0.4 pi` and at `l = pi`, with `c` 1.0000075 and 1.2713 | coil set of two field periods | Half the sum of the second derivatives times the covariances of Eq. (5) | 1e-8 | Both sides take the same sums over the points of the coils and of the boundary. The cut leaves out `w_16`, which is 3e-88 at `0.4 pi`. The sum over whole turns, cut at five, leaves `exp(-50) = 2e-22` at `pi`, for two points of a coil that are nearly a whole turn of the curve parameter apart. Rounding is left, of a sum whose terms have both signs. |
+
+A wrong factor in `S`, such as the half of the equation or the `2 Np` coils of the
+torus for those of half a field period, changes every row by its ratio. The first row
+holds the weight of the constant term and that an infinite angle leaves no other. The
+last holds the variances of the orders against the kernel as printed, and its case of
+`l = pi` the division by `c`: without it the row would be off by 27%.
+
+**Result.** Every quantity is within its tolerance, and every difference is rounding.
+`test_infinite_angle_gives_half_the_laplacian_in_the_shift_of_each_loop`,
+`test_sensitivity_is_negative_where_the_field_crosses_the_boundary_along_its_normal` and
+`test_sensitivity_is_that_of_the_covariance_as_printed` of `tests/test_deviation.py`
+assert them. The differences below are those of a run on macOS on arm64.
+
+| Quantity | `S` | Difference | Tolerance |
+|---|---|---|---|
+| `S` of the coaxial pair at an infinite correlation angle | 35.6779 | 8.0e-16 | 1e-8 |
+| `S` of the coaxial pair above the flattened torus | -29.6932 | 4.8e-16 | 1e-8 |
+| `S` of the coil set of two field periods at `l = 0.4 pi`, compared as `c(l) S = 7.95780` | 7.95774 | 4.5e-16 | 1e-8 |
+| `S` of the coil set of two field periods at `l = pi`, compared as `c(l) S = 8.79269` | 6.91607 | 7.7e-16 | 1e-8 |
+
+The flux of the coaxial pair through the torus is 1.7668 m^2, and its second
+derivatives in the shift of a loop are 4.2897 in each of the two directions across the
+axis and 27.0985 along it: half their sum over the two loops is the 35.6779 of the
+table, and no difference of large numbers. The same test asserts that half the sum is
+more than a tenth of the largest of them.
+
+Through the flattened torus the flux of the pair is 3.656 m^2, which is 97% of the
+largest value that a relative squared flux can have, half the area. Every second
+derivative in a shift is negative there, -4.842 across the axis and -20.009 along it:
+a deviation lowers the flux on average, and `S` is negative.
+
+### 17.2 The mean over sampled coil sets: the validation
+
+**Case.** The coil set of two field periods and the boundary of section 17.1, with 32
+points on a coil, the correlation angle `0.4 pi` and deviations of the standard
+deviation `sigma = 1 mm` in the kernel as printed.
+
+**Sampling.** 2,000 pairs of coil sets are drawn with
+`numpy.random.default_rng(16)`. For each of the eight coils and each of the three
+components, the deviation and its derivative with respect to the curve parameter at the
+32 points are one draw of 64 numbers with the covariance of Eq. (5) of the source, with
+the kernel as printed and the sum over whole turns from `j = -5` to 5. The draw is made
+with the eigenvectors of the covariance, which has fewer than 64 directions of a
+variance above rounding. The flux of a sampled coil set is that of the sum of section
+17.1 that takes positions and tangents, so that no Fourier series enters. A pair is a
+coil set with the deviations `Xi` and one with `-Xi`, which are as probable as one
+another. The mean of the two fluxes less the flux of the design has no term of first
+order in the deviation, which a single coil set has.
+
+**Expected value and tolerance.** The mean over the pairs of that difference is to be
+`sigma^2 c(0.4 pi) S`, within four times its standard error, which is the standard
+deviation of the 2,000 differences over the square root of their number. That is the
+tolerance of the plan.
+
+**Why it can be met, and what it can tell.** To second order the difference of a pair
+is half the second derivatives of the flux times the products of the deviations. For
+`m` independent directions of equal weight its standard deviation is `sqrt(2 / m)` of
+its mean. Three orders hold 99.9% of the variance at `0.4 pi`, which is five
+coefficients for each of three components of eight coils: `m` is between 1 and 120, and
+the standard error of 2,000 pairs between 0.3% and 3.2% of the expected increase, where
+no directions of opposite curvature cancel in the mean. The test asserts that the
+standard error is below 5% of the expected increase, so that four standard errors are
+below a fifth of it: a wrong factor of two fails. The terms of fourth order are of the
+order of `(sigma / d)^2` of the increase, with `d` the distance from a coil to the
+boundary, 0.13 m or more: 6e-5, far below the standard error.
+
+**Result.** The mean is within its tolerance, at 0.05 standard errors from the expected
+value. `test_mean_flux_of_sampled_coil_sets_grows_by_the_sensitivity` of
+`tests/test_deviation.py` asserts it, from a run on macOS on arm64.
+
+| Quantity | Value |
+|---|---|
+| Flux of the design | 0.083361 m^2 |
+| `sigma^2 c(0.4 pi) S`, with `S = 7.95774` | 7.9578e-6 m^2 |
+| Mean growth of the flux over the 2,000 pairs | 7.9603e-6 m^2 |
+| Standard error of that mean | 4.7e-8 m^2, 0.59% of the expected growth |
+| Difference, in standard errors | +0.05, against a tolerance of 4 |
+
+The covariance of one draw has 13 directions of a variance above 1e-12 of the largest,
+of 64, which the test asserts to be fewer than 64.
+
+### 17.3 Other seeds, larger deviations, the points of a coil and the time: reported only
+
+`validation/deviation_sampling.py` prints the numbers of this section. It draws and sums
+as the test of section 17.2 does, with the functions of `tests/test_deviation.py`, which
+it loads. They were read after the tests of sections 17.1 and 17.2 had run, and no test
+asserts them.
+
+**Other seeds.** With 40 other seeds, 100 to 139, and 2,000 pairs each, the mean is at
++0.05 standard errors from the expected value on average, with a standard deviation of
+0.95 standard errors. The farthest is at 2.50, and two are beyond 2.
+
+**Larger deviations, and one coil set.** With 20,000 pairs of the seed 16, the mean
+growth of the flux over `sigma^2 c S`, and the standard deviation of the flux of one
+sampled coil set over that growth:
+
+| `sigma` | Mean growth over `sigma^2 c S` | Spread of one coil set over the mean growth |
+|---|---|---|
+| 1 mm | 1.0012 ± 0.0018 | 22.3 |
+| 3 mm | 1.0014 ± 0.0018 | 7.4 |
+| 10 mm | 1.0034 ± 0.0018 | 2.3 |
+| 20 mm | 1.0103 ± 0.0018 | 1.2 |
+| 30 mm | 1.0222 ± 0.0019 | 0.8 |
+| 50 mm | 1.0644 ± 0.0020 | 0.6 |
+
+What the mean has beyond 1 is the terms of fourth order and above. At 30 mm it is
+0.022, which is `(sigma / 0.20 m)^2`. The smallest distance from a point of a coil to a
+point of the boundary is 0.213 m in this case. The hand estimate of section 17.2 took
+0.13 m.
+
+The last column is what the result does not give. The flux of one coil set as built
+differs from that of the design at first order in its deviations: this coil set is at
+no minimum of its flux. At 1 mm the spread of that flux is 22 times the growth of its
+mean, and it follows `sigma` where the growth follows `sigma^2`.
+
+**The points of a coil.** `S` of the coil set of section 17.2 with 8 to 96 points on a
+coil, as its difference from `S` with 128 points, over that `S`. The second number of
+each cell is the share of the variance that the cut leaves out.
+
+| Points | `l = 0.4 pi` | `l = pi` | `l = 0.5` | `l = 0.2` |
+|---|---|---|---|---|
+| 8 | 1.9e-3, 3e-6 | 2.7e-3, 0 | 7.0e-2, 7.7e-2 | 7.8e-1, 4.8e-1 |
+| 12 | 5.7e-4, 5e-13 | 9.9e-4, 0 | 4.5e-3, 5.5e-3 | 3.5e-1, 2.7e-1 |
+| 16 | 4.2e-5, 0 | 1.0e-4, 0 | 1.8e-5, 1.5e-4 | 1.5e-1, 1.3e-1 |
+| 24 | 1.1e-5, 0 | 1.5e-5, 0 | 6.5e-6, 6e-9 | 2.2e-2, 2.1e-2 |
+| 32 | 1.7e-7, 0 | 2.4e-7, 0 | 1.2e-7, 5e-15 | 1.9e-3, 1.9e-3 |
+| 48 | 1.8e-10, 0 | 2.1e-10, 0 | 2.4e-10, 0 | 2.5e-6, 2.5e-6 |
+| 64 | 4.7e-14, 0 | 6.3e-14, 0 | 3.9e-14, 0 | 2.8e-10, 2.8e-10 |
+| 96 | 2.2e-16, 0 | 1.3e-16, 0 | 1.3e-16, 0 | 1.1e-16, 0 |
+
+A share below 1e-20 is given as 0. `S` with 128 points is 7.957745, 6.916076, 6.964127
+and 3.882233 at the four angles. Where the cut leaves out less than the sums over the
+points of a coil do, the difference is that of the sums, which falls geometrically with
+the number of points, as section 14.3 has it for the field. At `l = 0.2` and at
+`l = 0.5` with few points it is the cut that is seen, and the difference is the share
+that the cut leaves out, within a factor of ten.
+
+For the coaxial pair of section 17.1, whose nearest point of the boundary is 0.5 m from
+a loop of radius 1 m, `S` differs from that with 160 points on a loop by 1.3e-2 with 16
+points, 2.8e-6 with 20, 8.9e-8 with 24, 2.3e-9 with 28, 9.0e-6 with 32, 1.5e-12 with 36,
+3.5e-14 with 40, 4.8e-9 with 48 and 2.3e-12 with 64. It does not fall evenly: 16, 32, 48
+and 64 are multiples of the 16 toroidal angles of the boundary, and every toroidal angle
+then has the points of a loop at the same places. The 96 points of the test are such a
+multiple too, and its difference from the closed form is rounding.
+
+**The time.** One call for four coils in half a field period of two, with 128 points on
+a coil and 1024 points of the boundary, took about 4 s on a laptop, the compilation by
+JAX included. It takes `3 (2 K + 1)`, here 381, second derivatives for each of the four
+coils.

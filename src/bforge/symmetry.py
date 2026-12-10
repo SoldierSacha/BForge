@@ -104,6 +104,28 @@ def symmetric_coil_set(coil_set_coefficients: ArrayLike, field_period_count: int
     [[1.0, 2.0, 3.0], [1.0, -2.0, -3.0], [-1.0, -2.0, 3.0], [-1.0, 2.0, -3.0]]
     """
     coefficients = as_vector_sets(coil_set_coefficients, "coil_set_coefficients")
+    return _symmetric_images(coefficients, field_period_count)
+
+
+def _symmetric_images(vector_sets: Array, field_period_count: int) -> Array:
+    """Images of sets of vectors under the symmetries of a stellarator.
+
+    Parameters
+    ----------
+    vector_sets : Array
+        Sets of Cartesian vectors, of shape ``(C, M, 3)``, in any units: the rows of
+        coefficients of each coil, or points, each as a set of one vector.
+    field_period_count : int
+        Number of field periods. A value below 1 gives no images.
+
+    Returns
+    -------
+    Array
+        The images, in the units of ``vector_sets``, of shape ``(2 N_p C, M, 3)``. Set
+        ``2 C k + C f + i`` is the image of set ``i`` in the field period ``k``, turned
+        about the ``z`` axis alone for ``f = 0`` and then by half a turn about the ``x``
+        axis for ``f = 1``.
+    """
     # The point k of the unit circle is (cos, sin, 0) of the angle of the field period
     # k, with a whole quarter turn exact.
     direction = _curve_derivative(_UNIT_CIRCLE, field_period_count, 0)
@@ -111,19 +133,17 @@ def symmetric_coil_set(coil_set_coefficients: ArrayLike, field_period_count: int
     sine = direction[:, None, None, 1]
     turned = jnp.stack(
         [
-            cosine * coefficients[None, :, :, 0] - sine * coefficients[None, :, :, 1],
-            sine * coefficients[None, :, :, 0] + cosine * coefficients[None, :, :, 1],
-            jnp.broadcast_to(
-                coefficients[None, :, :, 2], cosine.shape[:1] + coefficients.shape[:2]
-            ),
+            cosine * vector_sets[None, :, :, 0] - sine * vector_sets[None, :, :, 1],
+            sine * vector_sets[None, :, :, 0] + cosine * vector_sets[None, :, :, 1],
+            jnp.broadcast_to(vector_sets[None, :, :, 2], cosine.shape[:1] + vector_sets.shape[:2]),
         ],
         axis=-1,
     )
-    # The axes are the field period, whether the half turn is applied, the coil, the
-    # row of coefficients and the coordinate.
+    # The axes are the field period, whether the half turn is applied, the set, the
+    # vector of the set and the coordinate.
     images = jnp.stack([turned, turned * _HALF_TURN], axis=1)
-    image_count = 2 * direction.shape[0] * coefficients.shape[0]
-    return images.reshape((image_count, *coefficients.shape[1:]))
+    image_count = 2 * direction.shape[0] * vector_sets.shape[0]
+    return images.reshape((image_count, *vector_sets.shape[1:]))
 
 
 def symmetric_coil_currents(coil_currents: ArrayLike, field_period_count: int) -> Array:

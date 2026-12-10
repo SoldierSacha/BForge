@@ -116,3 +116,16 @@ wrong number.
 | `optimizer_differential.py` | The refinement against itself with one rule changed, or as at a revision | 13.4, 13.5 |
 | `optimizer_oracle.py` | The judges of a result, with and without feasibility slack | 13.1 |
 | `optimizer_problems.py` | The random quadratic problems of the last three | 13.1 |
+
+## Sampling of the deviations of the coils
+
+`deviation_sampling.py` imports `bforge` too, and runs from the root of the repository:
+`uv run python validation/deviation_sampling.py`. It draws coil sets whose coils deviate
+from their design with the covariance that the source of the kernel prints, and sums
+their fluxes, with the functions of `tests/test_deviation.py`, which it loads by its
+path. It is no validation: section 17.3 of `docs/validation.md` gives what it prints as
+reported only. It takes a few minutes.
+
+| Script | What it runs | Section of `docs/validation.md` |
+|---|---|---|
+| `deviation_sampling.py` | The mean flux of sampled coil sets for other seeds and larger deviations, and `curve_set_deviation_sensitivity` against the number of points on a coil | 17.3 |
