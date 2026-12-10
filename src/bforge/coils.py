@@ -219,7 +219,7 @@ def stellarator_coils(
     A coil of a higher order has further directions of that kind, two for each
     harmonic by which its parameter can run unevenly along it, along which it changes
     its shape only at a higher order. A search drifts along them and can end beside
-    the minimum: bound ``speed_variance`` to keep them short. Section 16.2 of
+    the minimum: bound ``speed_variance`` to keep them short. Section 18.2 of
     ``docs/validation.md`` has a coil of order 2 with and without that bound, and
     what `optimize` reports of each.
 
@@ -229,7 +229,7 @@ def stellarator_coils(
     against a quench are no models of the coils, since they need a conductor: add
     `rebco_temperature_margin`, `dump_time` and `quench_current_density_limit` as
     extra models, which take ``peak_coil_field`` and ``stored_magnetic_energy`` from
-    here. Section 16 of ``docs/validation.md`` compares the assembly with the
+    here. Section 18 of ``docs/validation.md`` compares the assembly with the
     functions it joins and has it recover circular coils from their own field.
 
     References

@@ -1,6 +1,6 @@
 """Tests of the assembly of the coils of a stellarator, and of the coils it recovers.
 
-Section 16 of ``docs/validation.md`` has the cases and the tolerances, which were
+Section 18 of ``docs/validation.md`` has the cases and the tolerances, which were
 committed before the assembly and these tests were written. Two things were added after
 the tests had first run, and that section says so where each stands: the second set of
 inputs of the two coils, and the recovery with the variance of the speed bounded.
@@ -156,7 +156,7 @@ def torus_images(field_period_count: int) -> list[tuple[FloatArray, float]]:
 
 
 # ----------------------------------------------------------------------------------
-# Two coils in half a field period of two: the first case of section 16.1.
+# Two coils in half a field period of two: the first case of section 18.1.
 # ----------------------------------------------------------------------------------
 
 FIELD_PERIODS = 2
@@ -196,7 +196,7 @@ FORCE_SCALE = 100.0
 FIELD_SCALE = 1.0e-3
 STRAIN_SCALE = 1.0e-5
 
-# The inputs that section 16.1 fixes.
+# The inputs that section 18.1 fixes.
 TWO_COIL_INPUTS: dict[str, ArrayLike] = {
     "coil_set_coefficients": BASE_COILS,
     "coil_currents": BASE_CURRENTS,
@@ -224,7 +224,7 @@ BROAD_INPUTS: dict[str, ArrayLike] = {
     "smoothing_field_strength": 0.1,
     "smoothing_strain": 1.0e-3,
 }
-TWO_COIL_CASES = {"scales of section 16.1": TWO_COIL_INPUTS, "broad scales": BROAD_INPUTS}
+TWO_COIL_CASES = {"scales of section 18.1": TWO_COIL_INPUTS, "broad scales": BROAD_INPUTS}
 
 ALL_COILS: FloatArray = np.asarray(symmetric_coil_set(BASE_COILS, FIELD_PERIODS))
 ALL_CURRENTS: FloatArray = np.asarray(symmetric_coil_currents(BASE_CURRENTS, FIELD_PERIODS))
@@ -673,7 +673,7 @@ def test_quantities_follow_the_powers_of_the_currents(broad_two_coils: TwoCoils)
 
 
 # ----------------------------------------------------------------------------------
-# Two coaxial loops: the second case of section 16.1, and the reference of 16.2.
+# Two coaxial loops: the second case of section 18.1, and the reference of 18.2.
 # ----------------------------------------------------------------------------------
 
 LOOP_RADIUS = 1.0
@@ -806,7 +806,7 @@ def test_energy_of_the_loop_and_its_image_is_that_of_two_loops_in_the_same_sense
         winding_pack_inductance_matrix(LOOP[None], POINT_COUNT, PACK_WIDTH, PACK_RATIO)[0, 0]
     )
     mutual_inductance = coaxial_mutual_inductance(LOOP_RADIUS, 2.0 * LOOP_HEIGHT)
-    # Section 16.1: 0.1780 mu_0 m, 4.6% of the self-inductance.
+    # Section 18.1: 0.1780 mu_0 m, 4.6% of the self-inductance.
     assert_allclose(mutual_inductance, 0.1780 * MU_0, rtol=1e-4)
     assert_allclose(mutual_inductance / self_inductance, 0.046, rtol=2e-2)
 
@@ -1095,7 +1095,7 @@ def test_rotation_that_is_not_one_for_each_point_of_each_coil_raises() -> None:
 
 
 # ----------------------------------------------------------------------------------
-# Section 16.2: circular coils recovered from an axisymmetric target.
+# Section 18.2: circular coils recovered from an axisymmetric target.
 # ----------------------------------------------------------------------------------
 
 # Each coefficient varies between 0.25 m below and 0.375 m above its value on the loop,
@@ -1135,7 +1135,7 @@ def recover_the_loop(
     """Minimize the squared flux from a start, and give its value at the start too.
 
     Without a limit of the variance of the speed and without rows to start from, the
-    case is that of section 16.2 at the given order. ``validation/coil_recovery.py``
+    case is that of section 18.2 at the given order. ``validation/coil_recovery.py``
     gives both, for what that section reports and no test asserts.
     """
     constraints = RECOVERY_CONSTRAINTS
@@ -1230,7 +1230,7 @@ def test_optimizer_recovers_the_loop_from_its_normal_field(
 ) -> None:
     # The three tolerances of the plan. At the order 2 they are met with the variance
     # of the speed bounded, which was added after the result of the next test was
-    # known: section 16.2 calls that run a consistency check.
+    # known: section 18.2 calls that run a consistency check.
     result, flux_at_start = request.getfixturevalue(fixture_name)
 
     assert_allclose(distance_from_the_loop(result), 0.0, atol=1e-6)
@@ -1253,7 +1253,7 @@ def test_coil_of_order_2_drifts_along_its_parameter_unless_its_speed_is_bounded(
     even_second_order_recovery: tuple[OptimizationResult, float],
 ) -> None:
     # The case of the plan at the order 2. Its flux and its current are within the
-    # tolerances of the plan. Its points are not: section 16.2 has them between 1.0e-6 m
+    # tolerances of the plan. Its points are not: section 18.2 has them between 1.0e-6 m
     # and 1.3e-6 m from the circle, where the plan allows 1e-6 m, and no tolerance is
     # asserted for them here. Nor is `converged`, which the plan does not require.
     result, flux_at_start = second_order_recovery

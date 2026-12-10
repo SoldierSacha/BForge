@@ -44,13 +44,23 @@ a curve to the points of a coil against closed forms, the reader against the sta
 with which STELLOPT reads such a file, compiled into a program of their own, and both
 against the loader of SIMSOPT on a coil of STELLOPT. They are validations: their cases
 and tolerances were committed before the functions and their tests were written and
-before either reference was run. Section 16 is about the assembly of a coil set of a
+before either reference was run. Section 2.3 compares the plant's Sudo density limit at
+the two design points of Stellaris with the ratios that the paper prints, at tolerances
+that were committed before the plant was evaluated at the second point: a validation at
+that point, and a consistency check at the first, whose result was worked out before.
+Section 16 checks the values of cfspopcon that a test of
+the reactivity holds against cfspopcon itself, at a tolerance that was committed before
+its script was run. Section 17 is about the sensitivity of the squared flux
+to deviations of the coils from their design: a closed form for rigid shifts, the
+covariance of the deviations as its source prints it, and the mean over sampled coil
+sets. They are validations: their cases and tolerances were committed before the
+function and its tests were written. Section 18 is about the assembly of a coil set of a
 stellarator: each of its quantities against the functions of the sections above, called
 on every coil of the torus, and against closed forms on two coaxial loops, and the
 circular coils that `optimize` must recover from the normal field that they produce on a
 torus. Its cases and tolerances were committed before the assembly and its tests were
 written and before any of it was run. One of them is not met: a coil of order 2 ends
-1.1e-6 m from the circle, where the tolerance is 1e-6 m. Section 16.2 says why, and
+1.1e-6 m from the circle, where the tolerance is 1e-6 m. Section 18.2 says why, and
 adds a run with the variance of the speed of the coil bounded, which is a consistency
 check.
 
@@ -66,7 +76,9 @@ The two comparisons do not have the same standing.
 - **The comparison with the Stellaris design point is a consistency check.** Its
   tolerances were set after the results were known, because the investigation of the
   thermal energy came first. Passing them shows that the model and the paper do not
-  contradict each other. It is not a prediction that was put at risk.
+  contradict each other. It is not a prediction that was put at risk. Section 2.3 adds
+  a second design point, at which the comparison of the Sudo density limit is a
+  validation: its tolerances were committed before the plant was evaluated there.
 
 Each function is also tested on its own against its source, in the test file of its
 module. Those tests are not repeated here.
@@ -243,7 +255,7 @@ coolant pumps.
   model of PROCESS for stellarators rests on unpublished sources
   (`docs/decisions/release-1.md`).
 
-## 2. Stellaris design point A: a consistency check
+## 2. Stellaris design points: a consistency check at point A, and the Sudo limit at point B
 
 **Reference.** J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator
 for a prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
@@ -328,6 +340,156 @@ reported and not asserted.
   compare with.
 - *The radial build and the cost.* The paper does not give them in the form of this
   model.
+
+### 2.3 The Sudo density limit at points A and B
+
+**Reference.** Table 5 of Lion et al. (2025), p. 10, prints the ratio ⟨n_e⟩_V / n_Sudo of
+the volume-averaged electron density to the Sudo limit: 1.00 at point A and 1.55 at point
+B. Its caption says that point B would violate the limit, and its text, p. 9, calls the
+ratio at B "slightly greater than one". The paper does not say with which power it
+evaluates the limit, nor on which average of the density. Sudo et al. define n as the
+line-averaged electron density in the confinement scaling of their abstract, set the
+coefficient of the limit by the largest density of Heliotron E (p. 16), and compare the
+limit with the measured average density n̄_e of four devices (their Fig. 7, p. 16).
+Lion et al. (2021), Eq. (20), print the limit without saying either.
+
+**Standing.** At point A the results were worked out before the tolerances were written,
+as said below, so the comparisons at point A are consistency checks. At point B the two
+comparisons of the limit are validations: their tolerances were committed here before the
+plant was evaluated at point B. The fusion power at point B is a consistency check: it
+follows from a number that the script below printed before the tolerances were written,
+although it was not worked out.
+
+**Point B.** The plant is given the inputs of point A, `STELLARIS_INPUTS` of
+`tests/test_plant_validation.py`, except these, from Table 5: `core_electron_density`
+6.89e20 m⁻³, `core_deuterium_density` and `core_tritium_density` 2.60e20 m⁻³ each,
+`core_ion_density` 6.03e20 m⁻³, which is the deuterium, the tritium and the 0.83e20 m⁻³
+of helium ash, as at point A, `core_electron_temperature` 12.25 keV,
+`core_ion_temperature` 11.64 keV, `effective_charge` 1.21 and `auxiliary_heating_power`
+14.77 MW. The helium ash enters the plant only through the ion and the electron density.
+The rotational transform is assumed to be 0.9, as at point A.
+
+**Which density.** The comparison divides the published volume-averaged electron density,
+3.17e20 m⁻³ at point A and 4.21e20 m⁻³ at point B, by the plant's `sudo_density_limit`,
+and compares the ratio with that of Table 5. With the numerator of Table 5 the two ratios
+differ by their limits alone, and the limit is what this section checks. The plant's own
+volume average would add the profile of the helium ash: it is 3.75e20 m⁻³ at point A,
+where the paper has 3.17e20 m⁻³ (section 2.1). The line average is the density that the
+limit bounds, so it is the one that says whether a point is within the limit: the plant
+gives its `line_averaged_density`, which a design compares with `sudo_density_limit`
+through a constraint. Table 5 gives no line average. On the profiles of the paper, with
+the helium ash on the profile of the reaction rate as in section 2.1, the line average is
+1.193 times the volume average at point A and 1.200 times at point B, so a ratio on the
+line average differs from that of Table 5 by this factor for the same limit. The plant's
+line average, with every species on the profile of the fuel, is 0.835 times its peak
+electron density, which is 1.333 times the published volume average at point A and 1.367
+times at point B. The plant's line average over its limit exceeds the ratio of this
+comparison by these factors. The factors of this paragraph, and the plant's line average
+over its limit, are reported only.
+
+**The power.** The plant gives the limit the absorbed power, the power lost by transport
+plus the bremsstrahlung, as Sudo et al. define P (section 9.2).
+
+**What Table 5 implies, known before the tolerances were written.**
+`validation/stellaris_sudo_ratios.py` evaluates Eq. (17) of Sudo et al. at the field,
+major radius and minor radius of Table 5 with each power that the paper prints or that
+its balance gives, and divides the published volume-averaged density by it. The absorbed
+power is that of Eq. (A.2) of the paper, the alpha heating and the auxiliary heating,
+with 95% of the alpha power heating the plasma (its Table 4) and the alpha power a fifth
+of the fusion power, as section 2 takes it: the 3.5 MeV of the alpha particle (p. 5) over
+the 17.5 MeV per reaction that the tritium burn rate of Table 5 gives, 416.57 g/day at
+2700 MW. The script does not evaluate the plant. Its numbers are reported only.
+
+| Power given to the limit | Point A | Point B |
+|---|---|---|
+| Absorbed, f_α P_α + P_aux | 513.0 MW: 0.866 | 527.8 MW: 1.134 |
+| Lost by transport, W / τ_E | 345.7 MW: 1.055 | 267.9 MW: 1.591 |
+| Through the plasma surface, P / S_LCFS of Table 5 times its 327 m² | 385.9 MW: 0.998 | 297.6 MW: 1.510 |
+| Table 5 | 1.00 | 1.55 |
+
+A limit converted to one on the volume average, by multiplying it by the volume average
+over the line average on the profiles of the paper, as PROCESS converts its limit
+(section 1), raises each ratio by the inverse of that factor, 1.193 at point A and 1.200
+at point B, to 1.033, 1.258 and 1.191 at point A and 1.361, 1.910 and 1.813 at point B. Within the rounding of the published ratios, the limit of Table 5
+is at a power of 381 to 389 MW at point A and of 281 to 284 MW at point B if it is the
+limit of Eq. (17), and of 542 to 553 MW and of 404 to 410 MW if it is that limit
+converted to the volume average. No power that the paper prints gives both ratios on
+either average of the density: the power through the plasma surface gives that of point
+A and not that of point B.
+
+**What was known of the plant.** Section 2 gives the plant's power lost by transport at
+point A, 376 MW, and its bremsstrahlung, 128 MW. The plant's results at point A could
+therefore be worked out before the tolerances were written, and were: a ratio of about
+0.87, and a limit about 0.9% below that of Eq. (17) on 513.0 MW. The script above prints
+the volume-averaged electron density at point B on the profiles of the paper, which fixes
+the integral of the reaction rate over the profiles at point B, and with it the plant's
+fusion power there. That product was not formed. The plant's line-averaged electron
+density at point B, 0.835 times its input peak, 5.75e20 m⁻³, was worked out by hand,
+above. It enters the plant's transport loss, but does not by itself give its limit. The
+plant had not been evaluated at point B: its thermal energy, confinement time, transport
+loss, bremsstrahlung and limit there had not been formed.
+
+**Tolerances.** They were written here before the plant was evaluated at point B.
+
+| Comparison | Tolerance | Standing |
+|---|---|---|
+| The published volume-averaged density over the plant's limit, against 1.00 at point A and 1.55 at point B | 5% | A: consistency check. B: validation |
+| The plant's limit against Eq. (17) of Sudo et al. on the absorbed power of the paper's balance, 513.0 MW at point A and 527.8 MW at point B | 5% | A: consistency check. B: validation |
+| The plant's fusion power at point B, against the 2700 MW of Table 5 | 2% | Consistency check |
+
+The 5% is a choice made here, of the size of the latitude that section 2 gives the
+plant's power balance at point A: its required heating within a tenth of the alpha
+heating, about 10% of the absorbed power, which moves the limit, as the square root of
+the power, by about 5%. A power 10% lower raises the ratio by 5.4%, and one 10% higher
+lowers it by 4.7%. That latitude was set after the result at point A was known, and
+carrying it to point B assumes that the plant's balance is as close there. At point B the
+paper's balance needs 527.8 − 267.9 = 260 MW of radiation of all kinds, against
+513.0 − 345.7 = 167 MW at point A, where the plant computes bremsstrahlung alone. The 2%
+are the tolerance of the fusion power at point A in section 2, which was also set after
+the result there was known.
+
+**Expected, and what the test asserts.** From the table above, the first comparison was
+expected to miss at both points, by about −13% at point A and about −27% at point B, and
+the second to pass at point A. The test asserts each row of the table of tolerances at
+each of its points. Where a comparison is within its tolerance, the test asserts that it
+is. Where it misses, the miss is recorded here, the tolerance is not widened, and the test
+asserts that the value lies outside the tolerance, on the side on which it was found. No
+other power, average of the density or conversion is asserted for point B once the
+plant's result there is known: such a comparison is reported only. The plant's line
+average over its limit, and its confinement time, thermal energy and required heating at
+point B, are reported only.
+
+**Result.** The plant was evaluated at point B after the commit that holds the paragraphs
+above.
+
+| Comparison | Point A | Point B | Tolerance | Outcome |
+|---|---|---|---|---|
+| The published volume-averaged density over the plant's limit, against Table 5 | 0.874 against 1.00: −12.6% | 1.156 against 1.55: −25.4% | 5% | Missed at both points |
+| The plant's limit against Eq. (17) on the absorbed power of the paper's balance | 3.629e20 against 3.661e20 m⁻³: −0.9% | 3.641e20 against 3.713e20 m⁻³: −2.0% | 5% | Within at both points |
+| The plant's fusion power at point B | | 2720.1 MW against 2700 MW: +0.75% | 2% | Within |
+
+The validation at point B therefore finds the plant's limit to be that of Eq. (17) on
+the absorbed power of the paper's balance, to 2.0%, and not the limit of Table 5, which it
+misses by 25.4%. The plant does not reproduce the ratios of Table 5. The difference lies
+in the power that Table 5 gives its limit, which the paper does not state and which no
+power that it prints reproduces at both points. `tests/test_plant_validation.py` asserts
+the three rows: the second and third within their tolerance, and the first below the
+published ratio by more than its tolerance.
+
+Reported only, at point B: the plant absorbs 507.4 MW, 297.1 MW lost by transport and
+210.3 MW of bremsstrahlung, against the 527.8 MW of the paper's balance, and needs
+−15.8 MW of heating where the paper has 14.77 MW of auxiliary heating. Its thermal energy
+is 619.2 MJ against 533.14 MJ, +16.1%, from the helium ash as at point A (section 2.1),
+and its confinement time 2.08 s against 1.99 s, +4.7%. The plant's line average over its
+limit is 1.165 at point A and 1.581 at point B: on the line average, which the limit
+bounds, the plant puts both points above it.
+
+Reported only, and found after the result: a check that the tests fail when the plant
+gives the limit its transport loss alone, as PROCESS does, showed that on that power,
+376.1 MW at point A and 297.1 MW at point B, the ratio would be 1.011 and 1.511, +1.1% and
+−2.5% from Table 5. That power was not among those of the table above, and it is not the
+paper's own transport loss, W / τ_E, which gives 1.055 and 1.591. Being chosen after the
+result, it is asserted by no test and says nothing of the power that Lion et al. use.
 
 ## 3. Future work
 
@@ -1106,6 +1268,7 @@ Every integral along a coil is a sum over the uniform grid of its curve paramete
 docstrings say how the error of each sum falls with the number of points. This section
 gives its size, as the docstrings gave it until they were brought in line with the rule
 of `CLAUDE.md`. They did not say how these sizes were found, and no test asserts them.
+The figures of the second item were measured as the end of this section says.
 
 - *The field of a coil on itself.* With `a / |r'|` near 0.01 the error of the sum of
   `curve_self_magnetic_field` is about 1e-3 of the field with 32 points and a few times
@@ -1117,13 +1280,44 @@ of `CLAUDE.md`. They did not say how these sizes were found, and no test asserts
   solenoid are, with points whose spacing along the coils equals the distance between
   them, the error of the sum of `curve_set_force_per_length` is of the order of 1e-2
   of the field of the other coil, and of a few times 1e-5 with half that spacing.
-  Where a coil lies in the plane of another and outside it the error is larger, by up
-  to ten times at a distance of 0.4 of the radius of the other.
+  Where a coil lies in the plane of another and outside it the error is larger. For
+  circles at a distance of 0.39 of the radius of the other it is 5.9e-2 of the field
+  with that spacing, 4.1 times that of circles side by side, and 4.05e-4 with half of
+  it, 10.6 times. The ratio grows with the distance. Within the other, in its plane,
+  the error is smaller than side by side.
 - *The inductances.* With `a / |r'|` near 0.03 the error of the sum of
   `curve_inductance_matrix` for a self-inductance is about 1e-4 of it with 64 points
   and about 1e-5 with 128. For a mutual inductance, with points whose spacing along the
   coils equals the smallest distance between them, it is of the order of 1e-3 of the
   mutual inductance, and of 1e-6 with half that spacing.
+
+**The figure of a coil in the plane of another.** It was measured on 2026-12-09 by
+`validation/other_coil_sum_error.py`, which was committed before it was run, together
+with the figures that it was to give and the rules by which those of coils side by side
+would stand. The coils are circles, and the radius is that of the coil whose field is
+summed. The distance between the coils is d = 2π/N of the radius, with N points on the
+coil whose field is summed, spaced by d, or 2N points, spaced by d / 2. Each figure is
+the largest relative error of the field vector, against the closed form of a circular
+loop, over 32 places of a point in each spacing of the grid. The check through the force
+gives the same figures to the four digits printed. The two arrangements outside the
+other coil in its plane, around it and beside it, give the same figures: they have the
+same point nearest to it.
+
+| Distance, of the radius | Side by side, spacing d | Side by side, spacing d / 2 | In the plane and outside, spacing d | In the plane and outside, spacing d / 2 | Ratio, spacing d | Ratio, spacing d / 2 |
+|---|---|---|---|---|---|---|
+| 0.785 (N = 8) | 2.07e-2 | 6.27e-5 | 1.62e-1 | 2.17e-3 | 7.85 | 34.6 |
+| 0.393 (N = 16) | 1.42e-2 | 3.81e-5 | 5.88e-2 | 4.05e-4 | 4.14 | 10.6 |
+| 0.196 (N = 32) | 1.28e-2 | 3.32e-5 | 3.02e-2 | 1.34e-4 | 2.36 | 4.04 |
+| 0.098 (N = 64) | 1.25e-2 | 3.21e-5 | 2.03e-2 | 6.96e-5 | 1.62 | 2.17 |
+
+The figures of coils side by side stand: at 0.098 of the radius the error is 1.25e-2
+with the spacing d and 3.21e-5 with d / 2, within the 3e-3 to 3e-2 and the 1.5e-5 to
+9.9e-5 that were fixed for them. In the plane and outside, at 0.39 of the radius, the
+ratio is 4.14 with the spacing d and 10.6 with d / 2, and over the four distances it runs
+from 1.62 to 7.85 and from 2.17 to 34.6. "Up to ten times at a distance of 0.4 of the
+radius" therefore held for the spacing d / 2 alone, which the sentence did not say.
+Within the other coil, in its plane, the error is 1.58e-5 to 7.48e-3 with the spacing d
+and 9.54e-11 to 1.38e-5 with d / 2, below that of coils side by side at every distance.
 
 ### 9.8 The strain of a tape: the sum of its two parts
 
@@ -3703,7 +3897,352 @@ transform at every order, and at half the number of points the transform holds t
 whole of that cosine and not half of it. A series with twice that coefficient misses
 each of the points by the coefficient.
 
-## 16. The assembly of a coil set: the functions it joins, closed forms on two coaxial loops, and circular coils recovered from an axisymmetric target
+## 16. cfspopcon on the reactivity of deuterium and tritium: the values of a test
+
+`tests/test_fusion.py` compares `deuterium_tritium_reactivity` at eight ion temperatures,
+from 0.2 to 100 keV, with values that it attributes to the code cfspopcon 9.0.2, at a
+relative tolerance of 1e-11. No script in the repository produced them, and the reviewer
+of pull request 10 could not run cfspopcon to regenerate them.
+
+**Reference.** cfspopcon 9.0.2, `DTFusionBoschHale.calc_rate_coefficient` in
+`cfspopcon/formulas/fusion_power/fusion_data.py`, which cites Bosch and Hale (1992),
+Eq. (12) and Table VII. `tools/setup_reference.sh` installs it into
+`.reference/cfspopcon_env`, with xarray 2026.4.0, the version of the lock file of
+cfspopcon at its tag v9.0.2.
+
+**Script.** `validation/cfspopcon_reactivity.py` gives cfspopcon each of the eight
+temperatures of the test in keV, and converts the reactivity that it returns, in cm³/s,
+to m³/s with the units of cfspopcon. It stops if the installed cfspopcon is not 9.0.2.
+
+**What was known.** The test passes: `deuterium_tritium_reactivity` agrees with the eight
+values to 1e-11. The reviewer of pull request 10 reproduced all eight from its own
+implementation of the fit to 3.3e-13, and found its coefficients to be those of the source
+of cfspopcon. cfspopcon 9.0.2 was installed, and the source of the function, its
+coefficients included, was read before the tolerance was written. It was not run. What
+this comparison puts at risk is therefore whether the values are those that cfspopcon
+prints, and not the fit.
+
+**Tolerance.** It was written here before the script was run: each value that the script
+prints agrees with that of the test to a relative 1e-12. The test writes 13 significant
+figures, whose rounding is at most 4.4e-13 of a value, and the expression is evaluated in
+double precision.
+
+**What follows.** If every value is within the tolerance, the test takes the values that
+the script prints in place of its own, as `validation/README.md` asks, and its comment
+names the script and this section. The 1e-12 of this section is then recorded here and
+asserted by no test: once the test holds the printed values, nothing is left for it to
+compare. The test goes on comparing `deuterium_tritium_reactivity` with them at its
+tolerance of 1e-11, which dates from pull request 10. This section claims no standing for
+that comparison: it does not know whether the 1e-11 was set before its result was known.
+If a value misses, the miss is recorded here, the test takes the printed values all the
+same, and its tolerance is not widened: a test that then fails is a finding about
+`deuterium_tritium_reactivity`.
+
+**Result.** Every value is within the tolerance. The largest difference is 3.3e-13 of
+the value, at 10 keV, within the rounding of the 13 figures of the test. The test now
+holds the printed values, and its comment names the script and this section. The first
+run stopped in the handling of units of cfspopcon: xarray 2026.12.0, which the
+installation had taken, does not take the argument `output_sizes` that cfspopcon passes
+to `xarray.apply_ufunc`. With xarray 2026.4.0 the script ran as written. Reported only:
+`deuterium_tritium_reactivity` agrees with the printed values to 4.4e-16.
+
+## 17. The sensitivity of the squared flux to deviations of the coils: a closed form, the covariance as printed and sampling
+
+`curve_set_deviation_sensitivity` gives the number `S` by which the expected relative
+squared flux of a coil set grows with the variance of the deviations of its coils from
+their design: with deviations of the standard deviation `sigma`, the expected value is
+`f + sigma^2 S` to second order. Section 17.1 compares it with a closed form and with
+the same number taken from the covariance of the deviations as its source prints it.
+Section 17.2 compares it with the mean over sampled coil sets. Section 17.3 reports what
+no test asserts.
+
+The plan of pull request 9, which the maintainer approved on 2026-12-05, had two rows
+for this function:
+
+| Reference case | Expected | Tolerance |
+|---|---|---|
+| Infinite correlation angle, which is rigid shifts, on the coaxial pair | Half the Laplacian of the flux in the shift of each loop, from `loop_magnetic_field` | 1e-8 |
+| Seeded sampling with the kernel as printed | `f + sigma^2 S` | Four standard errors |
+
+They were confirmed on 2026-12-09, when the pull request started, against what pull
+request 9b had merged, and were committed here before the function and its tests were
+written. The plan left open the boundary of the first row, the coil set, the correlation
+angle, the standard deviation and the number of samples of the second, and the numbers
+of points of both. They are fixed here, with an estimate that says why each tolerance
+can be met. One row is added to those of the plan, in section 17.1: the same number
+from the covariance as printed, with no sampling. Its tolerance is that of the closed
+form. A second boundary was added to the closed form after the first results, at the
+same tolerance and before its comparison was run: section 17.1 says why.
+
+The confirmation settled two things that the plan left open or had against itself, and
+the entry of 2026-12-09 of `docs/decisions/release-3.md` has both. The kernel is
+divided by its value at zero, and the series of a deviation is cut at the orders that
+the points of a coil tell apart. The conventions below state them.
+
+### 17.1 A closed form and the covariance as printed: the validation
+
+**Conventions.** The coils that the function takes are those of half a field period.
+`symmetric_coil_set` and `symmetric_coil_currents` give the `2 Np C` coils of the torus,
+and each of them deviates on its own: a coil whose centre line is `r(phi)` is built as
+`r(phi) + Xi(phi)`. Each Cartesian component of `Xi` is a Gaussian process in the curve
+parameter, with the mean zero and the covariance `sigma^2 rho(phi - phi')`, and the
+components and the coils are independent of one another. `f` is the relative squared
+flux of the whole boundary: `relative_squared_flux` summed over the
+`2 Np Ntheta Nphi` points of the torus, which are the points of `surface_position` and
+their images under the two symmetries. One displaced coil breaks both symmetries, so
+the points of half a field period do not stand for the others.
+
+The kernel that the source prints is `k(d) = sigma^2 exp(-d^2 / (2 l^2))`, summed over
+whole turns to make it periodic, `k~(d) = sum_j k(d + 2 pi j)` (F. Wechsung et al.,
+Nucl. Fusion 62, 076034 (2022), Eqs. (2) and (3) in the numbering of the preprint
+arXiv:2106.12137v1, which is the copy that was read). `l` is the correlation angle. By
+the summation formula of Poisson for a Gaussian (NIST Digital Library of Mathematical
+Functions, Eq. 1.8.16, with `x = d / (2 pi)` and `omega = 2 pi^2 / l^2`),
+
+`k~(d) = sigma^2 l / sqrt(2 pi) * sum_n w_n cos(n d)`, with `w_0 = 1` and
+`w_n = 2 exp(-n^2 l^2 / 2)` for the orders `n` from 1.
+
+A process with that covariance is a Fourier series whose coefficients are independent,
+with the variance `sigma^2 l w_n / sqrt(2 pi)` for the sine and for the cosine of the
+order `n`: `cos(n (phi - phi'))` is `cos(n phi) cos(n phi') + sin(n phi) sin(n phi')`.
+So the covariance of the deviations is diagonal in the Fourier coefficients of a
+deviation, and `S` needs the second derivative of the flux with respect to each
+coefficient alone.
+
+The function departs from the kernel as printed in two ways.
+
+- *The value at zero.* `k~(0)` is `sigma^2 c(l)` with
+  `c(l) = sum_j exp(-2 pi^2 j^2 / l^2)`: the sum over whole turns adds to the variance
+  at a point. `c` is `1 + 7.5e-6` at `l = 0.4 pi`, which is the angle of the source,
+  1.2713 at `l = pi`, and it grows as `l / sqrt(2 pi)` without limit. The function
+  takes `rho(d) = k~(d) / k~(0)`, so that `sigma` is the standard deviation of a
+  component of the deviation at every point of a coil, whatever the angle, and an
+  infinite angle is a rigid shift of each coil with that standard deviation in each
+  direction. With the kernel as printed the expected flux is `f + sigma^2 c(l) S`.
+- *The cut.* The series of a deviation is cut at the order `K = (N - 1) // 2`, with `N`
+  the number of points on a coil: the orders below half the number of points, which
+  are those that the points tell apart. The variances are divided by their sum over
+  the orders that are kept, so `rho(d) = sum_n w_n cos(n d) / sum_n w_n` over the
+  orders 0 to `K`. What the cut leaves out is `w_n` beyond `K`: with 32 points and
+  `l = 0.4 pi` the first order left out has `w_16 = 3e-88`.
+
+**Cases.**
+
+- *The coaxial pair.* One coil in half a field period, with one field period: the
+  circle of radius 1 m about the `z` axis in the plane `z = 0.8 m`, with 100 kA
+  counter-clockwise seen from `+z`, on 96 points. Its image under the half turn about
+  the `x` axis is the circle in the plane `z = -0.8 m` with its current in the same
+  sense. They are the two loops of the plan of pull request 9d. The boundary is the
+  torus of the major radius 1 m and the minor radius 0.3 m of that plan, on 12
+  poloidal by 8 toroidal points of half a field period, which is 192 points of the
+  torus. The correlation angle is infinite.
+- *The coaxial pair above a flattened torus.* Added on 2026-12-09, after the results
+  below were in. A probe of the function had given a negative `S` for a boundary that
+  the field of the pair crosses nearly along its normal, and no case held a negative
+  `S`. The loops and their points are those of the first case. The boundary has the
+  major radius 1 m and a cross-section that is an ellipse of the semi-axes 0.3 m along
+  `R` and 0.02 m along `Z`, on the same 12 by 8 points. Its comparison with the closed
+  form was fixed here, at the tolerance of the first case, before it was run: the probe
+  had run the function alone, on another grid.
+- *A coil set of two field periods.* `BASE_COILS` and `BASE_CURRENTS` of
+  `tests/test_symmetry.py`, which section 14.1 describes: two coils in half a field
+  period, of 100 kA and 130 kA, which the symmetry makes eight. They have 32 points
+  each. The boundary is the rotating ellipse of section 14.1, with two field periods,
+  on 12 by 5 points of half a field period, which is 240 points of the torus. The
+  centre lines pass at 0.13 m or more from it. The correlation angles are `0.4 pi`,
+  which is that of the source, and `pi`.
+
+**Expected values.**
+
+- *Rigid shifts.* With the two loops shifted by `d_1` and `d_2`, the field at a point
+  `x` is that of a loop at `x - c_1 - d_1` plus that of a loop at `x - c_2 - d_2`, with
+  `c_1` and `c_2` the centres, from `loop_magnetic_field`, which release 0 validated.
+  The points of the torus, their normals `(cos(theta) cos(phi), cos(theta) sin(phi),
+  sin(theta))` and their areas `a (R0 + a cos(theta))` times the two steps of the grid
+  are written out in the test. At an infinite correlation angle the deviation of a coil
+  is the same at each of its points, a shift whose three components are independent
+  with the variance `sigma^2`, and the shifts of the two loops are independent. The
+  expected value of a function of quantities with a covariance is its value plus half
+  the sum of its second derivatives times the covariances, to second order (JCGM
+  100:2008, Eq. (H.10)), so `S` is half the Laplacian of the flux in `d_1` plus half
+  that in `d_2`. JAX takes the second derivatives from the closed form of the field.
+  For the flattened torus, with the semi-axes `a` along `R` and `b` along `Z`, the
+  normal is along `(b cos(theta) cos(phi), b cos(theta) sin(phi), a sin(theta))` and
+  the area of an element is
+  `(R0 + a cos(theta)) sqrt(a^2 sin^2(theta) + b^2 cos^2(theta))` times the two steps
+  of the grid.
+- *The covariance as printed.* The same equation with the positions and the tangents
+  of a coil at its points as the quantities, and no Fourier series. A sum written in
+  the test gives the field of the eight coils from the positions `r_j` and the tangents
+  `r'_j` of each at its 32 points, `mu_0 I / (2 N) sum_j r'_j x (x - r_j) /
+  |x - r_j|^3`, and JAX takes all second derivatives of the flux with respect to the
+  `6 N` numbers of one coil. The covariance of the deviations of those numbers is
+  Eq. (5) of the source: `k~` between two positions, `-k~''` between two tangents and
+  `-k~'` and `k~'` between a position and a tangent, with the kernel as printed, the
+  sum over whole turns taken from `j = -5` to 5. Half the sum of the products, over
+  the three components and the eight coils, with `sigma = 1`, is `c(l) S`.
+
+**Tolerances.** That of the first row is the plan's. The other two rows are added, with
+the same tolerance: the third before the code, and the second after the first results,
+as its case says. The last column says why each can be met, estimated by hand before
+its comparison was run.
+
+| Quantity | Case | Expected | Tolerance | What is left |
+|---|---|---|---|---|
+| `S` at an infinite correlation angle | coaxial pair | Half the Laplacian of the flux in the shift of each loop | 1e-8 | The sums over the 96 points of a loop. A point of the torus at a complex curve parameter meets the loop where `cosh(s) = (1 + rho^2 + h^2) / (2 rho)`, for a point at the distance `rho` from the axis and the height `h` above the loop: the nearest, at `rho = 1 m` and `h = 0.5 m`, has `s = 0.495`, and `exp(-96 * 0.495) = 2e-21` (section 14.1 has the theorem). Two derivatives with respect to a position multiply that by `(N ds/dx)^2`, some 1e4. The same points of the torus are on both sides. Rounding is left. |
+| `S` at an infinite correlation angle | coaxial pair above a flattened torus | The same | 1e-8 | The same sums, further from the loops: the nearest point is 0.78 m below a loop, `s = 0.76` and `exp(-96 * 0.76) = 2e-32`. Rounding is left. |
+| `c(l) S` at `l = 0.4 pi` and at `l = pi`, with `c` 1.0000075 and 1.2713 | coil set of two field periods | Half the sum of the second derivatives times the covariances of Eq. (5) | 1e-8 | Both sides take the same sums over the points of the coils and of the boundary. The cut leaves out `w_16`, which is 3e-88 at `0.4 pi`. The sum over whole turns, cut at five, leaves `exp(-50) = 2e-22` at `pi`, for two points of a coil that are nearly a whole turn of the curve parameter apart. Rounding is left, of a sum whose terms have both signs. |
+
+A wrong factor in `S`, such as the half of the equation or the `2 Np` coils of the
+torus for those of half a field period, changes every row by its ratio. The first row
+holds the weight of the constant term and that an infinite angle leaves no other. The
+last holds the variances of the orders against the kernel as printed, and its case of
+`l = pi` the division by `c`: without it the row would be off by 27%.
+
+**Result.** Every quantity is within its tolerance, and every difference is rounding.
+`test_infinite_angle_gives_half_the_laplacian_in_the_shift_of_each_loop`,
+`test_sensitivity_is_negative_where_the_field_crosses_the_boundary_along_its_normal` and
+`test_sensitivity_is_that_of_the_covariance_as_printed` of `tests/test_deviation.py`
+assert them. The differences below are those of a run on macOS on arm64.
+
+| Quantity | `S` | Difference | Tolerance |
+|---|---|---|---|
+| `S` of the coaxial pair at an infinite correlation angle | 35.6779 | 8.0e-16 | 1e-8 |
+| `S` of the coaxial pair above the flattened torus | -29.6932 | 4.8e-16 | 1e-8 |
+| `S` of the coil set of two field periods at `l = 0.4 pi`, compared as `c(l) S = 7.95780` | 7.95774 | 4.5e-16 | 1e-8 |
+| `S` of the coil set of two field periods at `l = pi`, compared as `c(l) S = 8.79269` | 6.91607 | 7.7e-16 | 1e-8 |
+
+The flux of the coaxial pair through the torus is 1.7668 m^2, and its second
+derivatives in the shift of a loop are 4.2897 in each of the two directions across the
+axis and 27.0985 along it: half their sum over the two loops is the 35.6779 of the
+table, and no difference of large numbers. The same test asserts that half the sum is
+more than a tenth of the largest of them.
+
+Through the flattened torus the flux of the pair is 3.656 m^2, which is 97% of the
+largest value that a relative squared flux can have, half the area. Every second
+derivative in a shift is negative there, -4.842 across the axis and -20.009 along it:
+a deviation lowers the flux on average, and `S` is negative.
+
+### 17.2 The mean over sampled coil sets: the validation
+
+**Case.** The coil set of two field periods and the boundary of section 17.1, with 32
+points on a coil, the correlation angle `0.4 pi` and deviations of the standard
+deviation `sigma = 1 mm` in the kernel as printed.
+
+**Sampling.** 2,000 pairs of coil sets are drawn with
+`numpy.random.default_rng(16)`. For each of the eight coils and each of the three
+components, the deviation and its derivative with respect to the curve parameter at the
+32 points are one draw of 64 numbers with the covariance of Eq. (5) of the source, with
+the kernel as printed and the sum over whole turns from `j = -5` to 5. The draw is made
+with the eigenvectors of the covariance, which has fewer than 64 directions of a
+variance above rounding. The flux of a sampled coil set is that of the sum of section
+17.1 that takes positions and tangents, so that no Fourier series enters. A pair is a
+coil set with the deviations `Xi` and one with `-Xi`, which are as probable as one
+another. The mean of the two fluxes less the flux of the design has no term of first
+order in the deviation, which a single coil set has.
+
+**Expected value and tolerance.** The mean over the pairs of that difference is to be
+`sigma^2 c(0.4 pi) S`, within four times its standard error, which is the standard
+deviation of the 2,000 differences over the square root of their number. That is the
+tolerance of the plan.
+
+**Why it can be met, and what it can tell.** To second order the difference of a pair
+is half the second derivatives of the flux times the products of the deviations. For
+`m` independent directions of equal weight its standard deviation is `sqrt(2 / m)` of
+its mean. Three orders hold 99.9% of the variance at `0.4 pi`, which is five
+coefficients for each of three components of eight coils: `m` is between 1 and 120, and
+the standard error of 2,000 pairs between 0.3% and 3.2% of the expected increase, where
+no directions of opposite curvature cancel in the mean. The test asserts that the
+standard error is below 5% of the expected increase, so that four standard errors are
+below a fifth of it: a wrong factor of two fails. The terms of fourth order are of the
+order of `(sigma / d)^2` of the increase, with `d` the distance from a coil to the
+boundary, 0.13 m or more: 6e-5, far below the standard error.
+
+**Result.** The mean is within its tolerance, at 0.05 standard errors from the expected
+value. `test_mean_flux_of_sampled_coil_sets_grows_by_the_sensitivity` of
+`tests/test_deviation.py` asserts it, from a run on macOS on arm64.
+
+| Quantity | Value |
+|---|---|
+| Flux of the design | 0.083361 m^2 |
+| `sigma^2 c(0.4 pi) S`, with `S = 7.95774` | 7.9578e-6 m^2 |
+| Mean growth of the flux over the 2,000 pairs | 7.9603e-6 m^2 |
+| Standard error of that mean | 4.7e-8 m^2, 0.59% of the expected growth |
+| Difference, in standard errors | +0.05, against a tolerance of 4 |
+
+The covariance of one draw has 13 directions of a variance above 1e-12 of the largest,
+of 64, which the test asserts to be fewer than 64.
+
+### 17.3 Other seeds, larger deviations, the points of a coil and the time: reported only
+
+`validation/deviation_sampling.py` prints the numbers of this section. It draws and sums
+as the test of section 17.2 does, with the functions of `tests/test_deviation.py`, which
+it loads. They were read after the tests of sections 17.1 and 17.2 had run, and no test
+asserts them.
+
+**Other seeds.** With 40 other seeds, 100 to 139, and 2,000 pairs each, the mean is at
++0.05 standard errors from the expected value on average, with a standard deviation of
+0.95 standard errors. The farthest is at 2.50, and two are beyond 2.
+
+**Larger deviations, and one coil set.** With 20,000 pairs of the seed 16, the mean
+growth of the flux over `sigma^2 c S`, and the standard deviation of the flux of one
+sampled coil set over that growth:
+
+| `sigma` | Mean growth over `sigma^2 c S` | Spread of one coil set over the mean growth |
+|---|---|---|
+| 1 mm | 1.0012 ± 0.0018 | 22.3 |
+| 3 mm | 1.0014 ± 0.0018 | 7.4 |
+| 10 mm | 1.0034 ± 0.0018 | 2.3 |
+| 20 mm | 1.0103 ± 0.0018 | 1.2 |
+| 30 mm | 1.0222 ± 0.0019 | 0.8 |
+| 50 mm | 1.0644 ± 0.0020 | 0.6 |
+
+What the mean has beyond 1 is the terms of fourth order and above. At 30 mm it is
+0.022, which is `(sigma / 0.20 m)^2`. The smallest distance from a point of a coil to a
+point of the boundary is 0.213 m in this case. The hand estimate of section 17.2 took
+0.13 m.
+
+The last column is what the result does not give. The flux of one coil set as built
+differs from that of the design at first order in its deviations: this coil set is at
+no minimum of its flux. At 1 mm the spread of that flux is 22 times the growth of its
+mean, and it follows `sigma` where the growth follows `sigma^2`.
+
+**The points of a coil.** `S` of the coil set of section 17.2 with 8 to 96 points on a
+coil, as its difference from `S` with 128 points, over that `S`. The second number of
+each cell is the share of the variance that the cut leaves out.
+
+| Points | `l = 0.4 pi` | `l = pi` | `l = 0.5` | `l = 0.2` |
+|---|---|---|---|---|
+| 8 | 1.9e-3, 3e-6 | 2.7e-3, 0 | 7.0e-2, 7.7e-2 | 7.8e-1, 4.8e-1 |
+| 12 | 5.7e-4, 5e-13 | 9.9e-4, 0 | 4.5e-3, 5.5e-3 | 3.5e-1, 2.7e-1 |
+| 16 | 4.2e-5, 0 | 1.0e-4, 0 | 1.8e-5, 1.5e-4 | 1.5e-1, 1.3e-1 |
+| 24 | 1.1e-5, 0 | 1.5e-5, 0 | 6.5e-6, 6e-9 | 2.2e-2, 2.1e-2 |
+| 32 | 1.7e-7, 0 | 2.4e-7, 0 | 1.2e-7, 5e-15 | 1.9e-3, 1.9e-3 |
+| 48 | 1.8e-10, 0 | 2.1e-10, 0 | 2.4e-10, 0 | 2.5e-6, 2.5e-6 |
+| 64 | 4.7e-14, 0 | 6.3e-14, 0 | 3.9e-14, 0 | 2.8e-10, 2.8e-10 |
+| 96 | 2.2e-16, 0 | 1.3e-16, 0 | 1.3e-16, 0 | 1.1e-16, 0 |
+
+A share below 1e-20 is given as 0. `S` with 128 points is 7.957745, 6.916076, 6.964127
+and 3.882233 at the four angles. Where the cut leaves out less than the sums over the
+points of a coil do, the difference is that of the sums, which falls geometrically with
+the number of points, as section 14.3 has it for the field. At `l = 0.2` and at
+`l = 0.5` with few points it is the cut that is seen, and the difference is the share
+that the cut leaves out, within a factor of ten.
+
+For the coaxial pair of section 17.1, whose nearest point of the boundary is 0.5 m from
+a loop of radius 1 m, `S` differs from that with 160 points on a loop by 1.3e-2 with 16
+points, 2.8e-6 with 20, 8.9e-8 with 24, 2.3e-9 with 28, 9.0e-6 with 32, 1.5e-12 with 36,
+3.5e-14 with 40, 4.8e-9 with 48 and 2.3e-12 with 64. It does not fall evenly: 16, 32, 48
+and 64 are multiples of the 16 toroidal angles of the boundary, and every toroidal angle
+then has the points of a loop at the same places. The 96 points of the test are such a
+multiple too, and its difference from the closed form is rounding.
+
+**The time.** One call for four coils in half a field period of two, with 128 points on
+a coil and 1024 points of the boundary, took about 4 s on a laptop, the compilation by
+JAX included. It takes `3 (2 K + 1)`, here 381, second derivatives for each of the four
+coils.
+
+## 18. The assembly of a coil set: the functions it joins, closed forms on two coaxial loops, and circular coils recovered from an axisymmetric target
 
 `stellarator_coils` joins the results of sections 4 to 15 for the coils of a stellarator
 into one assembly, as `stellarator_plant` joins the models of the plant. Its inputs are
@@ -3712,25 +4251,25 @@ are wound of. Its quantities are the squared flux and the relative squared flux 
 the plasma boundary, the length of the coils and the variance of their speed, the
 largest force per length, stress, field strength and strain on them, the energy of
 their field, four clearances and two bend radii. `curve_speed_variance` says how
-unevenly the parameter of a curve runs along it. Section 16.1 compares each quantity of
+unevenly the parameter of a curve runs along it. Section 18.1 compares each quantity of
 the assembly with the functions that the sections above validated, called on every coil
-of the torus, and with closed forms on two coaxial loops. Section 16.2 is the validation
+of the torus, and with closed forms on two coaxial loops. Section 18.2 is the validation
 that the plan of pull request 9 names for the assembly: `optimize` must recover circular
 coils from the normal field that they produce on a torus.
 
-The cases and the tolerances of section 16.2 are those of the plan, which the maintainer
+The cases and the tolerances of section 18.2 are those of the plan, which the maintainer
 approved on 2026-12-05, and the cases and the tolerances of both sections were committed
 here before the assembly and its tests were written and before any of it was run. The
 plan left open the numbers of points, the limits and the start of the variables, and the
 inputs that the flux does not depend on. They are fixed here, with an estimate of what
 the sums leave. Two things are added to the plan, each said where it stands: section
-16.1, of which the plan had nothing, and five constraints of the recovery, which the
+18.1, of which the plan had nothing, and five constraints of the recovery, which the
 plan did not name. The results came with the code, and two things came after the tests
 had first run, each said where it stands as well: a second set of inputs of the two
-coils, in section 16.1, and the recovery with the variance of the speed bounded, in
-section 16.2.
+coils, in section 18.1, and the recovery with the variance of the speed bounded, in
+section 18.2.
 
-### 16.1 The functions that the assembly joins, and closed forms
+### 18.1 The functions that the assembly joins, and closed forms
 
 **Conventions.** The coils given are the `C` coils of half a field period. With `Np`
 field periods, `symmetric_coil_set` and `symmetric_coil_currents` make the `2 Np C`
@@ -3790,7 +4329,7 @@ each value is there `2 Np` times.
   minor radius 0.3 m about the `z` axis, on 16 by 8 points. Winding packs of 0.06 m
   along the normal, which is radial, by 0.04 m, not turned, with 3 places on a side, a
   tape of 4 mm, `l = 1e-3 m`, 10 N/m, 1e-3 T and a strain of 1e-5. This is the reference
-  of section 16.2.
+  of section 18.2.
 
 **Expected values.** On the two coils, each quantity is rebuilt in the test from the
 functions of the sections above, called on all eight coils or on each coil of half a
@@ -3918,19 +4457,19 @@ are those of a run on macOS on arm64, on 2026-12-09.
 
 The self-inductance of a loop is `3.8809 mu_0 m`, so the mutual inductance is 4.59% of
 it. The force on a loop, 5.42 kN/m before the offset of the smooth maximum, is within
-a tenth of the 5 kN/m at which section 16.2 estimates it. The turns at the corners of a
+a tenth of the 5 kN/m at which section 18.2 estimates it. The turns at the corners of a
 loop follow circles of the radii 0.97 m and 1.03 m, and `turn_bend_radius` is the smooth
 minimum of those written out: that row is added here, the plan and the lines above
 having no closed form for it.
 
-### 16.2 Circular coils from an axisymmetric target: the validation
+### 18.2 Circular coils from an axisymmetric target: the validation
 
 **The case.** The target is the torus of major radius 1 m and minor radius 0.3 m, and
 its target normal field is the normal component of the field of two coaxial circular
 loops of radius 1 m in the planes `z = 0.8 m` and `z = -0.8 m`, with 100 kA each in the
 same sense, from `loop_magnetic_field`. The unknowns are the Fourier coefficients of one
 coil and its current, with one field period: the symmetry supplies the second loop.
-`optimize` minimizes `squared_flux`, and must find the loop of section 16.1.
+`optimize` minimizes `squared_flux`, and must find the loop of section 18.1.
 
 That loop is a solution: with it the squared flux is zero, to the error of the sums.
 The plan gives the reason why no other coil is: a field without sources inside a torus,
@@ -3962,11 +4501,11 @@ sum has no other minimum.
 - *Order 2.* The same with two more rows, the sine and the cosine of the second
   harmonic, which vary between -0.25 m and 0.375 m and start at
   `(0.03, -0.02, 0.02)` and `(-0.02, 0.03, 0.01)` m.
-- *The other inputs.* Those of the two loops of section 16.1.
+- *The other inputs.* Those of the two loops of section 18.1.
 - *Constraints, added to the plan.* `coil_set_length` at most 7 m,
   `coil_coil_distance` at least 1 m, `coil_plasma_distance` at least 0.2 m,
   `bend_radius` at least 0.5 m and `peak_force_per_length` at most 10 kN/m. The loop
-  meets each with room: by section 16.1 it has 6.28 m, between 1.59 m and 1.6 m,
+  meets each with room: by section 18.1 it has 6.28 m, between 1.59 m and 1.6 m,
   between 0.49 m and 0.5 m, and 0.996 m, and its force is estimated at 5 kN/m, from the
   self-force of a ring of 100 kA with a wire of the size of the winding pack,
   `mu_0 I^2 (ln(8 R / a) - 3/4) / (4 pi R)` with `a = 0.03 m`. The start meets them too,
@@ -3992,7 +4531,7 @@ at second order. The multipliers and their ranges are zero unless `converged` is
 and say nothing where it is not, so at the order 2 they are reported as well.
 
 What the sums leave is far below these tolerances: the field of the coil on the torus is
-that of the loop to about 1e-12 (section 16.1), which moves the minimum by a like
+that of the loop to about 1e-12 (section 18.1), which moves the minimum by a like
 fraction of a metre and leaves a squared flux of the order of 1e-24 of its starting
 value.
 
@@ -4021,7 +4560,7 @@ the order 2.
 
 At the order 1 `optimize` ends with "the second-order conditions for a local minimum
 hold", and at the order 2 with "no step that the derivatives point to lowers the
-minimized quantity". The five constraints are met with the room that section 16.1 gives
+minimized quantity". The five constraints are met with the room that section 18.1 gives
 them, at both orders.
 
 **Why the points of the coil of order 2 are where they are.** The plan foresaw that two

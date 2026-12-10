@@ -105,6 +105,7 @@ them.
 | Area of the surface that each of its points stands for, of shape `(P,)` | `surface_element_area` | m^2 |
 | Normal component that the field of the coils is to have at each point of the last closed flux surface, of shape `(P,)` | `target_normal_field` | T |
 | Half the integral over a surface of the squared normal component of the magnetic field, and of its square over the squared field strength | `squared_flux`, `relative_squared_flux` | T^2·m^2, m^2 |
+| Angle of the curve parameter over which the deviation of a coil from its design stays correlated: the length scale of its Gaussian kernel | `correlation_angle` | rad |
 | Length of a smooth minimum: values within a few of it of the smallest share its weight | `smoothing_length` | m |
 | Scale of a smooth maximum of a force per length, of a field strength and of a strain: values within a few of it of the largest share its weight | `smoothing_force_per_length`, `smoothing_field_strength`, `smoothing_strain` | N/m, T, 1 |
 | Neutron power per area of first wall, and its peak over its average | `neutron_wall_load`, `wall_load_peaking` | W/m^2, 1 |

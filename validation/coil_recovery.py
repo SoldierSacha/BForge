@@ -1,4 +1,4 @@
-r"""Run the recovery of circular coils of section 16.2 of ``docs/validation.md`` by itself.
+r"""Run the recovery of circular coils of section 18.2 of ``docs/validation.md`` by itself.
 
 The tests assert that recovery at its tolerances. This script runs the same case, which
 it takes from ``tests/test_coils.py``, and prints what that section reports and no test
@@ -71,7 +71,7 @@ def write(line: str) -> None:
 
 
 def load_case() -> ModuleType:
-    """Import ``tests/test_coils.py``, which holds the case of section 16.2.
+    """Import ``tests/test_coils.py``, which holds the case of section 18.2.
 
     Returns
     -------
@@ -177,7 +177,7 @@ def report(
 
 
 def other_starts(case: ModuleType, curve_order: int) -> None:
-    """Run the recovery from six starts beside the one that section 16.2 fixes.
+    """Run the recovery from six starts beside the one that section 18.2 fixes.
 
     Parameters
     ----------
