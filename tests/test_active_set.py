@@ -3997,8 +3997,7 @@ def test_another_curvature_between_two_tangent_directions_is_one_too(
     # One constraint followed, with the second derivatives C = [[1, 0.9, 0], [0.9, 1, 0],
     # [0, 0, 1]], and one whose gradient is its own, with c added to the two entries that
     # couple the first two variables. Along the tangent directions of those variables the
-    # difference is c [[0, 1], [1, 0]]: nothing along either, and between them a curvature
-    # of c along (1, 1) and of -c along (1, -1). The terms of the coupling come to
+    # difference is c [[0, 1], [1, 0]]: nothing along either. The terms of the coupling come to
     # 0.9 + (0.9 + c), about 1.8, and are known within 64 roundings of themselves. c is
     # 37.5 roundings of 1.8 for c of 1.5e-14, within that, and 100 for c of 4e-14, beyond
     # it.

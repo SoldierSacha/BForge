@@ -3392,7 +3392,7 @@ of the test then took about 0.3 s for each dependent constraint, 1.35 s for four
 and 28.3 s in all, 1.4% and 4.6% of `refine`. After it, they take 7.8 and 51 ms in all.
 The rest of `refine` is the evaluations of the second derivatives, whose time grows with
 the number of variables and of constraints and changed with the other work on the
-machine. The totals before and after show the change only where the test took most.
+machine.
 
 At the size of pull request 9e, 4 coils of order 16 with every coefficient free (396
 variables, with 64 points a coil, 256 surface points and an iteration limit of 3000),
