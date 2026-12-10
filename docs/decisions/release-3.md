@@ -1255,7 +1255,7 @@ every release.
   `f + sigma^2 S` is the relative squared flux of the whole boundary, `2 Np` times what
   the points of half a field period give. The plan named no boundary for its first
   case and no coil set, angle, standard deviation or number of samples for its second:
-  section 16 of `docs/validation.md` fixes them, and was committed before the function
+  section 17 of `docs/validation.md` fixes them, and was committed before the function
   and its tests.
 - Added 2026-12-09, with pull request 9f, for the maintainer to decide: the plan has
   the kernel of Wechsung et al. (Nucl. Fusion 62, 076034 (2022), Eqs. (2) and (3)) as
@@ -1283,13 +1283,13 @@ every release.
   angle may be a traced value. What is cut off is `2 exp(-n^2 l^2 / 2)` of the variance
   for each order `n` beyond it.
 - Added 2026-12-09, with pull request 9f: one row is added to the two of the plan, in
-  section 16.1 of `docs/validation.md`, at the tolerance of the closed form: `S` from
+  section 17.1 of `docs/validation.md`, at the tolerance of the closed form: `S` from
   the second derivatives of the flux with respect to the positions and the tangents at
   the points of each coil and the covariance of Eq. (5) of the source with the kernel as
   printed, in which no Fourier series enters. It holds the variances of the orders and
   the division by the value at zero to 1e-8, where the sampling of the plan holds them
   to a few per cent.
-- Added 2026-12-09, with pull request 9f: the comparisons of sections 16.1 and 16.2 of
+- Added 2026-12-09, with pull request 9f: the comparisons of sections 17.1 and 17.2 of
   `docs/validation.md` are validations. Their cases and tolerances were committed before
   the function and its tests were written, and every one is met. `S` of the coaxial
   pair at an infinite angle and `c(l) S` of a coil set of two field periods at the
@@ -1302,23 +1302,23 @@ every release.
   relative squared flux is near its largest value, half the area, and deviations lower
   it on average. A probe found it after the first results, for the coaxial pair above
   a torus flattened to 0.02 m, and a second case of the closed form was added to
-  section 16.1 at the tolerance of the first, before its comparison was run: `S` is
+  section 17.1 at the tolerance of the first, before its comparison was run: `S` is
   -29.69 there, to rounding. The docstring gives the tolerance `sqrt(Delta f / S)`
   where `S` is positive.
 - Added 2026-12-09, with pull request 9f: two things were corrected after the tests had
-  run, and neither is a tolerance of section 16. A test of the value at zero of the
+  run, and neither is a tolerance of section 17. A test of the value at zero of the
   kernel as printed took `1 + 2 exp(-2) + 2 exp(-8)` for it at the angle `pi`, by hand:
   the term of three whole turns, `2 exp(-18)`, is 2.4e-8 of the sum, and the test now
   has it. And no test held where the series of a deviation is cut: with the cut at a
   quarter of the number of points every test passed, because at the angles of section
-  16 the orders beyond it have no variance to speak of.
+  17 the orders beyond it have no variance to speak of.
   `test_series_of_a_deviation_has_the_orders_below_half_the_number_of_points` now holds
   the cut, at eight points and an angle of 0.3 rad, against the same equation with the
   Fourier coefficients of a deviation as its quantities and the sums of the test.
 - Added 2026-12-09, in the review of pull request 9f: the test of the cut held it for an
   even number of points alone. With the cut one order lower for an odd number, every
   test passed. The physics review found it, and the test now takes eight points and
-  nine. The table of results of section 16.1 of `docs/validation.md` named two rows
+  nine. The table of results of section 17.1 of `docs/validation.md` named two rows
   `c(l) S` and gave `S` in them: at the angle `pi` the two differ by 27%, and the rows
   now give both. And the docstring said that a point of the boundary at which the field
   is zero gives `nan`, which the review could confirm for currents that are all zero
@@ -1333,7 +1333,7 @@ every release.
   case multiplied by 1e30 and its currents by 1e-30, and the other way round, the
   result is the same to rounding, which a test holds.
 - Added 2026-12-09, with pull request 9f: what the function does not give, and section
-  16.3 of `docs/validation.md` measures for one coil set. The flux of one coil set as
+  17.3 of `docs/validation.md` measures for one coil set. The flux of one coil set as
   built differs from that of the design at first order in its deviations, wherever the
   design is no minimum of the flux in every deviation: its spread is 22 times the
   growth of its mean at 1 mm and follows `sigma`. The terms of fourth order are
@@ -1355,3 +1355,10 @@ every release.
   the review of that pull request found outside its change is issue 70:
   `relative_squared_flux` gives a finite number where the fields of the coils cancel to
   rounding only, and `curve_set_deviation_sensitivity` with it.
+- Added 2026-12-09, with the merge of `main` into pull request 9f: pull request 72 had
+  given `docs/validation.md` a section 16, on the values of cfspopcon that a test of
+  the reactivity holds, while this pull request was open with a section 16 of its own.
+  The section on the deviations of the coils is now section 17. The entries above, the
+  docstring of `curve_set_deviation_sensitivity`, its tests, `validation/README.md` and
+  `validation/deviation_sampling.py` say 17 where they said 16. Its cases, its
+  tolerances and its results are as they were committed.

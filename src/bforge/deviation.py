@@ -146,7 +146,7 @@ def curve_set_deviation_sensitivity(
     The expansion holds where :math:`\sigma` is small beside the distance from the coils
     to the boundary: the terms that it leaves out are of the fourth order in
     :math:`\sigma`. Of the variance at a point, the cut leaves out the share of the
-    weights :math:`w_n` of the orders beyond :math:`K`. Section 16 of
+    weights :math:`w_n` of the orders beyond :math:`K`. Section 17 of
     ``docs/validation.md`` compares the result with a closed form, with the covariance
     as [1]_ prints it and with the mean over sampled coil sets, and reports the size of
     both for one coil set.

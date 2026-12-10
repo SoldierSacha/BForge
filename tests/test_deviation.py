@@ -9,7 +9,7 @@ with the closed form of the field of a loop, the same equation with the covarian
 the positions and the tangents of a coil as the source prints it, Eq. (5), and the mean
 over coil sets drawn with that covariance. None comes from the code under test.
 
-The cases and the tolerances of the tests named after sections 16.1 and 16.2 of
+The cases and the tolerances of the tests named after sections 17.1 and 17.2 of
 ``docs/validation.md`` were committed there before this code existed.
 
 Of the invariants CLAUDE.md lists, symmetry applies and is tested: the field periods of
@@ -39,7 +39,7 @@ from bforge.deviation import _deviation_variance
 
 FloatArray = NDArray[np.float64]
 
-# The coaxial pair of section 16.1: one coil in half a field period of one, the circle of
+# The coaxial pair of section 17.1: one coil in half a field period of one, the circle of
 # radius 1 m in the plane z = 0.8 m, whose image under the half turn about the x axis is
 # the circle in the plane z = -0.8 m with its current in the same sense.
 PAIR_RADIUS = 1.0
@@ -272,7 +272,7 @@ def printed_covariance(correlation_angle: float) -> FloatArray:
 
 
 def value_at_zero(correlation_angle: float) -> float:
-    """The kernel as printed at zero, over ``sigma^2``: ``c(l)`` of section 16.1."""
+    """The kernel as printed at zero, over ``sigma^2``: ``c(l)`` of section 17.1."""
     return float(printed_kernel(np.zeros(()), correlation_angle, 0))
 
 
@@ -292,7 +292,7 @@ def source_angle_sensitivity() -> float:
     )
 
 
-# Section 16.1 of docs/validation.md: a closed form and the covariance as printed, at
+# Section 17.1 of docs/validation.md: a closed form and the covariance as printed, at
 # tolerances fixed before the code.
 
 
@@ -394,7 +394,7 @@ def test_sensitivity_is_that_of_the_covariance_as_printed(correlation_angle: flo
 
 
 def test_value_at_zero_of_the_kernel_as_printed() -> None:
-    # c(l) of section 16.1: the sum over whole turns adds 7.5e-6 to the variance at the
+    # c(l) of section 17.1: the sum over whole turns adds 7.5e-6 to the variance at the
     # angle of the source and 27% at pi.
     assert_allclose(value_at_zero(SOURCE_ANGLE), 1.0 + 2.0 * np.exp(-12.5), rtol=1e-12)
     whole_turns = np.arange(1, 4)
@@ -403,7 +403,7 @@ def test_value_at_zero_of_the_kernel_as_printed() -> None:
     )
 
 
-# Section 16.2 of docs/validation.md: the mean over sampled coil sets, at the tolerance
+# Section 17.2 of docs/validation.md: the mean over sampled coil sets, at the tolerance
 # of the plan.
 
 

@@ -34,17 +34,18 @@ DEUTERON_REST_ENERGY = 1875.61294500 * MEV
 TRITON_REST_ENERGY = 2808.92113668 * MEV
 
 # (ion temperature in keV, reactivity in m^3/s) from the Bosch-Hale fit as implemented
-# in the published package cfspopcon 9.0.2
-# (`DTFusionBoschHale.calc_rate_coefficient`). These values were not produced by bforge.
+# in the published package cfspopcon 9.0.2 (`DTFusionBoschHale.calc_rate_coefficient`), as
+# printed by validation/cfspopcon_reactivity.py, the script of section 16 of
+# docs/validation.md. These values were not produced by bforge.
 CFSPOPCON_REACTIVITIES = [
-    (0.2, 1.253977699838e-32),
-    (1.0, 6.856884249593e-27),
-    (5.0, 1.365783318487e-23),
-    (10.0, 1.136165470584e-22),
-    (20.0, 4.330201895538e-22),
-    (50.0, 8.649084945487e-22),
-    (64.0, 8.940829587310e-22),
-    (100.0, 8.447662458666e-22),
+    (0.2, 1.2539776998383544e-32),
+    (1.0, 6.856884249593282e-27),
+    (5.0, 1.365783318486788e-23),
+    (10.0, 1.1361654705836235e-22),
+    (20.0, 4.330201895538216e-22),
+    (50.0, 8.649084945486892e-22),
+    (64.0, 8.940829587309804e-22),
+    (100.0, 8.447662458665837e-22),
 ]
 
 # (ion temperature in keV, reactivity in m^3/s) from the table of D-T reaction rates in

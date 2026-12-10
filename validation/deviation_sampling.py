@@ -1,4 +1,4 @@
-"""Sample coil sets with deviations, and print what section 16.3 of the validation reports.
+"""Sample coil sets with deviations, and print what section 17.3 of the validation reports.
 
 Run it from the root of the repository, with the project's own interpreter::
 
@@ -7,16 +7,16 @@ Run it from the root of the repository, with the project's own interpreter::
 It imports ``bforge``, and it takes the coil set, the boundary, the covariance of the
 deviations as their source prints it and the sum of the field over the points of a coil
 from ``tests/test_deviation.py``, which it loads by its path: the samples are drawn and
-their fluxes are summed as in the test of section 16.2 of ``docs/validation.md``. It is
-no validation. Its numbers were read after the tests of sections 16.1 and 16.2 had run,
-and section 16.3 gives them as reported only:
+their fluxes are summed as in the test of section 17.2 of ``docs/validation.md``. It is
+no validation. Its numbers were read after the tests of sections 17.1 and 17.2 had run,
+and section 17.3 gives them as reported only:
 
 - the mean flux of 2,000 pairs of sampled coil sets for 40 other seeds, each as its
   distance from ``f + sigma^2 c S`` in standard errors;
 - the same mean for 20,000 pairs at standard deviations from 1 mm to 50 mm, which shows
   the terms of fourth order, with the spread of the flux of one coil set;
 - the sensitivity against the number of points on a coil, at four correlation angles,
-  and for the coaxial pair of section 16.1;
+  and for the coaxial pair of section 17.1;
 - the time of one call for four coils in half a field period.
 """
 
@@ -61,7 +61,7 @@ def load_test_cases() -> ModuleType:
     -------
     ModuleType
         The module of the tests, with the coil set, the boundary, the covariance as
-        printed and the sum of the field of section 16 of ``docs/validation.md``.
+        printed and the sum of the field of section 17 of ``docs/validation.md``.
     """
     specification = importlib.util.spec_from_file_location(
         "test_deviation", REPOSITORY / "tests" / "test_deviation.py"
@@ -75,7 +75,7 @@ def load_test_cases() -> ModuleType:
 
 
 class Sampler:
-    """Draws of the eight coils of section 16.2 with the kernel as printed.
+    """Draws of the eight coils of section 17.2 with the kernel as printed.
 
     Parameters
     ----------
@@ -210,7 +210,7 @@ def report_other_seeds(sampler: Sampler) -> None:
     Parameters
     ----------
     sampler : Sampler
-        The draws of section 16.2.
+        The draws of section 17.2.
     """
     expected = 1.0e-6 * sampler.printed_sensitivity
     distances = []
@@ -231,7 +231,7 @@ def report_standard_deviations(sampler: Sampler) -> None:
     Parameters
     ----------
     sampler : Sampler
-        The draws of section 16.2.
+        The draws of section 17.2.
     """
     write_line(f"seed 16, {LARGE_PAIR_COUNT} pairs, mean growth over sigma^2 c S:")
     for standard_deviation in STANDARD_DEVIATIONS:
@@ -254,7 +254,7 @@ def report_point_counts(cases: ModuleType) -> None:
     """
 
     def sensitivity(point_count: int, correlation_angle: float) -> float:
-        """Sensitivity of the coil set of section 16.2, dimensionless.
+        """Sensitivity of the coil set of section 17.2, dimensionless.
 
         Parameters
         ----------
@@ -368,7 +368,7 @@ def report_time(cases: ModuleType) -> None:
 
 
 def main() -> None:
-    """Print the reports of section 16.3."""
+    """Print the reports of section 17.3."""
     cases = load_test_cases()
     sampler = Sampler(cases)
     write_line(f"flux of the design {sampler.design_flux:.6f} m^2")

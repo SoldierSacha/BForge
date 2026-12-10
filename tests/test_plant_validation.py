@@ -13,7 +13,11 @@ are written here in SI.
 The comparison with the Stellaris design point A (Lion et al., Fusion Eng. Des. 214,
 114868 (2025), DOI 10.1016/j.fusengdes.2025.114868) is a consistency check: its
 tolerances were set after the results were known, because the investigation of the
-thermal energy came first.
+thermal energy came first. The comparison of the Sudo density limit with Table 5 of the
+paper, at the points A and B, has the tolerances that section 2.3 of
+``docs/validation.md`` committed before the plant was evaluated at point B. At point B
+its two comparisons of the limit are a validation; at point A, whose result was worked
+out first, and for the fusion power at point B, they are consistency checks.
 
 The field invariants CLAUDE.md lists do not apply: these are scalar properties of a
 plant, with no divergence, no coil current to be linear in and no far-field limit.
@@ -131,6 +135,25 @@ STELLARIS_INPUTS = {
     "cryogenic_efficiency": 0.13,
     "base_electric_power": 1.0e8,
 }
+
+# Stellaris design point B. Table 5: the peak densities and temperatures, the helium ash,
+# the effective charge and the auxiliary heating at the operating point. The ion density
+# is the deuterium, the tritium and the helium ash, as at point A. The rest is as at point
+# A, the assumed rotational transform included.
+STELLARIS_B_INPUTS = {
+    **STELLARIS_INPUTS,
+    "core_electron_density": 6.89e20,
+    "core_ion_density": 2.60e20 + 2.60e20 + 0.83e20,
+    "core_deuterium_density": 2.60e20,
+    "core_tritium_density": 2.60e20,
+    "core_electron_temperature": 12.25 * KEV,
+    "core_ion_temperature": 11.64 * KEV,
+    "effective_charge": 1.21,
+    "auxiliary_heating_power": 14.77 * MEGAWATT,
+}
+# The tolerance of the comparisons of the Sudo limit, committed in section 2.3 of
+# docs/validation.md before the plant was evaluated at point B.
+SUDO_TOLERANCE = 5e-2
 
 # The PROCESS run of helias_5b. It prints the volume-averaged densities, which are
 # the peak ones over 1 + 0.35 for its profile exponent of 0.35.
@@ -404,6 +427,64 @@ def test_stellaris_is_ignited_to_within_a_tenth_of_its_alpha_heating(
 def test_stellaris_thermal_power(stellaris: dict[str, jax.Array]) -> None:
     # Table 2: a peak thermal power of about 3150 MW after blanket multiplication.
     assert_allclose(stellaris["thermal_power"], 3150.0 * MEGAWATT, rtol=1e-2)
+
+
+@pytest.fixture(scope="module")
+def stellaris_points(stellaris: dict[str, jax.Array]) -> dict[str, dict[str, jax.Array]]:
+    return {"A": stellaris, "B": stellarator_plant().evaluate(STELLARIS_B_INPUTS)}
+
+
+def sudo_limit_of_the_paper(absorbed_power: float) -> float:
+    """Return Eq. (17) of Sudo et al. (1990) at the size of Stellaris, in m^-3.
+
+    0.25 (P B / (a^2 R))^(1/2) in 1e20 m^-3, with P in MW, B = 9 T, a = 1.3 m and
+    R = 12.74 m (Table 5), written here without `sudo_density_limit`.
+    """
+    return 0.25e20 * float(np.sqrt(absorbed_power / MEGAWATT * 9.0 / (1.3**2 * 12.74)))
+
+
+@pytest.mark.parametrize(("point", "auxiliary_power"), [("A", 0.0), ("B", 14.77 * MEGAWATT)])
+def test_sudo_limit_is_eq_17_on_the_absorbed_power_of_the_paper(
+    stellaris_points: dict[str, dict[str, jax.Array]], point: str, auxiliary_power: float
+) -> None:
+    # Section 2.3 of docs/validation.md. The absorbed power of the balance of the paper,
+    # its Eq. (A.2), is the alpha heating, 95% (Table 4) of a fifth of the 2700 MW of
+    # fusion power (Table 5), plus the auxiliary heating of Table 5: 513.0 MW at point A
+    # and 527.8 MW at point B. The fifth is the 3.5 MeV of the alpha particle (p. 5) over
+    # the 17.5 MeV per reaction that the tritium burn rate of Table 5 gives, 416.57 g/day
+    # at 2700 MW. The plant gives the limit its own absorbed power, the transport loss
+    # plus the bremsstrahlung. Found: -0.9% at A, known before the tolerance was written,
+    # and -2.0% at B.
+    absorbed_power = 0.95 * 0.2 * 2700.0 * MEGAWATT + auxiliary_power
+    limit = stellaris_points[point]["sudo_density_limit"]
+
+    assert_allclose(limit, sudo_limit_of_the_paper(absorbed_power), rtol=SUDO_TOLERANCE)
+
+
+@pytest.mark.parametrize(
+    ("point", "volume_averaged_density", "published_ratio"),
+    [("A", 3.17e20, 1.00), ("B", 4.21e20, 1.55)],
+)
+def test_sudo_ratio_of_table_5_is_not_that_of_the_plant(
+    stellaris_points: dict[str, dict[str, jax.Array]],
+    point: str,
+    volume_averaged_density: float,
+    published_ratio: float,
+) -> None:
+    # Section 2.3 of docs/validation.md. Table 5 divides the volume-averaged electron
+    # density by its Sudo limit: 1.00 at point A and 1.55 at point B. The published density
+    # over the plant's limit is 0.874 at A (-12.6%, known before the tolerance was written)
+    # and 1.156 at B (-25.4%). The miss is recorded and the tolerance is not widened: the
+    # test asserts that the ratio is below the published one by more than the tolerance.
+    ratio = volume_averaged_density / stellaris_points[point]["sudo_density_limit"]
+
+    assert ratio < (1.0 - SUDO_TOLERANCE) * published_ratio
+
+
+def test_stellaris_b_fusion_power(stellaris_points: dict[str, dict[str, jax.Array]]) -> None:
+    # Section 2.3 of docs/validation.md, a consistency check. Table 5: 2700 MW at point B.
+    # Found: +0.75%.
+    assert_allclose(stellaris_points["B"]["fusion_power"], 2700.0 * MEGAWATT, rtol=2e-2)
 
 
 @pytest.mark.parametrize(("name", "process_value", "tolerance"), PROCESS_VALUES)
