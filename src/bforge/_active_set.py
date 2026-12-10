@@ -3857,8 +3857,11 @@ def _has_other_curvature(
     terms = np.abs(curvatures[rank:]) + np.einsum(
         "jd,jkl->dkl", np.abs(coefficients), np.abs(curvatures[:rank])
     )
-    along = np.einsum("ka,dkl,lb->dab", tangent, curvatures[rank:] - combined, tangent)
-    along_terms = np.einsum("ka,dkl,lb->dab", np.abs(tangent), terms, np.abs(tangent))
+    # A product of matrices on each side, for each dependent constraint: one sum over both
+    # indices of the variables at once would take as many products as the square of their
+    # count times that of the tangent directions.
+    along = tangent.T @ (curvatures[rank:] - combined) @ tangent
+    along_terms = np.abs(tangent).T @ terms @ np.abs(tangent)
     return bool(np.any(np.abs(along) > _CURVATURE_NOISE * along_terms))
 
 

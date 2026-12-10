@@ -39,6 +39,7 @@ from bforge._active_set import (
     _expand,
     _floats,
     _furthest,
+    _has_other_curvature,
     _has_valid_signs,
     _kept_ranges,
     _Leeway,
@@ -3967,6 +3968,46 @@ def test_gradients_that_cannot_be_told_apart_give_no_combination(
 
     assert np.all(np.isnan(ranges[:2]))
     assert ranges[2].tolist() == [0.0, 0.0]
+
+
+@pytest.mark.parametrize(("stretch", "is_other"), [(4.0e-13, False), (7.0e-13, True)])
+def test_another_curvature_is_one_beyond_the_rounding_of_its_terms(
+    stretch: float, is_other: bool
+) -> None:
+    # One constraint followed, with the second derivatives C = [[1, 0.9], [0.9, 1]], and
+    # two whose gradients are its own: the first with C to the letter, which differs by
+    # nothing, the second with (1 + s) C. Along the tangent direction (1, -1) / sqrt(2)
+    # the second differs from C by s (1 - 0.9 - 0.9 + 1) / 2, which is s / 10. Its terms,
+    # with the magnitudes of the direction, come to (2 + s) (1 + 0.9 + 0.9 + 1) / 2, about
+    # 3.8, and are known within 64 roundings of themselves. s / 10 is 47 roundings of 3.8
+    # for s of 4e-13, within that, and 83 for s of 7e-13, beyond it. Without the
+    # magnitudes the terms would cancel to 0.2, and s / 10 would be 900 roundings of that
+    # for s of 4e-13.
+    curvature = np.array([[1.0, 0.9], [0.9, 1.0]])
+    curvatures = np.stack([curvature, curvature, (1.0 + stretch) * curvature])
+    tangent = np.array([[1.0], [-1.0]]) / math.sqrt(2.0)
+
+    assert _has_other_curvature(curvatures, np.array([[1.0, 1.0]]), tangent) is is_other
+
+
+@pytest.mark.parametrize(("change", "is_other"), [(1.5e-14, False), (4.0e-14, True)])
+def test_another_curvature_between_two_tangent_directions_is_one_too(
+    change: float, is_other: bool
+) -> None:
+    # One constraint followed, with the second derivatives C = [[1, 0.9, 0], [0.9, 1, 0],
+    # [0, 0, 1]], and one whose gradient is its own, with c added to the two entries that
+    # couple the first two variables. Along the tangent directions of those variables the
+    # difference is c [[0, 1], [1, 0]]: nothing along either. The terms of the coupling come to
+    # 0.9 + (0.9 + c), about 1.8, and are known within 64 roundings of themselves. c is
+    # 37.5 roundings of 1.8 for c of 1.5e-14, within that, and 100 for c of 4e-14, beyond
+    # it.
+    curvature = np.array([[1.0, 0.9, 0.0], [0.9, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    coupling = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+    curvatures = np.stack([curvature, curvature + change * coupling])
+
+    is_found = _has_other_curvature(curvatures, np.array([[1.0]]), np.eye(3)[:, :2])
+
+    assert is_found is is_other
 
 
 @pytest.mark.parametrize(

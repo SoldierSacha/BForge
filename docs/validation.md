@@ -3326,6 +3326,86 @@ what it did. The example of the automated review of the pull request of the sear
 eight conditions on the last of 100 unknowns, was stopped after 90 s without an answer
 on the state before and takes 0.12 s.
 
+**The cost of the test of another curvature.** Issue 68. Wherever the refinement solves
+its model on a working set, it asks whether multipliers other than those it finds would
+give the Lagrangian another curvature (`_has_other_curvature`): whether the second
+derivatives of a constraint whose gradient depends on the others differ, along the
+tangent directions and by more than their rounding error, from the same combination of
+those of the independent ones. With n free variables and t tangent directions, the test
+summed over both indices of the variables at once, which takes n² t² products for each
+dependent constraint. It now takes a product of matrices on each side, n² t + n t². The
+criterion was fixed in the issue before the change was written: every call of the
+batteries gives the same result in every number, and `optimizer_coil_size.py` prints the
+same multipliers and ranges.
+
+- `optimizer_before_after.py all package:f6a5988`, then `table package:f6a5988`, counts
+  each of the 2,430 calls as the same in every number: 2,289 converged both ways at the
+  same point and 141 converged neither way with the same message. With
+  `refinement:f6a5988`, `run` for `curved` and for `mixed` and then `table`, the 14,400
+  calls of `refine` of those two batteries are the same in every number.
+- `optimizer_coil_size.py` with each of the three cases of its docstring prints the same
+  lines with the package of `f6a5988` and with the change, the time of the run apart.
+
+Both were run on macOS on arm64, and on no other platform.
+
+The rest is reported only, from scratch scripts that are not in the repository, on
+2026-12-09 and the night after, on macOS on arm64 with 12 cores and with other work on
+the machine.
+
+The batteries were run once more with the test made both ways at each call. Of its
+130,670 calls, 9,948 had a dependent constraint and a tangent direction, and the two
+ways decided the same in each. The other order of summation rounds the two sums
+differently: that of the differences along the tangent directions, and that of the
+magnitudes of their terms, 64 roundings of which is the threshold. In the calls that
+found no other curvature no entry of the first came above 0.39 of the threshold, and in
+those that found one the largest entry was at least 6.2 times it. On the kept inputs of
+the last case of the table of the cost of the ranges above (128 free variables, 126
+tangent directions, 4 dependent constraints), the two sums over both indices took 501
+and 621 ms and the two other contractions of the test 0.03 and 0.06 ms. As products of
+matrices the two take 0.14 and 0.12 ms. From one form to the other the first changes by
+at most 6.4e-27 of the second, and the second by at most 1.6e-14 of itself, where the
+threshold is 1.4e-14 of the second: the decision is the same in each of the 63,504
+entries.
+
+The time of `refine` on the cases of the coil sizes, the larger also with each constraint
+given two and three times. Each case was run once to the end of SLSQP, and `refine` was
+then given that point by the package of `f6a5988` and by the change, in processes of
+their own one after the other. Each first evaluated the second derivatives once, which
+compiled them, outside the time. The two give the same point, multipliers, ranges, steps
+and message in every number.
+
+| Case | Variables | Steps | Calls of the test, those with a dependent constraint | Dependent constraints, at most | `refine` before | The test, before | `refine` after | The test, after |
+|---|---|---|---|---|---|---|---|---|
+| 3 coils of order 3, one coefficient of each held | 60 | 1 | 2, 0 | 0 | 15 s | 0.1 ms | 10 s | 0.057 ms |
+| 3 coils of order 3, none held | 63 | 0 | 2, 0 | 0 | 14 s | 0.21 ms | 14 s | 0.086 ms |
+| The first, each constraint three times | 60 | 1 | 5, 4 | 2 | 20 s | 80 ms | 41 s | 0.54 ms |
+| 4 coils of order 5, one coefficient of each held | 128 | 2 | 3, 0 | 0 | 172 s | 0.9 ms | 191 s | 0.34 ms |
+| The same, each constraint twice | 128 | 2 | 18, 9 | 2 | 302 s | 4.32 s | 311 s | 7.8 ms |
+| The same, each constraint three times | 128 | 2 | 66, 50 | 4 | 618 s | 28.3 s | 581 s | 51 ms |
+| 4 coils of order 16, none held, `refine` limited to 3 steps | 396 | 3 | 16, 0 | 0 | 440 s | 2.6 ms | 397 s | 2.2 ms |
+
+In the case of the issue, 4 coils of order 5 with one coefficient of each held, no
+gradient of a working set depends on another: the test has nothing to sum, and the
+evaluations of the second derivatives take 99% of `refine`. With each constraint given
+twice or three times, up to two or four of them are dependent. Before the change, a call
+of the test then took about 0.3 s for each dependent constraint, 1.35 s for four: 4.32 s
+and 28.3 s in all, 1.4% and 4.6% of `refine`. After it, they take 7.8 and 51 ms in all.
+The rest of `refine` is the evaluations of the second derivatives, whose time grows with
+the number of variables and of constraints and changed with the other work on the
+machine.
+
+At the size of pull request 9e, 4 coils of order 16 with every coefficient free (396
+variables, with 64 points a coil, 256 surface points and an iteration limit of 3000),
+SLSQP stopped at its 1,500 iterations, after 310 s. From that point `refine` with the
+package of `f6a5988` had not ended after 1 h 48 min, and was stopped: the swap of the
+machine was nearly full, and two more runs to the end were not made. The last row of the
+table is `refine` from the same point limited to 3 steps, which it takes both ways. An
+evaluation of the second derivatives took 86 to 97 s there on average, and a run held up
+to 6.4 GB. No working set of those steps has a dependent constraint. Where one has, a
+call of the test at 396 free variables and 394 tangent directions, with one dependent
+constraint, took 19.5 s before the change, timed on random arrays of those shapes, and
+takes 3.6 ms.
+
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 
 `surface_position`, `surface_normal` and `surface_element_area` give the points of a
