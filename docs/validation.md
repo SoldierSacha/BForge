@@ -62,7 +62,17 @@ torus. Its cases and tolerances were committed before the assembly and its tests
 written and before any of it was run. One of them is not met: a coil of order 2 ends
 1.1e-6 m from the circle, where the tolerance is 1e-6 m. Section 18.2 says why, and
 adds a run with the variance of the speed of the coil bounded, which is a consistency
-check.
+check. Section 19 is about the published coil optimization of Wechsung et al.: the
+functions of `bforge` at the published optimum against the published log and SIMSOPT,
+and `optimize` on the published case from its start, at the tolerances of the plan of
+pull request 9, which were committed before either was run, and two checks on the coils
+that `optimize` finds, which are consistency checks. The published coils have no
+licence and are not committed, so that no test holds the comparisons of that section.
+Every tolerance of its sections 19.1 and 19.2 is met, with coils that are the published
+ones within a millimetre, and `optimize` does not report their minimum as verified. Of
+the two checks, the expectation of section 19.4 is not met: the field along the tangent
+of a coil's own winding is up to 0.028 of the field of that winding where the field of a
+coil peaks, where pull request 3 had bounded it at 0.01 on another coil.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -5169,3 +5179,581 @@ directions, which its plan does not have. A step of the refinement costs a set o
 derivatives, and the search here took 93 of them without the bound and one with it.
 Section 13.6 has since a case of the order 16, on another problem, where the bound
 holds with a multiplier and `optimize` verifies the minimum without a step.
+
+## 19. The published coils of Wechsung et al.: their flux, BForge's own optimization of the case, and two checks on optimized coils
+
+Pull request 9e of release 3 compares BForge with the stage-two optimization of
+F. Wechsung, M. Landreman, A. Giuliani, A. Cerfon and G. Stadler, "Precise stellarator
+quasi-symmetry can be achieved with electromagnetic coils", PNAS 119, e2202084119
+(2022): four coils of order 16 in half a field period, on the boundary of Landreman and
+Paul of section 14.2, in its case with the sum of the lengths bounded at 18 m. Section
+19.1 evaluates the functions of `bforge` at the published optimum. Section 19.2 has
+`optimize` solve the case from the published start, with `stellarator_coils`. Sections
+19.3 and 19.4 make, on the coils that `optimize` finds, the two checks that pull requests
+3 and 5 of this release left for optimized coils. Nothing of the library changes.
+
+The cases and the tolerances are those of the plan of pull request 9, which the
+maintainer approved on 2026-12-05 and confirmed for this pull request on 2026-12-11, with
+one amendment: one coefficient of each coil is held (the entries of those days in
+`docs/decisions/release-3.md`). What the plan left open is fixed here, and all of it was
+committed before `bforge` was evaluated on the published coils and before the
+optimization, or its first stage alone, was run. What had been run of the case of
+section 19.2 by then is said there: the problem at its start, and the times of the
+functions that `optimize` calls, evaluated at the start, those of the second derivatives
+of the flux in two ways.
+
+### 19.1 The published optimum: the validation
+
+**Reference.** The optimum that the repository of the paper
+(`github.com/florianwechsung/CoilsForPreciseQS`, tag `v1.0`) archives for its case of
+18 m on this boundary: the file `xmin.txt` of its run
+`well_False_lengthbound_18.0_kap_5.0_msc_5.0_dist_0.1_fil_0_ig_7_order_16_expquad`, with
+the SHA-256 `fa6e3110…6f38` that `validation/papers.md` gives in full, and the lines
+that the log of that run prints after its last iteration. It is the run of one of the
+eight starts of that case, the one that `eval_geo.py` of the repository names for it.
+The eight end at one optimum: their lengths agree to 6e-7 of themselves and their
+currents to 4e-6 (the extracts of the logs that `validation/papers.md` lists). And
+SIMSOPT 1.11.1, as in section 4, for the flux of those coils to more digits than the
+log prints.
+
+The file holds 399 numbers: the currents of the second, the third and the fourth coil
+over 100 kA, the first being held at 100 kA, and then the 99 coefficients of each of the
+four coils, for each coordinate in turn the constant and then the sine and the cosine of
+each harmonic. The repository states no licence, so the numbers are not committed
+(decision of 2026-12-05): they are read from `.reference/wechsung_2022_coils/`, and the
+comparison is made offline, by the scripts below, and held by no test.
+
+**Case.** The boundary and the grids are those of section 14.2: 32 by 32 points of half
+a field period and 160 points on each coil. The quantities are `relative_squared_flux`
+and `coil_set_length` of `stellarator_coils`, and the largest of `curve_curvature` at the
+160 points of each coil.
+
+**Tolerances.** Those of the plan, each on the relative difference.
+
+| Quantity | Reference | Tolerance | Where it comes from |
+|---|---|---|---|
+| Relative squared flux over the whole boundary | `Jflux=4.761e-06` of the last iteration of the published log | 3e-4 | The log prints four digits, so its value is known to 1.1e-4 of itself. The tolerance is that of the same comparison at the starting coils, in section 14.2. |
+| Relative squared flux over the whole boundary | `SquaredFlux` of SIMSOPT 1.11.1 with the definition `"local"` | 1e-9 | Both sum the same integrand over the same points of the boundary and of the coils, and the constant `mu_0 / (4 pi)` cancels. At the starting coils the two differed by 4.4e-16 (section 14.2). Here the flux is 5e4 times smaller for a field of the same size, and the normal field 225 times, so that the rounding of the field counts 225 times more in it. |
+| Sum of the lengths of the four coils | 18.009728971755838 m, the published log | 1e-12 | Both codes take the mean of the speed over the same 160 points. |
+| Largest curvature of each coil at its 160 points | 4.3256016469863185, 4.420941270384444, 4.287378305256569 and 4.466882324050315 1/m, the published log | 1e-10 | The same expression of the first two derivatives of the same series at the same points. |
+
+**What was known beforehand.** The reference side was read, and part of it computed,
+before the tolerances of the plan were written, as section 14.2 says of its own. On
+2026-12-05 the research agent of the planning session loaded the 399 numbers into
+SIMSOPT 1.11.1, without optimizing, and reported a flux of 4.760535e-06 with the
+definition `"local"`, and that the values of the log were reproduced to the digits that
+its script printed: ten decimals of the sum of the lengths and six of a curvature. That
+flux is 9.8e-5 from the log's, so that the first row is met if the second is. And
+section 14.2 found the relative squared flux of `bforge` within 4.4e-16 of SIMSOPT's on
+this boundary and these grids, at the starting coils, which are circles. What the second
+row still puts at risk is the reading of the 399 numbers, coils with harmonics up to the
+sixteenth, and the rounding of a flux this small. The third and the fourth row compare
+the length and the curvature to more digits than the agent's script printed. The
+maintainer decided on 2026-12-05, at the approval of the plan, that the comparisons with
+SIMSOPT count as validations with this stated.
+
+On 2026-12-11, for this section, the 399 numbers were read with NumPy alone: their
+SHA-256, their order, the three currents, the first rows of each coil, how far the
+coefficients of each harmonic are from the starting circles, which section 19.2 uses for
+its limits, and the speed of each coil at its 160 points, which section 19.2 sets beside
+its bound. No function of `bforge` had been evaluated on them when this was committed.
+
+**Scripts.** `validation/simsopt_published_coils.py`, run with the SIMSOPT of
+`tools/setup_reference.sh`, prints the flux, the lengths and the largest curvatures by
+SIMSOPT. Its flux is the reference of the second row. Its lengths and curvatures are
+there to show that it reads the file as the published run wrote it: they are set beside
+the log's. It had not been run when this section was committed.
+`validation/stage_two_coils.py published`, which was written after that commit,
+evaluates `bforge` on the same file and prints the four comparisons.
+
+Reported only, by the second script, at the published optimum: `speed_variance`,
+`bend_radius` and `coil_coil_distance` of `stellarator_coils` with the inputs of section
+19.2, beside the least radius of curvature and the least distance that the log gives,
+and the mean squared curvature of each coil beside the log's. Of these the variance of
+the speed was known when this was committed, by NumPy: section 19.2 has it.
+
+**Result.** Every quantity is within its tolerance. Both scripts were run on
+2026-12-11, after this section was committed (`c944ac3`): the first with SIMSOPT 1.11.1,
+SciPy 1.18.1 and NumPy 2.5.5, on macOS on arm64.
+
+| Quantity | `bforge` | Reference | Difference | Tolerance |
+|---|---|---|---|---|
+| Relative squared flux, against the log | 4.760535309576624e-06 m² | 4.761e-06 | 9.8e-5 | 3e-4 |
+| Relative squared flux, against SIMSOPT | the same | 4.760535309576554e-06 | 1.5e-14 | 1e-9 |
+| Sum of the lengths | 18.00972897175584 m | 18.009728971755838 | 2.2e-16 | 1e-12 |
+| Largest curvature of each coil | 4.325601646986318, 4.420941270384438, 4.287378305256573 and 4.466882324050315 1/m | the log's | 1.2e-15 | 1e-10 |
+
+SIMSOPT's sum of the lengths is the log's in every digit and its curvatures are the
+log's within 2.2e-16, so the file is read as the published run wrote it. Its flux is the
+4.760535e-06 that was known beforehand.
+
+Reported only. The length of each coil is SIMSOPT's within 4.4e-16. The mean squared
+curvatures are 4.557030245592071, 4.845446031330285, 4.904730349587931 and
+4.978319456222668 1/m², the log's within 4e-16, and the least distance between points
+of two coils is 0.13287285403145938 m, the log's within 3e-15. `speed_variance` is
+1.045e-05, which is what NumPy gave: 2.245e-05, 7.179e-06, 7.700e-06 and 4.476e-06 for
+the four coils. `bend_radius` is 0.22331 m, where the least radius of curvature is
+0.22387 m, and `coil_coil_distance` is 0.13145 m.
+
+### 19.2 BForge's own optimization of the case: the validation
+
+**The case.** `optimize` minimizes `relative_squared_flux` of
+`stellarator_coils(2, 160, 3, boundary, 32, 32)`, the grids of section 19.1, from the
+starting coils of the published optimization.
+
+- *The coils.* `coil_set_coefficients` has the shape `(4, 33, 3)`: four coils of order
+  16. They start as the circles of the published optimization: radius 0.6 m, about
+  points at the major radius 1.1 m and at the toroidal angles `(i + 1/2) pi / 8`, each
+  in the plane through the axis, with the height 0.6 m times the sine of the curve
+  parameter. That is the first of the eight starts of the published case. The seven
+  others, the one of the archived optimum of section 19.1 among them, add random
+  numbers of the size of 0.01 m to the constants and the first harmonics of those
+  circles, and the plan's preparation found that all eight end at one optimum. The
+  sense of the circles is that of the published optimum, whose first sine rows have z
+  components of 0.53 m to 0.77 m: the SIMSOPT commit that the published repository
+  pins (`615d5e9`, which is dated after the archived run) sets `zs(1)` to `R1` in its
+  `create_equally_spaced_curves`, and SIMSOPT 1.11.1 sets `-R1`, which is the sense of
+  the starting coils of section 14.2. The relative squared flux is the same for both.
+- *Their limits.* A coefficient of the harmonic `n` may leave its starting value by
+  `1 / n` m either way, and a constant by 1 m. The published problem has no limits, and
+  `optimize` needs them: they are wide enough not to hold the published optimum, whose
+  coefficients are at most 0.38 of the way from the start to a limit (the second
+  harmonic, 0.19 m of 0.5 m), in the parameter of the published coils.
+- *The held coefficient.* The amendment of 2026-12-11: the z component of the first
+  cosine row of each coil has equal limits, at its starting value of zero. On the
+  starting circles the height is 0.6 m times the sine of the curve parameter and
+  nothing else, so that this coefficient is zero and moving the origin of the
+  parameter of a coil changes it at first order, by 0.6 m for each radian.
+  `validation/stage_two_optimization.py start` prints both. Every closed curve has an
+  origin at which that component vanishes, so that no shape is left out. The published
+  optimum has other origins: its four coefficients there are -0.007 m to -0.099 m.
+- *The currents.* `coil_currents` has four entries, which start at 100 kA. The first is
+  held there, by equal limits, and the three others vary between 50 kA and 150 kA. The
+  published optimization has it so: it holds the current of the first coil, since with
+  no target field every current at zero would be a solution, and frees the others.
+  The relative squared flux does not change when all currents are multiplied by one
+  number, so that a fourth free current would be a direction along which nothing
+  changes.
+- *The variables.* 395: the 396 coefficients less the 4 that are held, and 3 currents.
+  The plan gives 396, which counts the coefficients alone, and has a tolerance for
+  "each free current".
+- *The constraints.* The four of the plan: `coil_set_length` at most 18.009729 m, which
+  is the sum of the lengths of the published optimum, `bend_radius` at least 0.2 m,
+  `coil_coil_distance` at least 0.1 m and `speed_variance` at most 1e-6.
+- *The other inputs.* `smoothing_length` is 1e-3 m. The smooth minima of the bend radius
+  and of the distance between coils then lie below their least samples by at most
+  `l ln K`, 6.5 mm for the 640 radii and 14 mm for the 1,536,000 distances, so that the
+  two bounds ask at most that much more than the plan's numbers. The flux and the four
+  constrained quantities depend on no other input. The winding packs are those of
+  section 19.3, the tape is 4 mm wide, and the three other scales are 1 kN/m, 1 mT and
+  1e-6.
+- *The iteration limit* is fixed below, with the bound of the time of the run.
+
+**What differs from the published problem.** The published optimization minimizes the
+flux with penalties, whose weights it raises "until each of the constraints is violated
+by at most 0.1%" (the supplementary information of the paper, after its Eq. [5]). Its
+sum of the lengths, 18.009729 m, is 0.054% above its bound of 18 m: the plan takes that
+sum as the bound here, so that the two have the same length. Four things remain.
+
+- It bounds the largest curvature of each coil at 5 1/m, and the least distance between
+  two points of different coils at 0.1 m. Its optimum has 4.47 1/m at most, a radius of
+  0.224 m, and 0.133 m. The bounds here are on smooth minima, which are up to 6.5 mm
+  and 14 mm lower, and the distance is taken from the points of a coil to segments of
+  the tangents of the others, which is about a millimetre less again. At the published
+  optimum the two smooth minima are therefore 0.217 m and 0.117 m or more, and neither
+  bound holds it.
+- It bounds the mean squared curvature of each coil at 5 1/m², and its optimum has
+  4.56 to 4.98 1/m². There is no such constraint here, and the plan has none: the mean
+  squared curvature is reported.
+- For the parameter of each coil it asks that the means of the speed over 32 intervals
+  of 5 points be equal, by a penalty: the supplementary information says that
+  penalizing the variance of the speed itself would be one way, which it relaxes to
+  those means. At its optimum the means differ by 4e-5 to 1.6e-4 of themselves within
+  a coil, and the least speed at a point is 0.5% to 1.4% below the mean speed of its
+  coil (the lines `Arclengths subsampled`, `Arclengths` and `Lengths` of the log). Here
+  `speed_variance`, the mean over the four coils of the variance of the speed at the
+  160 points over its squared mean, is at most 1e-6: a root mean square deviation of
+  0.1%. The published optimum does not meet this bound. By NumPy alone on its
+  coefficients, the variance of the speed of its four coils is 2.2e-5, 7.2e-6, 7.7e-6
+  and 4.5e-6, and their mean 1.05e-5, ten times the bound. The log alone shows that the
+  bound is not met: the squared speed of a coil of order 16 is a trigonometric
+  polynomial of degree 32, whose largest square is at most 65 times its mean square,
+  and with that the four least speeds give 1.18e-6 or more. The plan took the bound of
+  1e-6 without this, and the maintainer confirmed it so. The optimum here is therefore
+  another point than the published one: its coils must run three times more evenly.
+  How far its flux, its lengths and its currents then are from the published ones,
+  nothing written here gives, and the three tolerances below are at risk for that
+  reason too.
+- The origin of the parameter of each coil is held here and free there, which changes
+  no shape.
+
+The published problem is read from `driver.py` and `objective.py` of the repository at
+its tag. The log of the archived run is dated 2021-10-26, before the SIMSOPT commit that
+the tag pins, so that those files are not known to be what ran. The log agrees with them
+where it can be checked: the lines that it prints, the first current at 100 kA and the
+interval means of the speed.
+
+**Tolerances.** Those of the plan.
+
+| Quantity | Reference, the published log | Tolerance |
+|---|---|---|
+| `relative_squared_flux` | 4.761e-06 | 5% |
+| Length of each coil | 4.74404322, 4.61186548, 4.40767561 and 4.24614466 m | 1% |
+| Current of each of the three coils that vary | 99454.18, 97431.55 and 93900.68 A | 1% |
+
+The current of the second coil starts 0.55% from its reference, inside its tolerance:
+its row says only that the optimization does not take it away. The two others start
+2.6% and 6.5% away. If the bound of the length holds, the sum of the four lengths is
+the published sum, and the row of the lengths is about how that sum is shared among the
+coils. A tolerance that is missed is recorded as missed, and a later run with another
+bound is a consistency check.
+
+The plan says where the 5% comes from: between the published cases of 18 m and of 20 m
+the flux varies as the 19th power of the length, so that 5% of the flux is 0.26% of the
+length. It is an estimate. `converged`, the mean squared curvature of each coil and the
+distance between the coils found here and the published ones are reported and not
+required. The distance is, for each coil, the largest distance from a point of the one
+to the curve of the other, whatever their parameters.
+
+**What was known beforehand.** The published optimum, with what section 19.1 says was
+known of it. The plan's preparation found, in the logs of the archive, that the eight
+starts of the published case all end at the same optimum, with the length alone of its
+inequalities holding it. Of `bforge` on this case, when this was committed:
+
+- `validation/stage_two_optimization.py start` had been run. At the start the relative
+  squared flux is 0.24157370504928694 m², the 0.2415737 of section 14.2; the sum of the
+  lengths is 15.0796 m, `bend_radius` 0.5935 m, `coil_coil_distance` 0.1907 m, and
+  `speed_variance` zero to rounding. With the origin of every coil moved by 0.3 rad the
+  four held coefficients are 0.177 m and the flux is the same number.
+- `validation/stage_two_optimization.py cost` had been run, for the bound below. It
+  evaluates each function that `optimize` calls three times at the start and makes
+  one expansion of the refinement there, and takes no iteration.
+- A scratch script had evaluated the second derivatives of the flux three more times
+  at the start, taken another way: the paragraph marked as reported only, below.
+- Section 13.6 has a problem of this size with another target, another flux and other
+  constraints, in which the bound of the variance of the speed holds with a multiplier
+  and the refinement verifies the minimum with one evaluation of the second
+  derivatives. Section 18.2 has the recovery of a circle at the order 2, in which the
+  variance ends inside its bound and the minimum is not verified. Which of the two
+  this case is like is not known.
+
+Neither `optimize` nor its first stage alone had been run on the case.
+
+**The time of the run, and its bound.** Asked by the maintainer on 2026-12-11: the worst
+case of the run is bounded before it starts, and how is written here.
+`validation/stage_two_optimization.py cost` evaluated each function that `optimize`
+calls three times at the start, and then made one expansion of the refinement, which
+takes each of them once. It ran on 2026-12-11 on the machine of section 13.6, an Apple
+M3 Pro with 12 cores and 18 GB of memory, with macOS 26.6.2, JAX 0.12.1 and SciPy
+1.18.1. No other computation was started beside it: the session that ran it edited
+files and ran a linter meanwhile. A system service held a core throughout, and 15.1 GB
+of swap were in use before it.
+
+| Function of the scaled problem | First call, with its compilation | The two after |
+|---|---|---|
+| The relative squared flux and its gradient | 0.05 s, compiled before | 0.04 s |
+| Its second derivatives | 1,180 s | 1,094 and 1,085 s |
+| The four margins | 2.1 s | 0.01 s |
+| Their first derivatives | 1.1 s | 0.05 s |
+| Their second derivatives | 20.8 s | 13.5 and 13.4 s |
+| One expansion of the refinement | | 1,196 s |
+
+One evaluation of the second derivatives of the flux takes 18 minutes, and the process
+then holds 26.1 GB, its largest footprint, on a machine of 18 GB: while they were taken
+macOS showed 24 GB for the process, 21 GB of them compressed or swapped out. `optimize`
+takes the second derivatives of the minimized quantity along 32 variables at once, and
+`curve_set_magnetic_field` holds the kernels of every coil at every point at once. Here
+those are 16 coils of 160 points at 1024 points of the boundary, ten times the kernels of
+the flux of section 13.6, which has 64 points on a coil and 256 on the boundary and took
+1.4 s and 1.8 GB. A step of the refinement there took 35 s. Here it takes the 20
+minutes of an expansion and the trial of its moves, which is a few evaluations of the
+flux: the second derivatives of the constraints, which `optimize` takes one constraint
+at a time and along 8 variables at once since pull request 79, are 13 s of it. Of the
+processor time of the whole measurement, 947 s were the process's and 2,990 s the
+system's: the time is that of a machine that swaps. The plan had "about 95 s" for one
+set of second derivatives of the flux. That was a prototype of the planning session,
+on another target with grids of this size, which took the number of variables at once
+as an argument: it is not in the repository, and no log of it is kept.
+
+`optimize` has one iteration limit for its two stages. The first stage, SLSQP, may use
+half of it, and the refinement gets the limit less the iterations that SLSQP took. A
+limit that lets SLSQP end by itself therefore gives the refinement at least as many
+steps as SLSQP took iterations: with the 396 iterations of the case of section 13.6
+that would be more than five days here. The run therefore has two numbers.
+
+- The iteration limit is 6000, so that SLSQP has 3,000 iterations. An iteration takes
+  the flux, the margins and their first derivatives once, 0.1 s by the table, besides
+  what SLSQP itself takes: some minutes for all 3,000.
+- The script gives the refinement at most 5 steps, where `optimize` would give it 6000
+  less the iterations of SLSQP. `validation/stage_two_optimization.py optimize 6000 5`
+  wraps `refine`, as it does to time it, and passes on the smaller of the two numbers
+  of steps. It also wraps the first stage, the expansion and the trial of a move, to
+  record them, and changes nothing that they return: nothing else of `optimize` is
+  changed. A refinement that needs more than 5 steps ends with "the iteration limit
+  was reached" and a result that is not converged, as it would with a smaller
+  iteration limit.
+
+With 5 steps the refinement makes at most 6 expansions, which is 2 hours by the table,
+and the whole run is about two and a half hours at the most, with the first stage, the
+compilations and what the times of the table vary by: what is bounded is the number of
+expansions, and their time is mostly that of swapping, which varies with what else the
+machine holds. The maintainer's message left the
+number of hours open. Four hours, after which the two long runs of section 13.6 were
+stopped, would allow 11 steps here, where those runs made about 135: if the refinement
+does not end within a few steps, that many more would say little, and a run of the
+length that section 13.6 had needs the second derivatives of the flux to cost less
+first. If the refinement verifies the minimum with one expansion, as in the case of
+order 16 of section 13.6, the run takes about half an hour.
+
+Reported only, from a scratch script that is not in the repository, and measured after
+the table: the same second derivatives of the flux along 8 variables at once, which is
+how `optimize` takes those of the constraints. With that number set to 8 in the process
+and nothing else changed, three evaluations at the start took 28.9 s with the
+compilation, then 25.8 s and 27.1 s, and the process held 8.1 GB at most, 7.9 GB of
+them before the first evaluation, from what `optimize` evaluates at the start. A step
+of the refinement would then be about 40 s. The values were not compared with those
+taken along 32 at once: for the constraints, section 13.6 found that the two ways
+differ in their last digits. The library is as it was, and the run of this section uses
+it as it is. Whether `optimize` is to take the second derivatives of the minimized
+quantity along fewer variables at once is for the maintainer to decide (the entry of
+2026-12-11 in `docs/decisions/release-3.md`).
+
+**What the run reports.** Asked by the maintainer on 2026-12-11. Whether
+`speed_variance` ends at its bound; `converged` and the message; the four multipliers
+and both ends of their ranges, that of the length above all; the iterations and the time
+of the first stage; the steps, the evaluations of the second derivatives and the time of
+the refinement; and the largest memory footprint of the process. If the refinement runs
+to its limit: how large its steps were, and whether they moved along level directions,
+which the script takes as those along which the curvature of the model of the
+refinement is below 1e-6 of its largest, with how much of the displacement of the
+points of the coils is along the coils. `validation/stage_two_optimization.py optimize`
+makes the run and prints the first group, and `steps` reads the lines that the run
+keeps and prints the second. The run is timed with nothing else started on the machine.
+
+**Scripts.** `validation/stage_two_optimization.py`, for the run, and
+`validation/stage_two_coils.py compare`, written after this was committed, which reads
+the coils that the run keeps in `output/stage_two_optimization/` and prints the three
+comparisons of the table with what is reported beside them.
+
+**Result.** The three tolerances are met. `speed_variance` ends at its bound, `optimize`
+does not report the result as converged, and its refinement ends after one step. The run
+was made on 2026-12-11, from 14:53 to 16:04, with the script and the library of the
+commit `c944ac3`, on the machine and with the versions of the table of the cost above,
+in a process of its own and with nothing else started beside it. When the run began a
+system service held a core and a process of a browser a third of one, when it ended two
+other services of the system were active, and 6.9 GB of swap were in use before it and
+9.1 GB after.
+
+| Quantity | Found | Published | Difference | Tolerance |
+|---|---|---|---|---|
+| `relative_squared_flux` | 4.7612219e-06 m² | 4.761e-06 | 4.7e-5 | 5% |
+| Length of each coil | 4.741011, 4.611463, 4.409102 and 4.248153 m | 4.744043, 4.611865, 4.407676 and 4.246145 m | -6.4e-4, -8.7e-5, 3.2e-4 and 4.7e-4 | 1% |
+| Current of each of the three coils that vary | 99563.29, 97619.14 and 94105.89 A | 99454.18, 97431.55 and 93900.68 A | 1.1e-3, 1.9e-3 and 2.2e-3 | 1% |
+
+The flux is 1.4e-4 above the 4.760535e-06 that SIMSOPT and `bforge` give the published
+coils. The coils found are the published coils within a millimetre: the largest distance
+from a point of one to the curve of the other is 1.04, 0.78, 0.80 and 0.57 mm for the
+four coils, either way.
+
+What the maintainer asked the run to report, as `optimize 6000 5` and then `steps` print
+it:
+
+| | |
+|---|---|
+| `speed_variance` at the end | 1.0000000055e-06: at its bound, which it exceeds by 5.5e-9 of it, within the 1e-7 that `optimize` allows a constraint |
+| `coil_set_length` | 18.00972900000039 m: at its bound |
+| `bend_radius` and `coil_coil_distance` | 0.22498 m and 0.13170 m: neither at its bound |
+| Entries of the variables on a limit | None |
+| `converged` and the message | False, "no step that the derivatives point to lowers the minimized quantity" |
+| The four multipliers and their ranges | Each 0, with a range of 0 to 0, as for any result that is not converged |
+| First stage, SLSQP | 3,000 iterations, which is all it had, and "Iteration limit reached", in 1,305.2 s |
+| Its evaluations | 23,557 of the flux and its gradient, 921.9 s; 23,556 of the margins, 228.0 s; 3,001 of their first derivatives, 141.9 s |
+| Refinement | 1 step of the 5 it was given, and 2 expansions, in 2,942.8 s |
+| Its second derivatives of the flux | 1,435.3 s with the compilation, then 1,275.9 s |
+| Its second derivatives of the constraints | 20.9 s with the compilation, then 13.1 s |
+| Its other evaluations | 354 of the flux and its gradient, 13.4 s; 3,535 of the margins, 34.1 s; 3,034 of their first derivatives, 142.6 s |
+| The whole call of `optimize` | 4,265.5 s |
+| The process, by `/usr/bin/time -l` | 4,267 s, with 9,520 s of processor time of its own and 1,870 s of the system's |
+| Largest memory footprint | 25.99 GB, in the second derivatives of the flux; 7.91 GB to the end of the first stage; at most 6.15 GB resident |
+
+*The first stage.* SLSQP did not end by itself: it used its 3,000 iterations, in 21.8
+minutes, where the bound above reckoned with "some minutes". It evaluated the flux 7.9
+times an iteration, and those evaluations and those of the margins are all but 13 s of
+its time. The point it stopped at is nevertheless the end point within the tolerance of
+the refinement: the one step that followed moved no variable by more than 1.35e-7 of
+the distance between its limits.
+
+*The refinement.* It did not run to its limit. At the point of SLSQP the working set is
+the bound of the length and the bound of the variance of the speed. The refinement took
+the step to the stationary point of its model on that set: the largest change of a
+variable is 1.35e-7 of the distance between its limits, no point of a coil moves by
+more than 1.7e-7 m, and the flux falls by 2.1e-12 of itself. The curvature of the model
+along that step is 3.4e-6 of its largest, 44.5: it is no level direction, and 89% of
+the squared displacement of the points is across the coils. At the point it reached,
+the refinement tried 41 moves and took none. Each is a move of the model with the bound
+of the variance released and the length alone held, along a direction of negative
+curvature, between 1.7e-10 and 6.3e-9 of the largest curvature in size, to the limits
+of the variables: its largest component is 0.42 to 0.53 of the distance between the
+limits. The flux falls along none of them, which is what the message says.
+
+*Why the bound of the variance was released.* The refinement releases an inequality
+whose multiplier is not clearly positive: one that a move of the point within its
+tolerance could bring to zero. `validation/stage_two_coils.py balance` finds the two
+multipliers at the end point without the refinement, by least squares from the
+gradients of the flux, of the length and of the variance over the 395 variables, each
+counted over the distance between its limits:
+
+| Bound | Multiplier, the derivative of the least flux with respect to the bound | In the scaled problem of `optimize` |
+|---|---|---|
+| `coil_set_length` at most 18.009729 m | -4.728e-06 m² per m | 1.8e-4 |
+| `speed_variance` at most 1e-6 | -6.74e-04 m² | 1.4e-9 |
+
+The two leave 1.7e-8 of the length of the gradient of the flux, and 7.7e-13 m² of its
+largest component of 3.0e-5 m²: the point is stationary to first order, with both
+multipliers of the sign of a bound that holds. The length alone leaves 4.0e-3 of the
+gradient. The multiplier of the variance is 8e-6 of that of the length in the scaled
+problem. To first order, a bound of the variance twice as large would lower the flux by
+1.4e-4 of it. The published coils, whose variance is ten times the bound, have a flux
+that is 1.4e-4 lower, so that the flux is far from linear in that bound. The multiplier
+of the length times the length over the flux is -17.9: the flux falls as the 18th power
+of the length, where the plan had the 19th from the published cases of 18 m and of 20 m.
+These two multipliers are reported only: `optimize` gives none, and no second-order test
+stands behind them.
+
+*Which of the two cases of the sections above this is.* Neither wholly. As in the case
+of order 16 of section 13.6, the variance ends at its bound, with a multiplier. As in
+the recovery of a circle at the order 2 of section 18.2, the minimum is not verified,
+with the same message: the multiplier of the bound is too small for the refinement to
+count the bound as holding the point, and with the bound released the directions along
+which the parameter of a coil runs unevenly have curvatures of a few parts in 1e9 of
+the largest, of the sign that the model takes for a way down. The entry of 2026-12-09
+in `docs/decisions/release-3.md` expected `converged` to be false and every multiplier
+to come back as zero, which is what the run gives.
+
+*The bound of the time.* The run took 71 minutes, of the two and a half hours that the
+bound allowed: 22 minutes of SLSQP and 49 minutes of the refinement, which is two
+expansions of 24 and 21 minutes and three minutes for the trial of the 41 moves.
+
+Reported only, at the coils found, by `validation/stage_two_coils.py compare`. The
+largest curvatures are 4.169, 4.397, 4.437 and 4.404 1/m, where the published coils have
+4.326, 4.421, 4.287 and 4.467 1/m, and the mean squared curvatures 4.542, 4.838, 4.892
+and 4.972 1/m², where they have 4.557, 4.845, 4.905 and 4.978 1/m²: the bound of 5 1/m²
+that the published problem has and this one has not would not hold these coils either.
+The least distance between points of two coils is 0.13371 m, where the published coils
+have 0.13287 m. The variance of the speed of the four coils is 2.53e-06, 1.01e-06,
+4.0e-07 and 6.1e-08, whose mean is the bound. With the winding packs of section 19.3,
+`peak_coil_field` is 1.034 T, `peak_force_per_length` 33.2 kN/m,
+`stored_magnetic_energy` 377 kJ, `coil_plasma_distance` 0.2697 m and
+`coil_coil_clearance` 0.0726 m.
+
+### 19.3 The field of the other coils as bundles of filaments: a consistency check
+
+The plan's second deferred item. `winding_pack_set_peak_field` takes the other coils as
+filaments on their centre lines (decision of 2026-11-28), and leaves out what their
+cross-sections change, of the order of the squared ratio of their size to the distance.
+The check measures that on the coils that section 19.2 finds, all sixteen, with their
+currents and with winding packs of 0.06 m by 0.04 m (`winding_pack_width` 0.06 m,
+`winding_pack_ratio` 1.5) that are not turned from the centroid frame.
+
+- *The places.* Those that `winding_pack_set_peak_field` samples on the four coils of
+  half a field period, with 160 points on a coil and 9 places on a side: 36 on each of
+  640 cross-sections.
+- *The two fields.* At each place, the field of the coil in its own conductor,
+  `winding_pack_magnetic_field`, plus the field of the fifteen other coils, taken two
+  ways: as filaments on their centre lines, summed over the 160 points of each as the
+  library sums it, and as bundles of 6 by 4 filaments at the centres of cells of 1 cm
+  by 1 cm that fill each winding pack, every filament a closed polyline of 640 segments
+  that keeps its offsets along the normal and the binormal of the pack, by
+  `filament_magnetic_field`.
+- *What is compared.* For each of the four coils, the largest field strength among its
+  places with the bundles against that with the centre lines, which must be the value
+  of `winding_pack_set_peak_field` to rounding. The largest difference of the two
+  fields at any place, as a vector, over the largest field strength, is reported.
+
+The plan's expectation, which is the tolerance: the two peak fields differ by at most 1%
+of the peak field, from the quadrupole term of the field of a rectangular conductor,
+`(a² − b²) / (12 d²)` of the field of the coil at the distance `d` from its centre line.
+With 0.06 m and 0.04 m that is 1.7% of the field of one neighbour at 0.1 m, the least
+distance that the constraints allow between two centre lines, and 4.1% at 0.064 m, which
+is as near as a place on the surface of one winding pack then comes to the centre line
+of another. The field of one neighbour is a part of the peak. It is a consistency check:
+the bundle and the model share `winding_pack_normal` and `winding_pack_binormal`.
+Reported with it: the same with 12 by 8 filaments and 1280 segments at the place where
+the field of each coil peaks, for what the bundle itself leaves.
+
+**Result.** The expectation is met: the two peak fields differ by 4e-4 of the peak
+field at the most. `validation/stage_two_coils.py peak` was run on 2026-12-11 on the
+coils that the run of section 19.2 kept. It and `tangential` had been tried before on
+the starting circles with a second harmonic added, which are no result of anything, to
+see that they run.
+
+| Coil | Peak field with centre lines | With bundles | Difference | Expectation |
+|---|---|---|---|---|
+| First | 1.031250 T | 1.031662 T | 4.0e-4 | 1% |
+| Second | 1.037631 T | 1.037883 T | 2.4e-4 | 1% |
+| Third | 1.006170 T | 1.006257 T | 8.6e-5 | 1% |
+| Fourth | 0.950705 T | 0.950675 T | -3.2e-5 | 1% |
+
+The peak fields with centre lines, rebuilt in the script, are those of
+`winding_pack_set_peak_field` within 5.6e-16. Reported: the largest difference of the
+two fields at any of the 23,040 places is 3.1e-3 of the largest field strength. Where
+the field of a coil peaks, the fifteen other coils give 0.18 T to 0.23 T of it, and
+bundles of 12 by 8 filaments with 1280 segments change the field of the bundles of 6 by
+4 by 1.0e-5 of the peak field at the most.
+
+### 19.4 The field along the tangent where the field of each coil peaks: a consistency check
+
+The plan's third deferred item. Section 5.2 measured `f`, the size of the tangential
+component of the field of a bundle that fills the conductor of a coil over the strength
+of that field, on one coil alone, and pull request 3 bounded it at 0.01 after measuring
+it. Here it is measured on each of the four coils of section 19.3, at the place of its
+surface where `winding_pack_set_peak_field` finds its largest field. The bundle has 16
+by 16 filaments, as in section 5.2, here with 1280 segments and a winding pack that is
+not turned. Three numbers are given for each coil:
+
+- `f` as section 5.2 has it, of the field of the coil's own bundle alone;
+- the same tangential component over the strength of the whole field at the place,
+  which is the bundle's plus that of the fifteen other coils as filaments on their
+  centre lines;
+- what leaving that tangential component out changes of the strength of the whole
+  field, over that strength. For one coil alone it is `f² / 2`. In a set it is of
+  first order in `f` where the field of the other coils has a component along the
+  tangent of this one.
+
+The plan's expectation: `f < 0.01`, for the first number. It is the bound of pull
+request 3, set there after a measurement on another coil, so this is a consistency
+check. The two other numbers are reported.
+
+**Scripts.** `validation/stage_two_coils.py peak` and `tangential`, written after this
+was committed, on the coils that the run of section 19.2 keeps.
+
+**Result.** The expectation is not met on three of the four coils. `f` is 0.028, 0.023
+and 0.019 where the field of the first three coils peaks, and 0.0098 on the fourth.
+`validation/stage_two_coils.py tangential` was run on 2026-12-11 on the coils that the
+run of section 19.2 kept.
+
+| Coil | Peak field | `f`, of the field of its own bundle | Expectation | The same over the whole field | Change of the strength of the whole field without it |
+|---|---|---|---|---|---|
+| First | 1.031250 T | 2.84e-2 | below 0.01: not met | 2.22e-2 | 7.6e-4 |
+| Second | 1.037631 T | 2.25e-2 | below 0.01: not met | 1.76e-2 | 2.7e-4 |
+| Third | 1.006170 T | 1.88e-2 | below 0.01: not met | 1.49e-2 | 9.4e-5 |
+| Fourth | 0.950705 T | 9.75e-3 | below 0.01: met | 7.90e-3 | -1.1e-4 |
+
+Bundles of 32 by 32 filaments give the same `f` within 1e-4 and the same changes within
+1e-6. The bound of pull request 3 was set on one coil of order 2, whose largest `f` was
+0.0069, and section 5.2 said then that a coil with a stronger twist should be measured
+in the same way. These coils twist more, and it does not hold for them.
+
+What it costs is the last column. `winding_pack_set_peak_field` leaves out the field
+along the tangent of a coil's own winding, and the peak field that it gives the first
+coil is too low by 7.6e-4 of itself for that, which is the most among the four. That is
+not `f² / 2`, which is 4.0e-4 for the first coil: in a set, the field of the other coils
+has a component along the tangent of this one, so that the missing field counts at
+first order, and with either sign: the peak field of the fourth coil is too high by
+1.1e-4. The docstring of `winding_pack_magnetic_field`
+says that the field along the tangent changes the field strength only at second order,
+which is so for a coil alone, and that of `winding_pack_set_peak_field` says that the
+same holds for a set. On these coils the error stays below a part in a thousand of the
+peak field. No tolerance is set here in the place of the plan's, and nothing of the
+library is changed: it is for the maintainer to say whether that docstring is to be
+corrected and what bound, if any, replaces the 0.01.

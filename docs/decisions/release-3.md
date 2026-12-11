@@ -1663,3 +1663,171 @@ every release.
   2026-12-09 that expects 9e not to be reported as converged stands as an expectation
   for the case where its bound does not hold. Section 13.6 of `docs/validation.md` has
   the figures.
+- Decided 2026-12-11, by the maintainer, at the start of pull request 9e: its plan is
+  confirmed as the entry of 2026-12-08 has it, with one amendment. For each coil, one
+  coefficient is held at its starting value, by equal limits: one that is zero on the
+  published starting circles and that sliding the starting point of the coil changes at
+  first order. That fixes where the parameter of each coil starts and does not restrict
+  its shape. `converged` stays reported and not required. The maintainer asked for three
+  things before the optimization is run: this amendment recorded here, whether the
+  currents are variables settled, and with it the number of variables, and the worst
+  case of the run bounded, with how it is bounded written down. And for the run to be
+  timed with nothing else running on the machine. The seven entries that follow were
+  committed before the optimization, or its first stage alone, was run.
+- Added 2026-12-11, with pull request 9e: the coefficient that is held is the z
+  component of the first cosine row of each coil, `coil_set_coefficients[i, 2, 2]`,
+  which `validation/optimizer_coil_size.py` holds too. It was checked on the starting
+  coefficients, with `validation/stage_two_optimization.py start`. Each starting circle
+  has its height as 0.6 m times the sine of the curve parameter and nothing else: the z
+  component of its first sine row is 0.6 m and that of every other row is zero, the held
+  one among them. Moving the origin of the parameter of a coil changes the held
+  coefficient by 0.6 m for each radian: with every origin moved by 0.3 rad the four are
+  0.177 m, and the relative squared flux is the same number. Every closed curve has an
+  origin of its parameter at which that component vanishes, so that no shape is left
+  out.
+- Added 2026-12-11, with pull request 9e: the starting circles have the sense of the
+  published optimization, a height of plus 0.6 m times the sine of the curve parameter.
+  The first sine rows of the published optimum have z components of 0.53 m to 0.77 m,
+  and the SIMSOPT commit that the repository of Wechsung et al. pins, `615d5e9`, which
+  is dated after the archived run, sets `zs(1)` to `R1` in its
+  `create_equally_spaced_curves`. SIMSOPT 1.11.1 sets `-R1`, which is the sense of the
+  starting coils of section 14.2 of `docs/validation.md`: the current then runs the
+  other way around each coil. The relative squared flux is the same for both, 0.2415737
+  m^2.
+- Added 2026-12-11, with pull request 9e: the currents of the second, the third and the
+  fourth coil are variables, between 50 kA and 150 kA, and that of the first is held at
+  100 kA, by equal limits. The published optimization has it so: `create_curves` of its
+  `objective.py` fixes the current of the first coil, because with no target field every
+  current at zero would be a solution, and leaves the three others free; its optimum is
+  399 numbers, three currents and four times 99 coefficients; and its log ends with 100
+  kA, 99.454 kA, 97.432 kA and 93.901 kA. The plan's own table has a tolerance for "each
+  free current". The relative squared flux does not change when all the currents are
+  multiplied by one number, so that a fourth free current would be a direction along
+  which nothing changes, as the origin of the parameter of a coil is. And with all four
+  held at 100 kA the published optimum, whose currents differ by up to 6%, would be out
+  of reach. The variables are therefore 395: the 396 coefficients less the 4 that are
+  held, and 3 currents. The plan's "396 variables" counted the coefficients alone.
+- Added 2026-12-11, with pull request 9e: what else the plan left open, which section
+  19.2 of `docs/validation.md` fixes before the run. A coefficient of the harmonic `n`
+  may leave its start by `1 / n` m either way, and a constant by 1 m: the published
+  problem has no limits, and its optimum is at most 0.38 of the way to one, which was
+  read from the published coefficients before the limits were chosen. `smoothing_length`
+  is 1e-3 m, so that the smooth minima that the bounds of the plan are on lie at most
+  6.5 mm and 14 mm below the least bend radius and the least distance. The published
+  problem also bounds the mean squared curvature of each coil, which the plan reports
+  and does not constrain.
+- Added 2026-12-11, with pull request 9e, before its optimization was run: the published
+  optimum does not meet the plan's bound on `speed_variance`. The published problem
+  holds the parameter of each coil by the means of the speed over 32 intervals of 5
+  points, where the plan bounds the variance of the speed at the 160 points, at 1e-6. By
+  NumPy alone on the published coefficients, the variance of the speed of the four coils
+  is 2.2e-5, 7.2e-6, 7.7e-6 and 4.5e-6, a mean of 1.05e-5: ten times the bound. The
+  critique of section 19 before it was committed found it, from the least speeds that
+  the published log prints. The plan had the bound without this, and the maintainer
+  confirmed the plan so, on this day. The run keeps the bound of the plan. Its optimum
+  is then another point than the published one, and the tolerances on the flux, the
+  lengths and the currents are at risk for that reason, which section 19.2 says before
+  the run. A tolerance that is missed is recorded as missed, and a run with another
+  bound would be a consistency check.
+- Added 2026-12-11, with pull request 9e, before its optimization was run: the cost of
+  9e's own problem, and the bound of its run. `validation/stage_two_optimization.py
+  cost` evaluates what `optimize` calls, at the start of the problem and without
+  optimizing. One evaluation of the second derivatives of the flux took 18 minutes
+  (1,180 s with its compilation, then 1,094 s and 1,085 s) and held 26.1 GB, on the
+  machine of 18 GB of section 13.6 of `docs/validation.md`, and one expansion of the
+  refinement took 1,196 s. The flux has ten times the kernels of the problem of issue
+  78, and `optimize` takes the second derivatives of the minimized quantity along 32
+  variables at once: pull request 79 changed those of the constraints alone, which took
+  13 s here. A step of the refinement is therefore 20 minutes, where the plan had about
+  95 s for one set of second derivatives of the flux, from a prototype whose log is not
+  kept, and the maintainer's message reckoned with the 35 s of that other problem. Three
+  quarters of the processor time were the system's: the time is that of a machine that
+  swaps. The iteration limit of `optimize` is shared: SLSQP may use half of it and the
+  refinement gets the limit less the iterations of SLSQP, so that a limit that lets
+  SLSQP end by itself gives the refinement at least as many steps as SLSQP took
+  iterations, which is days at this cost. The run is therefore `optimize 6000 5`: an
+  iteration limit of 6000, which leaves SLSQP 3,000 iterations of about 0.1 s, and at
+  most 5 steps of the refinement, which the script passes to `refine` in the place of
+  the limit less the iterations of SLSQP. That is at most 6 expansions, 2 hours, and
+  about two and a half hours for the whole run. The maintainer's message left the number
+  of hours open. Four hours, after which the two long runs of issue 78 were stopped,
+  would be 11 steps here, where those runs made about 135: the bound was set lower
+  because that many more steps would say little. Section 19.2 of `docs/validation.md`
+  has the table and the reasons.
+- Added 2026-12-11, with pull request 9e, for the maintainer to decide: whether
+  `optimize` takes the second derivatives of the minimized quantity along fewer
+  variables at once, as it takes those of the constraints since pull request 79.
+  Reported only, from a scratch script that is not in the repository: along 8 at once,
+  the second derivatives of 9e's flux took 26 s to 29 s at the start of its problem and
+  the process held 8.1 GB, where along the library's 32 they take 18 minutes and 26.1
+  GB. A step of 9e's refinement would be about 40 s in the place of 20 minutes, which is
+  the cost that the maintainer's message reckoned with. The two sets of values were not
+  compared. Beyond 32 variables the results of `optimize` would change in their last
+  digits, as with the change of pull request 79, whose bar was that no decision of a
+  battery differs. The library is as it was, and 9e's run uses it as it is, with the
+  bound of the entry above.
+- Added 2026-12-11, with pull request 9e: what section 19 of `docs/validation.md` found
+  at the published optimum and in the optimization. At the published coils `bforge` has
+  the flux of SIMSOPT 1.11.1 within 1.5e-14 and that of the published log within 9.8e-5,
+  the sum of the lengths of the log within 2.2e-16 and its largest curvatures within
+  1.2e-15: the four tolerances of the plan are met. Its own optimization of the case
+  meets the three tolerances of the plan: a flux of 4.7612e-06 m^2, which is 4.7e-5
+  above the log's and 1.4e-4 above that of the published coils, lengths within 6.4e-4
+  and currents within 2.2e-3 of the published ones, with coils that are the published
+  coils within about a millimetre, although the bound on the variance of the speed is a
+  tenth of what the published coils have. `speed_variance` and the length end at their
+  bounds. `converged` is false, with "no step that the derivatives point to lowers the
+  minimized quantity", so that every multiplier and range comes back as zero, as the
+  entry of 2026-12-09 expected. SLSQP used the 3,000 iterations it had without ending by
+  itself, in 22 minutes, and the refinement took one step of the five that the bound of
+  the run gave it, with two expansions, in 49 minutes: the run took 71 minutes of the
+  two and a half hours of its bound, with a largest footprint of 26.0 GB.
+- Added 2026-12-11, with pull request 9e, reported only: the multipliers that `optimize`
+  does not give for that result, by least squares from the gradients of the flux, of the
+  length and of the variance of the speed at the end point
+  (`validation/stage_two_coils.py balance`). That of the length is -4.73e-06 m^2 per m
+  and that of the variance -6.7e-04 m^2, and the two leave 1.7e-8 of the gradient of the
+  flux: the point is stationary to first order. The flux falls as the 18th power of the
+  length. In the scaled problem the multiplier of the variance is 8e-6 of that of the
+  length. The refinement releases an inequality whose multiplier is not clearly
+  positive, and the 41 moves that it tried at its last point, of which it took none, are
+  those of its model with the bound of the variance released: directions of negative
+  curvature of a few parts in 1e9 of the largest. That is why the minimum is not
+  verified although the variance is at its bound, which the entry of 2026-12-11 on the
+  case of order 16 of issue 78 left open for 9e.
+- Added 2026-12-11, with pull request 9e: the two checks on optimized coils that pull
+  requests 3 and 5 left, on the coils found, with winding packs of 0.06 m by 0.04 m.
+  With the fifteen other coils as bundles of filaments in the place of filaments on
+  their centre lines, the peak field of each coil changes by 4e-4 of itself at the most:
+  within the 1% that the plan expected. The field along the tangent of a coil's own
+  winding, `f` of section 5.2 of `docs/validation.md`, is 0.028, 0.023, 0.019 and 0.0098
+  of the field of that winding where the field of each coil peaks: the plan's
+  expectation, the 0.01 of pull request 3, is not met on three of the four coils. The
+  peak field that `winding_pack_set_peak_field` gives is off by 7.6e-4 of itself at the
+  most for it. That is of first order in `f`, and of either sign, because the field of
+  the other coils has a component along the tangent of a coil, where the docstring of
+  that function takes over the second order of a coil alone. No tolerance is set in the
+  place of the plan's, and nothing of the library is changed. It is for the maintainer
+  to say whether the result stands as recorded, and whether that docstring is to be
+  corrected in a pull request of its own.
+- Decided 2026-12-11, by the maintainer, at pull request 81: what pull request 9e
+  recorded is accepted as it is recorded, and the two entries that it left for the
+  maintainer are answered. Accepted: the bound of the run, an iteration limit of 6000
+  with the refinement held to 5 steps by the script; what the plan had left open and
+  section 19.2 of `docs/validation.md` fixed before the run; the bound of the plan on
+  `speed_variance`, which the published optimum does not meet; `converged` reported as
+  false, with the multipliers from the gradients reported only; and the expectation of
+  section 19.4 recorded as not met, with no tolerance in its place. Answered: the second
+  derivatives of the minimized quantity are to be taken along fewer variables at once,
+  through /feature-dev with the bar of pull request 79, which is issue 82
+  (<https://github.com/SoldierSacha/BForge/issues/82>); and the docstring of
+  `winding_pack_set_peak_field` is to be corrected in a pull request of its own, which
+  is issue 83 (<https://github.com/SoldierSacha/BForge/issues/83>). A third issue, 84
+  (<https://github.com/SoldierSacha/BForge/issues/84>), has that `optimize` returns no
+  multipliers on 9e because the refinement releases the bound on `speed_variance`, whose
+  multiplier is 8e-6 of that of the length, with the two routes: holding the parameter
+  of each coil with equalities whose gradients do not vanish, since section 19 shows
+  that limits on the parameter move the flux only at the level of 1e-4 there, or
+  changing when the refinement releases a bound. The choice between the two waits for
+  the speedup of the second derivatives of the flux and for a rerun of 9e. Issue 39
+  lists the three.

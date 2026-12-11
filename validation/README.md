@@ -61,6 +61,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `stellopt_coils_reader.py` | The statements with which STELLOPT reads a coils file, in `stellopt_coils_reader.f90` | 15.2 |
 | `simsopt_makegrid.py` | SIMSOPT | 15.3 |
 | `cfspopcon_reactivity.py` | cfspopcon | 16 |
+| `simsopt_published_coils.py` | SIMSOPT, on the published coils of Wechsung et al., which it reads from `.reference/wechsung_2022_coils/`. Those coils are not committed, and no test holds what it prints | 19.1 |
 
 ## Scripts that evaluate published numbers or `bforge`
 
@@ -105,6 +106,22 @@ and variables in units far apart and with pulls on the limits that change by sum
 cancel. Its judgement is exact rational arithmetic too, and it fails if an end is a
 wrong number.
 
+`stage_two_optimization.py` is no battery: it makes one call of `optimize`, on the
+published stage-two case of Wechsung et al. with `stellarator_coils`, and times it. Its
+`start` takes seconds and optimizes nothing. Its `cost` optimizes nothing either and
+took 77 minutes on a machine of 18 GB: one evaluation of the second derivatives of the
+flux holds 26 GB and took 18 minutes there. Its `optimize` takes as long for every step
+of the refinement, whose number it therefore takes beside the iteration limit, and keeps
+the coils it finds in `output/stage_two_optimization/`: section 19.2 of
+`docs/validation.md` says how the time of the run is bounded. Run it with
+`.venv/bin/python`, not through `uv run`, where the memory of the process is to be read
+by `/usr/bin/time -l` as well. `stage_two_coils.py` evaluates `bforge` on the published
+coils, which it reads from `.reference/wechsung_2022_coils/` as
+`simsopt_published_coils.py` does, and on the coils that the run keeps: their comparison
+with the published ones, the multipliers of the two bounds that hold them, and the two
+checks of sections 19.3 and 19.4 with bundles of filaments. Each of its modes takes a
+minute or less.
+
 `coil_recovery.py` is no battery either. It runs the recovery of circular coils that
 `tests/test_coils.py` asserts, which it takes from that file, from other starts, with
 the variance of the speed bounded and with the first harmonics of the speed held by
@@ -121,6 +138,8 @@ functions of `src/bforge/_active_set.py`. A run takes about half a minute.
 | `optimizer_stress.py` | `optimize` on convex, nonconvex, degenerate and larger nonlinear problems | 13.2 |
 | `optimizer_before_after.py` | The batteries with every call made two ways, and the table of the pairs | 13.2, 13.5, 13.6 |
 | `optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, at the size of a coil set | 13.6 |
+| `stage_two_optimization.py` | `optimize` on the published stage-two case of Wechsung et al., with the time and the memory of its two stages | 19.2 |
+| `stage_two_coils.py` | `bforge` on the published coils of that case and on the coils that the script above keeps, against the published log and what `simsopt_published_coils.py` printed, and the field of bundles of filaments on the coils found | 19.1 to 19.4 |
 | `optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers, on programs made the way those are, against exact rational arithmetic | 13.6 |
 | `optimizer_range_units.py` | The ranges of the multipliers at points whose units are far apart or whose pulls cancel, against exact rational arithmetic | 13.6 |
 | `optimizer_degenerate_starts.py` | The refinement from beside degenerate stationary points | 13.3 |
