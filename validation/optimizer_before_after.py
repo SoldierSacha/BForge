@@ -332,21 +332,24 @@ def _decided(optimize: Any, kept: dict[str, Any], arguments: Any, options: Any) 
     kept["refinement"], kept["working_sets"] = None, []
     result = optimize(*arguments, **options)
     refinement = kept["refinement"]
+    steps: int | None = None
+    point: list[float] = []
+    multipliers: list[float] = []
+    ranges: list[list[float]] = []
+    if refinement is not None:
+        steps = int(refinement.step_count)
+        point = [float(value) for value in refinement.point]
+        multipliers = [float(value) for value in refinement.multipliers]
+        ranges = [[float(end) for end in ends] for ends in refinement.multiplier_ranges]
     summary = {
         "converged": bool(result.converged),
         "message": result.message,
         "iterations": int(result.iteration_count),
-        "steps": None if refinement is None else int(refinement.step_count),
+        "steps": steps,
         "working_sets": kept["working_sets"],
-        "point": [] if refinement is None else [float(value) for value in refinement.point],
-        "multipliers": (
-            [] if refinement is None else [float(value) for value in refinement.multipliers]
-        ),
-        "ranges": (
-            []
-            if refinement is None
-            else [[float(end) for end in ends] for ends in refinement.multiplier_ranges]
-        ),
+        "point": point,
+        "multipliers": multipliers,
+        "ranges": ranges,
     }
     return result, summary
 
@@ -624,14 +627,19 @@ def _table_row(job: str, counts: collections.Counter[str]) -> str:
     return f"| {job} | {counts['calls']} | {cells} |\n"
 
 
+def _table_command(arguments: list[str]) -> None:
+    """Print the table of a comparison, by the kind of the comparison."""
+    comparison, jobs = arguments[0], arguments[1:]
+    if comparison.startswith("derivatives:"):
+        derivatives_table(comparison, jobs)
+    else:
+        table(comparison, jobs)
+
+
 COMMANDS: dict[str, Callable[[list[str]], None]] = {
     "run": lambda arguments: run(arguments[0], arguments[1]),
     "all": lambda arguments: run_all(arguments[0]),
-    "table": lambda arguments: (
-        derivatives_table(arguments[0], arguments[1:])
-        if arguments[0].startswith("derivatives:")
-        else table(arguments[0], arguments[1:])
-    ),
+    "table": _table_command,
 }
 
 
