@@ -1810,3 +1810,24 @@ every release.
   place of the plan's, and nothing of the library is changed. It is for the maintainer
   to say whether the result stands as recorded, and whether that docstring is to be
   corrected in a pull request of its own.
+- Decided 2026-12-11, by the maintainer, at pull request 81: what pull request 9e
+  recorded is accepted as it is recorded, and the two entries that it left for the
+  maintainer are answered. Accepted: the bound of the run, an iteration limit of 6000
+  with the refinement held to 5 steps by the script; what the plan had left open and
+  section 19.2 of `docs/validation.md` fixed before the run; the bound of the plan on
+  `speed_variance`, which the published optimum does not meet; `converged` reported as
+  false, with the multipliers from the gradients reported only; and the expectation of
+  section 19.4 recorded as not met, with no tolerance in its place. Answered: the second
+  derivatives of the minimized quantity are to be taken along fewer variables at once,
+  through /feature-dev with the bar of pull request 79, which is issue 82
+  (<https://github.com/SoldierSacha/BForge/issues/82>); and the docstring of
+  `winding_pack_set_peak_field` is to be corrected in a pull request of its own, which
+  is issue 83 (<https://github.com/SoldierSacha/BForge/issues/83>). A third issue, 84
+  (<https://github.com/SoldierSacha/BForge/issues/84>), has that `optimize` returns no
+  multipliers on 9e because the refinement releases the bound on `speed_variance`, whose
+  multiplier is 8e-6 of that of the length, with the two routes: holding the parameter
+  of each coil with equalities whose gradients do not vanish, since section 19 shows
+  that limits on the parameter move the flux only at the level of 1e-4 there, or
+  changing when the refinement releases a bound. The choice between the two waits for
+  the speedup of the second derivatives of the flux and for a rerun of 9e. Issue 39
+  lists the three.
