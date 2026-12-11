@@ -1585,3 +1585,32 @@ every release.
   it. A user who compares the plant's limit with one from the literature should check
   which power each takes: the conventions differ, and at these points the difference is
   of that size.
+- Added 2026-12-11, with issue 78, reported only, for pull request 9e: the memory and
+  the time of the second derivatives at 396 variables, on the problem of
+  `validation/optimizer_coil_size.py` at 4 coils of order 16. One evaluation of the
+  second derivatives of the five margins takes 82 to 90 s and holds 13 GB, of which a
+  machine of 18 GB kept at most 7.4 GB in memory. That of the squared flux takes 1.4 s
+  and 1.8 GB. Memory limits the time of an evaluation and not the length of a run: what
+  a run holds does not grow with its steps. `refine`, stopped after four hours, had made
+  135 evaluations with every coefficient free and 137 with one coefficient of each coil
+  held at its starting value, and had ended in neither: holding the starts does not
+  change the count. Every step slid the points along the coils, by a millimetre or so
+  where the coils moved by a micrometre or so, along the directions of an uneven
+  parameter that the entry of 2026-12-09 expects. The refinement does not read them as
+  negative curvature: it counts their curvatures as none and follows their slopes.
+  Holding the starts takes 4 of some 120 nearly level directions away. That problem has
+  no bound on `speed_variance`, which 9e has, and what the bound does to the count at
+  the order 16 was not measured. The time of 9e's refinement is bounded by its iteration
+  limit and by nothing else that these runs show, at one evaluation of the second
+  derivatives a step: 105 s a step here, 44 hours for 1,500 steps. Section 13.6 of
+  `docs/validation.md` has the figures.
+- Added 2026-12-11, with issue 78, for the maintainer to decide: whether the second
+  derivatives of the constraints are taken one constraint at a time. The issue asked for
+  a change of cost only, with every result the same in every number, and no way of
+  taking fewer reverse passes at once is one. One constraint at a time and 8 directions
+  at once takes 17.5 s and 2.8 GB where the library takes 85 s and 13 GB, and its
+  second derivatives differ from the library's by at most 5.6e-15 of the largest of
+  their constraint at 396 variables. From the same starting point `refine` then takes
+  the same steps and ends with the same message in the three cases that were tried,
+  with a point and multipliers that differ in their last digits in some. The library is
+  as it was.
