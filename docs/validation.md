@@ -3575,11 +3575,13 @@ directions.
 Nothing but the limit of steps would have ended either run. The refinement allows only
 as many steps in a row as there are variables to be level or to get nowhere, and no step
 counted as either: each was longer than the tolerance of the point and lowered the
-minimized quantity by more than its rounding. The steps were not getting shorter: the
-median of the largest change of a variable is 1.9e-3 in the first quarter of each run
-and in the last. Nor was the fall: the scaled quantity, which is 4.776e-3, fell by
-1.2e-10 in the first quarter of the run with every coefficient free and by 1.6e-10 in
-the last, and by 9.5e-11 and 8.0e-11 with the starts held.
+minimized quantity by more than its rounding. The steps were not getting shorter. By
+quarter of the run, the median of the largest change of a variable is 1.94e-3, 9.86e-4,
+1.91e-3 and 1.90e-3 with every coefficient free, and 1.95e-3, 1.89e-3, 1.95e-3 and
+1.90e-3 with the starts held. Nor was the fall getting smaller: the scaled quantity,
+which is 4.776e-3, fell by 1.2e-10, 7.0e-11, 1.6e-10 and 1.6e-10 in the four quarters
+with every coefficient free, and by 9.5e-11, 8.0e-11, 6.0e-10 and 8.0e-11 with the
+starts held.
 
 *What this says of the run of pull request 9e.*
 
