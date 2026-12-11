@@ -89,8 +89,11 @@ same problem only while the order of the random draws in a script is kept.
 text, or as the module was at a revision, into `output/optimizer_variants/`, and stops if
 a text is no longer found once. `optimizer_before_after.py` runs the batteries with every
 call made two ways and writes both results to `output/optimizer_before_after/`: with two
-shares of the iteration limit, with the refinement of a revision, or with the whole
-package of a revision, which it writes there with `git archive`.
+shares of the iteration limit, with the refinement of a revision, with the whole
+package of a revision, which it writes there with `git archive`, or with that package
+and the one checked out each taking every second derivative forward over reverse,
+whatever the number of variables, after which it runs `optimizer_coil_size.py` three
+times the same two ways.
 `optimizer_coil_size.py` is no battery: it runs `optimize` once on a set of coils, with
 their coefficients as one array of variables, and takes minutes.
 `optimizer_range_ends.py` runs no optimization: it calls the search for an end of the

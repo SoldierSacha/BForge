@@ -50,6 +50,7 @@ from bforge.optimization import (
     _remember_last,
     _run,
     _second_derivatives,
+    _second_derivatives_of_each,
 )
 
 
@@ -2152,8 +2153,8 @@ def test_the_second_derivatives_are_the_same_either_side_of_the_change_of_mode(
     variable_count: int,
 ) -> None:
     # Up to 32 variables the second derivatives of the constraints are taken forward
-    # over forward, and beyond that forward over reverse in batches of 32, so that 33
-    # variables need a second batch of one. Minimize sum((x - 1/2)**2) subject to
+    # over forward, and beyond that forward over reverse in batches of 8, so that 33
+    # variables need four batches and a fifth of one. Minimize sum((x - 1/2)**2) subject to
     # sum(x**2) <= r**2 with r**2 = n / 16: the ball of radius r stops the point on the
     # way to the target, at x = 1/4 in every variable, where the cost is n / 16. With
     # the bound at q the point is at distance sqrt(q) along the diagonal and the cost
@@ -2565,63 +2566,159 @@ def test_a_result_that_did_not_converge_has_no_ranges(iteration_limit: int) -> N
 
 
 @pytest.mark.parametrize(
-    ("variable_count", "has_constraint", "expected_count"),
-    [(32, True, 0), (33, True, 2), (33, False, 1)],
+    ("variable_count", "constraint_count", "expected_batch_sizes"),
+    [(32, 2, []), (33, 0, [32]), (33, 1, [32, 8]), (33, 2, [32, 8, 8])],
 )
-def test_second_derivatives_are_taken_in_batches_of_32_only_beyond_32_variables(
-    monkeypatch: pytest.MonkeyPatch, variable_count: int, has_constraint: bool, expected_count: int
+def test_second_derivatives_are_taken_in_batches_only_beyond_32_variables(
+    monkeypatch: pytest.MonkeyPatch,
+    variable_count: int,
+    constraint_count: int,
+    expected_batch_sizes: list[int],
 ) -> None:
-    # Beyond 32 variables the second derivatives of the minimized quantity and of the
-    # constraints are both taken forward over reverse, 32 directions at a time. Without
-    # a constraint only those of the minimized quantity are.
-    taken: list[Callable[[jax.Array], jax.Array]] = []
-    batch_sizes: list[int | None] = []
+    # Beyond 32 variables the second derivatives are taken forward over reverse: those
+    # of the minimized quantity 32 directions at a time, then those of each constraint
+    # by themselves, 8 directions at a time. Without a constraint only those of the
+    # minimized quantity are. The second constraint, sum(x**2) >= n / 64, has room at
+    # the optimum of the first, where sum(x**2) is n / 16.
+    asked: list[int] = []
+    mapped: list[int | None] = []
     forward_over_reverse = optimization._second_derivatives
     original_map = jax.lax.map
 
     def recording_second_derivatives(
-        function: Callable[[jax.Array], jax.Array],
+        function: Callable[[jax.Array], jax.Array], batch_size: int
     ) -> Callable[[jax.Array], jax.Array]:
-        taken.append(function)
-        return forward_over_reverse(function)
+        asked.append(batch_size)
+        return forward_over_reverse(function, batch_size)
 
     def recording_map(function: Any, values: Any, *, batch_size: int | None = None) -> Any:
-        batch_sizes.append(batch_size)
+        mapped.append(batch_size)
         return original_map(function, values, batch_size=batch_size)
 
     monkeypatch.setattr(optimization, "_second_derivatives", recording_second_derivatives)
     monkeypatch.setattr(jax.lax, "map", recording_map)
     ball, variables = ball_problem(variable_count)
-    constraints = [at_most("squared_norm", variable_count / 16.0)] if has_constraint else []
+    constraints = [
+        at_most("squared_norm", variable_count / 16.0),
+        at_least("squared_norm", variable_count / 64.0),
+    ][:constraint_count]
 
     result = optimize(ball, "cost", variables, constraints=constraints)
 
     assert result.converged
-    assert len(taken) == expected_count
-    assert set(batch_sizes) == ({32} if expected_count else set())
+    assert asked == expected_batch_sizes
+    assert set(mapped) == set(expected_batch_sizes)
+
+
+def weighted_square_and_cubic(
+    variable_count: int,
+) -> tuple[
+    NDArray[np.float64],
+    list[Callable[[jax.Array], jax.Array]],
+    list[NDArray[np.float64]],
+]:
+    """A point, two functions of it and their second derivatives there, in closed form.
+
+    With S the sum of the x and w the weights 1 to n, the second derivatives of
+    (w . x)**2 are 2 w_i w_j, and those of S sum(x**3) are 3 x_i**2 + 3 x_j**2, plus
+    6 S x_i where i is j. Neither matrix has a zero entry.
+    """
+    point = np.linspace(0.1, 0.9, variable_count)
+    weights = np.arange(1.0, variable_count + 1.0)
+    squares = 3.0 * point**2
+    functions: list[Callable[[jax.Array], jax.Array]] = [
+        lambda row: (jnp.asarray(weights) @ row) ** 2,
+        lambda row: jnp.sum(row) * jnp.sum(row**3),
+    ]
+    expected = [
+        2.0 * np.outer(weights, weights),
+        squares[:, None] + squares[None, :] + np.diag(6.0 * np.sum(point) * point),
+    ]
+    return point, functions, expected
+
+
+@pytest.mark.parametrize("batch_size", [1, 8, 32, 33, 64])
+def test_the_second_derivatives_do_not_depend_on_the_size_of_a_batch(batch_size: int) -> None:
+    # 33 variables are several batches of 1 and of 8, a batch of 32 and one of 1, one
+    # whole batch of 33, and less than a batch of 64.
+    point, functions, expected = weighted_square_and_cubic(33)
+
+    for function, matrix in zip(functions, expected, strict=True):
+        second_derivatives = _second_derivatives(function, batch_size)(jnp.asarray(point))
+
+        assert second_derivatives.shape == (33, 33)
+        assert_allclose(second_derivatives, matrix, rtol=1e-13)
 
 
 def test_the_second_derivatives_of_several_functions_are_one_matrix_for_each() -> None:
-    # With S the sum of the x and w the weights 1 to 33, the second derivatives of
-    # (w . x)**2 are 2 w_i w_j, and those of S sum(x**3) are 3 x_i**2 + 3 x_j**2, plus
-    # 6 S x_i where i is j. Neither matrix has a zero entry, and 33 variables is more
-    # than one batch.
+    # The two matrices differ, so that one in the place of the other would show, and 33
+    # variables is more than four batches of 8.
     variable_count = 33
-    point = np.linspace(0.1, 0.9, variable_count)
-    weights = np.arange(1.0, variable_count + 1.0)
+    point, functions, expected = weighted_square_and_cubic(variable_count)
 
-    second_derivatives = _second_derivatives(
-        lambda row: jnp.stack([(jnp.asarray(weights) @ row) ** 2, jnp.sum(row) * jnp.sum(row**3)])
-    )(jnp.asarray(point))
+    second_derivatives = _second_derivatives_of_each(functions)(jnp.asarray(point))
 
-    squares = 3.0 * point**2
     assert second_derivatives.shape == (2, variable_count, variable_count)
-    assert_allclose(second_derivatives[0], 2.0 * np.outer(weights, weights), rtol=1e-13)
-    assert_allclose(
-        second_derivatives[1],
-        squares[:, None] + squares[None, :] + np.diag(6.0 * np.sum(point) * point),
-        rtol=1e-13,
+    assert_allclose(second_derivatives[0], expected[0], rtol=1e-13)
+    assert_allclose(second_derivatives[1], expected[1], rtol=1e-13)
+
+
+@pytest.mark.parametrize("variable_count", [32, 33])
+def test_each_constraint_gets_its_own_second_derivatives_over_its_own_scale(
+    monkeypatch: pytest.MonkeyPatch, variable_count: int
+) -> None:
+    # The variables run from -1 to 1, so that x = 2 s - 1 with s the scaled variable,
+    # and a second derivative with respect to s is 4 times that with respect to x. The
+    # margin of sum(x**2) <= q is q - sum(x**2), whose second derivatives are -2 on the
+    # diagonal: -8 in s. The margin of (w . x)**2 >= p is (w . x)**2 - p, whose second
+    # derivatives are 2 w_i w_j: 8 w_i w_j in s. `optimize` divides each margin by a
+    # scale of its own, which is read here as the margin in closed form over the margin
+    # it gives. The two constraints differ in their relation, in their scale and in
+    # their matrix, so that a matrix under the wrong constraint, a wrong sign or the
+    # scale of the other would show. 32 variables take them forward, 33 in reverse.
+    weights = np.arange(1.0, variable_count + 1.0) / variable_count
+    assembly = assemble(
+        {
+            "cost": lambda row: jnp.sum((row - 0.5) ** 2),
+            "squared_norm": lambda row: jnp.sum(row**2),
+            "weighted_square": lambda row: (jnp.asarray(weights) @ row) ** 2,
+        }
     )
+    variables = {"row": (np.full(variable_count, -1.0), np.full(variable_count, 1.0))}
+    squared_norm_bound, weighted_square_bound = 0.75 * variable_count, 0.125
+    problems: list[ScaledProblem] = []
+
+    def recording_run(
+        problem: ScaledProblem, point: Any, objective_scale: float, iteration_limit: int
+    ) -> Any:
+        problems.append(problem)
+        return _run(problem, point, objective_scale, iteration_limit)
+
+    monkeypatch.setattr(optimization, "_run", recording_run)
+    optimize(
+        assembly,
+        "cost",
+        variables,
+        constraints=[
+            at_most("squared_norm", squared_norm_bound),
+            at_least("weighted_square", weighted_square_bound),
+        ],
+        iteration_limit=1,
+    )
+    scaled = np.linspace(0.1, 0.9, variable_count)
+    row = 2.0 * scaled - 1.0
+    margins = np.array(
+        [squared_norm_bound - np.sum(row**2), (weights @ row) ** 2 - weighted_square_bound]
+    )
+
+    scales = margins / np.asarray(problems[0].margins(jnp.asarray(scaled)))
+    second_derivatives = np.asarray(problems[0].margins_hessian(jnp.asarray(scaled)))
+
+    assert second_derivatives.shape == (2, variable_count, variable_count)
+    assert_allclose(
+        second_derivatives[0], -8.0 * np.eye(variable_count) / scales[0], rtol=1e-12, atol=1e-13
+    )
+    assert_allclose(second_derivatives[1], 8.0 * np.outer(weights, weights) / scales[1], rtol=1e-12)
 
 
 @pytest.mark.parametrize(("variable_count", "expected_mode"), [(32, "forward"), (33, "reverse")])

@@ -1585,3 +1585,81 @@ every release.
   it. A user who compares the plant's limit with one from the literature should check
   which power each takes: the conventions differ, and at these points the difference is
   of that size.
+- Added 2026-12-11, with issue 78, reported only, for pull request 9e: the memory and
+  the time of the second derivatives at 396 variables, on the problem of
+  `validation/optimizer_coil_size.py` at 4 coils of order 16. One evaluation of the
+  second derivatives of the five margins takes 82 to 90 s and holds 13 GB, of which a
+  machine of 18 GB kept at most 7.4 GB in memory. That of the squared flux takes 1.4 s
+  and 1.8 GB. Memory limits the time of an evaluation and not the length of a run: what
+  a run holds does not grow with its steps. `refine`, stopped after four hours, had made
+  135 evaluations with every coefficient free and 137 with one coefficient of each coil
+  held at its starting value, and had ended in neither: holding the starts does not
+  change the count. Every step slid the points along the coils, by a millimetre or so
+  where the coils moved by a micrometre or so, along the directions of an uneven
+  parameter that the entry of 2026-12-09 expects. The refinement does not read them as
+  negative curvature: it counts their curvatures as none and follows their slopes.
+  Holding the starts takes 4 of some 120 nearly level directions away. That problem has
+  no bound on `speed_variance`, which 9e has, and what the bound does to the count at
+  the order 16 was not measured. The time of 9e's refinement is bounded by its iteration
+  limit and by nothing else that these runs show, at one evaluation of the second
+  derivatives a step: 105 s a step here, 44 hours for 1,500 steps. Section 13.6 of
+  `docs/validation.md` has the figures.
+- Added 2026-12-11, with issue 78, for the maintainer to decide: whether the second
+  derivatives of the constraints are taken one constraint at a time. The issue asked for
+  a change of cost only, with every result the same in every number, and no way of
+  taking fewer reverse passes at once is one. One constraint at a time and 8 directions
+  at once takes 17.5 s and 2.8 GB where the library takes 85 s and 13 GB, and its
+  second derivatives differ from the library's by at most 5.6e-15 of the largest of
+  their constraint at 396 variables. From the same starting point `refine` then takes
+  the same steps and ends with the same message in the three cases that were tried,
+  with a point and multipliers that differ in their last digits in some. The library is
+  as it was.
+- Decided 2026-12-11, by the maintainer, at pull request 79: the second derivatives of
+  the constraints are taken one constraint at a time, in that pull request. The bar is
+  that every decision in the batteries stays what it was, which is `converged`, the
+  message, the number of steps, the working sets and which ends of the ranges of the
+  multipliers are `nan`, and that every number agrees within a rounding tolerance that
+  is written into `docs/validation.md` before the batteries are run. If a decision
+  differs, the work stops and the difference is reported. The maintainer also asked for
+  the case of order 16 to be run as 9e has it, with `speed_variance` at most 1e-6 and
+  one coefficient of each coil held: SLSQP anew, then the refinement with the new second
+  derivatives, stopped after four hours.
+- Added 2026-12-11, with pull request 79: beyond 32 variables `optimize` takes the
+  second derivatives of the constraints one constraint at a time, forward over reverse
+  along 8 directions at once, and those of the minimized quantity as before, along 32.
+  Up to 32 variables nothing changes. No battery has more than 12 variables, so that
+  the batteries as they are do not reach the change. The comparison of the bar
+  therefore also runs them with every second derivative taken as beyond 32 variables,
+  in the package as it was and in the package with the change
+  (`validation/optimizer_before_after.py`, `derivatives:89c05e2`), and runs
+  `optimizer_coil_size.py` at 60, 63 and 128 variables. The tolerances were written
+  before those runs: 1e-9 of the distance between the limits on a coordinate of the
+  point, and 1e-9 of the larger magnitude plus 1e-12 on a multiplier or an end of a
+  range, in the scaled variables. Section 13.6 of `docs/validation.md` has them, and
+  what was known of each case beforehand.
+- Added 2026-12-11, with pull request 79, the result of that comparison: the bar is
+  met. In the 2,430 calls of the batteries with every second derivative taken as beyond
+  32 variables, both ways, every decision is the same and every number too, to its last
+  digit. The three runs of the coils decide the same, and the one of 128 variables
+  differs in its numbers, by at most 8.0e-14 of the distance between the limits in the
+  point and by 1.2e-5 of the tolerance in the multipliers. The batteries as they are
+  give the same in every number, as they must. Reported only, outside the cases of the
+  bar: at 396 variables the refinement with the change decides at each of its first 17
+  points as the library did, and an evaluation of the second derivatives of the
+  constraints takes 18.6 s and a run 4.4 GB, where they took 90 s and 14.6 GB.
+- Added 2026-12-11, with pull request 79, reported only, for pull request 9e: the case
+  of order 16 of issue 78 with `speed_variance` at most 1e-6 and one coefficient of each
+  coil held, 392 variables. SLSQP ends by itself after 396 of its 1,500 iterations, and
+  the refinement makes one evaluation of the second derivatives, takes no step and
+  verifies the minimum, in 21 s, where without the bound it had not ended after four
+  hours and 137 evaluations. `speed_variance` is at its bound at the end, in the
+  working set with the total length and the bend radius, with a multiplier of its own.
+  Every curvature along the directions that keep the working set is then positive, the
+  lowest 4.9e-3 where the largest is 47.6: the bound, with its multiplier, gives the
+  directions of an uneven parameter their curvature. This differs from the recovery of
+  a circle at the order 2 (the entries of 2026-12-09), where the variance ends inside
+  the bound, nothing holds the point along the level directions and the minimum is not
+  verified. Which of the two 9e's own problem is like was not run, so that the entry of
+  2026-12-09 that expects 9e not to be reported as converged stands as an expectation
+  for the case where its bound does not hold. Section 13.6 of `docs/validation.md` has
+  the figures.

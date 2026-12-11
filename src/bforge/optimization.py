@@ -22,8 +22,11 @@ _DEFAULT_ITERATION_LIMIT = 500
 # Up to this many variables the derivatives of the constraints are taken in forward
 # mode, one pass for each variable. Beyond it their first derivatives are taken in
 # reverse mode, one pass for each constraint, and every second derivative forward over
-# reverse, this many directions at a time.
+# reverse: those of the minimized quantity this many directions at a time.
 _FORWARD_VARIABLE_LIMIT = 32
+# Beyond that many variables the second derivatives of the constraints are taken one
+# constraint at a time, this many directions at a time.
+_CONSTRAINT_DIRECTION_BATCH = 8
 _MESSAGE_NO_ITERATION = "no iteration was allowed"
 _RELATIONS = ("at_least", "at_most", "equal_to")
 
@@ -310,13 +313,15 @@ def optimize(
 
     With more than 32 variables the first derivatives of the constraints are taken in
     reverse mode, one pass for each constraint, and every second derivative forward
-    over reverse, 32 variables at a time: the time then grows with the number of
-    variables and the memory does not. Up to 32 variables the first and the second
-    derivatives of the constraints are taken in forward mode. The two give the same
-    derivatives to rounding. The second derivatives are a matrix for the minimized
-    quantity and one for each constraint, each with as many rows and columns as there
-    are variables, and the refinement takes them again at every step (section 13.6 of
-    ``docs/validation.md`` has times for a set of coils).
+    over reverse: those of the minimized quantity along 32 variables at a time, and
+    those of the constraints one constraint at a time, along 8 variables at a time.
+    The time then grows with the number of variables and of constraints, and the
+    number of directions taken at once does not. Up to 32 variables the first and the
+    second derivatives of the constraints are taken in forward mode. The two give the
+    same derivatives to rounding. The second derivatives are a matrix for the
+    minimized quantity and one for each constraint, each with as many rows and columns
+    as there are variables, and the refinement takes them again at every step (section
+    13.6 of ``docs/validation.md`` has the time and the memory for a set of coils).
 
     Where the minimized quantity and the constraints are the same along some direction
     of the variables, as for a curve whose coefficients change with the origin of its
@@ -471,19 +476,33 @@ def optimize(
         """Return the margin of every constraint over its scale."""
         return _margins(scaled_variables) / jnp.asarray(constraint_scales)
 
+    def _scaled_margin(index: int) -> Callable[[Array], Array]:
+        """Return the function that gives the margin of one constraint over its scale."""
+
+        def _margin_over_scale(scaled_variables: Array) -> Array:
+            """Return the margin of that constraint over its scale."""
+            margin = _margin(constraints[index], _quantities(scaled_variables))
+            return margin / float(constraint_scales[index])
+
+        return _margin_over_scale
+
     is_forward = point.size <= _FORWARD_VARIABLE_LIMIT
     problem = ScaledProblem(
         objective_and_gradient=jax.jit(jax.value_and_grad(_objective)),
         objective_hessian=jax.jit(
-            jax.hessian(_objective) if is_forward else _second_derivatives(_objective)
+            jax.hessian(_objective)
+            if is_forward
+            else _second_derivatives(_objective, _FORWARD_VARIABLE_LIMIT)
         ),
         margins=jax.jit(_scaled_margins),
         margins_jacobian=jax.jit(_first_derivatives(_scaled_margins, point.size)),
-        # Without a constraint there is nothing to take in batches, which need an entry.
+        # Without a constraint there is nothing to stack, and a stack needs an entry.
         margins_hessian=jax.jit(
             jax.jacfwd(jax.jacfwd(_scaled_margins))
             if is_forward or not constraints
-            else _second_derivatives(_scaled_margins)
+            else _second_derivatives_of_each(
+                [_scaled_margin(index) for index in range(len(constraints))]
+            )
         ),
         is_equality=np.array(
             [constraint.relation == "equal_to" for constraint in constraints], dtype=bool
@@ -1107,22 +1126,27 @@ def _first_derivatives(
     return jax.jacrev(vector_function)
 
 
-def _second_derivatives(function: Callable[[Array], Array]) -> Callable[[Array], Array]:
+def _second_derivatives(
+    function: Callable[[Array], Array], batch_size: int
+) -> Callable[[Array], Array]:
     """Differentiate a function of many scaled variables twice, forward over reverse.
 
     Parameters
     ----------
     function : Callable[[Array], Array]
-        A function of the scaled variables: a scalar, or one entry per constraint.
+        A scalar function of the scaled variables.
+    batch_size : int
+        The number of variables along which the first derivatives are differentiated
+        at once.
 
     Returns
     -------
     Callable[[Array], Array]
-        A function of the scaled variables that returns the second derivatives, with
-        two axes over the variables after those of the result of ``function``. The
-        first derivatives are taken in reverse mode and differentiated along
-        `_FORWARD_VARIABLE_LIMIT` variables at a time, so that the memory needed does
-        not grow with the number of variables.
+        A function of the scaled variables that returns the second derivatives, a
+        matrix with as many rows and columns as there are variables. The first
+        derivatives are taken in reverse mode and differentiated along ``batch_size``
+        variables at a time, so that the memory needed does not grow with the number
+        of variables.
     """
     first_derivatives = jax.jacrev(function)
 
@@ -1131,11 +1155,39 @@ def _second_derivatives(function: Callable[[Array], Array]) -> Callable[[Array],
         along_each_variable = jax.lax.map(
             lambda direction: jax.jvp(first_derivatives, (scaled_variables,), (direction,))[1],
             jnp.eye(scaled_variables.size),
-            batch_size=_FORWARD_VARIABLE_LIMIT,
+            batch_size=batch_size,
         )
         return jnp.moveaxis(along_each_variable, 0, -1)
 
     return _differentiate_twice
+
+
+def _second_derivatives_of_each(
+    functions: Sequence[Callable[[Array], Array]],
+) -> Callable[[Array], Array]:
+    """Differentiate each of several functions of many scaled variables twice, in turn.
+
+    Parameters
+    ----------
+    functions : Sequence[Callable[[Array], Array]]
+        Scalar functions of the scaled variables, at least one.
+
+    Returns
+    -------
+    Callable[[Array], Array]
+        A function of the scaled variables that returns the second derivatives of
+        every function, one matrix for each in the order given. Each is taken by
+        `_second_derivatives`, `_CONSTRAINT_DIRECTION_BATCH` variables at a time and
+        one function after the other, and not all at once. Section 13.6 of
+        ``docs/validation.md`` has what that saves for a set of coils.
+    """
+    each = [_second_derivatives(function, _CONSTRAINT_DIRECTION_BATCH) for function in functions]
+
+    def _differentiate_each_twice(scaled_variables: Array) -> Array:
+        """Stack the second derivatives of every function."""
+        return jnp.stack([second_derivatives(scaled_variables) for second_derivatives in each])
+
+    return _differentiate_each_twice
 
 
 def _remember_last(

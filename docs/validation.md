@@ -3400,11 +3400,400 @@ SLSQP stopped at its 1,500 iterations, after 310 s. From that point `refine` wit
 package of `f6a5988` had not ended after 1 h 48 min, and was stopped: the swap of the
 machine was nearly full, and two more runs to the end were not made. The last row of the
 table is `refine` from the same point limited to 3 steps, which it takes both ways. An
-evaluation of the second derivatives took 86 to 97 s there on average, and a run held up
-to 6.4 GB. No working set of those steps has a dependent constraint. Where one has, a
+evaluation of the second derivatives took 86 to 97 s there on average, and a run had up
+to 6.4 GB resident, which is not all that it held: the record of issue 78 below has what
+it held. No working set of those steps has a dependent constraint. Where one has, a
 call of the test at 396 free variables and 394 tangent directions, with one dependent
 constraint, took 19.5 s before the change, timed on random arrays of those shapes, and
 takes 3.6 ms.
+
+**The memory and the time of the second derivatives at 396 variables.** Issue 78: what
+one evaluation of the second derivatives costs at the size of pull request 9e, whether
+memory limits a run, and how many evaluations `refine` makes. All of it is reported
+only, from scratch scripts that are not in the repository, on 2026-12-10 and the night
+after, with the package of `00b5cc6`, JAX 0.12.1 and SciPy 1.18.1, on macOS 26.6.2 on
+arm64: an Apple M3 Pro with 12 cores and 18 GB of memory. No other work was started on
+the machine while a time was taken, and the runs followed one another. The machine was
+not idle all the same. One system service held a core throughout, other services and
+the applications that were open took a core at times, one of them at the end of the
+first long run and at the start of the second, and 13.8 to 18.1 GB of swap were in use
+before the runs.
+
+The problem is that of the paragraph above: `optimizer_coil_size.py` at 4 coils of order
+16, with 64 points a coil, 256 surface points and an iteration limit of 3000. It was run
+with every coefficient free, 396 variables, and with one coefficient of each coil held
+at its starting value, 392. The held coefficient is that of the script, the z component
+of the first cosine row. It is zero at the start, where the z component of the first
+sine row is -0.5 m, so that a shift of the origin of the curve parameter changes it at
+first order. This is the size of 9e and not its problem, whose flux and constraints
+differ.
+
+Memory is given two ways. The footprint is what macOS counts against a process, with
+what it has compressed or swapped out. The resident size is what the process has in
+memory. `/usr/bin/time -l` prints the largest of each, and the 6.4 GB of the paragraph
+above is a resident size.
+
+*One evaluation.* At SLSQP's end point with every coefficient free, in a process for
+each of the two, four calls of which the first compiles:
+
+| Second derivatives | First call | The three after | Footprint, at most | Resident, at most |
+|---|---|---|---|---|
+| Of the minimized quantity, the squared flux | 2.40 s | 1.37, 1.38 and 1.37 s | 1.76 GB | 1.95 GB |
+| Of the five margins | 90.18 s | 88.65, 82.21 and 84.25 s | 13.07 GB | 7.39 GB |
+
+A second process gave 89.44 s, then 84.36 and 85.10 s for the margins, with 12.97 GB and
+6.58 GB. A third of the processor time of each was the system's, 607 s of 1,854 and
+481 s of 1,441, and the swap in use rose from 14.36 to 16.96 GB over the first.
+
+*Whether memory is the limit.* It is for the time of an evaluation, and not for the
+length of a run. The 13 GB of the margins do not fit beside what else the machine holds:
+at most 7.4 GB of them were resident, and the machine compressed or swapped out the rest
+at every evaluation. The footprint does not grow with the steps. Over the four hours of
+`refine` below it was 13.0 GB at the median of the samples in each quarter of the run
+with every coefficient free, at most 14.6 GB, and 1.35 GB at the median between two
+evaluations.
+
+*What holds it.* Beyond 32 variables `_second_derivatives` takes the first derivatives
+in reverse mode and differentiates them along 32 directions at once. For the margins the
+reverse passes of the five constraints are taken at once as well, which makes 160
+linearized passes together, and each pass goes back through the whole of the function,
+all five constrained quantities, whichever constraint it is for. Taken alone, along 32
+directions at once, the second derivatives of the margin of the total length and of that
+of the bend radius took less than 0.01 s, those of the distance to the plasma 1.41 and
+1.44 s with 1.58 GB, those of the distance between coils 8.37 and 8.70 s with 4.63 GB,
+and those of the peak force 7.65 and 8.34 s with 5.75 GB: about 18 s for the five,
+where the five at once take 85 s.
+
+*The changes that reduce it, and why none was made.* In a copy of the package, at 396
+variables, the two calls after the one that compiles:
+
+| The second derivatives of the margins | Time | Footprint, at most | Resident, at most | The system's share of the processor time | Against the library, of 784,080 numbers |
+|---|---|---|---|---|---|
+| The library: five constraints at once, 32 directions at once | 84.36 and 85.10 s | 12.97 GB | 6.58 GB | 33% | |
+| Five at once, 16 directions | 78.23 and 71.09 s | 8.40 GB | 5.17 GB | 32% | the same in every number |
+| Five at once, 8 directions | 46.27 and 48.50 s | 4.43 GB | 3.96 GB | 6% | 184,938 differ, by at most 5.6e-15 |
+| One constraint at a time, 32 directions | 26.17 and 21.68 s | 7.32 GB | 4.66 GB | 25% | 15,508 differ, by at most 3.4e-17 |
+| One constraint at a time, 8 directions | 17.71 and 17.36 s | 2.84 GB | 2.40 GB | 7% | 186,674 differ, by at most 5.6e-15 |
+
+A difference is given over the largest second derivative of its constraint. The
+criterion for a change was that of issue 68: a change of cost only, with every result
+the same in every number. No way of taking fewer passes at once meets it. With 16
+directions at once the second derivatives are those of the library in every number at
+396 variables and not at 63, the 3 coils of order 3 of the table above with none held,
+where 3,966 of 19,845 differ, by at most 5.7e-15. There, one constraint at a time
+changes 678 of them, by at most 4.9e-16, and takes 0.96 s and 5.2 GB where the library
+takes 3.0 to 3.3 s and 7.4 GB. With 8 directions at once as well it changes 4,281, by
+at most 8.0e-15, the largest difference of these comparisons, and takes 0.96 s and
+1.5 GB.
+
+`refine` was then run from SLSQP's end point of three cases of that table, 3 coils of
+order 3 with one coefficient of each held and with none, and 4 coils of order 5 with one
+of each held, with the library and with the margins taken one constraint at a time, 32
+and 8 directions at once. In the six comparisons with the library the number of steps
+and the message are the same. In four, the point, the multipliers and their ranges are
+the same in every number. In two they are not: at 3 coils with one of each held and 32
+directions, 56 of the 60 coordinates of the point differ, by at most 1.35e-14 of the
+distance between their limits, and the multiplier by 5.4e-16 of itself, and at 4 coils
+of order 5 and 8 directions, 127 of 128 coordinates, by at most 8.0e-14, and the two
+multipliers by at most 4.2e-13 of themselves. At 4 coils of order 5 the three
+evaluations of the second derivatives of the margins took 77.7 s with the library, with
+a footprint of 11.3 GB, 14.9 s and 5.9 GB one constraint at a time, and 16.4 s and 1.9
+GB with 8 directions as well.
+
+The library was therefore left as it was for the measurements of this record. One
+constraint at a time and 8 directions at once would give 17.5 s and 2.8 GB where it has
+85 s and 13 GB at 396 variables, with results that differ in their last digits beyond 32
+variables: that was put to the maintainer, whose decision is below, under "The second
+derivatives of the constraints, one constraint at a time".
+
+*SLSQP.* It stopped at its 1,500 iterations, half of the limit, without having ended, in
+180.3 s with every coefficient free and in 179.7 s with one of each coil held, with a
+footprint of 0.8 GB. Its 1,501 evaluations of the first derivatives of the margins took
+142.9 s of the first. The squared flux fell from 1.316025e-03 to 7.740784e-06 T^2 m^2,
+with the total length and the bend radius at their bounds. With every coefficient free
+the point is that kept for issue 68, in every number, which then took 310 s with other
+work on the machine.
+
+*`refine` from there, stopped after four hours.* Each run was a process of its own,
+which first evaluated the second derivatives once, outside the time, to compile them. It
+had 1,500 steps: the iteration limit less SLSQP's iterations.
+
+| | Every coefficient free | One coefficient of each coil held |
+|---|---|---|
+| Variables | 396 | 392 |
+| Ended within 4 h | No | No |
+| Evaluations of the second derivatives completed | 135 | 137 |
+| Steps taken | 135 | 137 |
+| Second derivatives of the squared flux, mean, least and most | 1.47 s, 1.38 to 2.10 s | 1.47 s, 1.34 to 2.31 s |
+| Second derivatives of the margins, mean, least and most | 90.5 s, 75.4 to 116.8 s | 90.9 s, 74.3 to 136.3 s |
+| Between two evaluations, mean and most | 14.0 s, 28.1 s | 12.0 s, 20.5 s |
+| A turn, mean | 106.2 s | 104.5 s |
+| Moves tried at a point, least, median and most | 15, 26, 38 | 10, 24, 37 |
+| Footprint, at most | 14.60 GB | 13.63 GB |
+| Resident, at most | 6.74 GB | 6.50 GB |
+| Swap of the machine in use, at the start, at the end and at most | 15.68, 18.66 and 20.25 GB | 18.06, 22.26 and 23.54 GB |
+| Steps along a direction of no curvature and a slope | 133 | 134 |
+| Steps to the stationary point of the model | 2 | 3 |
+| Largest change of a variable in a step, over the distance between its limits: least, median and most | 4.4e-4, 1.9e-3, 3.9e-3 | 8.5e-4, 1.9e-3, 5.4e-3 |
+| Largest displacement of a point of a coil in a step: least, median and most | 0.52, 1.3, 4.7 mm | 0.75, 1.5, 7.2 mm |
+| Largest distance from the new coil to the old: least, median and most | 0.37, 1.4, 24 µm | 0.31, 1.5, 57 µm |
+| Share of the squared displacement of the points that is across the coil, at most | 2.9e-6 | 3.2e-5 |
+| Share of the squared change of the coefficients along the shifts of the four origins, median and most | 1.3%, 30% | 0.26%, 22% |
+| Fall of the minimized quantity in a step, over itself: least, median and most | 6.5e-12, 6.6e-11, 3.0e-8 | 9.6e-12, 1.6e-10, 4.6e-8 |
+| Its fall over the run, over itself | 1.06e-7 | 1.79e-7 |
+
+The rows on the steps are over the 134 and the 136 steps whose end was evaluated. The
+displacements are those of the 64 points of each coil. The distance from the new coil to
+the old is that of a point of the one to the curve of the other.
+
+Neither run ended, and holding the starts does not change the count: 135 evaluations
+with every coefficient free and 137 with one of each coil held, a step for each, at 106
+and 105 s a turn. Each was stopped during its next evaluation.
+
+Every step slides the points along the coils. A point moves by a millimetre or so and
+the coil itself by a micrometre or so: all but 3e-5 of the squared displacement, at
+most, is along the coil. The shift of the origin, which moves every point of a coil by
+the same change of the parameter, is a small part of it. The rest is the parameter
+running unevenly along the coil, the directions of section 18.2, of which a circle
+written as a coil of order 16 has 30. With the curvatures as the refinement scales them,
+at the first point with every coefficient free, 123 of the 394 along the directions that
+keep the working set are below 1e-3 of the largest, 115 below 1e-4, 99 below 1e-5 and 80
+below 1e-6. With the starts held they are 119, 111, 95 and 76 of 390: four fewer each
+time, as many as the shifts that holding the starts takes away. The others are left.
+
+The refinement does not read those directions as negative curvature, the reading of a
+level direction that issue 77 is about. At every point of both runs the working set is
+the total length and the bend radius. Along the directions that keep them the model has
+7 to 29 curvatures below zero, the lowest of a point between -7.1e-7 and -2.8e-5 where
+the largest is 57. They are not rounding: they are 60 to 1.9e7 times the rounding error
+that the refinement allows them, which is of the order of 1e-12. The refinement counts
+each as no curvature all the same, because a move of the point within its tolerance
+could cancel it through the multipliers: none is above 0.42 of what such a move could
+cancel. Those that have a slope are then ways down without end for the model, and the
+refinement takes a part of the first of them that lowers the minimized quantity, 1/256
+of the move at the median. At none of the 272 points does the model on the working set
+have a negative curvature for the refinement, and at 17 of them it has one or two level
+directions.
+
+Nothing but the limit of steps would have ended either run. The refinement allows only
+as many steps in a row as there are variables to be level or to get nowhere, and no step
+counted as either: each was longer than the tolerance of the point and lowered the
+minimized quantity by more than its rounding. The steps were not getting shorter. By
+quarter of the run, the median of the largest change of a variable is 1.94e-3, 9.86e-4,
+1.91e-3 and 1.90e-3 with every coefficient free, and 1.95e-3, 1.89e-3, 1.95e-3 and
+1.90e-3 with the starts held. Nor was the fall getting smaller: the scaled quantity,
+which is 4.776e-3, fell by 1.2e-10, 7.0e-11, 1.6e-10 and 1.6e-10 in the four quarters
+with every coefficient free, and by 9.5e-11, 8.0e-11, 6.0e-10 and 8.0e-11 with the
+starts held.
+
+*What this says of the run of pull request 9e.*
+
+- SLSQP costs 0.12 s an iteration and 0.8 GB at this size: three minutes for 1,500
+  iterations.
+- A turn of `refine` is one evaluation of the second derivatives, 92 s here, and the
+  trial of the moves, 12 to 14 s: 105 s, with 13.6 to 14.6 GB. With the margins taken
+  one constraint at a time and 8 directions at once the evaluation would be 19 s by the
+  times above, which no long run has confirmed.
+- The number of turns is at most the iteration limit less SLSQP's iterations, and this
+  problem gives no smaller bound: after four hours both runs were at a tenth of their
+  1,500 steps. At 105 s a turn, 1,500 steps are 44 hours.
+- 9e's own problem was not run. Its plan gives about 95 s for one set of second
+  derivatives of its flux alone, where the flux here takes 1.4 s. It has four
+  constraints: the total length, the bend radius, the distance between coils and
+  `speed_variance`. The last is what it has against the directions that the steps here
+  follow, and this problem has no such bound: section 18.2 has, at the order 2, a search
+  of 93 steps without the bound and of one with it. What the bound does to the count at
+  the order 16 was not measured in these runs: it was afterwards, on this problem, and
+  is below, under "The case of order 16 with the variance of the speed bounded".
+  Holding the start of each coil, which 9e is to do too, takes 4 of some 120 nearly
+  level directions away and did not change the count here.
+- The time of 9e's refinement is therefore bounded by its iteration limit and by
+  nothing else that these runs show, at one evaluation of the second derivatives a step.
+
+**The second derivatives of the constraints, one constraint at a time.** Decided by the
+maintainer on 2026-12-11, at pull request 79, after the record above: the change is
+made, and its bar is set before it is run. Every decision of a run stays what it was,
+and every number agrees within a rounding tolerance that is written here first. If a
+decision differs, the work stops there and the difference is reported.
+
+Beyond 32 variables `optimize` now takes the second derivatives of the constraints one
+constraint at a time, forward over reverse along 8 directions at once, where it took the
+reverse passes of all the constraints at once along 32 directions. Those of the
+minimized quantity are taken as they were, and up to 32 variables nothing changes: the
+lines that the change touches are not reached.
+
+`validation/optimizer_before_after.py` makes the comparison, with `all` and then `table`
+for `derivatives:89c05e2`. Each call of `optimize` is made with the package of
+`89c05e2`, which is the library of the record above, and again with the package that is
+checked out. Of each of the two it keeps what `optimize` returns and what its
+refinement decided.
+
+- The decisions, which must be the same: `converged`, the message, the number of
+  iterations, the number of steps of the refinement, the working set at every point
+  where the refinement finds one, in their order, and which ends of the ranges of the
+  multipliers are `nan` and which are infinite.
+- The numbers, as the refinement has them, in the scaled variables of `optimize`. Each
+  coordinate of the final point agrees within 1e-9 of the distance between its limits.
+  Each multiplier, and each end of a range that is a number, agrees within 1e-9 of the
+  larger of the two magnitudes plus 1e-12.
+
+The tolerances were chosen as follows. The two ways give second derivatives that differ
+by rounding, at most 8.0e-15 of the largest of their matrix in the record above. The
+refinement takes a point as known within 1e-7 of the distance between the limits, and
+1e-9 is a hundredth of that: it lets a difference of 1e-14 grow 1e5 times on the way to
+the point, and the same on the way to a multiplier. The 1e-12 is for a multiplier that
+is itself rounding, which has no digits to agree in. These are a criterion and no bound:
+a step along a direction whose curvature is near its own rounding can differ by more,
+and a call where it does fails the bar and is reported.
+
+The cases, and what was known of each when the tolerances were written:
+
+| Cases | Variables | What was known |
+|---|---|---|
+| The twelve batteries that call `optimize`, as they are, with `package:89c05e2` | 2 to 12 | The result: no call has more than 32 variables, so that both packages run the same lines. It is run to show that nothing changes up to 32 variables, and says nothing of the change. |
+| The same batteries with every second derivative taken as beyond 32 variables, in both packages | 2 to 12 | Nothing: not run before this was written. |
+| `optimizer_coil_size.py` with `3 3 48 12 800 held`, `3 3 48 12 800 free` and `4 5 64 16 3000 held` | 60, 63 and 128 | A consistency check. `refine` alone had been run on the three from SLSQP's end point both ways, in the record above: the same steps and message, the point within 8.0e-14 and the multipliers within 4.2e-13 of themselves. |
+
+For the second row, the line of `optimize` that chooses the mode by the number of
+variables is replaced in a copy of each package, so that every second derivative is
+taken forward over reverse whatever the number of variables. The package of `89c05e2`
+then takes those of the constraints at once and the package checked out one constraint
+at a time, and both keep their first derivatives, and with them SLSQP, as they are. It
+is the one way the batteries, whose problems are degenerate by design, meet the change
+at all. The two batteries of the refinement itself, `curved` and `mixed`, do not call
+`optimize`, where the change is, and are not run.
+
+**Result of the comparison.** The bar is met: no decision differs in any call, and every
+number is within its tolerance. The tolerances and the comparison were committed with
+the change, in `52c5788`, and the comparison was run after that commit, on 2026-12-11,
+on macOS on arm64. It took 13 minutes, and the batteries as they are 6 more.
+
+| Cases | Calls | Variables | The same decisions | Numbers within the tolerances | The same in every number | Largest difference of a coordinate | Largest difference of a multiplier or an end, over its tolerance |
+|---|---|---|---|---|---|---|---|
+| The twelve batteries as they are, `package:89c05e2` | 2,430 | 2 to 12 | | | 2,430 | 0 | 0 |
+| The same with every second derivative taken as beyond 32 variables, `derivatives:89c05e2` | 2,430 | 2 to 12 | 2,430 | 2,430 | 2,430 | 0 | 0 |
+| `optimizer_coil_size.py 3 3 48 12 800 held` | 1 | 60 | 1 | 1 | 1 | 0 | 0 |
+| `optimizer_coil_size.py 3 3 48 12 800 free` | 1 | 63 | 1 | 1 | 1 | 0 | 0 |
+| `optimizer_coil_size.py 4 5 64 16 3000 held` | 1 | 128 | 1 | 1 | 0 | 8.0e-14 | 1.2e-5 |
+
+The comparison of the first row keeps less of a call than that of the others: the point,
+the multipliers, the number of iterations and the message, which are the same in every
+call, 2,289 converged both ways at the same point and 141 converged neither way with the
+same message, as in the record of issue 68 above.
+
+In the second row, 2,289 of the calls converge and 141 do not. 574 take at least one
+step of the refinement, 2,239 steps in all, the refinement finds 4,049 working sets, 3
+calls have an end of a range that is `nan` and 63 an infinite one: each is the same both
+ways.
+
+What the batteries show is that the new way hands the refinement the same second
+derivatives, and little of what a difference between the two does. A scratch script
+compared, bit for bit, the second derivatives of the constraints that the two packages
+give at the point where the refinement starts, in each of the 2,430 calls. They are the
+same in all but 47: in 34 they differ only in the sign of a zero, and in 13 by at most
+1.3e-16 of the largest of their matrix. The problems of the batteries are sums and
+products of a few variables. A difference of the size that the coils have, up to
+8.0e-15 in the record above, is met only in the runs of the coils and in the two
+comparisons that follow.
+
+Of the coils, the run of 60 variables converges after 216 iterations, one of them a
+step of the refinement, the run of 63 does not converge, with no step, and the run of
+128 converges after 636 iterations, two of them steps of the refinement, with the total
+length and the bend radius in the working set at each of its three points. Only the last
+has a number that differs. Its two multipliers differ by 4.2e-16 and by 4.2e-13 of
+themselves. The absolute term of the tolerance reaches further than the reason given
+for it above: it governs every multiplier below 1e-3 in the scaled variables, and would
+have passed a difference of 3.5e-8 of the smaller of these two, which is 2.9e-5.
+
+*Two further comparisons, reported only.* They were not among the cases above, and were
+made with the scratch scripts of the record of issue 78, after the result.
+
+- At 396 variables with every coefficient free, the refinement was run for 10 minutes
+  with the change, from the end point of SLSQP that the four-hour run above started
+  from. It reached 17 points, and at each of them it decided as the library had at its
+  first 17: the same working set, as many directions of each kind, as many moves tried
+  and the same one taken. The steps of the two agree
+  within 4.9e-8 of themselves and the minimized quantity within 1.1e-14. An evaluation
+  of the second derivatives of the margins took 18.6 s (18.4 to 18.9 s) where the
+  library took 90.5 s on average, that of the squared flux 1.6 s, and a turn 34.6 s
+  where it took 106 s. The footprint was at most 4.38 GB where it was 14.6 GB, and the
+  resident size at most 3.88 GB.
+- At 392 variables, in the case with the variance of the speed bounded that follows,
+  the refinement was run both ways from the same end point of SLSQP. Both end without a
+  step and verify the minimum, at a point that is the same in every number, with
+  multipliers that agree within 5.1e-14 of themselves. The refinement took 107.5 s
+  with the library as it was, 107.2 s of it the one evaluation, with a footprint of
+  14.2 GB, and 21.0 s with the change, 20.6 s of it the evaluation, with 3.13 GB.
+
+**The case of order 16 with the variance of the speed bounded.** Asked by the
+maintainer at pull request 79, as part of the estimate of 9e's run that issue 78 asks
+for: the two four-hour runs above crawled along directions that 9e bounds. Reported
+only, from the scratch scripts of the record above, on 2026-12-11, on the same machine,
+with the package of `52c5788`, which has the change. One of the applications that were
+open held a core during the run.
+
+The problem is that of the run above with one coefficient of each coil held, 392
+variables, with a sixth constraint: `speed_variance` at most 1e-6, the mean over the
+four coils of `curve_speed_variance` with their 64 points, which is how
+`stellarator_coils` defines it and what 9e's plan bounds. SLSQP was run anew, and the
+refinement from its end point, to be stopped after four hours.
+
+| | Without the bound, above | With `speed_variance` at most 1e-6 |
+|---|---|---|
+| SLSQP | Stopped at its 1,500 iterations, 179.7 s | Ended by itself after 396 iterations, 104.9 s |
+| Squared flux at its end | 7.740782e-06 T^2 m^2 | 7.741153e-06 T^2 m^2 |
+| `refine` | Not ended after 4 h | Ended after 21.0 s |
+| Evaluations of the second derivatives | 137, and more to come | 1 |
+| Steps | 137 | 0 |
+| Message | None: it was stopped | "the second-order conditions for a local minimum hold" |
+| `converged` | | True |
+| Footprint, at most | 13.63 GB | 3.13 GB |
+
+The one evaluation took 18.95 s for the six margins and 1.68 s for the squared flux. The
+harness makes one more before it, outside the time, to compile: 25.5 s.
+
+`speed_variance` is at its bound at the end: 1.000000000000013e-06. It is in the working
+set with the total length and the bend radius, and the three multipliers are
+-7.706e-06 T^2 m for the length, 1.022e-07 T^2 m for the bend radius and -5.534e-05 T^2
+m^2 for the variance, each with a range that is that one number.
+
+No direction is nearly level there. Along the 389 directions that keep the working set
+every curvature of the model is positive, from 4.9e-3 to 47.6, and the step to its
+stationary point is 2.4e-9 of the distance between the limits. As the refinement scales
+them, 29 curvatures are below 1e-3 of the largest, 4 below 1e-4 and none below 1e-5,
+where 119, 111 and 95 were without the bound. The curvature along those directions is
+that of the bound itself, which counts in the model with its multiplier: without that
+one term, the second derivatives of the same model along the same directions have 47
+eigenvalues below zero, down to -7.1e-5, and 101 that are smaller in size than 1e-6 of
+the largest.
+
+What this says of 9e's run, and what it does not:
+
+- On this problem, with the bound and the held starts that 9e has, the refinement
+  makes one evaluation and verifies the minimum. The whole of `optimize` is then about
+  140 s and 3.1 GB: 111 s to the end of SLSQP, and one evaluation of the second
+  derivatives with its compilation.
+- It does so because the bound holds, with a multiplier. In the recovery of a circle at
+  the order 2, in section 18.2, the variance ends 5% inside the bound, nothing holds
+  the point along the two level directions, and the minimum is not verified. Which of
+  the two 9e's own problem is like was not run: it has its own flux and neither a
+  distance to the plasma nor a force among its constraints.
+- If the bound does not hold there, the count is again bounded by the iteration limit
+  alone, at one evaluation a step.
+
+*Measured a second time.* In the review of the pull request the reviewer of the physics
+ran three of these again, on the same machine: the case with the bound, SLSQP and the
+refinement, the same refinement with the library as it was, and the ten minutes at 396
+variables. Every decision came out the same, and so did every number that the runs
+keep: the end point of SLSQP and what `refine` returns are the same in every digit as
+above. The ten minutes reached 18 points, each decided as the library had decided it.
+The times were 4% to 13% lower than those above: 100.9 s for SLSQP, 19.6 s and 93.7 s
+for the two refinements, and 17.4 s for an evaluation of the margins at 396 variables.
+The footprints were 3.25, 14.23 and 4.35 GB, within 4% of those above, and the resident
+size of the ten minutes was 4.16 GB. The reviewer also took the eigenvalues with and
+without the term of the bound from second derivatives of its own, and found the figures
+above. The times and the sizes of this record are each one measurement, on a machine
+that was not idle.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 
@@ -4778,3 +5167,5 @@ its multipliers, or a minimum that is verified, the parameter of each coil has t
 held by equalities whose gradients do not vanish, as many for each coil as it has such
 directions, which its plan does not have. A step of the refinement costs a set of second
 derivatives, and the search here took 93 of them without the bound and one with it.
+Section 13.6 has since a case of the order 16, on another problem, where the bound
+holds with a multiplier and `optimize` verifies the minimum without a step.
