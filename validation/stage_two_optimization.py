@@ -127,6 +127,8 @@ PROBLEM_FUNCTIONS = (
     "margins_hessian",
 )
 GIGABYTE = 1.0e9
+# The flavour ``RUSAGE_INFO_V4`` of ``proc_pid_rusage`` of macOS.
+RESOURCE_USAGE_FLAVOR = 4
 # Places of the resident size, the footprint and the largest footprint of a process
 # among the 64-bit numbers of the ``rusage_info_v4`` of macOS.
 RESIDENT_PLACE = 6
@@ -171,7 +173,7 @@ def memory() -> dict[str, float]:
         return dict.fromkeys(names, float("nan"))
     usage = _ResourceUsage()
     library = ctypes.CDLL("/usr/lib/libproc.dylib")
-    if library.proc_pid_rusage(os.getpid(), 4, ctypes.byref(usage)) != 0:
+    if library.proc_pid_rusage(os.getpid(), RESOURCE_USAGE_FLAVOR, ctypes.byref(usage)) != 0:
         return dict.fromkeys(names, float("nan"))
     return {name: usage.numbers[place] / GIGABYTE for name, place in names.items()}
 
@@ -253,6 +255,26 @@ def harmonic_of_each_row() -> NDArray[np.intp]:
     """
     harmonic: NDArray[np.intp] = (np.arange(2 * CURVE_ORDER + 1) + 1) // 2
     return harmonic
+
+
+def parameter_grid(coil_count: int, point_count: int) -> FloatArray:
+    """Give evenly spaced curve parameters, the same for every coil.
+
+    Parameters
+    ----------
+    coil_count : int
+        The number of coils.
+    point_count : int
+        The number of parameters of a coil.
+
+    Returns
+    -------
+    FloatArray
+        The parameters ``2 pi k / point_count``, in rad, of shape
+        ``(coil_count, point_count)``.
+    """
+    grid: FloatArray = np.tile(2.0 * np.pi * np.arange(point_count) / point_count, (coil_count, 1))
+    return grid
 
 
 def variables() -> dict[str, tuple[FloatArray, FloatArray]]:
@@ -387,12 +409,12 @@ def show_start() -> None:
     start = starting_values()
     coefficients = start["coil_set_coefficients"]
     lower, upper = limits["coil_set_coefficients"]
-    held = np.argwhere(upper == lower)
+    lower_current, upper_current = limits["coil_currents"]
     write(
         f"{varied_count()} variables: {int(np.sum(upper > lower))} coefficients and "
-        f"{int(np.sum(limits['coil_currents'][1] > limits['coil_currents'][0]))} currents"
+        f"{int(np.sum(upper_current > lower_current))} currents"
     )
-    write(f"held coefficients, as coil, row and component: {held.tolist()}")
+    write(f"held coefficients, as coil, row and component: {np.argwhere(upper == lower).tolist()}")
     step = 1.0e-6
     rate = (shifted_origin(coefficients, step) - shifted_origin(coefficients, -step)) / (2 * step)
     for coil in range(COIL_COUNT):
@@ -404,17 +426,12 @@ def show_start() -> None:
             f"{float(height[HELD_ROW])!r} m, which a shift of the origin changes by "
             f"{rate[coil, HELD_ROW, HELD_COMPONENT]:.6f} m/rad"
         )
-    values = coils_assembly().evaluate({**FIXED_INPUTS, **start})
-    for name in (
-        "relative_squared_flux",
-        "coil_set_length",
-        "bend_radius",
-        "coil_coil_distance",
-        "speed_variance",
-    ):
+    assembly = coils_assembly()
+    values = assembly.evaluate({**FIXED_INPUTS, **start})
+    for name in ("relative_squared_flux", *(constraint.quantity for constraint in CONSTRAINTS)):
         write(f"{name} at the start: {float(values[name])!r}")
     moved = shifted_origin(coefficients, 0.3)
-    same = coils_assembly().evaluate({**FIXED_INPUTS, **start, "coil_set_coefficients": moved})
+    same = assembly.evaluate({**FIXED_INPUTS, **start, "coil_set_coefficients": moved})
     write(
         "with the origin of every coil moved by 0.3 rad the held coefficients are "
         f"{moved[:, HELD_ROW, HELD_COMPONENT].tolist()} m and relative_squared_flux is "
@@ -928,7 +945,7 @@ def distance_between_coils(moved: FloatArray, kept: FloatArray) -> FloatArray:
         is: the foot of each point is sought from the nearest of 1024 points of the
         second by Newton steps on the parameter.
     """
-    grid = np.tile(2.0 * np.pi * np.arange(1024) / 1024, (moved.shape[0], 1))
+    grid = parameter_grid(moved.shape[0], 1024)
     points, _ = curve_and_derivative(moved, grid)
     targets, _ = curve_and_derivative(kept, grid)
     apart = np.linalg.norm(points[:, :, None, :] - targets[:, None, :, :], axis=-1)
@@ -969,7 +986,7 @@ def describe_step(before: FloatArray, after: FloatArray) -> dict[str, float]:
     """
     old, old_currents = coils_of(before)
     new, new_currents = coils_of(after)
-    grid = np.tile(2.0 * np.pi * np.arange(COIL_POINT_COUNT) / COIL_POINT_COUNT, (COIL_COUNT, 1))
+    grid = parameter_grid(COIL_COUNT, COIL_POINT_COUNT)
     old_points, velocity = curve_and_derivative(old, grid)
     new_points, _ = curve_and_derivative(new, grid)
     displacement = new_points - old_points
@@ -1054,11 +1071,11 @@ def show_steps() -> None:
             )
     # The step from a point is the last move that was taken there, in part or whole. A
     # step with no such move brought the point back to the constraints.
-    taken = [
-        [note for note in line["tried_before"] if note["taken"] and "error" not in note][-1:]
-        for line in expansions[1:]
-    ]
-    moves = [notes[0] for notes in taken if notes]
+    moves: list[dict[str, Any]] = []
+    for line in expansions[1:]:
+        taken = [note for note in line["tried_before"] if note["taken"] and "error" not in note]
+        if taken:
+            moves.append(taken[-1])
     write(f"steps that are a move of the model: {len(moves)} of {len(steps)}")
     if not moves:
         return

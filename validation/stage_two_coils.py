@@ -182,7 +182,7 @@ def shape_of_each_coil(case: ModuleType, coefficients: FloatArray) -> dict[str, 
         its squared mean, and its least speed over its mean speed.
     """
     point_count = case.COIL_POINT_COUNT
-    grid = np.tile(2.0 * np.pi * np.arange(point_count) / point_count, (coefficients.shape[0], 1))
+    grid = case.parameter_grid(coefficients.shape[0], point_count)
     _, velocity = case.curve_and_derivative(coefficients, grid)
     speed = np.linalg.norm(velocity, axis=-1)
     curvature = np.stack(
@@ -515,8 +515,8 @@ def cell_offsets(normal_count: int, binormal_count: int) -> FloatArray:
     """
     normal = ((np.arange(normal_count) + 0.5) / normal_count - 0.5) * PACK_WIDTH
     binormal = ((np.arange(binormal_count) + 0.5) / binormal_count - 0.5) * PACK_WIDTH / PACK_RATIO
-    grid = np.meshgrid(normal, binormal, indexing="ij")
-    offsets: FloatArray = np.stack([grid[0].ravel(), grid[1].ravel()], axis=1)
+    normal_grid, binormal_grid = np.meshgrid(normal, binormal, indexing="ij")
+    offsets: FloatArray = np.stack([normal_grid.ravel(), binormal_grid.ravel()], axis=1)
     return offsets
 
 
@@ -562,6 +562,122 @@ def bundle_field(
     return field
 
 
+def whole_coil_set(
+    case: ModuleType, coefficients: FloatArray, currents: FloatArray
+) -> tuple[FloatArray, FloatArray]:
+    """Give the sixteen coils of the torus from the four of half a field period.
+
+    Parameters
+    ----------
+    case : ModuleType
+        The module of the case.
+    coefficients : FloatArray
+        The coefficients of the four coils of half a field period, in m.
+    currents : FloatArray
+        Their currents, in A.
+
+    Returns
+    -------
+    tuple[FloatArray, FloatArray]
+        The coefficients of the sixteen coils, in m, the four given first, and their
+        currents, in A.
+    """
+    whole = np.asarray(bforge.symmetric_coil_set(coefficients, case.FIELD_PERIOD_COUNT))
+    whole_currents = np.asarray(bforge.symmetric_coil_currents(currents, case.FIELD_PERIOD_COUNT))
+    return whole, whole_currents
+
+
+def other_coils(coil_count: int, coil: int) -> list[int]:
+    """Give the indices of every coil but one.
+
+    Parameters
+    ----------
+    coil_count : int
+        The number of coils.
+    coil : int
+        The index of the coil left out.
+
+    Returns
+    -------
+    list[int]
+        The other indices, in order.
+    """
+    return [other for other in range(coil_count) if other != coil]
+
+
+def own_field(
+    coil: FloatArray,
+    point_count: int,
+    current: float,
+    normal_offset: float | jax.Array,
+    binormal_offset: float | jax.Array,
+) -> jax.Array:
+    """Take the field of a coil in its own winding pack, at one offset of every section.
+
+    Parameters
+    ----------
+    coil : FloatArray
+        The coefficients of the centre line, in m, of shape ``(M, 3)``.
+    point_count : int
+        The number of cross-sections.
+    current : float
+        The current of the coil, in A.
+    normal_offset : float | jax.Array
+        The offset along the normal of the winding pack, in m.
+    binormal_offset : float | jax.Array
+        The offset along the binormal of the winding pack, in m.
+
+    Returns
+    -------
+    jax.Array
+        ``winding_pack_magnetic_field`` with the winding packs of the case, in T, of
+        shape ``(N, 3)``.
+    """
+    return bforge.winding_pack_magnetic_field(
+        coil,
+        point_count,
+        current,
+        PACK_WIDTH,
+        PACK_RATIO,
+        PACK_ROTATION,
+        normal_offset,
+        binormal_offset,
+    )
+
+
+def peak_field_of_each_section(
+    whole: FloatArray, point_count: int, whole_currents: FloatArray
+) -> FloatArray:
+    """Take the largest field of each cross-section of every coil by ``bforge``.
+
+    Parameters
+    ----------
+    whole : FloatArray
+        The coefficients of the coils of the torus, in m, of shape ``(C, M, 3)``.
+    point_count : int
+        The number of cross-sections of a coil.
+    whole_currents : FloatArray
+        Their currents, in A.
+
+    Returns
+    -------
+    FloatArray
+        ``winding_pack_set_peak_field`` with the winding packs of the case, in T, of
+        shape ``(C, N)``.
+    """
+    return np.asarray(
+        bforge.winding_pack_set_peak_field(
+            whole,
+            point_count,
+            whole_currents,
+            PACK_WIDTH,
+            PACK_RATIO,
+            PACK_ROTATION,
+            SIDE_PLACE_COUNT,
+        )
+    )
+
+
 def fields_on_the_surfaces(
     case: ModuleType,
     coefficients: FloatArray,
@@ -595,8 +711,7 @@ def fields_on_the_surfaces(
         ``winding_pack_set_peak_field``, in T and of shape ``(4, 160)``.
     """
     point_count = case.COIL_POINT_COUNT
-    whole = np.asarray(bforge.symmetric_coil_set(coefficients, case.FIELD_PERIOD_COUNT))
-    whole_currents = np.asarray(bforge.symmetric_coil_currents(currents, case.FIELD_PERIOD_COUNT))
+    whole, whole_currents = whole_coil_set(case, coefficients, currents)
     offsets = surface_offsets()
     shape = (case.COIL_COUNT, offsets.shape[0], point_count, 3)
     fields = {name: np.zeros(shape) for name in ("own", "lines", "bundles", "places")}
@@ -605,22 +720,13 @@ def fields_on_the_surfaces(
         fields["places"][coil] = places
         fields["own"][coil] = np.asarray(
             jax.vmap(
-                lambda normal_offset, binormal_offset, coil=coil: (
-                    bforge.winding_pack_magnetic_field(
-                        whole[coil],
-                        point_count,
-                        whole_currents[coil],
-                        PACK_WIDTH,
-                        PACK_RATIO,
-                        PACK_ROTATION,
-                        normal_offset,
-                        binormal_offset,
-                    )
+                lambda normal_offset, binormal_offset, coil=coil: own_field(
+                    whole[coil], point_count, whole_currents[coil], normal_offset, binormal_offset
                 )
             )(jnp.asarray(offsets[:, 0]), jnp.asarray(offsets[:, 1]))
         )
         flat = places.reshape(-1, 3)
-        others = [other for other in range(whole.shape[0]) if other != coil]
+        others = other_coils(whole.shape[0], coil)
         fields["lines"][coil] = np.asarray(
             bforge.curve_set_magnetic_field(
                 whole[others], point_count, whole_currents[others], flat
@@ -630,17 +736,9 @@ def fields_on_the_surfaces(
             fields["bundles"][coil] += bundle_field(
                 whole[other], float(whole_currents[other]), flat, cells, segment_count
             ).reshape(places.shape)
-    fields["library"] = np.asarray(
-        bforge.winding_pack_set_peak_field(
-            whole,
-            point_count,
-            whole_currents,
-            PACK_WIDTH,
-            PACK_RATIO,
-            PACK_ROTATION,
-            SIDE_PLACE_COUNT,
-        )
-    )[: case.COIL_COUNT]
+    fields["library"] = peak_field_of_each_section(whole, point_count, whole_currents)[
+        : case.COIL_COUNT
+    ]
     return fields
 
 
@@ -670,13 +768,10 @@ def show_peak_fields(case: ModuleType, coefficients: FloatArray, currents: Float
         f"largest difference of the two fields at a place, over the largest field strength "
         f"{largest:.6f} T: {np.max(apart) / largest:.2e}"
     )
-    whole = np.asarray(bforge.symmetric_coil_set(coefficients, case.FIELD_PERIOD_COUNT))
-    whole_currents = np.asarray(bforge.symmetric_coil_currents(currents, case.FIELD_PERIOD_COUNT))
+    whole, whole_currents = whole_coil_set(case, coefficients, currents)
     for coil in range(case.COIL_COUNT):
-        peak_lines, peak_bundles = (
-            float(np.max(with_lines[coil])),
-            float(np.max(with_bundles[coil])),
-        )
+        peak_lines = float(np.max(with_lines[coil]))
+        peak_bundles = float(np.max(with_bundles[coil]))
         place, point = np.unravel_index(np.argmax(with_lines[coil]), with_lines[coil].shape)
         write(
             f"coil {coil}: peak field {peak_lines:.6f} T with centre lines, at place {place} of "
@@ -685,15 +780,14 @@ def show_peak_fields(case: ModuleType, coefficients: FloatArray, currents: Float
         )
         position = fields["places"][coil, place, point][None]
         finer = np.zeros(3)
-        for other in range(whole.shape[0]):
-            if other != coil:
-                finer += bundle_field(
-                    whole[other],
-                    float(whole_currents[other]),
-                    position,
-                    (12, 8),
-                    8 * case.COIL_POINT_COUNT,
-                )[0]
+        for other in other_coils(whole.shape[0], coil):
+            finer += bundle_field(
+                whole[other],
+                float(whole_currents[other]),
+                position,
+                (12, 8),
+                8 * case.COIL_POINT_COUNT,
+            )[0]
         change = np.linalg.norm(finer - fields["bundles"][coil, place, point])
         others_strength = float(np.linalg.norm(fields["lines"][coil, place, point]))
         write(
@@ -718,33 +812,19 @@ def show_tangential_fractions(
         Their currents, in A.
     """
     point_count = case.COIL_POINT_COUNT
-    whole = np.asarray(bforge.symmetric_coil_set(coefficients, case.FIELD_PERIOD_COUNT))
-    whole_currents = np.asarray(bforge.symmetric_coil_currents(currents, case.FIELD_PERIOD_COUNT))
+    whole, whole_currents = whole_coil_set(case, coefficients, currents)
     offsets = surface_offsets()
-    library = np.asarray(
-        bforge.winding_pack_set_peak_field(
-            whole,
-            point_count,
-            whole_currents,
-            PACK_WIDTH,
-            PACK_RATIO,
-            PACK_ROTATION,
-            SIDE_PLACE_COUNT,
-        )
-    )
+    library = peak_field_of_each_section(whole, point_count, whole_currents)
     for coil in range(case.COIL_COUNT):
         point = int(np.argmax(library[coil]))
         places = places_of(whole[coil], point_count, offsets)[:, point]
         own = np.stack(
             [
                 np.asarray(
-                    bforge.winding_pack_magnetic_field(
+                    own_field(
                         whole[coil],
                         point_count,
                         whole_currents[coil],
-                        PACK_WIDTH,
-                        PACK_RATIO,
-                        PACK_ROTATION,
                         normal_offset,
                         binormal_offset,
                     )
@@ -752,7 +832,7 @@ def show_tangential_fractions(
                 for normal_offset, binormal_offset in offsets
             ]
         )
-        others = [other for other in range(whole.shape[0]) if other != coil]
+        others = other_coils(whole.shape[0], coil)
         lines = np.asarray(
             bforge.curve_set_magnetic_field(
                 whole[others], point_count, whole_currents[others], places
