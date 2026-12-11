@@ -1637,3 +1637,29 @@ every release.
   point, and 1e-9 of the larger magnitude plus 1e-12 on a multiplier or an end of a
   range, in the scaled variables. Section 13.6 of `docs/validation.md` has them, and
   what was known of each case beforehand.
+- Added 2026-12-11, with pull request 79, the result of that comparison: the bar is
+  met. In the 2,430 calls of the batteries with every second derivative taken as beyond
+  32 variables, both ways, every decision is the same and every number too, to its last
+  digit. The three runs of the coils decide the same, and the one of 128 variables
+  differs in its numbers, by at most 8.0e-14 of the distance between the limits in the
+  point and by 1.2e-5 of the tolerance in the multipliers. The batteries as they are
+  give the same in every number, as they must. Reported only, outside the cases of the
+  bar: at 396 variables the refinement with the change decides at each of its first 17
+  points as the library did, and an evaluation of the second derivatives of the
+  constraints takes 18.6 s and a run 4.4 GB, where they took 90 s and 14.6 GB.
+- Added 2026-12-11, with pull request 79, reported only, for pull request 9e: the case
+  of order 16 of issue 78 with `speed_variance` at most 1e-6 and one coefficient of each
+  coil held, 392 variables. SLSQP ends by itself after 396 of its 1,500 iterations, and
+  the refinement makes one evaluation of the second derivatives, takes no step and
+  verifies the minimum, in 21 s, where without the bound it had not ended after four
+  hours and 137 evaluations. `speed_variance` is at its bound at the end, in the
+  working set with the total length and the bend radius, with a multiplier of its own.
+  Every curvature along the directions that keep the working set is then positive, the
+  lowest 4.9e-3 where the largest is 47.6: the bound, with its multiplier, gives the
+  directions of an uneven parameter their curvature. This differs from the recovery of
+  a circle at the order 2 (the entries of 2026-12-09), where the variance ends inside
+  the bound, nothing holds the point along the level directions and the minimum is not
+  verified. Which of the two 9e's own problem is like was not run, so that the entry of
+  2026-12-09 that expects 9e not to be reported as converged stands as an expectation
+  for the case where its bound does not hold. Section 13.6 of `docs/validation.md` has
+  the figures.
