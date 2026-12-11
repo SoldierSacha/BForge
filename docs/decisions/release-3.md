@@ -1766,3 +1766,47 @@ every release.
   digits, as with the change of pull request 79, whose bar was that no decision of a
   battery differs. The library is as it was, and 9e's run uses it as it is, with the
   bound of the entry above.
+- Added 2026-12-11, with pull request 9e: what section 19 of `docs/validation.md` found
+  at the published optimum and in the optimization. At the published coils `bforge` has
+  the flux of SIMSOPT 1.11.1 within 1.5e-14 and that of the published log within 9.8e-5,
+  the sum of the lengths of the log within 2.2e-16 and its largest curvatures within
+  1.2e-15: the four tolerances of the plan are met. Its own optimization of the case
+  meets the three tolerances of the plan: a flux of 4.7612e-06 m^2, which is 4.7e-5
+  above the log's and 1.4e-4 above that of the published coils, lengths within 6.4e-4
+  and currents within 2.2e-3 of the published ones, with coils that are the published
+  coils within about a millimetre, although the bound on the variance of the speed is a
+  tenth of what the published coils have. `speed_variance` and the length end at their
+  bounds. `converged` is false, with "no step that the derivatives point to lowers the
+  minimized quantity", so that every multiplier and range comes back as zero, as the
+  entry of 2026-12-09 expected. SLSQP used the 3,000 iterations it had without ending by
+  itself, in 22 minutes, and the refinement took one step of the five that the bound of
+  the run gave it, with two expansions, in 49 minutes: the run took 71 minutes of the
+  two and a half hours of its bound, with a largest footprint of 26.0 GB.
+- Added 2026-12-11, with pull request 9e, reported only: the multipliers that `optimize`
+  does not give for that result, by least squares from the gradients of the flux, of the
+  length and of the variance of the speed at the end point
+  (`validation/stage_two_coils.py balance`). That of the length is -4.73e-06 m^2 per m
+  and that of the variance -6.7e-04 m^2, and the two leave 1.7e-8 of the gradient of the
+  flux: the point is stationary to first order. The flux falls as the 18th power of the
+  length. In the scaled problem the multiplier of the variance is 8e-6 of that of the
+  length. The refinement releases an inequality whose multiplier is not clearly
+  positive, and the 41 moves that it tried at its last point, of which it took none, are
+  those of its model with the bound of the variance released: directions of negative
+  curvature of a few parts in 1e9 of the largest. That is why the minimum is not
+  verified although the variance is at its bound, which the entry of 2026-12-11 on the
+  case of order 16 of issue 78 left open for 9e.
+- Added 2026-12-11, with pull request 9e: the two checks on optimized coils that pull
+  requests 3 and 5 left, on the coils found, with winding packs of 0.06 m by 0.04 m.
+  With the fifteen other coils as bundles of filaments in the place of filaments on
+  their centre lines, the peak field of each coil changes by 4e-4 of itself at the most:
+  within the 1% that the plan expected. The field along the tangent of a coil's own
+  winding, `f` of section 5.2 of `docs/validation.md`, is 0.028, 0.023, 0.019 and 0.0098
+  of the field of that winding where the field of each coil peaks: the plan's
+  expectation, the 0.01 of pull request 3, is not met on three of the four coils. The
+  peak field that `winding_pack_set_peak_field` gives is off by 7.6e-4 of itself at the
+  most for it. That is of first order in `f`, and of either sign, because the field of
+  the other coils has a component along the tangent of a coil, where the docstring of
+  that function takes over the second order of a coil alone. No tolerance is set in the
+  place of the plan's, and nothing of the library is changed. It is for the maintainer
+  to say whether the result stands as recorded, and whether that docstring is to be
+  corrected in a pull request of its own.
