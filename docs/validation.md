@@ -3498,10 +3498,11 @@ evaluations of the second derivatives of the margins took 77.7 s with the librar
 a footprint of 11.3 GB, 14.9 s and 5.9 GB one constraint at a time, and 16.4 s and 1.9
 GB with 8 directions as well.
 
-The library is therefore as it was. One constraint at a time and 8 directions at once
-would give 17.5 s and 2.8 GB where it has 85 s and 13 GB at 396 variables, with results
-that differ from today's in their last digits beyond 32 variables: that is for the
-maintainer to decide.
+The library was therefore left as it was for the measurements of this record. One
+constraint at a time and 8 directions at once would give 17.5 s and 2.8 GB where it has
+85 s and 13 GB at 396 variables, with results that differ in their last digits beyond 32
+variables: that was put to the maintainer, whose decision is below, under "The second
+derivatives of the constraints, one constraint at a time".
 
 *SLSQP.* It stopped at its 1,500 iterations, half of the limit, without having ended, in
 180.3 s with every coefficient free and in 179.7 s with one of each coil held, with a
@@ -3604,6 +3605,59 @@ starts held.
   takes 4 of some 120 nearly level directions away and did not change the count here.
 - The time of 9e's refinement is therefore bounded by its iteration limit and by
   nothing else that these runs show, at one evaluation of the second derivatives a step.
+
+**The second derivatives of the constraints, one constraint at a time.** Decided by the
+maintainer on 2026-12-11, at pull request 79, after the record above: the change is
+made, and its bar is set before it is run. Every decision of a run stays what it was,
+and every number agrees within a rounding tolerance that is written here first. If a
+decision differs, the work stops there and the difference is reported.
+
+Beyond 32 variables `optimize` now takes the second derivatives of the constraints one
+constraint at a time, forward over reverse along 8 directions at once, where it took the
+reverse passes of all the constraints at once along 32 directions. Those of the
+minimized quantity are taken as they were, and up to 32 variables nothing changes: the
+lines that the change touches are not reached.
+
+`validation/optimizer_before_after.py` makes the comparison, with `all` and then `table`
+for `derivatives:89c05e2`. Each call of `optimize` is made with the package of
+`89c05e2`, which is the library of the record above, and again with the package that is
+checked out. Of each of the two it keeps what `optimize` returns and what its
+refinement decided.
+
+- The decisions, which must be the same: `converged`, the message, the number of
+  iterations, the number of steps of the refinement, the working set at every point
+  where the refinement finds one, in their order, and which ends of the ranges of the
+  multipliers are `nan` and which are infinite.
+- The numbers, as the refinement has them, in the scaled variables of `optimize`. Each
+  coordinate of the final point agrees within 1e-9 of the distance between its limits.
+  Each multiplier, and each end of a range that is a number, agrees within 1e-9 of the
+  larger of the two magnitudes plus 1e-12.
+
+The tolerances were chosen as follows. The two ways give second derivatives that differ
+by rounding, at most 8.0e-15 of the largest of their matrix in the record above. The
+refinement takes a point as known within 1e-7 of the distance between the limits, and
+1e-9 is a hundredth of that: it lets a difference of 1e-14 grow 1e5 times on the way to
+the point, and the same on the way to a multiplier. The 1e-12 is for a multiplier that
+is itself rounding, which has no digits to agree in. These are a criterion and no bound:
+a step along a direction whose curvature is near its own rounding can differ by more,
+and a call where it does fails the bar and is reported.
+
+The cases, and what was known of each when the tolerances were written:
+
+| Cases | Variables | What was known |
+|---|---|---|
+| The twelve batteries that call `optimize`, as they are, with `package:89c05e2` | 2 to 12 | The result: no call has more than 32 variables, so that both packages run the same lines. It is run to show that nothing changes up to 32 variables, and says nothing of the change. |
+| The same batteries with every second derivative taken as beyond 32 variables, in both packages | 2 to 12 | Nothing: not run before this was written. |
+| `optimizer_coil_size.py` with `3 3 48 12 800 held`, `3 3 48 12 800 free` and `4 5 64 16 3000 held` | 60, 63 and 128 | A consistency check. `refine` alone had been run on the three from SLSQP's end point both ways, in the record above: the same steps and message, the point within 8.0e-14 and the multipliers within 4.2e-13 of themselves. |
+
+For the second row, the line of `optimize` that chooses the mode by the number of
+variables is replaced in a copy of each package, so that every second derivative is
+taken forward over reverse whatever the number of variables. The package of `89c05e2`
+then takes those of the constraints at once and the package checked out one constraint
+at a time, and both keep their first derivatives, and with them SLSQP, as they are. It
+is the one way the batteries, whose problems are degenerate by design, meet the change
+at all. The two batteries of the refinement itself, `curved` and `mixed`, do not call
+`optimize`, where the change is, and are not run.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 

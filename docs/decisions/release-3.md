@@ -1614,3 +1614,26 @@ every release.
   the same steps and ends with the same message in the three cases that were tried,
   with a point and multipliers that differ in their last digits in some. The library is
   as it was.
+- Decided 2026-12-11, by the maintainer, at pull request 79: the second derivatives of
+  the constraints are taken one constraint at a time, in that pull request. The bar is
+  that every decision in the batteries stays what it was, which is `converged`, the
+  message, the number of steps, the working sets and which ends of the ranges of the
+  multipliers are `nan`, and that every number agrees within a rounding tolerance that
+  is written into `docs/validation.md` before the batteries are run. If a decision
+  differs, the work stops and the difference is reported. The maintainer also asked for
+  the case of order 16 to be run as 9e has it, with `speed_variance` at most 1e-6 and
+  one coefficient of each coil held: SLSQP anew, then the refinement with the new second
+  derivatives, stopped after four hours.
+- Added 2026-12-11, with pull request 79: beyond 32 variables `optimize` takes the
+  second derivatives of the constraints one constraint at a time, forward over reverse
+  along 8 directions at once, and those of the minimized quantity as before, along 32.
+  Up to 32 variables nothing changes. No battery has more than 12 variables, so that
+  the batteries as they are do not reach the change. The comparison of the bar
+  therefore also runs them with every second derivative taken as beyond 32 variables,
+  in the package as it was and in the package with the change
+  (`validation/optimizer_before_after.py`, `derivatives:89c05e2`), and runs
+  `optimizer_coil_size.py` at 60, 63 and 128 variables. The tolerances were written
+  before those runs: 1e-9 of the distance between the limits on a coordinate of the
+  point, and 1e-9 of the larger magnitude plus 1e-12 on a multiplier or an end of a
+  range, in the scaled variables. Section 13.6 of `docs/validation.md` has them, and
+  what was known of each case beforehand.
