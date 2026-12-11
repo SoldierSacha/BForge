@@ -3482,7 +3482,9 @@ directions at once the second derivatives are those of the library in every numb
 396 variables and not at 63, the 3 coils of order 3 of the table above with none held,
 where 3,966 of 19,845 differ, by at most 5.7e-15. There, one constraint at a time
 changes 678 of them, by at most 4.9e-16, and takes 0.96 s and 5.2 GB where the library
-takes 3.0 to 3.3 s and 7.4 GB.
+takes 3.0 to 3.3 s and 7.4 GB. With 8 directions at once as well it changes 4,281, by
+at most 8.0e-15, the largest difference of these comparisons, and takes 0.96 s and
+1.5 GB.
 
 `refine` was then run from SLSQP's end point of three cases of that table, 3 coils of
 order 3 with one coefficient of each held and with none, and 4 coils of order 5 with one
@@ -3698,7 +3700,10 @@ Of the coils, the run of 60 variables converges after 216 iterations, one of the
 step of the refinement, the run of 63 does not converge, with no step, and the run of
 128 converges after 636 iterations, two of them steps of the refinement, with the total
 length and the bend radius in the working set at each of its three points. Only the last
-has a number that differs.
+has a number that differs. Its two multipliers differ by 4.2e-16 and by 4.2e-13 of
+themselves. The absolute term of the tolerance reaches further than the reason given
+for it above: it governs every multiplier below 1e-3 in the scaled variables, and would
+have passed a difference of 3.5e-8 of the smaller of these two, which is 2.9e-5.
 
 *Two further comparisons, reported only.* They were not among the cases above, and were
 made with the scratch scripts of the record of issue 78, after the result.
@@ -3716,9 +3721,9 @@ made with the scratch scripts of the record of issue 78, after the result.
 - At 392 variables, in the case with the variance of the speed bounded that follows,
   the refinement was run both ways from the same end point of SLSQP. Both end without a
   step and verify the minimum, at a point that is the same in every number, with
-  multipliers that agree within 5.1e-14 of themselves. The library as it was took
-  107.5 s for its one evaluation, with a footprint of 14.2 GB, and the change 21.0 s
-  with 3.13 GB.
+  multipliers that agree within 5.1e-14 of themselves. The refinement took 107.5 s
+  with the library as it was, 107.2 s of it the one evaluation, with a footprint of
+  14.2 GB, and 21.0 s with the change, 20.6 s of it the evaluation, with 3.13 GB.
 
 **The case of order 16 with the variance of the speed bounded.** Asked by the
 maintainer at pull request 79, as part of the estimate of 9e's run that issue 78 asks
@@ -3759,7 +3764,8 @@ them, 29 curvatures are below 1e-3 of the largest, 4 below 1e-4 and none below 1
 where 119, 111 and 95 were without the bound. The curvature along those directions is
 that of the bound itself, which counts in the model with its multiplier: without that
 one term, the second derivatives of the same model along the same directions have 47
-eigenvalues below zero, down to -7.1e-5, and 101 within 1e-6 of the largest.
+eigenvalues below zero, down to -7.1e-5, and 101 that are smaller in size than 1e-6 of
+the largest.
 
 What this says of 9e's run, and what it does not:
 
@@ -3774,6 +3780,20 @@ What this says of 9e's run, and what it does not:
   distance to the plasma nor a force among its constraints.
 - If the bound does not hold there, the count is again bounded by the iteration limit
   alone, at one evaluation a step.
+
+*Measured a second time.* In the review of the pull request the reviewer of the physics
+ran three of these again, on the same machine: the case with the bound, SLSQP and the
+refinement, the same refinement with the library as it was, and the ten minutes at 396
+variables. Every decision came out the same, and so did every number that the runs
+keep: the end point of SLSQP and what `refine` returns are the same in every digit as
+above. The ten minutes reached 18 points, each decided as the library had decided it.
+The times were 4% to 13% lower than those above: 100.9 s for SLSQP, 19.6 s and 93.7 s
+for the two refinements, and 17.4 s for an evaluation of the margins at 396 variables.
+The footprints were 3.25, 14.23 and 4.35 GB, within 4% of those above, and the resident
+size of the ten minutes was 4.16 GB. The reviewer also took the eigenvalues with and
+without the term of the bound from second derivatives of its own, and found the figures
+above. The times and the sizes of this record are each one measurement, on a machine
+that was not idle.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 

@@ -2153,8 +2153,8 @@ def test_the_second_derivatives_are_the_same_either_side_of_the_change_of_mode(
     variable_count: int,
 ) -> None:
     # Up to 32 variables the second derivatives of the constraints are taken forward
-    # over forward, and beyond that forward over reverse in batches of 32, so that 33
-    # variables need a second batch of one. Minimize sum((x - 1/2)**2) subject to
+    # over forward, and beyond that forward over reverse in batches of 8, so that 33
+    # variables need four batches and a fifth of one. Minimize sum((x - 1/2)**2) subject to
     # sum(x**2) <= r**2 with r**2 = n / 16: the ball of radius r stops the point on the
     # way to the target, at x = 1/4 in every variable, where the cost is n / 16. With
     # the bound at q the point is at distance sqrt(q) along the diagonal and the cost
