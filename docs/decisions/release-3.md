@@ -2072,22 +2072,44 @@ every release.
   be answered for them: this answer is not the maintainer's, and it waits to be
   confirmed. The plan: with fewer than two places on a side, `_surface_fractions` of
   `bforge.winding_pack` gives the four corners of a cross-section, each once, in one
-  sense around it, where it gave one corner twice and one never. The lines for two
-  places and more are not touched. The issue proposes to run along the four sides in one
-  sense for every number of places, which gives the same places from 2 upwards in
-  another order. That was not taken: a smooth minimum sums over the places in their
-  order, so that a clearance from 2 upwards could change in its last digits, and with
-  the lines untouched every result from 2 upwards is the same number as before without
-  a measurement.
+  sense around it, where it gave one corner twice and one never. For two places and
+  more the places and their order are as they were: of the lines that make them, one
+  changed, in which the number of places on a side was the larger of the value and 1 and
+  is the value. The issue proposes to run along the four sides in one sense for every
+  number of places, which gives the same places from 2 upwards in another order. That
+  was not taken: a smooth minimum sums over the places in their order, so that a
+  clearance from 2 upwards could change in its last digits, and with the order kept
+  every result from 2 upwards is the same number as before.
 - Added 2026-12-12, with issue 50: what the change does to results. With fewer than two
   places on a side, `winding_pack_peak_field`, `winding_pack_set_peak_field`,
   `winding_pack_set_coil_clearance` and `stellarator_coils`, for the peak field of its
-  coils and for the clearance between them, sample the four corners. Section 12.7 of `docs/validation.md` has the cases: a clearance that
-  was 16% too large is the closed form within 1e-4, and a peak field that was 6.0% too
-  low at every cross-section, which the issue had not measured, equals the result with
-  two places a side. The docstrings of the four functions said that a value below 2 takes
-  one corner of each side, and say that it takes the four corners, each once.
+  coils and for the clearance between them, sample the four corners. Section 12.7 of
+  `docs/validation.md` has the cases: a clearance that was 16% too large is the closed
+  form within 1e-4, and a peak field that was too low at every cross-section, by up to
+  6.0%, which the issue had not measured, equals the result with two places a side. The
+  docstrings of the four functions said that a value below 2 takes one corner of each
+  side, and say that it takes the four corners, each once.
 - Added 2026-12-12, with issue 50: two printed figures of the tests of the clearances,
   9.64e-3 m and 1.145e-2 m, are asserted to half a unit of their last digit, 5e-4 and
   4e-4 of themselves, where 1e-3 let 1.146e-2 m pass, the figure that section 12.4 of
   `docs/validation.md` records as corrected.
+- Added 2026-12-12, in the review of the pull request of issue 50: three statements were
+  corrected, and no code, no assertion and no tolerance changes. The peak field before
+  the change was said to be 6.0% too low at every cross-section. It was too low at every
+  cross-section, by 0.4% to 6.0% for the coil of the tests and by 1.0% to 6.0% for their
+  set of two coils: 6.0% is the largest shortfall. The lines for two places and more
+  were said to be untouched, where one of them changed without changing what it gives
+  from 2 upwards. And a comment of `tests/test_winding_pack.py` still said that a count
+  below 2 samples a corner of each side.
+- Answered 2026-12-12, on the maintainer's behalf, at the pull request of issue 50. The
+  maintainer was away and had asked that what the pull requests of that night leave for
+  the maintainer be answered for them: these answers are not the maintainer's, and they
+  wait to be confirmed. The comment above was reported as outside the change and is
+  corrected in it, because it has the wording that the change replaced in the four
+  docstrings. Two other things that the review reported outside the change are left as
+  they are, without an issue. Docstrings write the number of places of a cross-section
+  as `4 S`, which holds for one place a side and more, and the entry of
+  `side_point_count` says what a value below 2 gives. And from two places a side a
+  corner is a place of two sides, so that a smooth minimum or maximum is offset by
+  `l ln 2` more than with one place: that is inside the bound `l ln K` of the
+  docstrings and older than this change.

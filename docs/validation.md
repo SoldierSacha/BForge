@@ -2242,11 +2242,15 @@ coils are no farther apart than the gap.
 `winding_pack_peak_field`, `winding_pack_set_peak_field` and
 `winding_pack_set_coil_clearance` sample `side_point_count` places on each side of a
 cross-section, and `stellarator_coils` samples the same places for the peak field of
-its coils and for the clearance between them. With a value below 2 the places were, in halves of the two sides along the normal and along the
-binormal, `(-1, 1)`, `(-1, -1)`, `(1, -1)` and `(-1, -1)`: one corner twice and the corner
-`(1, 1)` never (issue 50). They are now the four corners, each once. From 2 upwards the
-lines that make the places are as they were, so that the places, their order and every
-result are the same as before.
+its coils and for the clearance between them. With a value below 2 the places were, in
+halves of the two sides along the normal and along the binormal, `(-1, 1)`, `(-1, -1)`,
+`(1, -1)` and `(-1, -1)`: one corner twice and the corner `(1, 1)` never (issue 50). They
+are now the four corners, each once. From 2 upwards the places and their order are as
+they were. One of the lines that make them changed: the number of places on a side was
+the larger of the value and 1, and is the value, which is the same from 2 upwards. Every
+result from 2 upwards is therefore the same as before. The physics review of the pull
+request reports that 244 arrays, the places and results of the four functions for 2, 3,
+5 and 9 places, are the same bit for bit before and after.
 
 The comparisons below were written after their results were known, so they are
 consistency checks and not validations.
@@ -2275,8 +2279,8 @@ consistency checks and not validations.
   tests, with the rotation of 0.6 rad of those tests and with that rotation and half a
   turn more, which is the same conductor with its corners renamed. Reported only, from a
   script that is not in the repository: before the change the result with 1 place was
-  the same as with 2 at 0.6 rad, and 6.0% below it at every cross-section with the half
-  turn more, for both functions.
+  the same as with 2 at 0.6 rad, and below it at every cross-section with the half turn
+  more: by 0.4% to 6.0% for the coil and by 1.0% to 6.0% for the set.
 - *The places themselves.* `test_fewer_than_two_places_on_a_side_are_the_four_corners`
   holds the four corners for 1, 0 and -3 places, and
   `test_places_on_a_side_run_from_corner_to_corner_from_two_upwards` writes out the places

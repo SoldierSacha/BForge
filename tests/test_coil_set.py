@@ -1043,8 +1043,8 @@ def test_fewer_than_two_places_a_side_sample_the_four_corners(
     # once. With fewer than two the places were one corner twice and three once: the
     # corner at the end of the normal and of the binormal was left out. A pack turned by
     # half a turn is the same conductor with its corners renamed, and with that rotation
-    # the field of these coils peaks at the corner that was left out: the result was 6%
-    # too low at every cross-section.
+    # the field of these coils peaks at the corner that was left out: the result was too
+    # low at every cross-section, by up to 6%.
     point_count = 8
     arguments = (TWO_COILS, point_count, TWO_CURRENTS, PACK_WIDTH, PACK_RATIO, rotation)
     corners = winding_pack_set_peak_field(*arguments, side_point_count)

@@ -1192,7 +1192,7 @@ def test_peak_field_at_fewer_than_two_places_a_side_is_that_of_the_four_corners(
     # over the four corners, and the peak field with fewer than two must be the same. A
     # pack turned by half a turn is the same conductor with its corners renamed. With
     # that rotation the field of this coil peaks at the corner that was left out before
-    # issue 50, and the result was 6% too low at every cross-section.
+    # issue 50, and the result was too low at every cross-section, by up to 6%.
     arguments = (GENERAL_CURVE, 24, COIL_CURRENT, PACK_WIDTH, PACK_RATIO, rotation)
     assert_allclose(
         winding_pack_peak_field(*arguments, side_point_count),
@@ -1213,7 +1213,7 @@ def test_peak_field_is_the_largest_of_the_sampled_surface() -> None:
     assert_allclose(
         winding_pack_peak_field(*arguments, 2)[point_index], np.max(corner_strength), rtol=1e-12
     )
-    # A count below 2 samples a corner of each side.
+    # A count below 2 samples the four corners.
     assert_allclose(
         winding_pack_peak_field(*arguments, 0),
         winding_pack_peak_field(*arguments, 1),
