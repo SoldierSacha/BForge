@@ -4037,7 +4037,9 @@ start of the problem that the change was made for. They differ in two runs of th
 by 1.4e-16, and one of the two takes a step: the evidence of what a difference does is
 that one run, in which the point moves by 7.0e-15. Nothing here says that the two ways
 give the same numbers at another point of the problem of section 19.2, where the bar of
-pull request 79 would then be the test, and `optimize` was not run on it.
+pull request 79 would then be the test, and `optimize` was not run on it. The reason
+that the text above gives for the number 8 did not hold up: section 19.2 has what an
+expansion holds with 8, with 4 and with 2.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 
@@ -5891,7 +5893,7 @@ started beside it, and the session that ran it did nothing meanwhile. The compar
 of the batteries of section 13.6 had ended a minute before, and the load averages of
 the machine were 2.3, 6.2 and 6.5 at its start. A browser and the application of the
 session were open, at 10% to 15% of a core each, and a system service held a core when
-it ended. 7.1 GB of swap were in use before it and 10.3 GB after.
+it ended. 7.4 GB of swap were in use before it and 10.9 GB after.
 
 | Function of the scaled problem | First call, with its compilation | The two after | Before, from the table above |
 |---|---|---|---|
@@ -5909,21 +5911,46 @@ resident size 6.6 GB. The 10.3 GB are reached in the expansion. Up to there the 
 footprint is 7.9 GB, which the process reaches before the first evaluation, in what
 `optimize` evaluates at its start, as in the scratch run above. After the evaluations
 of the second derivatives of the flux the process still holds 7.1 GB, and after those
-of the constraints 3.0 GB: an expansion takes the two one after the other, which is
-what the 10.3 GB are taken to be, and no measurement separates them. What was expected
-before the run, 26 to 29 s for an evaluation and about 8 GB, holds for the time, at
-23.9 to 27.8 s, and for the evaluations of the flux by themselves, and not for an
-expansion.
+of the constraints 3.0 GB: an expansion takes the two one after the other. What was
+expected before the run, 26 to 29 s for an evaluation and about 8 GB, holds for the
+time, at 23.9 to 27.8 s, and for the evaluations of the flux by themselves, and not for
+an expansion.
 
 A step of the refinement is then an expansion of 45 s and the trial of its moves, where
 it was 20 minutes.
+
+*The reason given for the number 8 does not hold for an expansion.* Section 13.6 has,
+written before the runs, that a number below 8 would not lower the largest footprint of
+the process by more than 0.2 GB. That is so for a process that evaluates the second
+derivatives of the flux and nothing else, which is what the scratch run behind it did.
+It is not so for an expansion, which is what every step of the refinement makes. The
+reviewer of the physics of the pull request found it, and measured it. Reported only,
+from scratch scripts that are not in the repository, which run `cost` as it is with
+other numbers of variables at a time: one run of each, on 2026-12-11 from 23:37 to
+23:50, with a browser in use on the machine at the start.
+
+| Variables at a time, for the minimized quantity and for each constraint | Second derivatives of the flux, the two calls after the first | Those of the constraints, the two after the first | One expansion | The whole of `cost` | Largest footprint |
+|---|---|---|---|---|---|
+| 8 and 8, as the library has them | 25.8 and 28.2 s | 13.3 and 13.5 s | 44.6 s | 204 s | 10.0 GB |
+| 4 and 8 | 23.0 and 23.3 s | 12.8 and 12.7 s | 37.5 s | 171 s | 7.9 GB |
+| 4 and 4 | 24.2 and 22.6 s | 15.0 and 14.6 s | 39.4 s | 182 s | 7.9 GB |
+| 2 and 2 | 22.9 and 22.6 s | 17.9 and 17.8 s | 40.7 s | 186 s | 7.9 GB |
+
+The reviewer's own runs gave 9.9 GB and 52.5 s for the expansion with 8 and 8, and
+7.9 GB and 40.5 s with 4 and 8, and its matrix taken along 4 is the same in every byte
+as the two that are kept. With the flux taken along 4 variables or fewer, the largest
+footprint is the 7.9 GB that the process reaches at its start, and the flux takes no
+longer. The second derivatives of the constraints take longer along fewer. The library
+is as the approved plan has it, with 8 for both. Whether it is to take another number
+is for the maintainer to decide: the change would be held to the bar of section 13.6
+anew.
 
 *The two sets of values.* `second_derivatives` and then `second_derivatives 23b989f`
 evaluated the second derivatives of the flux once each at the start, in a process each.
 With the package checked out, which takes them along 8 variables at a time, the
 evaluation took 27.7 s with its compilation, and the largest footprint of the process
 was 8.04 GB. With `optimize` of `23b989f`, which takes them along 32, it took 1,212 s
-and 25.8 GB, and 790 s of the 975 s of processor time were the system's: 18.9 GB of
+and 25.8 GB, and 790 s of the 975 s of processor time were the system's: 19.8 GB of
 swap were in use when it ended. The two matrices of 395 rows and columns are the same in
 every entry, which meets the third line of the bar of section 13.6, and each differs
 from its transpose by 3.3e-16 of the largest entry, 4.016 m².

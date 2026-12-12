@@ -1894,3 +1894,18 @@ every release.
   its moves, where it was 20 minutes, so that the bound of 5 steps of the run of
   section 19.2 is no longer needed for the time: whether the run is made again with
   more steps is for the maintainer to say, and issue 84 waits for that run.
+- Added 2026-12-11, with the same pull request, from its review, for the maintainer to
+  decide: whether the number is to be 8. The reason recorded above for it, that a
+  smaller number would not lower the largest footprint by more than 0.2 GB, holds for a
+  process that evaluates the second derivatives of the flux and nothing else, and not
+  for an expansion of the refinement, which takes those of the constraints after them.
+  The reviewer of the physics found it and measured it, and the measurement was made
+  again: reported only, from scratch scripts that are not in the repository, one run of
+  `cost` each on 9e's problem. With 8 for the minimized quantity and for each
+  constraint, as the library has them, an expansion took 44.6 s and the largest
+  footprint was 10.0 GB. With 4 for the minimized quantity and 8 for the constraints
+  it took 37.5 s and 7.9 GB, with 4 for both 39.4 s and 7.9 GB, and with 2 for both
+  40.7 s and 7.9 GB. The 7.9 GB are what the process reaches at its start, whatever
+  the number. The library is as the approved plan has it. Another number is a change
+  of the library beyond 32 variables, and would be held to the bar of section 13.6
+  anew. Section 19.2 of `docs/validation.md` has the table.
