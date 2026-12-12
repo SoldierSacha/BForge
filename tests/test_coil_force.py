@@ -173,11 +173,13 @@ def coaxial_loop_force(
 ) -> float:
     """Attractive force between two coaxial circular loops with parallel currents.
 
-    The mutual inductance of the loops is Maxwell's formula (J. C. Maxwell, A
-    Treatise on Electricity and Magnetism, Art. 701; J. D. Jackson, Classical
-    Electrodynamics, 3rd ed., problem 5.34),
-    ``M = mu_0 sqrt(R1 R2) [(2/k - k) K(k^2) - (2/k) E(k^2)]`` with
-    ``k^2 = 4 R1 R2 / ((R1 + R2)^2 + d^2)``. The force is ``-I1 I2 dM/dd``. With
+    The mutual inductance of the loops is the double integral along the two circles
+    of J. C. Maxwell, A Treatise on Electricity and Magnetism, vol. 2, 1st ed. (1873),
+    Art. 701, times ``mu_0 / (4 pi)`` for SI units, written in complete elliptic
+    integrals: ``M = mu_0 sqrt(R1 R2) [(2/k - k) K(k^2) - (2/k) E(k^2)]`` with
+    ``k^2 = 4 R1 R2 / ((R1 + R2)^2 + d^2)``. The closed form that this edition prints
+    beside the integral has another prefactor, sign and modulus, and is not this one.
+    The force is ``-I1 I2 dM/dd``. With
     ``dK/dk = (E - (1 - k^2) K) / (k (1 - k^2))``, ``dE/dk = (E - K) / k`` and
     ``dk/dd = -k^3 d / (4 R1 R2)``, it is
     ``mu_0 I1 I2 d k / (4 sqrt(R1 R2)) [(2 - k^2) / (1 - k^2) E - 2 K]``.

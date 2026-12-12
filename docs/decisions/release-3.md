@@ -1962,3 +1962,19 @@ every release.
   of `docs/validation.md`, as about 5% low. Checked afterwards against the harness of
   issue 78 and the readings that are kept, they are in units of 1e9 bytes as they
   stand, and nothing of them is to be changed.
+- Added 2026-12-12, with issue 74: the three test files that the entry of 2026-12-09 on
+  the review of pull request 9d left to a pull request of their own,
+  `tests/test_inductance.py`, `tests/test_coil_force.py` and `tests/test_coil_set.py`,
+  now credit the closed form of the mutual inductance of two coaxial circles as
+  `tests/test_coils.py` does: it is the double integral of Art. 701 of the first edition
+  of Maxwell's Treatise, times `mu_0 / (4 pi)` for SI units, written in complete elliptic
+  integrals, and the closed form that this edition prints beside the integral is another.
+  The problem of Jackson is no longer named there: the book is not among the saved
+  sources, and the problem was not opened. A comment of `tests/test_inductance.py` that
+  called the closed form Maxwell's formula names the function of the tests that has it.
+  The file of SIMSOPT 1.11.1 that the docstring of `symmetric_coil_set` cites for the
+  order of the coils, `src/simsopt/field/coil.py`, is saved as `simsopt_2026_coil.py`
+  and has its row in `validation/papers.md`. The order that the docstring states is that
+  of the file: the coil of index `2 C k + C f + i` is the image of coil `i` in the field
+  period `k`, without and then with the half turn. No number of the code or of the tests
+  changes, and nothing of `src/` is changed.

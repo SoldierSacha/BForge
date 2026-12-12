@@ -92,10 +92,12 @@ def curve_derivative_at(
 def coaxial_mutual_inductance(first_radius: float, second_radius: float, distance: float) -> float:
     """Mutual inductance of two coaxial circular loops with parallel currents, in H.
 
-    Maxwell's formula (J. C. Maxwell, A Treatise on Electricity and Magnetism, Art. 701;
-    J. D. Jackson, Classical Electrodynamics, 3rd ed., problem 5.34):
+    The double integral along the two circles of J. C. Maxwell, A Treatise on
+    Electricity and Magnetism, vol. 2, 1st ed. (1873), Art. 701, times
+    ``mu_0 / (4 pi)`` for SI units, written in complete elliptic integrals:
     ``M = mu_0 sqrt(R1 R2) [(2/k - k) K(k^2) - (2/k) E(k^2)]`` with
-    ``k^2 = 4 R1 R2 / ((R1 + R2)^2 + d^2)``.
+    ``k^2 = 4 R1 R2 / ((R1 + R2)^2 + d^2)``. The closed form that this edition prints
+    beside the integral has another prefactor, sign and modulus, and is not this one.
     """
     modulus_squared = (
         4.0 * first_radius * second_radius / ((first_radius + second_radius) ** 2 + distance**2)
@@ -544,8 +546,8 @@ def test_printed_correction_for_many_turns_is_near_the_sum_of_its_definition() -
 
 
 def test_solenoid_of_thin_tape_is_the_sum_of_the_closed_forms_of_its_turns() -> None:
-    # What the matrix should hold, from closed forms: Maxwell's formula for each pair
-    # of turns, of which 2 (n - m) are m pitches apart, and Eq. (12) of
+    # What the matrix should hold, from closed forms: `coaxial_mutual_inductance` for
+    # each pair of turns, of which 2 (n - m) are m pitches apart, and Eq. (12) of
     # arXiv:2310.09313 for each turn. Neighbouring turns are a tenth of the radius
     # apart, and with 128 points the error of the sum is about 1e-6.
     turn_count = 40
