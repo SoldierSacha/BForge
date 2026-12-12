@@ -7,6 +7,8 @@ Run it from the root of the repository::
     uv run python -W ignore validation/stage_two_optimization.py cost
     .venv/bin/python -W ignore validation/stage_two_optimization.py optimize 6000 5
     uv run python -W ignore validation/stage_two_optimization.py steps
+    uv run python -W ignore validation/stage_two_optimization.py second_derivatives
+    uv run python -W ignore validation/stage_two_optimization.py second_derivatives 23b989f
 
 The boundary is that of ``validation/data/input.LandremanPaul2021_QA``, on 32 by 32
 points of half a field period. The coils are four of order 16 in half a field period,
@@ -38,6 +40,19 @@ is kept there already. ``steps`` reads those lines and prints how far each step 
 refinement moved the variables, the points of the coils and the coils themselves, and
 what the model of the refinement has along the move of each step.
 
+``second_derivatives`` evaluates once, at the start, the second derivatives of the flux
+that ``optimize`` hands its refinement, prints the time and the memory, and keeps the
+matrix beside the coils. With a revision it does so with ``optimize`` of the package as
+it was at that revision, which ``validation/optimizer_before_after.py`` writes below
+``output/optimizer_before_after/``, on the assembly of the package that is checked out,
+and then compares the matrix with the one kept of the package checked out: it prints how
+many entries differ, the largest difference over the largest entry and how far each
+matrix is from its transpose, and fails beyond the tolerance of section 13.6. Beside
+each matrix it keeps the number of variables at a time along which it was taken, and
+it stops if the two numbers are the same, or if the matrix kept of the package checked
+out is not of the working tree as it is. The two are evaluated in two processes, so
+that the memory of one is not added to the other's.
+
 The times are those of the machine, and the footprint is read from macOS: elsewhere it
 is printed as ``nan``. It is no test: like the batteries of the optimizer it imports
 ``bforge``, with private functions of ``bforge.optimization`` and
@@ -47,6 +62,7 @@ is printed as ``nan``. It is no test: like the batteries of the optimizer it imp
 import ctypes
 import dataclasses
 import hashlib
+import importlib.util
 import itertools
 import json
 import os
@@ -126,6 +142,9 @@ PROBLEM_FUNCTIONS = (
     "margins_jacobian",
     "margins_hessian",
 )
+# Two sets of second derivatives of the flux agree if no entry differs by more than
+# this fraction of the largest entry.
+SECOND_DERIVATIVES_TOLERANCE = 1.0e-12
 GIGABYTE = 1.0e9
 # The flavour ``RUSAGE_INFO_V4`` of ``proc_pid_rusage`` of macOS.
 RESOURCE_USAGE_FLAVOR = 4
@@ -325,7 +344,9 @@ def varied_count() -> int:
     return sum(int(np.sum(upper > lower)) for lower, upper in variables().values())
 
 
-def run_optimize(iteration_limit: int) -> bforge.OptimizationResult:
+def run_optimize(
+    iteration_limit: int, optimize: Callable[..., bforge.OptimizationResult] = bforge.optimize
+) -> bforge.OptimizationResult:
     """Make the call of ``optimize`` of the case.
 
     Parameters
@@ -333,13 +354,16 @@ def run_optimize(iteration_limit: int) -> bforge.OptimizationResult:
     iteration_limit : int
         The largest number of iterations of the first stage and steps of the refinement
         together.
+    optimize : Callable[..., bforge.OptimizationResult]
+        The function to call: ``optimize`` of the package that is checked out, or of
+        the package of a revision.
 
     Returns
     -------
     bforge.OptimizationResult
         What ``optimize`` returns.
     """
-    return bforge.optimize(
+    return optimize(
         coils_assembly(),
         "relative_squared_flux",
         variables(),
@@ -484,41 +508,6 @@ def show_cost() -> None:
         write(f"one expansion of the refinement: {time.perf_counter() - began:.2f} s")
         return types.SimpleNamespace(x=point, nit=1)
 
-    def no_refinement(
-        problem: _active_set.ScaledProblem,
-        point: FloatArray,
-        objective_scale: float,
-        step_limit: int,
-    ) -> _active_set.Refinement:
-        """Return the point as it is, in the place of the refinement.
-
-        Parameters
-        ----------
-        problem : _active_set.ScaledProblem
-            The scaled problem.
-        point : FloatArray
-            The scaled variables.
-        objective_scale : float
-            The scale of the minimized quantity, in m^2.
-        step_limit : int
-            The steps that the refinement would have.
-
-        Returns
-        -------
-        _active_set.Refinement
-            The point, not converged, with no step taken.
-        """
-        write(f"objective scale {objective_scale!r} m^2, {step_limit} steps for the refinement")
-        constraint_count = problem.is_equality.size
-        return _active_set.Refinement(
-            point=point,
-            multipliers=np.zeros(constraint_count),
-            multiplier_ranges=np.zeros((constraint_count, 2)),
-            converged=False,
-            step_count=0,
-            message="the refinement was not run",
-        )
-
     kept = (optimization._run, optimization.refine)
     optimization._run, optimization.refine = measure, no_refinement
     began = time.perf_counter()
@@ -527,6 +516,239 @@ def show_cost() -> None:
     finally:
         optimization._run, optimization.refine = kept
     write(f"in all {time.perf_counter() - began:.1f} s; {json.dumps(memory())}")
+
+
+def no_refinement(
+    problem: _active_set.ScaledProblem,
+    point: FloatArray,
+    objective_scale: float,
+    step_limit: int,
+) -> _active_set.Refinement:
+    """Return the point as it is, in the place of the refinement.
+
+    Parameters
+    ----------
+    problem : _active_set.ScaledProblem
+        The scaled problem.
+    point : FloatArray
+        The scaled variables.
+    objective_scale : float
+        The scale of the minimized quantity, in m^2.
+    step_limit : int
+        The steps that the refinement would have.
+
+    Returns
+    -------
+    _active_set.Refinement
+        The point, not converged, with no step taken.
+    """
+    write(f"objective scale {objective_scale!r} m^2, {step_limit} steps for the refinement")
+    constraint_count = problem.is_equality.size
+    return _active_set.Refinement(
+        point=point,
+        multipliers=np.zeros(constraint_count),
+        multiplier_ranges=np.zeros((constraint_count, 2)),
+        converged=False,
+        step_count=0,
+        message="the refinement was not run",
+    )
+
+
+def second_derivatives_file(revision: str | None) -> Path:
+    """Give the file that keeps the second derivatives of the flux taken with a package.
+
+    Parameters
+    ----------
+    revision : str | None
+        The revision of the package, or nothing for the package that is checked out.
+
+    Returns
+    -------
+    Path
+        The file, below ``output/stage_two_optimization/``.
+    """
+    return KEPT / f"second_derivatives_{revision or 'checked_out'}.npy"
+
+
+def load_runner() -> types.ModuleType:
+    """Import ``validation/optimizer_before_after.py``.
+
+    Returns
+    -------
+    types.ModuleType
+        The module, whose ``package_at`` writes the package of a revision and imports
+        it beside the package that is checked out, and whose ``working_tree_digest``
+        tells one working tree from another.
+    """
+    specification = importlib.util.spec_from_file_location(
+        "optimizer_before_after", REPOSITORY / "validation" / "optimizer_before_after.py"
+    )
+    if specification is None or specification.loader is None:
+        raise RuntimeError("validation/optimizer_before_after.py cannot be imported")
+    runner = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(runner)
+    return runner
+
+
+def how_taken(revision: str | None) -> dict[str, Any]:
+    """Read how the second derivatives kept of a package were taken.
+
+    Parameters
+    ----------
+    revision : str | None
+        The revision of the package, or nothing for the package that is checked out.
+
+    Returns
+    -------
+    dict[str, Any]
+        The module that took them, the number of variables at a time, and the digest of
+        the working tree at that time. Empty if none are kept.
+    """
+    note = second_derivatives_file(revision).with_suffix(".json")
+    if not (note.is_file() and second_derivatives_file(revision).is_file()):
+        return {}
+    taken: dict[str, Any] = json.loads(note.read_text())
+    return taken
+
+
+def require_the_working_tree() -> None:
+    """Stop unless the second derivatives kept of the package checked out are of it as it is."""
+    if how_taken(None).get("working_tree") != load_runner().working_tree_digest():
+        raise SystemExit(
+            "no second derivatives are kept of the working tree as it is: "
+            "run second_derivatives without a revision first"
+        )
+
+
+def take_second_derivatives(revision: str | None) -> None:
+    """Evaluate the second derivatives of the flux once, at the start, and keep them.
+
+    Parameters
+    ----------
+    revision : str | None
+        The revision whose ``optimize`` builds them, or nothing for the package that is
+        checked out.
+    """
+    runner = load_runner()
+    module = optimization if revision is None else runner.package_at(revision)
+    batch_sizes: list[int] = []
+    take_twice = module._second_derivatives
+
+    def noting(function: Callable[..., Any], batch_size: int) -> Any:
+        """Note the number of variables at a time that ``optimize`` asks for.
+
+        Parameters
+        ----------
+        function : Callable[..., Any]
+            The function to differentiate twice.
+        batch_size : int
+            The number of variables at a time.
+
+        Returns
+        -------
+        Any
+            What ``_second_derivatives`` of the package returns.
+        """
+        batch_sizes.append(batch_size)
+        return take_twice(function, batch_size)
+
+    def evaluate(
+        problem: _active_set.ScaledProblem,
+        point: FloatArray,
+        objective_scale: float,
+        iteration_limit: int,
+    ) -> object:
+        """Evaluate the second derivatives of the flux in the place of the first stage.
+
+        Parameters
+        ----------
+        problem : _active_set.ScaledProblem
+            The scaled problem that ``optimize`` has built.
+        point : FloatArray
+            The scaled variables at the start.
+        objective_scale : float
+            The scale of the minimized quantity, in m^2.
+        iteration_limit : int
+            The iterations that the first stage would have.
+
+        Returns
+        -------
+        object
+            The start, as the end point of a first stage of one iteration.
+        """
+        write(
+            f"{point.size} scaled variables, objective scale {objective_scale!r} m^2, "
+            f"{iteration_limit} iterations for the first stage"
+        )
+        write(f"before the evaluation: {json.dumps(memory())}")
+        began = time.perf_counter()
+        matrix = np.asarray(problem.objective_hessian(jnp.asarray(point)))
+        seconds = time.perf_counter() - began
+        write(f"objective_hessian: {seconds:.3f} s with its compilation; {json.dumps(memory())}")
+        # The minimized quantity is the first that ``optimize`` asks for.
+        taken = {
+            "module": module.__file__,
+            "variables_at_a_time": batch_sizes[0],
+            "working_tree": runner.working_tree_digest(),
+        }
+        write(f"taken along {batch_sizes[0]} variables at a time by {module.__file__}")
+        KEPT.mkdir(parents=True, exist_ok=True)
+        np.save(second_derivatives_file(revision), matrix)
+        second_derivatives_file(revision).with_suffix(".json").write_text(json.dumps(taken))
+        return types.SimpleNamespace(x=point, nit=1)
+
+    kept = (module._run, module.refine, module._second_derivatives)
+    module._run, module.refine, module._second_derivatives = evaluate, no_refinement, noting
+    try:
+        run_optimize(2, module.optimize)
+    finally:
+        module._run, module.refine, module._second_derivatives = kept
+
+
+def compare_second_derivatives(revision: str) -> None:
+    """Print how the second derivatives of the flux of two packages differ.
+
+    The two are those kept of the package of a revision and of the package checked out,
+    in m^2. This fails if an entry is not a number or if two entries differ by more
+    than `SECOND_DERIVATIVES_TOLERANCE` of the largest. It stops before that if those
+    of the package checked out are not of the working tree as it is, or if the two
+    were taken along the same number of variables at a time.
+
+    Parameters
+    ----------
+    revision : str
+        The revision of the first package.
+    """
+    require_the_working_tree()
+    numbers = [how_taken(name)["variables_at_a_time"] for name in (revision, None)]
+    write(f"taken along {numbers[0]} variables at a time at {revision}, and along {numbers[1]}")
+    if numbers[0] == numbers[1]:
+        raise SystemExit("both were taken the same way: nothing is compared")
+    matrices = {
+        f"at {revision}": np.load(second_derivatives_file(revision)),
+        "checked out": np.load(second_derivatives_file(None)),
+    }
+    first, second = matrices.values()
+    if first.shape != second.shape:
+        raise SystemExit(f"the two matrices have the shapes {first.shape} and {second.shape}")
+    are_numbers = bool(np.all(np.isfinite(first)) and np.all(np.isfinite(second)))
+    write(f"two matrices of shape {first.shape}, every entry a number: {are_numbers}")
+    if not are_numbers:
+        raise SystemExit("an entry of the second derivatives is not a number")
+    largest = float(max(np.max(np.abs(first)), np.max(np.abs(second))))
+    difference = float(np.max(np.abs(first - second)))
+    write(f"{int(np.sum(first != second))} of {first.size} entries differ")
+    write(
+        f"largest entry {largest!r} m^2, largest difference {difference!r} m^2: "
+        f"{difference / largest:.3e} of the largest entry"
+    )
+    for name, matrix in matrices.items():
+        asymmetry = float(np.max(np.abs(matrix - matrix.T)))
+        write(
+            f"{name}: differs from its transpose by {asymmetry / largest:.3e} of the largest entry"
+        )
+    if difference > SECOND_DERIVATIVES_TOLERANCE * largest:
+        raise SystemExit("the two sets of second derivatives differ beyond the tolerance")
 
 
 def _is_along(move: FloatArray, step: FloatArray) -> bool:
@@ -1100,7 +1322,8 @@ def main(arguments: list[str]) -> None:
     ----------
     arguments : list[str]
         ``start``, ``cost``, ``optimize`` with an iteration limit and the largest number
-        of steps of the refinement, or ``steps``.
+        of steps of the refinement, ``steps``, or ``second_derivatives`` with or without
+        a revision.
     """
     if arguments == ["start"]:
         show_start()
@@ -1110,6 +1333,12 @@ def main(arguments: list[str]) -> None:
         optimize_and_record(int(arguments[1]), int(arguments[2]))
     elif arguments == ["steps"]:
         show_steps()
+    elif arguments == ["second_derivatives"]:
+        take_second_derivatives(None)
+    elif arguments[:1] == ["second_derivatives"] and len(arguments) == 2:
+        require_the_working_tree()
+        take_second_derivatives(arguments[1])
+        compare_second_derivatives(arguments[1])
     else:
         raise SystemExit(__doc__)
 

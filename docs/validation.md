@@ -2595,7 +2595,9 @@ the some hundred coefficients of its centre lines. It changes four things.
 - Beyond 32 variables the first derivatives of the constraints are taken in reverse
   mode and every second derivative forward over reverse, 32 directions at a time. Up
   to 32 the derivative code is as it was. SLSQP asks for each constraint in turn at one
-  point, and all of them now read one evaluation.
+  point, and all of them now read one evaluation. The two changes at the end of this
+  section have since made it 8 directions at a time, those of the constraints one
+  constraint at a time.
 - The result has `multiplier_ranges`: for each constraint the smallest and the largest
   multiplier among the sets that balance the gradient at the optimum (issue 55).
 
@@ -3804,6 +3806,175 @@ size of the ten minutes was 4.16 GB. The reviewer also took the eigenvalues with
 without the term of the bound from second derivatives of its own, and found the figures
 above. The times and the sizes of this record are each one measurement, on a machine
 that was not idle.
+
+**The second derivatives of the minimized quantity, 8 variables at a time.** Decided by
+the maintainer on 2026-12-11, at pull request 81, after section 19.2, whose `cost` had
+measured 18 minutes and 26 GB for one evaluation of the second derivatives of the flux:
+beyond 32 variables `optimize` is to take them along fewer variables at once, with the
+bar of pull request 79, above. This is issue 82. The bar is written here and committed,
+with the change and with the scripts that make the comparison, before any of its cases
+is run.
+
+Beyond 32 variables `optimize` now takes the second derivatives of the minimized
+quantity forward over reverse along 8 variables at a time, where it took them along 32.
+That is the number it has for each constraint since pull request 79, and the library
+now has one number for both. Up to 32 variables nothing changes: the lines that the
+change touches are not reached. The number is 8 because 8 and 32 are the two that were
+measured on the problem of section 19.2. A smaller one would not lower the largest
+footprint of the process there by more than 0.2 GB: of the 8.1 GB of the scratch run of
+that section, the process had reached 7.9 GB before the first evaluation, in what
+`optimize` evaluates at its start.
+
+The bar is that of pull request 79, with its tolerances as they are, and one line more
+for the problem of section 19.2.
+
+- The decisions, which must be the same: `converged`, the message, the number of
+  iterations, the number of steps of the refinement, the working set at every point
+  where the refinement finds one, in their order, and which ends of the ranges of the
+  multipliers are `nan` and which are infinite.
+- The numbers, as the refinement has them, in the scaled variables of `optimize`. Each
+  coordinate of the final point agrees within 1e-9 of the distance between its limits.
+  Each multiplier, and each end of a range that is a number, agrees within 1e-9 of the
+  larger of the two magnitudes plus 1e-12.
+- The second derivatives of the flux of section 19.2 at the start of its problem, taken
+  both ways. Every entry of the two matrices is a number, and no entry of one differs
+  from that of the other by more than 1e-12 of the largest entry.
+
+If a decision differs, or a number is beyond its tolerance, the work stops there and the
+difference is reported.
+
+The first two tolerances are kept because the question is the one of pull request 79:
+whether second derivatives that differ by rounding change what a run decides. The third
+is new. The record of issue 78 took the second derivatives of the constraints along 16
+and along 8 directions at once in the place of 32, all the constraints at once and one
+at a time, and found that up to a quarter of their numbers change, by at most 8.0e-15
+of the largest of their matrix. 1e-12 is 125 times that. The 8.0e-15 is of constraints,
+at 63 variables, and no second derivative of a flux has been compared: the flux of
+section 19.2 sums ten times the kernels of the flux of that record, and how the
+rounding of its second derivatives grows with them is not known. The factor is a margin
+and no estimate, and like the other tolerances it is a criterion and no bound. The
+comparison is at the start, where the coils are circles: it says nothing of the size of
+the difference elsewhere. A matrix that is wrong, with a batch left out or in the place
+of another, differs by the size of its entries. The tests hold that this does not
+happen at 33, 40 and 41 variables, and this comparison holds it at 395, in the problem
+itself. The absolute term of the tolerance of a multiplier reaches further than its
+reason, as the result of pull request 79 records. It is kept as it is, and the table of
+the comparison now shows what it passes: how many multipliers and ends differ by more
+than 1e-9 of themselves, the largest of them, and its difference over itself.
+
+*What the comparison of pull request 79 reaches of this change.* Its `derivatives:`
+comparison makes both packages take every second derivative as beyond 32 variables.
+That reached the change of pull request 79 in every call that has a constraint. It
+reaches this one in few: `jax.lax.map`, with which `optimize` takes the directions a
+batch at a time, makes one pass over all of them when they are fewer than a batch (its
+source in JAX 0.12.1), so that along 8 at a time and along 32 at a time are the same
+computation for a problem of fewer than 8 variables. Of the 2,430 calls of the
+batteries, 2,331 have fewer than 8 variables, 16 have 8 and 83 have 9 to 12, counted
+from the lines that `package:a6ce0d4` kept of them: the table of the comparison prints
+the two last counts. With 8 variables the package checked out takes one batch of 8, in
+a loop of one turn, where the other makes one pass over the 8: the same width. With 9
+to 12 it takes 8 and then the rest. The 99 are all calls of `optimizer_stress.py
+large`, whose minimized quantity is a quadratic form and whose constraints are linear:
+none is degenerate by design, and none has second derivatives that change with the
+point.
+
+A second comparison, `split:`, is therefore under the bar as well. In the copies of the
+two packages it replaces the numbers of variables taken at once by an eighth of them,
+besides the line that chooses the mode. The copy of `23b989f` takes the second
+derivatives of the minimized quantity along 4 variables at a time, for its 32, and the
+copy of the package checked out along 1, for its 8. Both take those of each constraint
+along 1, for the 8 of both, so that the constraints are taken the same way in the two
+and only the change is compared. With 2 or 3 variables the first copy then takes those
+of the minimized quantity in one pass and the second one variable at a time, and with 4
+or more the first takes them 4 at a time. These are not the numbers of the library, and
+one variable at a time never leaves a rest: the 8 and then the rest of the library are
+met by the 83 calls above, by the runs of the coils and by the matrix of section 19.2
+alone. A decision that differs there, or a number beyond its tolerance, stops the work
+all the same.
+
+The cases, and what was known of each when this was written. The package before the
+change is that of `23b989f`, the `main` that the change starts from. Its `optimize` and
+its refinement are those of pull request 79 in every line but prose.
+
+| Cases | Variables | What was known |
+|---|---|---|
+| The twelve batteries that call `optimize`, as they are, with `package:23b989f` | 2 to 12 | The result: no call has more than 32 variables, so that both packages run the same lines. It is run to show that nothing changes up to 32 variables, and says nothing of the change. |
+| The same batteries with every second derivative taken as beyond 32 variables, `derivatives:23b989f` | 2 to 12 | The result of the 2,331 calls of fewer than 8 variables: both packages run the same computation. That of the 99 others is expected as well, by reasoning that was not run. Their minimized quantity is a quadratic form: each of its second derivatives is a few products and one sum of the same factors, whichever directions are taken with it, and those of their constraints are zero. The step that pull request 79 made for these constraints, from one pass to 8 and then the rest, was between matrices of zeros and says nothing. This row is a consistency check: it shows that the comparison runs. |
+| The same batteries at an eighth, `split:23b989f` | 2 to 12 | Not run. What its problems are was known. In 1,730 of the 2,430 calls the minimized quantity is a quadratic form, and in the 400 of `smooth` a quadratic form and one exponential: by the reasoning of the row above their second derivatives are expected to be the same whatever number is taken at once. Only in the 300 calls of `convex` and `nonconvex` is a second derivative a sum of several exponentials or sines, whose order may change with the batch. The result of pull request 79 says of the batteries that they show little of what a difference does. A pass here is weak evidence, and the count of the calls that are handed the same second derivatives says how weak. |
+| `optimizer_coil_size.py` with `3 3 48 12 800 held`, `3 3 48 12 800 free` and `4 5 64 16 3000 held`, after the batteries of `derivatives:23b989f` | 60, 63 and 128 | Nothing of the second derivatives of the squared flux of these coils, which were never taken both ways: the package of `23b989f` takes them in batches of 32 and 28, of 32 and 31, and in four of 32, and the package checked out in batches of 8 with 4, 7 and none left over. What the package of `23b989f` decides is known from the result of pull request 79: one step of the refinement at 60 variables, none at 63, which does not converge, and two at 128. There a change of the second derivatives of the constraints by up to 8.0e-15 of their largest left every decision as it was, left the runs of 60 and 63 the same in every number, and moved the run of 128 by 8.0e-14 in its point and by 4.2e-13 of themselves in its multipliers, four orders inside the tolerances kept here. Whether a change in the flux does as little is what these runs are for. The first stage takes no second derivative and is the same in both packages, and the run of 63 takes no step, so that its numbers can differ only if a decision does. |
+| The second derivatives of the flux of section 19.2 at the start of its problem, with `validation/stage_two_optimization.py second_derivatives` and then `second_derivatives 23b989f` | 395 | The scratch script of section 19.2 took them along 8 variables at once three times, and its log, which is not in the repository, says each time that every entry was a number: for the package checked out that half of the line is a consistency check. Those taken along 32 were not kept, and the two were not compared. |
+
+The two batteries of the refinement itself, `curved` and `mixed`, do not call
+`optimize`, where the change is, and are not run. What the cases can show follows from
+the table: the batteries show that the comparison runs and that nothing changes where
+nothing should, and the evidence on the change itself is in the three runs of the coils
+and in the two matrices of section 19.2.
+
+*Reported, under no tolerance.* Each line of the two comparisons of the derivatives now
+keeps besides, for the two packages: the time of the call, the number of variables at a
+time that each was asked for, whether they hand their refinements the same second
+derivatives bit for bit, and the largest difference of one over the largest of its
+matrix, for the minimized quantity and for the constraints, each over its own matrix.
+Both packages take them at the point that the first hands its refinement. For pull
+request 79 a scratch script did this for the constraints, after the result.
+
+- A call in which the two packages hand their refinements the same second derivatives
+  bit for bit tests that and no more: the two refinements then run on the same numbers,
+  and decide the same of necessity. What a difference does is tested in the other calls
+  alone, and the table gives their number.
+- Both packages take the second derivatives of the constraints with the same lines and
+  the same number at a time, in either comparison. They must be the same: that column
+  checks the comparison.
+- In the three runs of the coils the difference of the second derivatives of the
+  squared flux decides nothing. One beyond the 1e-12 of the third line of the bar is
+  named with the result.
+- `second_derivatives` with a revision also prints how many entries differ and how far
+  each matrix is from its transpose.
+- The times are those of calls made one after the other, that of the revision first,
+  each with its compilations, and six batteries at a time: they are like for like in
+  the runs of the coils alone, which follow one another.
+
+*On the problem of section 19.2*, in this order, so that the swapping of the last does
+not reach the first:
+
+1. `validation/stage_two_optimization.py cost`, as it is, with the change. Nothing else
+   is started on the machine while it runs, and the session that runs it makes no test,
+   no check and no edit meanwhile. The load, the swap in use and the busiest processes
+   are noted before and after. Expected from the scratch run of section 19.2, and no
+   tolerance: 26 to 29 s for an evaluation of the second derivatives of the flux and a
+   footprint of about 8 GB, where the library had 1,085 to 1,180 s and 26.1 GB.
+2. `second_derivatives`, which evaluates the second derivatives of the flux once with
+   the package checked out and keeps them, and then `second_derivatives 23b989f`, which
+   does the same with `optimize` of `23b989f` and compares the two under the third line
+   of the bar. Each is a process of its own. The second is the one evaluation along 32
+   variables at a time that this pull request makes: 18 to 24 minutes and 26 GB, by the
+   two records of section 19.2.
+3. `optimize` is not run again. The run of section 19.2 stays the record of the library
+   as it was, and whether it is made again with more steps of the refinement is for the
+   maintainer to say.
+
+*What had been run when this was written.* No second derivative of a battery or of the
+flux of section 19.2 had been taken both ways, no battery had been run, and nothing had
+been run on the problem of section 19.2. The tests had been run. They take the second
+derivatives of two functions of 33 variables along 1, 8, 32, 33 and 64 variables at a
+time and hold each within 1e-13 of its closed form, and hold those that `optimize`
+builds at 33, 40 and 41 variables within 1e-12 of theirs: a batch left out or in the
+place of another was known not to happen there. Five things were run besides, to see
+that the scripts work.
+
+- The two packages of each comparison were written, and their texts read.
+- A script of three calls of `optimize`, of 2 and of 33 variables, went through the
+  record and the table with the package checked out on both sides.
+- A test of the scripts makes a call of 2 variables with two copies of the working
+  tree, one asked for 4 variables at a time and one for 8, which is one pass in both.
+- `second_derivatives` was run with the package checked out alone on a shrunken case of
+  59 variables, and its matrix compared with a copy of itself.
+- `optimize` of `23b989f` was called on that case with its two stages replaced by
+  nothing, to see that it takes the case.
+
+Two readers who ran nothing checked this text against the scripts and the records above
+before it was committed. The standing of each row, and what the batteries can and
+cannot show, are theirs.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 
@@ -5461,7 +5632,7 @@ of swap were in use before it.
 One evaluation of the second derivatives of the flux takes 18 minutes, and the process
 then holds 26.1 GB, its largest footprint, on a machine of 18 GB: while they were taken
 macOS showed 24 GB for the process, 21 GB of them compressed or swapped out. `optimize`
-takes the second derivatives of the minimized quantity along 32 variables at once, and
+then took the second derivatives of the minimized quantity along 32 variables at once, and
 `curve_set_magnetic_field` holds the kernels of every coil at every point at once. Here
 those are 16 coils of 160 points at 1024 points of the boundary, ten times the kernels of
 the flux of section 13.6, which has 64 points on a coil and 256 on the boundary and took
@@ -5516,7 +5687,9 @@ taken along 32 at once: for the constraints, section 13.6 found that the two way
 differ in their last digits. The library is as it was, and the run of this section uses
 it as it is. Whether `optimize` is to take the second derivatives of the minimized
 quantity along fewer variables at once is for the maintainer to decide (the entry of
-2026-12-11 in `docs/decisions/release-3.md`).
+2026-12-11 in `docs/decisions/release-3.md`). The maintainer decided it at pull request
+81, after the run: they are taken along 8 at a time since issue 82, whose bar is at the
+end of section 13.6.
 
 **What the run reports.** Asked by the maintainer on 2026-12-11. Whether
 `speed_variance` ends at its bound; `converged` and the message; the four multipliers

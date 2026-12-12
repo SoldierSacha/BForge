@@ -1831,3 +1831,41 @@ every release.
   changing when the refinement releases a bound. The choice between the two waits for
   the speedup of the second derivatives of the flux and for a rerun of 9e. Issue 39
   lists the three.
+- Added 2026-12-11, with the pull request of issue 82, before any of its comparisons
+  was run: how the second derivatives of the minimized quantity are taken along fewer
+  variables at once, which the entry above decided. Beyond 32 variables `optimize`
+  takes them along 8 variables at a time, where it took them along 32, with the one
+  number, `_DIRECTION_BATCH`, that it now has for the minimized quantity and for each
+  constraint. 8 and 32 are the two numbers that were measured on 9e's problem, and a
+  smaller one would not lower the largest footprint there by more than 0.2 GB, most of
+  which the process reaches before the first evaluation. The bar is that of pull
+  request 79 with its tolerances as they are, written into section 13.6 of
+  `docs/validation.md` first. The plan that the maintainer approved adds two things to
+  it. The comparison of pull request 79, which makes both packages take every second
+  derivative forward over reverse, reaches this change in 99 of the 2,430 calls of the
+  batteries only, 83 of them with another width: `jax.lax.map` makes one pass over all
+  the directions when they are fewer than a batch, so that 8 at a time and 32 at a time
+  are the same computation below 8 variables. A second comparison, `split:23b989f`,
+  therefore replaces the numbers by an eighth of them in the two copies, 4 and 1 for
+  the minimized quantity and 1 for the constraints of both, and is under the bar
+  although these are not the numbers of the library. And the two sets of second
+  derivatives of 9e's flux at the start of its problem are compared, each entry within
+  1e-12 of the largest, which takes one evaluation along 32 variables at a time: 18 to
+  24 minutes and 26 GB. `validation/stage_two_optimization.py cost` is run after the
+  change, with nothing else running on the machine, and `optimize` is not run again on
+  9e's problem: whether it is, with more steps of the refinement, is for the maintainer
+  to say.
+- Added 2026-12-11, with the same pull request and before its comparisons were run:
+  what the batteries can show of this change, which two readers of the bar found before
+  it was committed. Most of the problems of the batteries have a quadratic form for
+  their minimized quantity, 1,730 of the 2,430 calls, the 99 of 8 variables or more
+  among them. The second derivatives of a quadratic form are a few products and one
+  sum of the same factors whichever directions are taken together, so that the two
+  packages are expected to hand their refinements the same numbers there. Only the 300
+  calls of `optimizer_stress.py convex` and `nonconvex` have second derivatives that
+  are sums of several terms. The two comparisons of the batteries are therefore mostly
+  consistency checks, which section 13.6 says row by row, and each line of them now
+  keeps whether the two packages hand their refinements the same second derivatives
+  bit for bit. The evidence on the change is in the three runs of the coils, of 60, 63
+  and 128 variables, and in the two matrices of 9e's flux. The plan is carried out as
+  approved all the same, and the comparison at an eighth stays under the bar.

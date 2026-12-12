@@ -94,7 +94,10 @@ shares of the iteration limit, with the refinement of a revision, with the whole
 package of a revision, which it writes there with `git archive`, or with that package
 and the one checked out each taking every second derivative forward over reverse,
 whatever the number of variables, after which it runs `optimizer_coil_size.py` three
-times the same two ways.
+times the same two ways. Its `split` comparison does the last without the coils, and
+with the numbers of variables that the two packages take at once replaced by an eighth
+of them: it is written for the change of issue 82, and stops for a revision or a
+working tree whose texts are others.
 `optimizer_coil_size.py` is no battery: it runs `optimize` once on a set of coils, with
 their coefficients as one array of variables, and takes minutes.
 `optimizer_range_ends.py` runs no optimization: it calls the search for an end of the
@@ -109,11 +112,15 @@ wrong number.
 `stage_two_optimization.py` is no battery: it makes one call of `optimize`, on the
 published stage-two case of Wechsung et al. with `stellarator_coils`, and times it. Its
 `start` takes seconds and optimizes nothing. Its `cost` optimizes nothing either and
-took 77 minutes on a machine of 18 GB: one evaluation of the second derivatives of the
-flux holds 26 GB and took 18 minutes there. Its `optimize` takes as long for every step
-of the refinement, whose number it therefore takes beside the iteration limit, and keeps
-the coils it finds in `output/stage_two_optimization/`: section 19.2 of
-`docs/validation.md` says how the time of the run is bounded. Run it with
+took 77 minutes on a machine of 18 GB while `optimize` took the second derivatives of
+the flux along 32 variables at a time: one evaluation then held 26 GB and took 18
+minutes there. Its `optimize` took as long for every step of the refinement, whose
+number it therefore takes beside the iteration limit, and keeps the coils it finds in
+`output/stage_two_optimization/`: section 19.2 of `docs/validation.md` says how the time
+of the run was bounded. Its `second_derivatives` evaluates the second derivatives of the
+flux once and keeps them there too, and with a revision it does so with `optimize` of
+that revision and compares the two: at a revision before issue 82 that one evaluation is
+the 18 minutes and the 26 GB. Run it with
 `.venv/bin/python`, not through `uv run`, where the memory of the process is to be read
 by `/usr/bin/time -l` as well. `stage_two_coils.py` evaluates `bforge` on the published
 coils, which it reads from `.reference/wechsung_2022_coils/` as
