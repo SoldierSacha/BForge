@@ -1962,3 +1962,37 @@ every release.
   of `docs/validation.md`, as about 5% low. Checked afterwards against the harness of
   issue 78 and the readings that are kept, they are in units of 1e9 bytes as they
   stand, and nothing of them is to be changed.
+- Added 2026-12-12, with issue 74: the three test files that the entry of 2026-12-09 on
+  the review of pull request 9d left to a pull request of their own,
+  `tests/test_inductance.py`, `tests/test_coil_force.py` and `tests/test_coil_set.py`,
+  now credit the closed form of the mutual inductance of two coaxial circles as
+  `tests/test_coils.py` does: it is the double integral of Art. 701 of the first edition
+  of Maxwell's Treatise, times `mu_0 / (4 pi)` for SI units, written in complete elliptic
+  integrals, and the closed form that this edition prints beside the integral is another.
+  The problem of Jackson is no longer named there: the book is not among the saved
+  sources, and the problem was not opened. A comment of `tests/test_inductance.py` that
+  called the closed form Maxwell's formula names the function of the tests that has it.
+  The file of SIMSOPT 1.11.1 that the docstring of `symmetric_coil_set` cites for the
+  order of the coils, `src/simsopt/field/coil.py`, is saved as `simsopt_2026_coil.py`
+  and has its row in `validation/papers.md`. It has the loops, over the field periods
+  `k`, then over the flip `f`, then over the coils `i`, which give the index
+  `2 C k + C f + i` of the docstring, and the sign of the currents. What a flipped coil
+  is, it leaves to the class `RotatedCurve` of `src/simsopt/geo/curve.py`, which the
+  docstring does not name: the coil turned about the `z` axis and then
+  `diag(1, -1, -1)`, the half turn about the `x` axis after the turn, as the docstring
+  has it. The physics review of the pull request found that, and the file is saved as
+  `simsopt_2026_curve.py` in the same row. With three field periods or more a half turn
+  before the turn gives other coils, and the comparison with SIMSOPT that is committed,
+  section 14.2 of `docs/validation.md`, has two, where it gives the same. Reported only,
+  from scripts that are not in the repository, which the review wrote and which were run
+  again: `coils_via_symmetries` of SIMSOPT 1.11.1 and `symmetric_coil_set` give the same
+  coils within 7e-16 of the largest coordinate, and the same currents, for random coils
+  with 1, 2, 3 and 5 field periods. No number of the code or of the tests changes, and
+  nothing of `src/` is changed.
+- Decided 2026-12-12, by the maintainer, at pull request 88: the two things that the
+  review of the pull request of issue 74 left for the maintainer are answered. The
+  sentence of section 6.2 of `docs/validation.md` stays reworded in that pull request,
+  although the review reported it outside the change. And a comparison of the order of
+  the coils of `symmetric_coil_set` with SIMSOPT at three field periods, committed as
+  that of section 14.2 is, is issue 89
+  (<https://github.com/SoldierSacha/BForge/issues/89>), to be taken after issue 34.

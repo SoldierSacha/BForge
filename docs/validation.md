@@ -763,8 +763,10 @@ below by 1.24% and 0.64%.
 
 **The cause is the estimate behind that tolerance, not the function.**
 
-- *The function computes its model.* The same sum from closed forms alone, Maxwell's
-  formula for each pair of turns and Eq. (12) of arXiv:2310.09313 for each turn, is
+- *The function computes its model.* The same sum from closed forms alone, the mutual
+  inductance of two coaxial circles for each pair of turns, which is the double integral
+  of Art. 701 of Maxwell's Treatise written in complete elliptic integrals as
+  `tests/test_inductance.py` has it, and Eq. (12) of arXiv:2310.09313 for each turn, is
   1.2430% below Lorenz for 40 turns. BForge with 128 points on each turn gives that
   sum to 1.3e-6, which a test asserts at 1e-5.
 - *The estimate counted the neighbouring turns only.* The matrix has, for two turns,
