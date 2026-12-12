@@ -1989,3 +1989,10 @@ every release.
   coils within 7e-16 of the largest coordinate, and the same currents, for random coils
   with 1, 2, 3 and 5 field periods. No number of the code or of the tests changes, and
   nothing of `src/` is changed.
+- Decided 2026-12-12, by the maintainer, at pull request 88: the two things that the
+  review of the pull request of issue 74 left for the maintainer are answered. The
+  sentence of section 6.2 of `docs/validation.md` stays reworded in that pull request,
+  although the review reported it outside the change. And a comparison of the order of
+  the coils of `symmetric_coil_set` with SIMSOPT at three field periods, committed as
+  that of section 14.2 is, is issue 89
+  (<https://github.com/SoldierSacha/BForge/issues/89>), to be taken after issue 34.
