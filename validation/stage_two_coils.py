@@ -1115,13 +1115,11 @@ def show_tangential_fractions(
             f"  the library's own field has {float(own[place] @ tangent):+.4e} T along the tangent "
             f"there, and winding_pack_self_magnetic_field {float(regularized @ tangent):+.4e} T"
         )
-        show_centre_line_filament(
-            whole[coil], float(whole_currents[coil]), segment_count, places[place], tangent
-        )
+        current = float(whole_currents[coil])
+        show_centre_line_filament(whole[coil], current, segment_count, places[place], tangent)
         turned = show_frame_twist(whole[coil], segment_count, point * segment_count // point_count)
+        here = places[place][None]
         for cells in ((16, 16), (32, 32)):
-            current = float(whole_currents[coil])
-            here = places[place][None]
             bundle = bundle_field(whole[coil], current, here, cells, segment_count)[0]
             show_bundle_fraction(bundle, lines[place], tangent, cells)
             show_what_the_library_lacks(bundle, own[place], lines[place], tangent)
