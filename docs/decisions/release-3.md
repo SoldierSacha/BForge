@@ -77,6 +77,10 @@ every release.
   section 5.2 of `docs/validation.md`. It does not enter the self-force at the
   order of the model, and changes the largest field strength of the coil of the
   tests by 2.4e-5 at most.
+  - Pointer added 2026-12-12, with issue 86: the model has a field along the tangent of
+    its own, and 2.4e-5 is `f² / 2` of the bundle, not what the largest field strength
+    changes, which is 6.9e-6 at the most. The entry "Decided 2026-12-12, by the
+    maintainer, for issue 86", below, has the correction.
 - Added 2026-11-27, with pull request 3: `winding_pack_peak_field` takes the field
   of the other coils on the centre line and holds it uniform over a cross-section,
   as the force functions do. Its error is about that field times the width of the
@@ -1810,6 +1814,10 @@ every release.
   place of the plan's, and nothing of the library is changed. It is for the maintainer
   to say whether the result stands as recorded, and whether that docstring is to be
   corrected in a pull request of its own.
+  - Pointer added 2026-12-12, with issue 86: the 7.6e-4 counts the whole tangential
+    field of the bundle as left out, and the function has a part of it. The entries
+    "Added 2026-12-11, in the review of issue 83" and "Decided 2026-12-12, by the
+    maintainer, for issue 86", below, correct it to 5.1e-4.
 - Decided 2026-12-11, by the maintainer, at pull request 81: what pull request 9e
   recorded is accepted as it is recorded, and the two entries that it left for the
   maintainer are answered. Accepted: the bound of the run, an iteration limit of 6000
@@ -1967,3 +1975,71 @@ every release.
   of `docs/validation.md`, as about 5% low. Checked afterwards against the harness of
   issue 78 and the readings that are kept, they are in units of 1e9 bytes as they
   stand, and nothing of them is to be changed.
+- Decided 2026-12-12, by the maintainer, for issue 86
+  (<https://github.com/SoldierSacha/BForge/issues/86>), before anything was changed: the
+  six choices that the entry of 2026-12-11 on the review of issue 83 left, each as the
+  session that took the issue up proposed it.
+  1. The last column of the table of section 19.4 of `docs/validation.md` stays, as the
+     third number that the section fixed before its run, and is said to be the change
+     without the whole tangential field of the bundle and not the error of
+     `winding_pack_set_peak_field`. A second table has the tangential field of the
+     bundle, of the library's own field and of the bundle with no twist at the
+     cross-section, and what the difference of the first two changes of the peak field.
+     "Too low by 7.6e-4" becomes too low by 5.1e-4.
+  2. `(f² - g²) / 2` replaces `f² / 2` for a coil alone, with `g` the tangential
+     fraction of the field of the model, and the measured change stands beside it. The
+     coil of section 5.2 is measured in the same way, by a script of its own.
+  3. The docstring of `winding_pack_magnetic_field` states the rule once. Of its four
+     terms the regularized field alone has a component along the tangent, where the
+     centre line does not lie in a plane. A field `b t` left out along the tangent
+     changes the field strength by `b t . B / |B|` to first order in `b`, with either
+     sign, and where the centre line lies in a plane the change is `b² / (2 |B|)`.
+  4. The docstring of `winding_pack_peak_field` points to that of
+     `winding_pack_magnetic_field`, and says that `magnetic_field` has a component
+     along the tangent also where the centre line lies in a plane. That of
+     `winding_pack_set_peak_field` no longer says that what is said there does not hold
+     for it.
+  5. The bound `f < 0.01` of
+     `test_field_along_a_twisting_coil_is_small_where_the_field_peaks` stays and its
+     comment is corrected. The test also asserts `g < 0.01`, a bound set after `g` had
+     been measured, as that on `f` was, so that it holds `(f² - g²) / 2` within 5e-5
+     either way.
+  6. The summary at the top of `docs/validation.md` names the bundle where it named the
+     winding, and has the corrected cost.
+
+  And how a later correction is pointed to from text that is not rewritten, which the
+  entry of 2026-12-12 on pull request 87 left to this issue: by added lines alone.
+  Below a paragraph that was written before a run, a paragraph is added that opens with
+  its date. Below an entry of this file, an indented line is added that opens "Pointer
+  added" with its date and names the later entries. No line of this file was changed or
+  removed with issue 86. The reason given for the number 8 before the runs of pull
+  request 87 has such a pointer in section 13.6 of `docs/validation.md` and under the
+  entry of 2026-12-11 here.
+- Added 2026-12-12, with issue 86: what was corrected, with nothing of what a function
+  computes changed. `validation/stage_two_coils.py tangential` now also prints the
+  tangential field of the library's own field, what the difference of the two changes
+  of the peak field and of the field of the coil alone, the bundle with its frame turned
+  so that it does not twist at the cross-section, and one filament on the centre line.
+  Run on the coils that 9e's run kept, it gives what the entry of 2026-12-11 on the
+  review of issue 83 reported from scratch scripts. Where the field of each coil peaks
+  the bundle has -2.29e-2, -1.82e-2, -1.50e-2 and -7.53e-3 T along the tangent and the
+  library's own field -9.41e-3, -7.92e-3, -6.40e-3 and -3.03e-3 T, and the peak field of
+  `winding_pack_set_peak_field` is too low by 5.1e-4, 1.9e-4 and 8.1e-5 of itself on the
+  first three coils and too high by 5.8e-5 on the fourth. The twist gives 0.155 to 0.189
+  of the tangential field of the bundle there. A new script,
+  `validation/winding_pack_tangential.py`, measures the coil of section 5.2 in the same
+  way. Where the field of that coil peaks the model is too low by 2.0e-7 of the field
+  strength, and on any cross-section by 6.9e-6 at the most, where section 5.2 and the
+  entry of 2026-11-27 on the model of pull request 3 had 3e-7 and 2.4e-5. On four of its
+  64 cross-sections it is too high, by 2.6e-7 at the most. Sections 5.2 and 19.4 are
+  rewritten from what the two scripts print, as consistency checks whose results were
+  known before, and the part of section 19.4 that was committed before its run is as it
+  was. Three things outside the list of the issue were corrected with the maintainer's
+  approval. The entries of 2026-11-27 and of 2026-12-11 that state 2.4e-5 and 7.6e-4
+  have pointers. The comment of
+  `test_divergence_vanishes_to_first_order_in_the_curvature` said that the model has no
+  field along the tangent: at the point of that test it has -1.0e-2 T, whose derivative
+  along the coil is 1.6e-3 T/m where the smallest term that the test bounds is 8.0e-2
+  T/m, reported only, from a scratch script, so that the test stands as it is. And
+  section 5.2 no longer says that `f` grows with the rate at which the frame twists
+  times the size of the pack.

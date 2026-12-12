@@ -500,14 +500,22 @@ def winding_pack_magnetic_field(
     the corners of the cross-section, where its derivatives with respect to the
     offsets are not.
 
-    The current of the model flows along the tangent of the centre line everywhere
-    in the cross-section, Eq. (10) of [1]_. The turns of a wound conductor keep
-    their place in the winding pack instead, and where the frame of the winding pack
-    twists about the tangent they wind around the centre line. That adds a field
-    along the tangent, of the order of :math:`\mu_0 I` times the rate of the twist,
-    which this model does not have. It is perpendicular to :math:`\mathbf{B}_0`, so
-    it changes the field strength where that is large only at second order, and it
-    exerts no net force on a cross-section at the order of the model.
+    The current of the model flows along the tangent :math:`\mathbf{t}` of the centre
+    line everywhere in the cross-section, Eq. (10) of [1]_. The turns of a wound
+    conductor keep their place in the winding pack instead, and where the frame of
+    the winding pack twists about the tangent they wind around the centre line. That
+    adds a field along the tangent, of the order of :math:`\mu_0 I` times the rate of
+    the twist, which this model does not have. It exerts no net force on a
+    cross-section at the order of the model.
+
+    Of the four terms, :math:`\mathbf{B}_\mathrm{reg}` alone has a component along
+    the tangent, and only where the centre line does not lie in a plane. With
+    :math:`b \, \mathbf{t}` a field that is left out along the tangent, the field
+    strength changes by :math:`b \, \mathbf{t} \cdot \mathbf{B} / |\mathbf{B}|` to
+    first order in :math:`b`, with either sign. Where the centre line lies in a plane
+    that term is zero, and the change is :math:`b^2 / (2 |\mathbf{B}|)` to leading
+    order. Sections 5.2 and 19.4 of ``docs/validation.md`` compare the field along
+    the tangent with that of a bundle of filaments that fills the conductor.
 
     References
     ----------
@@ -630,8 +638,12 @@ def winding_pack_peak_field(
 
     The field of the other coils changes across a winding pack by about its value
     times the width of the pack over the distance to those coils, which taking it
-    from the centre line leaves out. What `winding_pack_magnetic_field` says of the
-    field of a wound conductor along the tangent holds here.
+    from the centre line leaves out. The field of the coil in its own conductor lacks
+    the field along the tangent that `winding_pack_magnetic_field` describes. What is
+    said there of the field strength holds here with ``magnetic_field`` added to
+    :math:`\mathbf{B}`: it has a component along the tangent in general, so that a
+    field left out along the tangent changes the result at first order, with either
+    sign, also where the centre line lies in a plane.
 
     References
     ----------

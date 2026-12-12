@@ -429,17 +429,18 @@ def winding_pack_set_peak_field(
     :math:`\mathbf{B}_i` is the field of a current along the tangent of the centre
     line. It lacks the field along the tangent, described in
     `winding_pack_magnetic_field`, that the turns of a wound conductor add where the
-    frame of the winding pack twists. What is said there of the field strength, that
-    this field changes it only at second order, does not hold here. With
+    frame of the winding pack twists. What is said there of the field strength holds
+    here with the whole field for :math:`\mathbf{B}`. With
     :math:`b \, \mathbf{t}_i` a field that is left out, along the tangent
     :math:`\mathbf{t}_i` of the coil, the field strength changes by
     :math:`b \, \mathbf{t}_i \cdot \mathbf{B} / |\mathbf{B}|` to first order in
     :math:`b`, with either sign: :math:`\mathbf{B}` has a component along
     :math:`\mathbf{t}_i`, that of the field of the other coils and that which
     :math:`\mathbf{B}_i` has where the centre line does not lie in a plane. Section
-    19.4 of ``docs/validation.md`` measures the field along the tangent of a bundle
-    of filaments that fills the conductor, on the coils of an optimized set, and
-    what the field strength changes without it.
+    19.4 of ``docs/validation.md`` measures, on the coils of an optimized set, the
+    field along the tangent of a bundle of filaments that fills the conductor and
+    that of :math:`\mathbf{B}_i`, and what their difference changes of the field
+    strength.
 
     References
     ----------

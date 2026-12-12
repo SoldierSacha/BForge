@@ -23,7 +23,10 @@ the variance of the speed. ``peak`` takes those coils with their winding packs
 and compares the largest field on each with the other coils as filaments on their centre
 lines and as bundles of filaments (section 19.3). ``tangential`` measures, where the
 field of each coil peaks, the component along the tangent of the field of a bundle that
-fills its conductor (section 19.4).
+fills its conductor and of the field that ``bforge`` has for the coil in its own
+conductor, and what the difference of the two changes of the peak field. It takes the
+bundle a second time with its frame turned so that it does not twist at the
+cross-section, and one filament on the centre line (section 19.4).
 
 The case, its grids and its inputs are those of ``validation/stage_two_optimization.py``,
 which this script loads by its path. It is no test: it imports ``bforge``.
@@ -469,7 +472,12 @@ def surface_offsets() -> FloatArray:
     return np.stack([normal, binormal], axis=1)
 
 
-def places_of(coil: FloatArray, point_count: int, offsets: FloatArray) -> FloatArray:
+def places_of(
+    coil: FloatArray,
+    point_count: int,
+    offsets: FloatArray,
+    rotation: float | FloatArray = PACK_ROTATION,
+) -> FloatArray:
     """Give the places at given offsets in every cross-section of a coil.
 
     Parameters
@@ -481,6 +489,9 @@ def places_of(coil: FloatArray, point_count: int, offsets: FloatArray) -> FloatA
     offsets : FloatArray
         The offsets along the normal and along the binormal of the winding pack, in m,
         of shape ``(K, 2)``.
+    rotation : float | FloatArray, optional
+        The angle by which the winding pack is turned from the centroid frame, in rad,
+        one value or one for each cross-section. The default is that of the case.
 
     Returns
     -------
@@ -488,8 +499,8 @@ def places_of(coil: FloatArray, point_count: int, offsets: FloatArray) -> FloatA
         The places, in m, of shape ``(K, N, 3)``.
     """
     centre = np.asarray(bforge.curve_position(coil, point_count))
-    normal = np.asarray(bforge.winding_pack_normal(coil, point_count, PACK_ROTATION))
-    binormal = np.asarray(bforge.winding_pack_binormal(coil, point_count, PACK_ROTATION))
+    normal = np.asarray(bforge.winding_pack_normal(coil, point_count, rotation))
+    binormal = np.asarray(bforge.winding_pack_binormal(coil, point_count, rotation))
     places: FloatArray = (
         centre[None]
         + offsets[:, 0, None, None] * normal[None]
@@ -526,6 +537,7 @@ def bundle_field(
     position: FloatArray,
     cells: tuple[int, int],
     segment_count: int,
+    rotation: float | FloatArray = PACK_ROTATION,
 ) -> FloatArray:
     """Sum the field of a bundle of filaments that fills the winding pack of a coil.
 
@@ -541,6 +553,10 @@ def bundle_field(
         The numbers of filaments along the normal and along the binormal.
     segment_count : int
         The number of segments of each filament.
+    rotation : float | FloatArray, optional
+        The angle by which the winding pack is turned from the centroid frame, in rad,
+        one value or one for each vertex of a filament. The default is that of the
+        case.
 
     Returns
     -------
@@ -550,7 +566,7 @@ def bundle_field(
         turn of a wound conductor does, and its field is ``filament_magnetic_field``.
     """
     offsets = cell_offsets(*cells)
-    vertices = places_of(coil, segment_count, offsets)
+    vertices = places_of(coil, segment_count, offsets, rotation)
     vertices = np.concatenate([vertices, vertices[:, :1]], axis=1)
     points = jnp.asarray(position)
     one_filament = jax.jit(
@@ -611,6 +627,7 @@ def own_field(
     current: float,
     normal_offset: float | jax.Array,
     binormal_offset: float | jax.Array,
+    rotation: float = PACK_ROTATION,
 ) -> jax.Array:
     """Take the field of a coil in its own winding pack, at one offset of every section.
 
@@ -626,12 +643,15 @@ def own_field(
         The offset along the normal of the winding pack, in m.
     binormal_offset : float | jax.Array
         The offset along the binormal of the winding pack, in m.
+    rotation : float, optional
+        The angle by which the winding pack is turned from the centroid frame, in rad.
+        The default is that of the case.
 
     Returns
     -------
     jax.Array
-        ``winding_pack_magnetic_field`` with the winding packs of the case, in T, of
-        shape ``(N, 3)``.
+        ``winding_pack_magnetic_field`` with the sides of the winding packs of the
+        case, in T, of shape ``(N, 3)``.
     """
     return bforge.winding_pack_magnetic_field(
         coil,
@@ -639,7 +659,7 @@ def own_field(
         current,
         PACK_WIDTH,
         PACK_RATIO,
-        PACK_ROTATION,
+        rotation,
         normal_offset,
         binormal_offset,
     )
@@ -797,6 +817,246 @@ def show_peak_fields(case: ModuleType, coefficients: FloatArray, currents: Float
         )
 
 
+def frame_twist(
+    coil: FloatArray, vertex_count: int, rotation: float | FloatArray
+) -> tuple[FloatArray, FloatArray]:
+    """Measure how the frame of a winding pack turns about the tangent along a coil.
+
+    Parameters
+    ----------
+    coil : FloatArray
+        The coefficients of the centre line, in m, of shape ``(M, 3)``.
+    vertex_count : int
+        The number of points of the centre line at which the frame is taken.
+    rotation : float | FloatArray
+        The angle by which the winding pack is turned from the centroid frame, in rad,
+        one value or one for each point.
+
+    Returns
+    -------
+    tuple[FloatArray, FloatArray]
+        For each point, the angle by which the normal of the winding pack turns towards
+        its binormal up to the next point, in rad, and the distance to that point, in
+        m, each of shape ``(K,)``.
+    """
+    centre = np.asarray(bforge.curve_position(coil, vertex_count))
+    normal = np.asarray(bforge.winding_pack_normal(coil, vertex_count, rotation))
+    binormal = np.asarray(bforge.winding_pack_binormal(coil, vertex_count, rotation))
+    following = np.roll(normal, -1, axis=0)
+    turn: FloatArray = np.arctan2(
+        np.sum(following * binormal, axis=1), np.sum(following * normal, axis=1)
+    )
+    step: FloatArray = np.linalg.norm(np.roll(centre, -1, axis=0) - centre, axis=1)
+    return turn, step
+
+
+def twist_rate(turn: FloatArray, step: FloatArray, vertex: int) -> float:
+    """Give the rate at which a frame turns about the tangent at one point of a coil.
+
+    Parameters
+    ----------
+    turn : FloatArray
+        The angle by which the frame turns from each point to the next, in rad.
+    step : FloatArray
+        The distance from each point to the next, in m.
+    vertex : int
+        The index of the point.
+
+    Returns
+    -------
+    float
+        The mean of the rates of the two steps that meet at the point, in rad/m.
+    """
+    return 0.5 * float(turn[vertex] / step[vertex] + turn[vertex - 1] / step[vertex - 1])
+
+
+def rotation_without_twist(
+    turn: FloatArray, step: FloatArray, vertex: int
+) -> tuple[FloatArray, float]:
+    """Give the rotation of a winding pack whose frame does not twist at one point.
+
+    The rate at which the frame turns about the tangent changes along the coil. Its
+    mean cannot be taken off a frame that closes. What the rate has beyond that mean
+    is taken off, times one factor for the whole coil, which is chosen so that no
+    twist is left at the point. The frame is left as it is at the point.
+
+    Parameters
+    ----------
+    turn : FloatArray
+        The angle by which the frame turns from each point to the next, in rad, of
+        shape ``(K,)``.
+    step : FloatArray
+        The distance from each point to the next, in m, of shape ``(K,)``.
+    vertex : int
+        The index of the point.
+
+    Returns
+    -------
+    tuple[FloatArray, float]
+        The angle by which the winding pack is to be turned from that frame at each
+        point, in rad, of shape ``(K,)`` and zero at the point given, and the factor.
+    """
+    mean_rate = float(np.sum(turn) / np.sum(step))
+    local_rate = twist_rate(turn, step, vertex)
+    factor = local_rate / (local_rate - mean_rate)
+    turned = np.concatenate([[0.0], np.cumsum(turn)[:-1]])
+    distance = np.concatenate([[0.0], np.cumsum(step)[:-1]])
+    beyond_the_mean = turned - mean_rate * distance
+    # A positive rotation turns the normal towards minus the binormal.
+    rotation: FloatArray = factor * (beyond_the_mean - beyond_the_mean[vertex])
+    return rotation, factor
+
+
+def strength_change(field: FloatArray, tangent: FloatArray, added: float) -> tuple[float, float]:
+    """Give what a field added along a tangent changes of the strength of a field.
+
+    Parameters
+    ----------
+    field : FloatArray
+        The field, in T, of shape ``(3,)``.
+    tangent : FloatArray
+        The unit tangent, of shape ``(3,)``.
+    added : float
+        The field added along the tangent, in T.
+
+    Returns
+    -------
+    tuple[float, float]
+        The change of the field strength over that strength, and the part of it that
+        is of first order in the field added: that field times the component of the
+        field along the tangent, over the squared strength.
+    """
+    strength = float(np.linalg.norm(field))
+    change = float(np.linalg.norm(field + added * tangent)) / strength - 1.0
+    return change, added * float(field @ tangent) / strength**2
+
+
+def show_bundle_fraction(
+    bundle: FloatArray, lines: FloatArray, tangent: FloatArray, cells: tuple[int, int]
+) -> None:
+    """Print the three numbers that section 19.4 fixed before the run, for one bundle.
+
+    Parameters
+    ----------
+    bundle : FloatArray
+        The field of the bundle of the coil at the place, in T, of shape ``(3,)``.
+    lines : FloatArray
+        The field of the other coils there, as filaments on their centre lines, in T.
+    tangent : FloatArray
+        The unit tangent of the coil at the cross-section.
+    cells : tuple[int, int]
+        The numbers of filaments of the bundle along the normal and the binormal.
+    """
+    along = float(bundle @ tangent)
+    whole_field = bundle + lines
+    whole_strength = float(np.linalg.norm(whole_field))
+    without = float(np.linalg.norm(whole_field - along * tangent))
+    fraction = abs(along) / float(np.linalg.norm(bundle))
+    word = "below" if fraction < TANGENTIAL_FRACTION_BOUND else "NOT below"
+    of_whole = abs(along) / whole_strength
+    write(
+        f"  bundle of {cells[0]} by {cells[1]} filaments: f = {fraction:.2e} of its own "
+        f"field, {word} {TANGENTIAL_FRACTION_BOUND:g}, and {of_whole:.2e} of the whole "
+        f"field of {whole_strength:.6f} T, whose strength changes by "
+        f"{1.0 - without / whole_strength:.2e} of itself without it"
+    )
+
+
+def show_what_the_library_lacks(
+    bundle: FloatArray, own: FloatArray, lines: FloatArray, tangent: FloatArray
+) -> None:
+    """Print what the tangential field that the library lacks changes of its field.
+
+    Parameters
+    ----------
+    bundle : FloatArray
+        The field of the bundle of the coil at the place, in T, of shape ``(3,)``.
+    own : FloatArray
+        The field of the coil in its own conductor there by ``bforge``, in T.
+    lines : FloatArray
+        The field of the other coils there, as filaments on their centre lines, in T.
+    tangent : FloatArray
+        The unit tangent of the coil at the cross-section.
+    """
+    along = float(bundle @ tangent)
+    lacking = along - float(own @ tangent)
+    in_the_set, in_the_set_first = strength_change(own + lines, tangent, lacking)
+    alone, alone_first = strength_change(own, tangent, lacking)
+    fraction = abs(along) / float(np.linalg.norm(bundle))
+    write(
+        f"    it has {along:+.4e} T along the tangent, of which the library's own field lacks "
+        f"{lacking:+.4e} T; with that added, the library's field of "
+        f"{float(np.linalg.norm(own + lines)):.6f} T changes by {in_the_set:+.2e} of itself, "
+        f"{in_the_set_first:+.2e} of it at first order, and its field of the coil alone, "
+        f"{float(np.linalg.norm(own)):.6f} T, by {alone:+.2e}, {alone_first:+.2e} of it at first "
+        f"order, where f^2 / 2 is {0.5 * fraction**2:.2e}"
+    )
+
+
+def show_centre_line_filament(
+    coil: FloatArray, current: float, segment_count: int, position: FloatArray, tangent: FloatArray
+) -> None:
+    """Print the field along the tangent of one filament on the centre line of a coil.
+
+    A filament on the centre line cannot wind around it. Its field is taken at a place
+    of the conductor and at the place that mirrors it through the nearest point of the
+    centre line.
+
+    Parameters
+    ----------
+    coil : FloatArray
+        The coefficients of the centre line, in m, of shape ``(M, 3)``.
+    current : float
+        The current of the coil, in A.
+    segment_count : int
+        The number of segments of the filament.
+    position : FloatArray
+        The place, in m, of shape ``(3,)``.
+    tangent : FloatArray
+        The unit tangent of the coil at the cross-section of the place.
+    """
+    vertices = np.asarray(bforge.curve_filament_vertices(coil, segment_count))
+    centre = vertices[np.argmin(np.linalg.norm(vertices - position, axis=1))]
+    both = np.stack([position, 2.0 * centre - position])
+    along = np.asarray(bforge.filament_magnetic_field(both, vertices, current)) @ tangent
+    write(
+        f"  one filament on the centre line has {along[0]:+.4e} T along the tangent there and "
+        f"{along[1]:+.4e} T at the place mirrored through the centre line, "
+        f"{0.5 * (along[0] + along[1]):+.4e} T in the mean of the two"
+    )
+
+
+def show_frame_twist(coil: FloatArray, vertex_count: int, vertex: int) -> FloatArray:
+    """Print how the frame of a coil twists at one point, and give the frame that does not.
+
+    Parameters
+    ----------
+    coil : FloatArray
+        The coefficients of the centre line, in m, of shape ``(M, 3)``.
+    vertex_count : int
+        The number of points of the centre line at which the frame is taken.
+    vertex : int
+        The index of the point.
+
+    Returns
+    -------
+    FloatArray
+        The angle by which the winding pack is turned from the frame of the case at
+        each point so that it does not twist at the point given, in rad, of shape
+        ``(K,)``.
+    """
+    turn, step = frame_twist(coil, vertex_count, PACK_ROTATION)
+    turned, factor = rotation_without_twist(turn, step, vertex)
+    left = twist_rate(*frame_twist(coil, vertex_count, PACK_ROTATION + turned), vertex)
+    write(
+        f"  the frame turns about the tangent by {twist_rate(turn, step, vertex):+.4f} rad/m at "
+        f"the cross-section and by {float(np.sum(turn) / np.sum(step)):+.4f} rad/m in the mean "
+        f"along the coil; with what it has beyond the mean taken off {factor:.4f} times it turns "
+        f"by {left:+.1e} rad/m at the cross-section"
+    )
+    return turned
+
+
 def show_tangential_fractions(
     case: ModuleType, coefficients: FloatArray, currents: FloatArray
 ) -> None:
@@ -812,6 +1072,7 @@ def show_tangential_fractions(
         Their currents, in A.
     """
     point_count = case.COIL_POINT_COUNT
+    segment_count = 8 * point_count
     whole, whole_currents = whole_coil_set(case, coefficients, currents)
     offsets = surface_offsets()
     library = peak_field_of_each_section(whole, point_count, whole_currents)
@@ -845,26 +1106,36 @@ def show_tangential_fractions(
             f"coil {coil}: peak field {strength[place]:.6f} T at place {place} of cross-section "
             f"{point}, {library[coil, point]:.6f} T by winding_pack_set_peak_field"
         )
+        regularized = np.asarray(
+            bforge.winding_pack_self_magnetic_field(
+                whole[coil], point_count, whole_currents[coil], PACK_WIDTH, PACK_RATIO
+            )
+        )[point]
+        write(
+            f"  the library's own field has {float(own[place] @ tangent):+.4e} T along the tangent "
+            f"there, and winding_pack_self_magnetic_field {float(regularized @ tangent):+.4e} T"
+        )
+        show_centre_line_filament(
+            whole[coil], float(whole_currents[coil]), segment_count, places[place], tangent
+        )
+        turned = show_frame_twist(whole[coil], segment_count, point * segment_count // point_count)
         for cells in ((16, 16), (32, 32)):
-            bundle = bundle_field(
-                whole[coil],
-                float(whole_currents[coil]),
-                places[place][None],
-                cells,
-                8 * point_count,
-            )[0]
+            current = float(whole_currents[coil])
+            here = places[place][None]
+            bundle = bundle_field(whole[coil], current, here, cells, segment_count)[0]
+            show_bundle_fraction(bundle, lines[place], tangent, cells)
+            show_what_the_library_lacks(bundle, own[place], lines[place], tangent)
             along = float(bundle @ tangent)
-            whole_field = bundle + lines[place]
-            whole_strength = float(np.linalg.norm(whole_field))
-            without = float(np.linalg.norm(whole_field - along * tangent))
-            fraction = abs(along) / float(np.linalg.norm(bundle))
-            word = "below" if fraction < TANGENTIAL_FRACTION_BOUND else "NOT below"
-            of_whole = abs(along) / whole_strength
+            without_twist = float(
+                bundle_field(
+                    whole[coil], current, here, cells, segment_count, PACK_ROTATION + turned
+                )[0]
+                @ tangent
+            )
             write(
-                f"  bundle of {cells[0]} by {cells[1]} filaments: f = {fraction:.2e} of its own "
-                f"field, {word} {TANGENTIAL_FRACTION_BOUND:g}, and {of_whole:.2e} of the whole "
-                f"field of {whole_strength:.6f} T, whose strength changes by "
-                f"{1.0 - without / whole_strength:.2e} of itself without it"
+                f"    with the frame turned so that it does not twist at the cross-section it has "
+                f"{without_twist:+.4e} T along the tangent: the twist gives "
+                f"{1.0 - without_twist / along:.3f} of the first"
             )
 
 
