@@ -71,8 +71,10 @@ licence and are not committed, so that no test holds the comparisons of that sec
 Every tolerance of its sections 19.1 and 19.2 is met, with coils that are the published
 ones within a millimetre, and `optimize` does not report their minimum as verified. Of
 the two checks, the expectation of section 19.4 is not met: the field along the tangent
-of a coil's own winding is up to 0.028 of the field of that winding where the field of a
-coil peaks, where pull request 3 had bounded it at 0.01 on another coil.
+of a bundle of filaments that fills the conductor of a coil is up to 0.028 of the field
+of that bundle where the field of a coil peaks, where pull request 3 had bounded it at
+0.01 on another coil. The model of the conductor has a part of that field, and the peak
+field of a coil is off by 5.1e-4 of itself at the most for the rest.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -625,10 +627,11 @@ in the bundle comes from arXiv:2310.12087 or arXiv:2310.09313.
 **These tolerances were set after the results were known.** This is a consistency
 check in the sense of section 2, as the comparison with Stellaris is. Every tolerance
 of this section, the 0.5% on the self-force, the 1% and 1.5% on the field in the
-conductor and the bound of 0.01 on `f`, was chosen once the difference it bounds had
-been computed. Passing them shows that the models and a direct sum of the Biot-Savart
-law do not contradict each other, and that each difference has the size that the
-order of the model leads one to expect. It is not a prediction that was put at risk.
+conductor and the bounds of 0.01 on `f` and on `g`, was chosen once the difference it
+bounds had been computed. Passing them shows that the models and a direct sum of the
+Biot-Savart law do not contradict each other, and that each difference has the size
+that the order of the model leads one to expect. It is not a prediction that was put at
+risk.
 
 **The self-force.** On `GENERAL_CURVE` with 300 kA, at points 0, 8, 24 and 40 of 64,
 the force that the filaments exert on each other is summed, leaving out the force of
@@ -660,34 +663,59 @@ wide to 0.12% for one 0.1 m wide.
 
 **The field along the tangent, and what it does to the largest field.** On
 `GENERAL_CURVE` the centroid frame twists about the tangent, and the filaments wind
-around the centre line. Their field has a component along the tangent that the model,
-whose current flows along the tangent, does not have. At the centre of the pack,
-where the field of a straight bar vanishes, it is 1% to 5% of the field strength. It
+around the centre line. Their field has a component along the tangent. The model, whose
+current flows along the tangent, has no winding. It has a field along the tangent of its
+own all the same: its regularized field, `winding_pack_self_magnetic_field`, has a
+component along the tangent where the centre line does not lie in a plane, the same
+everywhere in a cross-section. At the centre of the pack, where the field of a straight
+bar vanishes, the tangential field of the bundle is 1% to 5% of the field strength. It
 matters for the largest field strength only where that is reached, on the surface. Let
-`f` be the size of the tangential component of the bundle's field over the strength
-of that field. The rest of the field is across the tangent, so leaving the tangential
-component out lowers the field strength by the factor `sqrt(1 - f^2)`, which is
-`f^2 / 2` of it.
+`f` be the size of the tangential component of the bundle's field over the strength of
+that field, and `g` the same of the field of the model. Where the two fields are the
+same across the tangent, their squared strengths differ by the difference of the squares
+of their tangential components. The field strength of the model is then that of the
+bundle times `sqrt((1 - f^2) / (1 - g^2))`: lower by `(f^2 - g^2) / 2` of it, and higher
+where `g` is the larger.
 
-`f` was measured at the place where `winding_pack_peak_field`, with 9 samples on each
-side, finds the largest field of a cross-section:
+`f` and `g` were measured at the place where `winding_pack_peak_field`, with 9 samples
+on each side, finds the largest field of a cross-section, by
+`validation/winding_pack_tangential.py`, with the change of the field strength of the
+model when the difference of the two tangential fields is added to it:
 
-| Cross-section | Largest field strength | `f` | `f^2 / 2` |
-|---|---|---|---|
-| Point 3 of 64, which has the largest field of the coil | 2.39 T | 0.0008 | 3.3e-7 |
-| Point 44 of 64, which has the largest `f` of the 64 | 2.20 T | 0.0069 | 2.4e-5 |
+| Cross-section | Largest field strength | `f` | `g` | `f^2 / 2` | Change of the field strength of the model |
+|---|---|---|---|---|---|
+| Point 3 of 64, which has the largest field of the coil | 2.39 T | 0.0008 | 0.0005 | 3.3e-7 | 2.0e-7 |
+| Point 44 of 64, which has the largest `f` of the 64 | 2.20 T | 0.0069 | 0.0058 | 2.4e-5 | 6.6e-6 |
 
-The error of the largest field strength of this coil from the missing tangential
-field is therefore 3e-7 of it, and it is at most 2.4e-5 on any cross-section. The
-test `test_field_along_a_twisting_coil_is_small_where_the_field_peaks` measures `f`
-on point 3 and on every fourth cross-section, and asserts `f < 0.01`, which is
-`f^2 / 2 < 5e-5`, a bound set after `f` had been measured. The scan of all 64 cross-sections that found point 44 is reported
-only. Doubling the number of filaments along each side changes `f` by about
-1e-5.
+The largest field strength of this coil is therefore too low by 2.0e-7 of itself for the
+field along the tangent that the model lacks. On any cross-section it is too low by
+6.8e-6 at the most, at point 46, and on four of the 64 it is too high, by 2.6e-7 at the
+most: there the model has more field along the tangent than the bundle. The two
+tangential fields have the same sign on every cross-section, and at point 44 the model
+has -1.28e-2 T where the bundle has -1.51e-2 T. The test
+`test_field_along_a_twisting_coil_is_small_where_the_field_peaks` measures `f` and `g`
+on point 3 and on every fourth cross-section, and asserts `f < 0.01` and `g < 0.01`,
+which hold the change within 5e-5 either way. Both bounds were set after the two had
+been measured: on those cross-sections `f` is 0.0069 at the most and `g` 0.0058. The
+scan of all 64 cross-sections is reported only. The bundle of the script has 16 by 16
+filaments of 4096 segments. Doubling the number of filaments along each side changes `f`
+by 1.2e-5 at the most and the change of the field strength by 6.8e-8, and halving the
+number of segments changes them by 7.7e-7 and 5.6e-9. The bundle of the test has 512
+segments, with which `f` differs by 1.8e-5 at the most and the change by 1.3e-7.
 
-This bound is for this coil and this winding pack. `f` grows with the rate at which
-the frame twists times the size of the pack, so a coil with a stronger twist or a
-thicker pack should be measured in the same way.
+These bounds are for this coil and this winding pack. A coil whose centre line is
+further from a plane, whose frame twists more or whose pack is thicker should be
+measured in the same way. Section 19.4 does so on four optimized coils, and `f` is
+beyond 0.01 on three of them.
+
+**Corrected 2026-12-12, with issue 86.** This section took the model to have no field
+along the tangent, so that the whole tangential field of the bundle counted as left out
+and all of it as that of the winding. It gave `f^2 / 2` as the error of the largest
+field strength, 3e-7 for this coil and 2.4e-5 at the most on any cross-section, and the
+test asserted `f < 0.01` alone, as `f^2 / 2 < 5e-5`. The review of issue 83 found the
+field of the model along the tangent on the coils of section 19.4. `g` and the change
+were measured here after that: they are consistency checks, and their results were
+known from a scratch script before `validation/winding_pack_tangential.py` was written.
 
 ## 6. Inductance: SIMSOPT on two coils, and a solenoid against the current sheet
 
@@ -3827,6 +3855,13 @@ footprint of the process there by more than 0.2 GB: of the 8.1 GB of the scratch
 that section, the process had reached 7.9 GB before the first evaluation, in what
 `optimize` evaluates at its start.
 
+*Added 2026-12-12, with issue 86, after the runs.* The reason that the paragraph above
+gives for the number 8 holds for a process that evaluates the second derivatives of the
+flux and nothing else, and not for an expansion of the refinement, which takes those of
+the constraints after them. Section 19.2 has the correction, under "The reason given
+for the number 8 does not hold for an expansion". The paragraph above is left as it was
+written before the runs.
+
 The bar is that of pull request 79, with its tolerances as they are, and one line more
 for the problem of section 19.2.
 
@@ -6050,7 +6085,8 @@ was committed, on the coils that the run of section 19.2 keeps.
 **Result.** The expectation is not met on three of the four coils. `f` is 0.028, 0.023
 and 0.019 where the field of the first three coils peaks, and 0.0098 on the fourth.
 `validation/stage_two_coils.py tangential` was run on 2026-12-11 on the coils that the
-run of section 19.2 kept.
+run of section 19.2 kept. It was run on them again on 2026-12-12, once issue 86 had
+added to what it prints, and gives the three numbers as they were.
 
 | Coil | Peak field | `f`, of the field of its own bundle | Expectation | The same over the whole field | Change of the strength of the whole field without it |
 |---|---|---|---|---|---|
@@ -6062,21 +6098,61 @@ run of section 19.2 kept.
 Bundles of 32 by 32 filaments give the same `f` within 1e-4 and the same changes within
 1e-6. The bound of pull request 3 was set on one coil of order 2, whose largest `f` was
 0.0069, and section 5.2 said then that a coil with a stronger twist should be measured
-in the same way. These coils twist more, and it does not hold for them.
+in the same way. On these coils the bound does not hold.
 
-What it costs is the last column. `winding_pack_set_peak_field` leaves out the field
-along the tangent of a coil's own winding, and the peak field that it gives the first
-coil is too low by 7.6e-4 of itself for that, which is the most among the four. That is
-not `f² / 2`, which is 4.0e-4 for the first coil: in a set, the field of the other coils
-has a component along the tangent of this one, so that the missing field counts at
-first order, and with either sign: the peak field of the fourth coil is too high by
-1.1e-4. The docstring of `winding_pack_magnetic_field`
-says that the field along the tangent changes the field strength only at second order,
-and that of `winding_pack_set_peak_field` said, when this was measured, that the same
-holds for a set. On these coils the error stays below a part in a thousand of the peak
-field. No tolerance is set here in the place of the plan's, and nothing of the library
-was changed with the measurement: it was for the maintainer to say whether that
-docstring is to be corrected and what bound, if any, replaces the 0.01.
+**What the function lacks of that field, and what it costs.** Added 2026-12-12, with
+issue 86, from what `tangential` prints since. These are consistency checks: their
+results were known before the script was changed, from the scratch scripts of the review
+of issue 83. The last column above is not the error of `winding_pack_set_peak_field`.
+The field that `winding_pack_magnetic_field` gives a coil in its own conductor has a
+component along the tangent of its own, all of it that of its regularized field,
+`winding_pack_self_magnetic_field`, which has one where the centre line does not lie in
+a plane. What the function lacks is the difference of the two tangential fields, and the
+table has what the strength of the function's own field changes when that difference is
+added to it, in the set and for the coil alone, each with its part of first order in
+the difference.
+
+| Coil | Tangential field of the bundle | Of the library's own field | Of the bundle with no twist at the cross-section | Change of the peak field | Of first order | Change for the coil alone | Of first order | `f² / 2` |
+|---|---|---|---|---|---|---|---|---|
+| First | -2.29e-2 T | -9.41e-3 T | -1.94e-2 T | 5.07e-4 | 4.21e-4 | 3.35e-4 | 1.95e-4 | 4.02e-4 |
+| Second | -1.82e-2 T | -7.92e-3 T | -1.48e-2 T | 1.89e-4 | 1.39e-4 | 2.06e-4 | 1.25e-4 | 2.53e-4 |
+| Third | -1.50e-2 T | -6.40e-3 T | -1.24e-2 T | 8.12e-5 | 4.44e-5 | 1.46e-4 | 8.72e-5 | 1.78e-4 |
+| Fourth | -7.53e-3 T | -3.03e-3 T | -6.13e-3 T | -5.75e-5 | -6.87e-5 | 4.00e-5 | 2.30e-5 | 4.76e-5 |
+
+The peak field that `winding_pack_set_peak_field` gives the first coil is too low by
+5.1e-4 of itself for the field along the tangent that it lacks, which is the most among
+the four, and that of the fourth coil is too high by 5.75e-5. The signs are those of the
+last column of the first table, and the error stays below a part in a thousand of the
+peak field. With `b t` the field that is lacking, along the tangent `t`, and `B` the
+field of the function, the part of first order is `b t . B / |B|²` of the field
+strength. In a set `B` has a component along the tangent of a coil, that of the field of
+the other coils and that of the coil's own regularized field, and the part of first
+order is the larger part of each change. A coil alone has the second of the two, and its
+field strength changes by `(f² - g²) / 2` to leading order, with `g` the tangential
+fraction of the field of the model, as in section 5.2: by 3.35e-4 for the first coil,
+1.95e-4 of it at first order, where `f² / 2` is 4.02e-4. For a coil alone the part of
+first order vanishes where the centre line lies in a plane. Bundles of 32 by 32
+filaments give each tangential field of the bundle within 6e-5 T and each change within
+3e-6, and bundles of 5120 segments within 1.2e-5 T and within 2e-6.
+
+Not all of the tangential field of the bundle is that of its winding. The library's own
+field, which has no winding, has four tenths of it. One filament on the centre line,
+which cannot wind around it, has -2.09e-2, -1.59e-2, -1.34e-2 and -6.71e-3 T along the
+tangent at the four places, and 3.9e-6, -1.59e-3, -9.87e-4 and -1.74e-4 T at the places
+that mirror them through the centre line. The mean of the two, -1.04e-2, -8.72e-3,
+-7.20e-3 and -3.44e-3 T, is 10% to 13% more than what the model has, which is the same
+over a cross-section. With its frame turned so that it does not twist at the
+cross-section, the bundle keeps the fourth column: the twist gives 0.154, 0.186, 0.173
+and 0.185 of the tangential field of the bundle at these places, and 0.156, 0.189, 0.175
+and 0.187 with 32 by 32 filaments, and the model has about half of what the bundle
+keeps. Of what the function lacks along the tangent there, the twist gives about three
+tenths, and the rest is field of the bundle with no twist that the model does not have.
+The frame is turned in this way. The centroid frame turns about the tangent by 1.64,
+1.53, 1.17 and 0.67 rad/m at the four cross-sections, and by 0.14 to 0.15 rad/m in the
+mean along each coil, which cannot be taken off a frame that closes. What the rate has
+beyond its mean is taken off along the whole coil, 1.10 to 1.29 times, so that none is
+left at the cross-section, where the frame is as it was. This is one of many frames that
+do not twist there, and the share of the twist is reported only.
 
 **Decided 2026-12-11, by the maintainer** (`docs/decisions/release-3.md`). The
 expectation stays recorded as not met, with no tolerance in its place. The docstring of
@@ -6084,10 +6160,17 @@ expectation stays recorded as not met, with no tolerance in its place. The docst
 function computes changed: it says that a field left out along the tangent changes the
 field strength at first order, with either sign, and points here.
 
-**Found in the review of that correction, and not yet taken into this section.** The
-last column is not the error of the function. The field of `winding_pack_magnetic_field`
-has a component along the tangent of its own where the centre line does not lie in a
-plane, and this section counts it with what the function leaves out. For the same reason
-the change for one coil alone is not `f² / 2`. The entry of 2026-12-11 on that review in
-`docs/decisions/release-3.md` has the figures, which no script of the repository prints,
-and leaves to the maintainer what replaces the column.
+**Corrected 2026-12-12, with issue 86** (`docs/decisions/release-3.md`). When this was
+measured, the section gave the last column of the first table as what the field along
+the tangent costs: the peak field of the first coil "too low by 7.6e-4 of itself", that
+of the fourth too high by 1.1e-4, and `f² / 2` for a coil alone, as if the model had no
+field along the tangent and all of that of the bundle were its winding's. The docstring
+of `winding_pack_magnetic_field` said then that the field along the tangent changes the
+field strength only at second order. The review of the correction of issue 83 found the
+field of the model along the tangent, and what is above takes it into this section. The
+text above the scripts, which was committed before the run, is as it was: its third
+number is the last column of the first table, and `f² / 2` is what that number is for
+the bundle of one coil alone. The docstrings of `winding_pack_magnetic_field`,
+`winding_pack_peak_field` and `winding_pack_set_peak_field` now say what a field left out
+along the tangent changes, and where the model has a field along the tangent of its own.
+Nothing of what a function computes was changed.

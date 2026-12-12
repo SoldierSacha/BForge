@@ -784,13 +784,16 @@ def test_field_across_a_twisting_coil_is_that_of_a_bundle_of_filaments(point_ind
     assert np.all(np.abs(model - bundle)[:, 1:] < 1.5e-2 * strength)
 
 
-def tangential_fraction_at_the_peak(point_index: int, side_point_count: int) -> tuple[float, float]:
-    """Tangential fraction of a bundle's field where the model's is largest in a cross-section.
+def tangential_fractions_at_the_peak(
+    point_index: int, side_point_count: int
+) -> tuple[float, float, float]:
+    """Tangential fractions of two fields where the model's is largest in a cross-section.
 
     The cross-section is that of GENERAL_CURVE with BUNDLE_PACK at one of
     BUNDLE_POINT_COUNT points. Returns the field strength of the model at the sampled
-    place of its surface where that is largest, in T, and the size of the tangential
-    component of the field of a bundle there over the strength of that field.
+    place of its surface where that is largest, in T, the size of the tangential
+    component of the field of a bundle there over the strength of that field, and the
+    same of the field of the model.
     """
     side = np.linspace(-1.0, 1.0, side_point_count)
     edge = np.ones(side_point_count)
@@ -803,10 +806,10 @@ def tangential_fraction_at_the_peak(point_index: int, side_point_count: int) -> 
         ]
     )
     offsets = fractions * np.array([0.5 * PACK_WIDTH, 0.5 * PACK_WIDTH / PACK_RATIO])
-    strength = np.linalg.norm(
-        field_at_offsets(GENERAL_CURVE, BUNDLE_POINT_COUNT, point_index, BUNDLE_PACK, offsets),
-        axis=-1,
-    )
+    model = field_at_offsets(GENERAL_CURVE, BUNDLE_POINT_COUNT, point_index, BUNDLE_PACK, offsets)
+    strength = np.linalg.norm(model, axis=-1)
+    place = int(np.argmax(strength))
+    frame = (GENERAL_CURVE, BUNDLE_POINT_COUNT, point_index, PACK_ROTATION)
     segment_count = 512
     bundle = frame_components(
         bundle_field(
@@ -814,25 +817,33 @@ def tangential_fraction_at_the_peak(point_index: int, side_point_count: int) -> 
             segment_count,
             point_index * segment_count // BUNDLE_POINT_COUNT,
             BUNDLE_PACK,
-            offsets[np.argmax(strength)][None, :],
+            offsets[place][None, :],
         ),
-        GENERAL_CURVE,
-        BUNDLE_POINT_COUNT,
-        point_index,
-        PACK_ROTATION,
+        *frame,
     )[0]
-    return float(np.max(strength)), float(abs(bundle[0]) / np.linalg.norm(bundle))
+    model_along = frame_components(model[place][None, :], *frame)[0, 0]
+    return (
+        float(strength[place]),
+        float(abs(bundle[0]) / np.linalg.norm(bundle)),
+        float(abs(model_along) / strength[place]),
+    )
 
 
 def test_field_along_a_twisting_coil_is_small_where_the_field_peaks() -> None:
-    # The field of the winding that the model lacks is along the tangent, and the rest
-    # of the field is across it. Where the tangential field is the fraction f of the
-    # field strength, leaving it out lowers the strength by f^2 / 2 of itself. This
-    # test measures f in the bundle at the place on the surface of each of 16
-    # cross-sections where the model has its largest field, and at that place of the
-    # cross-section with the largest field of all 64. It holds f below 1e-2, and so
-    # the error of the largest field strength, f^2 / 2, below 5e-5. Section 5 of
-    # docs/validation.md records the measured values.
+    # A bundle of filaments that fills the conductor has a field along the tangent,
+    # the fraction f of its field strength. Not all of it is that of the winding, and
+    # the model has a field along the tangent of its own, that of its regularized field
+    # on a centre line that does not lie in a plane: the fraction g of its field
+    # strength. Where the two fields are the same across the tangent, their squared
+    # strengths differ by the difference of the squares of their tangential components,
+    # so that the field strength of the model is lower than that of the bundle by
+    # (f^2 - g^2) / 2 of itself, and higher where g is the larger. This test measures f
+    # and g at the place on the surface of each of 16 cross-sections where the model
+    # has its largest field, and at that place of the cross-section with the largest
+    # field of all 64. It holds both below 1e-2, and so the error of the largest field
+    # strength from the field along the tangent within 5e-5 either way. Both bounds
+    # were set after f and g had been measured: section 5.2 of docs/validation.md
+    # records the values, which validation/winding_pack_tangential.py prints.
     side_point_count = 9
     peak = np.asarray(
         winding_pack_peak_field(
@@ -840,11 +851,12 @@ def test_field_along_a_twisting_coil_is_small_where_the_field_peaks() -> None:
         )
     )
     for point_index in [int(np.argmax(peak)), *range(0, BUNDLE_POINT_COUNT, 4)]:
-        strength, tangential_fraction = tangential_fraction_at_the_peak(
+        strength, bundle_fraction, model_fraction = tangential_fractions_at_the_peak(
             point_index, side_point_count
         )
         assert_allclose(strength, peak[point_index], rtol=1e-12)
-        assert tangential_fraction < 1e-2
+        assert bundle_fraction < 1e-2
+        assert model_fraction < 1e-2
 
 
 BUNDLE_FORCE_POINTS = [0, 128, 384, 640]
@@ -895,11 +907,14 @@ def test_divergence_vanishes_to_first_order_in_the_curvature() -> None:
     # With x and y the offsets along the normal p and the binormal q, a length along
     # the coil at (x, y) is h = 1 - kappa_1 x - kappa_2 y times that on the centre line
     # (arXiv:2310.12087, Eq. (9)), where kappa_1 and kappa_2 are the components of the
-    # curvature vector along p and q. The model has no field along the tangent, so its
-    # divergence is (d(h B_p)/dx + d(h B_q)/dy) / h. The field of a straight bar alone
-    # leaves -(kappa_1 B_p + kappa_2 B_q), of first order, which the terms of the
-    # curvature must cancel. What is left is of the second order, smaller than the
-    # first by the width of the pack over the radius of curvature, 0.06 here.
+    # curvature vector along p and q. The field of the model along the tangent is that
+    # of its regularized field, which is the same over a cross-section and changes
+    # along the coil over the scale of the centre line: it adds to the divergence at
+    # the second order alone, and up to there the divergence is
+    # (d(h B_p)/dx + d(h B_q)/dy) / h. The field of a straight bar alone leaves
+    # -(kappa_1 B_p + kappa_2 B_q), of first order, which the terms of the curvature
+    # must cancel. What is left is of the second order, smaller than the first by the
+    # width of the pack over the radius of curvature, 0.06 here.
     point_count, point_index = 32, 5
     frame = jnp.stack(
         [
@@ -1567,3 +1582,57 @@ def test_frame_matches_simsopt() -> None:
     arguments = (GENERAL_CURVE, SIMSOPT_POINT_COUNT, PACK_ROTATION)
     assert largest_relative_difference(winding_pack_normal(*arguments), SIMSOPT_NORMAL) < 1e-10
     assert largest_relative_difference(winding_pack_binormal(*arguments), SIMSOPT_BINORMAL) < 1e-10
+
+
+# The centre, the middle of a side, a place inside and a corner of the winding pack, as
+# offsets along its normal and its binormal, in m.
+TANGENTIAL_OFFSETS = [(0.0, 0.0), (0.03, 0.0), (-0.012, 0.016), (0.03, -0.02)]
+
+
+@pytest.mark.parametrize(("normal_offset", "binormal_offset"), TANGENTIAL_OFFSETS)
+def test_field_along_the_tangent_is_that_of_the_self_field_of_simsopt(
+    normal_offset: float, binormal_offset: float
+) -> None:
+    # Of the four terms of Eq. (16) of arXiv:2310.12087 the regularized field alone has
+    # a component along the tangent: the other three are along the normal and the
+    # binormal of the winding pack. Anywhere in a cross-section the field of the model
+    # along the tangent is therefore that of the regularized field, which SIMSOPT
+    # gives. With the tangent as the cross product of SIMSOPT's normal and binormal, it
+    # is 5.2e-3, -9.5e-3, -1.0e-2, -1.1e-3, 8.4e-5, -1.2e-2, -9.4e-3 and 4.5e-3 T at the
+    # eight points. The tolerance is that of the self-field in section 5.1 of
+    # docs/validation.md: 1e-8 of the largest magnitude of SIMSOPT's field.
+    tangent = np.cross(SIMSOPT_NORMAL, SIMSOPT_BINORMAL)
+    field = np.asarray(
+        winding_pack_magnetic_field(
+            GENERAL_CURVE,
+            SIMSOPT_POINT_COUNT,
+            COIL_CURRENT,
+            PACK_WIDTH,
+            PACK_RATIO,
+            PACK_ROTATION,
+            normal_offset,
+            binormal_offset,
+        )
+    )[::8]
+    expected = np.sum(SIMSOPT_SELF_FIELD * tangent, axis=-1)
+    tolerance = 1e-8 * np.max(np.linalg.norm(SIMSOPT_SELF_FIELD, axis=-1))
+    assert_allclose(np.sum(field * tangent, axis=-1), expected, rtol=0.0, atol=tolerance)
+
+
+@pytest.mark.parametrize(("normal_offset", "binormal_offset"), TANGENTIAL_OFFSETS)
+def test_field_along_the_tangent_vanishes_on_a_planar_coil(
+    normal_offset: float, binormal_offset: float
+) -> None:
+    # At a point of a centre line that lies in a plane the Biot-Savart integrand is
+    # normal to the plane, and the tangent lies in it: the regularized field has no
+    # component along the tangent, and the model has none anywhere in a cross-section.
+    # What is left is rounding, held to 1e-12 of the largest field strength.
+    point_count = 32
+    tangent = np.asarray(curve_tangent(ELLIPSE, point_count))
+    field = np.asarray(
+        winding_pack_magnetic_field(
+            ELLIPSE, point_count, COIL_CURRENT, *BUNDLE_PACK, normal_offset, binormal_offset
+        )
+    )
+    rounding = 1e-12 * np.max(np.linalg.norm(field, axis=-1))
+    assert_allclose(np.sum(field * tangent, axis=-1), 0.0, atol=rounding)
