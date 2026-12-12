@@ -354,18 +354,21 @@ def write_reverse_packages(comparison: str) -> None:
     or this stops and leaves neither package.
     """
     folders = reverse_folders(comparison)
+    of_the_revision, checked_out = folders
     for folder in folders:
         shutil.rmtree(folder, ignore_errors=True)
-    _write_revision(comparison.split(":", 1)[1], folders[0])
+    _write_revision(comparison.split(":", 1)[1], of_the_revision)
     shutil.copytree(
         ROOT / "src" / "bforge",
-        folders[1] / "src" / "bforge",
+        checked_out / "src" / "bforge",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
-    replaced = [[(MODE_LINE, ALWAYS_REVERSE)], [(MODE_LINE, ALWAYS_REVERSE)]]
+    replaced_at_the_revision = [(MODE_LINE, ALWAYS_REVERSE)]
+    replaced_checked_out = [(MODE_LINE, ALWAYS_REVERSE)]
     if comparison.startswith("split:"):
-        replaced[0] += SPLIT_AT_THE_REVISION
-        replaced[1] += SPLIT_CHECKED_OUT
+        replaced_at_the_revision += SPLIT_AT_THE_REVISION
+        replaced_checked_out += SPLIT_CHECKED_OUT
+    replaced = (replaced_at_the_revision, replaced_checked_out)
     for folder, texts in zip(folders, replaced, strict=True):
         module = folder / "src" / "bforge" / "optimization.py"
         source = module.read_text()
@@ -376,7 +379,7 @@ def write_reverse_packages(comparison: str) -> None:
                 raise SystemExit(f"{found!r} is not found once in {module}")
             source = source.replace(found, replacement)
         module.write_text(source)
-    (folders[1] / DIGEST_FILE).write_text(working_tree_digest())
+    (checked_out / DIGEST_FILE).write_text(working_tree_digest())
 
 
 def _watch(module: ModuleType) -> dict[str, Any]:
