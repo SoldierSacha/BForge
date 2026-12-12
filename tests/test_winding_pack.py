@@ -29,7 +29,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_array_equal
 from numpy.typing import NDArray
 from scipy.integrate import quad
 
@@ -48,6 +48,7 @@ from bforge import (
     winding_pack_self_force_per_length,
     winding_pack_self_magnetic_field,
 )
+from bforge.winding_pack import _surface_fractions
 
 FloatArray = NDArray[np.float64]
 
@@ -1154,6 +1155,50 @@ def test_peak_field_adds_the_field_of_other_coils() -> None:
     # and adds to the field at the middle of a narrow face.
     narrow_face = np.linalg.norm(straight_bar_field(0.5 * BAR_WIDTH, 0.0)) + 10.0
     assert_allclose(winding_pack_peak_field(*arguments, [[0.0, 0.0, 10.0]]), narrow_face, rtol=1e-4)
+
+
+def test_fewer_than_two_places_on_a_side_are_the_four_corners() -> None:
+    # Issue 50. In halves of the two sides, along the normal and along the binormal, the
+    # corners are (-1, 1), (1, 1), (1, -1) and (-1, -1). With fewer than two places on a
+    # side the places were (-1, 1), (-1, -1), (1, -1) and (-1, -1): one corner twice and
+    # the corner (1, 1) never.
+    for side_point_count in (1, 0, -3):
+        normal_fraction, binormal_fraction = _surface_fractions(side_point_count)
+        assert_array_equal(
+            np.hstack([normal_fraction, binormal_fraction]),
+            [[-1.0, 1.0], [1.0, 1.0], [1.0, -1.0], [-1.0, -1.0]],
+        )
+
+
+def test_places_on_a_side_run_from_corner_to_corner_from_two_upwards() -> None:
+    # What `winding_pack_peak_field` documents: S places on each side, evenly spaced from
+    # corner to corner. The two sides across the binormal come first, then the two across
+    # the normal, each from -1 to 1. Written out for three places and for two, which are
+    # the four corners, each twice.
+    normal_fraction, binormal_fraction = _surface_fractions(3)
+    assert_array_equal(normal_fraction[:, 0], [-1, 0, 1, -1, 0, 1, 1, 1, 1, -1, -1, -1])
+    assert_array_equal(binormal_fraction[:, 0], [1, 1, 1, -1, -1, -1, -1, 0, 1, -1, 0, 1])
+    normal_fraction, binormal_fraction = _surface_fractions(2)
+    assert_array_equal(normal_fraction[:, 0], [-1, 1, -1, 1, 1, 1, -1, -1])
+    assert_array_equal(binormal_fraction[:, 0], [1, 1, -1, -1, -1, 1, -1, 1])
+
+
+@pytest.mark.parametrize("side_point_count", [1, 0, -3])
+@pytest.mark.parametrize("rotation", [PACK_ROTATION, PACK_ROTATION + np.pi])
+def test_peak_field_at_fewer_than_two_places_a_side_is_that_of_the_four_corners(
+    rotation: float, side_point_count: int
+) -> None:
+    # Two places on a side are its two corners, so the peak field with two is the largest
+    # over the four corners, and the peak field with fewer than two must be the same. A
+    # pack turned by half a turn is the same conductor with its corners renamed. With
+    # that rotation the field of this coil peaks at the corner that was left out before
+    # issue 50, and the result was 6% too low at every cross-section.
+    arguments = (GENERAL_CURVE, 24, COIL_CURRENT, PACK_WIDTH, PACK_RATIO, rotation)
+    assert_allclose(
+        winding_pack_peak_field(*arguments, side_point_count),
+        winding_pack_peak_field(*arguments, 2),
+        rtol=1e-13,
+    )
 
 
 def test_peak_field_is_the_largest_of_the_sampled_surface() -> None:

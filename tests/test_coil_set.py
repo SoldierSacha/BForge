@@ -1034,24 +1034,22 @@ def test_peak_field_takes_one_rotation_for_each_point_of_each_coil() -> None:
 
 
 @pytest.mark.parametrize("side_point_count", [1, 0, -3])
-def test_fewer_than_two_places_a_side_sample_one_corner_of_each_side(
-    side_point_count: int,
+@pytest.mark.parametrize("rotation", [PACK_ROTATION, PACK_ROTATION + np.pi])
+def test_fewer_than_two_places_a_side_sample_the_four_corners(
+    rotation: float, side_point_count: int
 ) -> None:
+    # Issue 50. Two places on a side are its two corners, so with two the places are the
+    # four corners, each twice, and their largest field is that of the four corners each
+    # once. With fewer than two the places were one corner twice and three once: the
+    # corner at the end of the normal and of the binormal was left out. A pack turned by
+    # half a turn is the same conductor with its corners renamed, and with that rotation
+    # the field of these coils peaks at the corner that was left out: the result was 6%
+    # too low at every cross-section.
     point_count = 8
-    corners = winding_pack_set_peak_field(
-        TWO_COILS,
-        point_count,
-        TWO_CURRENTS,
-        PACK_WIDTH,
-        PACK_RATIO,
-        PACK_ROTATION,
-        side_point_count,
-    )
+    arguments = (TWO_COILS, point_count, TWO_CURRENTS, PACK_WIDTH, PACK_RATIO, rotation)
+    corners = winding_pack_set_peak_field(*arguments, side_point_count)
     assert corners.shape == (2, point_count)
-    assert np.all(
-        np.asarray(corners) <= np.asarray(peak_field(TWO_COILS, point_count, TWO_CURRENTS))
-    )
-    assert np.all(np.asarray(corners) > 0.0)
+    assert_allclose(corners, winding_pack_set_peak_field(*arguments, 2), rtol=1e-13)
 
 
 # Differentiation and compilation.

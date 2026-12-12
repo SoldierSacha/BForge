@@ -261,7 +261,7 @@ def winding_pack_set_coil_clearance(
     side_point_count : int
         Number ``S`` of places on each of the four sides of a cross-section from which
         the gaps are taken, evenly spaced from corner to corner. A value below 2 takes
-        one corner of each side. It must be a Python integer and not a traced value
+        the four corners, each once. It must be a Python integer and not a traced value
         when the function is compiled.
     smoothing_length : ArrayLike
         Length :math:`\ell` of the smooth minimum, in m, a scalar: the gaps that are

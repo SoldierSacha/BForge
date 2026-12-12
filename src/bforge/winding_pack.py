@@ -592,7 +592,7 @@ def winding_pack_peak_field(
     side_point_count : int
         Number of places on each of the four sides of the cross-section at which the
         field is sampled, evenly spaced from corner to corner. A value below 2
-        samples one corner of each side. It must be a Python integer and not a
+        samples the four corners, each once. It must be a Python integer and not a
         traced value when the function is compiled.
     magnetic_field : ArrayLike or None, optional
         Magnetic field of everything but this coil at each point of the centre line,
@@ -846,15 +846,20 @@ def _surface_fractions(side_point_count: int) -> tuple[Array, Array]:
     ----------
     side_point_count : int
         Number ``S`` of places on each side, evenly spaced from corner to corner. A
-        value below 2 gives one corner of each side.
+        value below 2 gives the four corners, each once.
 
     Returns
     -------
     tuple[Array, Array]
         The offset of each place along the normal over half the width, and along the
-        binormal over half the other side, dimensionless, each of shape ``(4 S, 1)``.
+        binormal over half the other side, dimensionless, each of shape ``(4 S, 1)``,
+        and of shape ``(4, 1)`` for a value below 2. From 2 upwards a corner is a place
+        of each of the two sides that meet in it.
     """
-    side = jnp.linspace(-1.0, 1.0, max(side_point_count, 1))
+    if side_point_count < 2:
+        corners = jnp.array([[-1.0, 1.0], [1.0, 1.0], [1.0, -1.0], [-1.0, -1.0]])
+        return corners[:, :1], corners[:, 1:]
+    side = jnp.linspace(-1.0, 1.0, side_point_count)
     edge = jnp.ones_like(side)
     normal_fraction = jnp.concatenate([side, side, edge, -edge])[:, None]
     binormal_fraction = jnp.concatenate([edge, -edge, side, side])[:, None]
