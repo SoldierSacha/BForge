@@ -1896,6 +1896,11 @@ every release.
   26 GB. `validation/stage_two_optimization.py cost` is run after the change, with
   nothing else running on the machine, and `optimize` is not run again on 9e's problem:
   whether it is, with more steps of the refinement, is for the maintainer to say.
+  - Pointer added 2026-12-12, with issue 86: the reason given here for the number 8
+    holds for a process that evaluates the second derivatives of the flux and nothing
+    else, and not for an expansion of the refinement. The entry "Added 2026-12-11, with
+    the same pull request, from its review", below, corrects it, and "Decided
+    2026-12-12, by the maintainer, at pull request 87" settles the number.
 - Added 2026-12-11, with the same pull request and before its comparisons were run:
   what the batteries can show of this change, which two readers of the bar found before
   it was committed. Most of the problems of the batteries have a quadratic form for

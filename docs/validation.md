@@ -3825,6 +3825,13 @@ footprint of the process there by more than 0.2 GB: of the 8.1 GB of the scratch
 that section, the process had reached 7.9 GB before the first evaluation, in what
 `optimize` evaluates at its start.
 
+*Added 2026-12-12, with issue 86, after the runs.* The reason that the paragraph above
+gives for the number 8 holds for a process that evaluates the second derivatives of the
+flux and nothing else, and not for an expansion of the refinement, which takes those of
+the constraints after them. Section 19.2 has the correction, under "The reason given
+for the number 8 does not hold for an expansion". The paragraph above is left as it was
+written before the runs.
+
 The bar is that of pull request 79, with its tolerances as they are, and one line more
 for the problem of section 19.2.
 
