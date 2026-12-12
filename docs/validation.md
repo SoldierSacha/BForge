@@ -1931,7 +1931,8 @@ has neither a finite build nor a smooth minimum. The functions are compared with
 forms, in section 12.2, with the winding pack itself where the boxes that stand for it
 leave it, in section 12.3, and with the exact minimum on the same samples, in section
 12.4. Section 12.5 has the results and section 12.6 a consistency check of the error of
-the sampled points.
+the sampled points. Section 12.7 has what issue 50 corrected where a side has fewer than
+two places.
 
 The tolerances of sections 12.2 and 12.4 were fixed in the plan of pull request 8, which
 the maintainer approved on 2026-12-02, and were committed here before the functions and
@@ -2235,6 +2236,60 @@ with `l = 1e-9 m` the distance of the centre lines is too large by 1.20e-3, 3.0e
 7.5e-5 m for points of the plasma 0.098, 0.049 and 0.025 m apart. A gap between coils
 that cross is therefore known to an eighth of itself only where the points along the
 coils are no farther apart than the gap.
+
+### 12.7 Fewer than two places on a side: the four corners
+
+`winding_pack_peak_field`, `winding_pack_set_peak_field` and
+`winding_pack_set_coil_clearance` sample `side_point_count` places on each side of a
+cross-section, and `stellarator_coils` samples the same places for the peak field of
+its coils and for the clearance between them. With a value below 2 the places were, in
+halves of the two sides along the normal and along the binormal, `(-1, 1)`, `(-1, -1)`,
+`(1, -1)` and `(-1, -1)`: one corner twice and the corner `(1, 1)` never (issue 50). They
+are now the four corners, each once. From 2 upwards the places and their order are as
+they were. One of the lines that make them changed: the number of places on a side was
+the larger of the value and 1, and is the value, which is the same from 2 upwards. Every
+result from 2 upwards is therefore the same as before. The physics review of the pull
+request reports that 244 arrays, the places and results of the four functions for 2, 3,
+5 and 9 places, are the same bit for bit before and after.
+
+The comparisons below were written after their results were known, so they are
+consistency checks and not validations.
+
+- *The clearance.* Two circles of radius 1 m in one plane, with centres 2.5 m apart and
+  64 points each, carry winding packs of 0.2 m along the normal by 0.1 m, turned by
+  0.3 rad one way or the other, and `l = 1e-6 m`. Where the circles are nearest, their
+  normals point at one another and the two cross-sections are mirror images, so that the
+  packs are nearest at one corner of each. A corner reaches `a cos + b sin` beyond its
+  centre line, with `a` and `b` the half sides, so the gap is
+  `0.5 - 2 (0.1 cos 0.3 + 0.05 sin 0.3) = 0.279381 m`. Each circle has a point where the
+  two are nearest, so those corners are sampled places, and the smooth minimum is below
+  the gap by `l ln K` at most, 1.2e-5 m for 5 places a side. The test
+  `test_clearance_of_two_winding_packs_side_by_side_is_that_of_their_nearest_corners`
+  asserts the gap to 1e-4 for 1, 2 and 5 places a side and for both rotations. Before the
+  change the result with 1 place and 0.3 rad was 0.323366 m, 16% above the gap: the
+  nearest corner of each coil was the one that was left out. Reported only, from a
+  script that is not in the repository: the six results are now 0.279380 m with 1 place
+  and 0.279379 m with 2 and with 5, and those with 2 and with 5 were the same before.
+- *The peak field.* Two places on a side are its two corners, so with 2 the places are
+  the four corners, each twice, and the largest field over them is that over the four
+  corners. The result with fewer than 2 places must therefore equal the result with 2.
+  The tests `test_peak_field_at_fewer_than_two_places_a_side_is_that_of_the_four_corners`
+  and `test_fewer_than_two_places_a_side_sample_the_four_corners` assert it to 1e-13 for
+  `winding_pack_peak_field` and for `winding_pack_set_peak_field`, on the curves of their
+  tests, with the rotation of 0.6 rad of those tests and with that rotation and half a
+  turn more, which is the same conductor with its corners renamed. Reported only, from a
+  script that is not in the repository: before the change the result with 1 place was
+  the same as with 2 at 0.6 rad, and below it at every cross-section with the half turn
+  more: by 0.4% to 6.0% for the coil and by 1.0% to 6.0% for the set.
+- *The places themselves.* `test_fewer_than_two_places_on_a_side_are_the_four_corners`
+  holds the four corners for 1, 0 and -3 places, and
+  `test_places_on_a_side_run_from_corner_to_corner_from_two_upwards` writes out the places
+  for 2 and for 3.
+
+The same issue found that two printed figures of section 12.3 were asserted with a
+tolerance that another figure of as many digits passes: the bound that section 12.4
+names, 1.145e-2 m, passed as 1.146e-2 m too. Each is now asserted to half a unit of its
+last printed digit, 4e-4 of 1.145e-2 m and 5e-4 of 9.64e-3 m.
 
 ## 13. The optimizer: its batteries, a judge without feasibility slack, and what they settle
 
