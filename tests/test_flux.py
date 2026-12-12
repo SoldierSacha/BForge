@@ -150,12 +150,15 @@ def test_relative_squared_flux_is_at_most_half_the_area() -> None:
     assert float(relative_squared_flux(field, normal, area)) < 0.5 * np.sum(area)
 
 
-@pytest.mark.parametrize("factor", [3.0, -0.25])
+@pytest.mark.parametrize("factor", [3.0, -0.25, 1.0e-25, 1.0e25])
 def test_squared_flux_follows_the_square_of_the_field_and_the_relative_one_does_not_change(
     factor: float,
 ) -> None:
     # The field of a coil set follows its currents, so with every current multiplied by
-    # a factor the squared flux is multiplied by its square.
+    # a factor the squared flux is multiplied by its square. The last two factors give a
+    # field of 1e-25 T and one of 1e25 T: the relative flux is that of the field as it
+    # is given, however small, so that no size of the field can stand for a field that
+    # has cancelled (issue 70).
     field, normal, area = random_case(9)
 
     assert_allclose(
@@ -214,6 +217,23 @@ def test_derivative_of_the_relative_flux_is_across_the_field() -> None:
 
     assert np.max(np.abs(gradient)) > 1e-3
     assert_allclose(np.sum(gradient * field, axis=1), 0.0, atol=1e-12)
+
+
+def test_second_derivatives_of_the_relative_flux_grow_as_the_inverse_square_of_the_field() -> None:
+    # Issue 70. The relative squared flux is homogeneous of degree zero in the field, so
+    # its second derivatives with respect to the field are homogeneous of degree -2: a
+    # field a thousand times smaller has second derivatives a million times larger. That
+    # is why `curve_set_deviation_sensitivity`, which is taken from them, has no bound
+    # where the fields of the coils cancel.
+    field, normal, area = random_case(9)
+    second_derivatives = jax.hessian(relative_squared_flux)
+
+    of_the_field = np.asarray(second_derivatives(jnp.asarray(field), normal, area))
+    of_a_smaller_field = np.asarray(second_derivatives(jnp.asarray(1.0e-3 * field), normal, area))
+
+    largest = np.max(np.abs(of_the_field))
+    assert largest > 1e-3
+    assert_allclose(of_a_smaller_field, 1.0e6 * of_the_field, rtol=1e-9, atol=1e-3 * largest)
 
 
 def test_functions_compile() -> None:

@@ -2113,3 +2113,28 @@ every release.
   corner is a place of two sides, so that a smooth minimum or maximum is offset by
   `l ln 2` more than with one place: that is inside the bound `l ln K` of the
   docstrings and older than this change.
+- Answered 2026-12-12, on the maintainer's behalf, with issue 70. The maintainer was
+  away and had asked that the questions of that night be answered for them: this answer
+  is not the maintainer's, and it waits to be confirmed. The issue left open whether
+  `relative_squared_flux` and `curve_set_deviation_sensitivity` are to tell a field that
+  has cancelled from a small field, or whether their docstrings are to say what they
+  give. The docstrings say it, and no threshold is added, for three reasons.
+  `relative_squared_flux` is given the summed field and not its sources, its result
+  does not change with the size of the field, and the rules of the project ask for a
+  right result for any input down to 1e-30: a threshold on the field that it sees would
+  break one or the other. `curve_set_deviation_sensitivity` has the coils, and could
+  compare the field with the sum of the magnitudes of what it adds. That needs a
+  multiple of rounding, which issue 77 shows to be a typical figure and no bound where
+  the optimizer has one, it costs a second sum inside a function that is differentiated
+  twice, and it would only move the edge of a region in which the result loses its
+  digits one by one as the fields cancel: the result is as large as the inverse square
+  of what is left of the field. And no coil set that is of use has a field that cancels
+  on its plasma.
+- Added 2026-12-12, with issue 70: the docstring of `relative_squared_flux` says that a
+  field which is exactly zero at a point gives `nan`, that a field which is what
+  rounding leaves of sources that cancel gives the relative flux of that rounding, and
+  that its second derivatives with respect to the field grow as the inverse square of
+  the field strength. That of `curve_set_deviation_sensitivity` says that coils whose
+  fields cancel at a point of the boundary give `nan` or a number of any size. Section
+  17.4 of `docs/validation.md` has the case of the issue, run again and reported only.
+  Nothing that either function computes is changed.
