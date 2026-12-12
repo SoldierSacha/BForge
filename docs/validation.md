@@ -6141,16 +6141,16 @@ that mirror them through the centre line. The mean of the two, -1.04e-2, -8.72e-
 -7.20e-3 and -3.44e-3 T, is 10% to 13% more than what the model has, which is the same
 over a cross-section. With its frame turned so that it does not twist at the
 cross-section, the bundle keeps the fourth column: the twist gives 0.154, 0.186, 0.173
-and 0.185 of the tangential field of the bundle at these places, and the model has about
-half of what the bundle keeps. Of what the function lacks along the tangent there, the
-twist gives about three tenths, and the rest is field of the bundle with no twist that
-the model does not have. The frame is turned in this way. The centroid frame turns about
-the tangent by 1.64, 1.53, 1.17 and 0.67 rad/m at the four cross-sections, and by 0.14
-to 0.15 rad/m in the mean along each coil, which cannot be taken off a frame that
-closes. What the rate has beyond its mean is taken off along the whole coil, 1.10 to
-1.29 times, so that none is left at the cross-section, where the frame is as it was.
-This is one of many frames that do not twist there, and the share of the twist is
-reported only.
+and 0.185 of the tangential field of the bundle at these places, and 0.156, 0.189, 0.175
+and 0.187 with 32 by 32 filaments, and the model has about half of what the bundle
+keeps. Of what the function lacks along the tangent there, the twist gives about three
+tenths, and the rest is field of the bundle with no twist that the model does not have.
+The frame is turned in this way. The centroid frame turns about the tangent by 1.64,
+1.53, 1.17 and 0.67 rad/m at the four cross-sections, and by 0.14 to 0.15 rad/m in the
+mean along each coil, which cannot be taken off a frame that closes. What the rate has
+beyond its mean is taken off along the whole coil, 1.10 to 1.29 times, so that none is
+left at the cross-section, where the frame is as it was. This is one of many frames that
+do not twist there, and the share of the twist is reported only.
 
 **Decided 2026-12-11, by the maintainer** (`docs/decisions/release-3.md`). The
 expectation stays recorded as not met, with no tolerance in its place. The docstring of

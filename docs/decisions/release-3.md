@@ -2027,16 +2027,17 @@ every release.
   `winding_pack_set_peak_field` is too low by 5.07e-4, 1.89e-4 and 8.12e-5 of itself on
   the first three coils and too high by 5.75e-5 on the fourth, which that entry gave to
   two digits. The twist gives 0.154 to 0.186 of the tangential field of the bundle
-  there. A new script, `validation/winding_pack_tangential.py`, measures the coil of
-  section 5.2 in the same way. Where the field of that coil peaks the model is too low
-  by 2.0e-7 of the field strength, and on any cross-section by 6.8e-6 at the most, where
-  section 5.2 and the entry of 2026-11-27 on the model of pull request 3 had 3e-7 and
-  2.4e-5. On four of its 64 cross-sections it is too high, by 2.6e-7 at the most.
-  Sections 5.2 and 19.4 are rewritten from what the two scripts print, as consistency
-  checks whose results were known before, and the part of section 19.4 that was
-  committed before its run is as it was. Three things outside the list of the issue were
-  corrected with the maintainer's approval. The entries of 2026-11-27 and of 2026-12-11
-  that state 2.4e-5 and 7.6e-4 have pointers. The comment of
+  there, and 0.156 to 0.189 with 32 by 32 filaments. A new script,
+  `validation/winding_pack_tangential.py`, measures the coil of section 5.2 in the same
+  way. Where the field of that coil peaks the model is too low by 2.0e-7 of the field
+  strength, and on any cross-section by 6.8e-6 at the most, where section 5.2 and the
+  entry of 2026-11-27 on the model of pull request 3 had 3e-7 and 2.4e-5. On four of its
+  64 cross-sections it is too high, by 2.6e-7 at the most. Sections 5.2 and 19.4 are
+  rewritten from what the two scripts print, as consistency checks whose results were
+  known before, and the part of section 19.4 that was committed before its run is as it
+  was. Three things outside the list of the issue were corrected with the maintainer's
+  approval. The entries of 2026-11-27 and of 2026-12-11 that state 2.4e-5 and 7.6e-4
+  have pointers. The comment of
   `test_divergence_vanishes_to_first_order_in_the_curvature` said that the model has no
   field along the tangent: at the point of that test it has -1.0e-2 T, whose derivative
   along the coil is 1.6e-3 T/m where the smallest term that the test bounds is 8.0e-2
@@ -2048,19 +2049,19 @@ every release.
   frame turns about the tangent with the turn of each step taken against the frame at
   the start of the step, which is of first order in the step. It gave 1.65, 1.55, 1.18
   and 0.69 rad/m at the four cross-sections, where the rate is 1.64, 1.53, 1.17 and 0.67
-  rad/m, and it left 0.016 rad/m in the frame that was to have no twist there. The turn
-  is now taken against the mean of the frames at the two ends of a step. The share of
-  the twist was 0.155 to 0.189 and is 0.154 to 0.186, and the bundle of the fourth coil
-  with no twist has -6.13e-3 T along the tangent where it had -6.11e-3 T. The bundle of
-  the script of section 5.2 had 512 segments, with which the change of the field
-  strength was not converged: 6.7e-6 at point 44 and 6.9e-6 at the most, where 4096
-  segments give 6.6e-6 and 6.8e-6. Both scripts now print what another number of
-  segments changes. No test told the model from one whose field has no component along
-  the tangent: with that component taken out of the regularized field where the field
-  in the conductor is put together, all 187 tests of `tests/test_winding_pack.py` and
-  `tests/test_coil_set.py` passed. Two tests are added. The field along the tangent is
-  that of SIMSOPT's regularized field at four places of each of eight cross-sections,
-  at the tolerance of section 5.1 of `docs/validation.md`, and it vanishes on a coil in
-  a plane. And the docstring of `winding_pack_magnetic_field` writes `β` for the field
-  that is left out, where the choice as approved has `b`, which is a side of the
-  cross-section in that docstring.
+  rad/m, and it left 0.015 to 0.017 rad/m in the frame that was to have no twist there.
+  The turn is now taken against the mean of the frames at the two ends of a step. The
+  share of the twist with 16 by 16 filaments was 0.155 to 0.189 and is 0.154 to 0.186,
+  and the bundle of the fourth coil with no twist has -6.13e-3 T along the tangent where
+  it had -6.11e-3 T. The bundle of the script of section 5.2 had 512 segments, with
+  which the change of the field strength was not converged: 6.7e-6 at point 44 and
+  6.9e-6 at the most, where 4096 segments give 6.6e-6 and 6.8e-6. Both scripts now print
+  what another number of segments changes. No test told the model from one whose field
+  has no component along the tangent: with that component taken out of the regularized
+  field where the field in the conductor is put together, all 187 tests of
+  `tests/test_winding_pack.py` and `tests/test_coil_set.py` passed. Two tests are added.
+  The field along the tangent is that of SIMSOPT's regularized field at four places of
+  each of eight cross-sections, at the tolerance of section 5.1 of `docs/validation.md`,
+  and it vanishes on a coil in a plane. And the docstring of
+  `winding_pack_magnetic_field` writes `β` for the field that is left out, where the
+  choice as approved has `b`, which is a side of the cross-section in that docstring.

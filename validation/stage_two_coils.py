@@ -838,10 +838,10 @@ def frame_twist(
         For each point, the angle by which the frame of the winding pack turns about
         the tangent up to the next point, its normal towards its binormal, in rad, and
         the distance to that point, in m, each of shape ``(K,)``. The angle is taken
-        against the mean of the frames at the two points, so that its error is of
-        second order in the distance: taken against the frame at the first point, it
-        is off by half the distance times the product of the two components of the
-        curvature.
+        against the mean of the frames at the two points, so that the rate, the angle
+        over the distance, has an error of second order in the distance. Taken
+        against the frame at the first point, the rate is off by half the distance
+        times the product of the two components of the curvature.
     """
     centre = np.asarray(bforge.curve_position(coil, vertex_count))
     normal = np.asarray(bforge.winding_pack_normal(coil, vertex_count, rotation))
