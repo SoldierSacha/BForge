@@ -1873,3 +1873,92 @@ every release.
   `winding_pack_set_peak_field`, for a coil that is given the field of other coils. The
   docstring of `winding_pack_set_peak_field` says only what holds whichever of these is
   taken out, and nothing else of the repository is changed.
+- Added 2026-12-11, with the pull request of issue 82, before any of its comparisons was
+  run: how the second derivatives of the minimized quantity are taken along fewer
+  variables at once, which the maintainer decided at pull request 81. Beyond 32
+  variables `optimize` takes them along 8 variables at a time, where it took them along
+  32, with the one number, `_DIRECTION_BATCH`, that it now has for the minimized
+  quantity and for each constraint. 8 and 32 are the two numbers that were measured on
+  9e's problem, and a smaller one would not lower the largest footprint there by more
+  than 0.2 GB, most of which the process reaches before the first evaluation. The bar is
+  that of pull request 79 with its tolerances as they are, written into section 13.6 of
+  `docs/validation.md` first. The plan that the maintainer approved adds two things to
+  it. The comparison of pull request 79, which makes both packages take every second
+  derivative forward over reverse, reaches this change in 99 of the 2,430 calls of the
+  batteries only, 83 of them with another width: `jax.lax.map` makes one pass over all
+  the directions when they are fewer than a batch, so that 8 at a time and 32 at a time
+  are the same computation below 8 variables. A second comparison, `split:23b989f`,
+  therefore replaces the numbers by an eighth of them in the two copies, 4 and 1 for the
+  minimized quantity and 1 for the constraints of both, and is under the bar although
+  these are not the numbers of the library. And the two sets of second derivatives of
+  9e's flux at the start of its problem are compared, each entry within 1e-12 of the
+  largest, which takes one evaluation along 32 variables at a time: 18 to 24 minutes and
+  26 GB. `validation/stage_two_optimization.py cost` is run after the change, with
+  nothing else running on the machine, and `optimize` is not run again on 9e's problem:
+  whether it is, with more steps of the refinement, is for the maintainer to say.
+- Added 2026-12-11, with the same pull request and before its comparisons were run:
+  what the batteries can show of this change, which two readers of the bar found before
+  it was committed. Most of the problems of the batteries have a quadratic form for
+  their minimized quantity, 1,730 of the 2,430 calls, the 99 of 8 variables or more
+  among them. The second derivatives of a quadratic form are a few products and one
+  sum of the same factors whichever directions are taken together, so that the two
+  packages are expected to hand their refinements the same numbers there. Only the 300
+  calls of `optimizer_stress.py convex` and `nonconvex` have second derivatives that
+  are sums of several terms. The two comparisons of the batteries are therefore mostly
+  consistency checks, which section 13.6 says row by row, and each line of them now
+  keeps whether the two packages hand their refinements the same second derivatives
+  bit for bit. The evidence on the change is in the three runs of the coils, of 60, 63
+  and 128 variables, and in the two matrices of 9e's flux. The plan is carried out as
+  approved all the same, and the comparison at an eighth stays under the bar.
+- Added 2026-12-11, with the same pull request: what its comparisons and its
+  measurements found, after the commit that holds the bar (`8e9df47`). The bar is met.
+  In the three comparisons of the batteries, 2,430 calls each, every decision is the
+  same and every result is the same in every number. In the three runs of the coils
+  every decision is the same: the runs of 63 and of 128 variables are the same in every
+  number, and the run of 60 ends at a point that differs by at most 7.0e-15 of the
+  distance between the limits of a coordinate. The two sets of second derivatives of
+  9e's flux at the start of its problem, taken along 32 and along 8 variables at a
+  time, are the same in every entry. `validation/stage_two_optimization.py cost`, run
+  with nothing else started on the machine, gives 23.9 s to 27.8 s for one evaluation
+  of the second derivatives of the flux where the library had 1,085 s to 1,180 s, 44.7 s
+  for one expansion of the refinement where it had 1,196 s, and a largest footprint of
+  10.3 GB where it had 26.1 GB. The 10.3 GB are those of an expansion, which takes the
+  second derivatives of the constraints after those of the flux: through the
+  evaluations of the flux by themselves the footprint stays at the 7.9 GB that the
+  process reaches at its start. What the result is worth is limited, and section 13.6
+  says how. In every call of the batteries, at 128 variables and on 9e's flux the two
+  packages hand the refinement the same second derivatives bit for bit, so that those
+  cases show that the two ways agree there and nothing of what a difference does. The
+  two ways differ in the runs of 60 and of 63 variables alone, by 1.4e-16 of the
+  largest second derivative, and only the first of the two takes a step. `optimize` was
+  not run again on 9e's problem. A step of its refinement is now 45 s and the trial of
+  its moves, where it was 20 minutes, so that the bound of 5 steps of the run of
+  section 19.2 is no longer needed for the time: whether the run is made again with
+  more steps is for the maintainer to say, and issue 84 waits for that run.
+- Added 2026-12-11, with the same pull request, from its review, for the maintainer to
+  decide: whether the number is to be 8. The reason recorded above for it, that a
+  smaller number would not lower the largest footprint by more than 0.2 GB, holds for a
+  process that evaluates the second derivatives of the flux and nothing else, and not
+  for an expansion of the refinement, which takes those of the constraints after them.
+  The reviewer of the physics found it and measured it, and the measurement was made
+  again: reported only, from scratch scripts that are not in the repository, one run of
+  `cost` each on 9e's problem. With 8 for the minimized quantity and for each
+  constraint, as the library has them, an expansion took 44.6 s and the largest
+  footprint was 10.0 GB. With 4 for the minimized quantity and 8 for the constraints
+  it took 37.5 s and 7.9 GB, with 4 for both 39.4 s and 7.9 GB, and with 2 for both
+  40.7 s and 7.9 GB. The 7.9 GB are what the process reaches at its start, whatever
+  the number. The library is as the approved plan has it. Another number is a change
+  of the library beyond 32 variables, and would be held to the bar of section 13.6
+  anew. Section 19.2 of `docs/validation.md` has the table.
+- Decided 2026-12-12, by the maintainer, at pull request 87: what the pull request of
+  issue 82 recorded is accepted as it stands, with 8 variables at a time for the
+  minimized quantity and for each constraint. No pull request is made for 4, which
+  saves memory and not time: its figures are added to issue 80
+  (<https://github.com/SoldierSacha/BForge/issues/80>), where the 7.9 GB that the
+  process holds at its start is the larger target. A pointer from the text written
+  before the runs to its correction goes to issue 86
+  (<https://github.com/SoldierSacha/BForge/issues/86>). The first report of the pull
+  request had also listed older figures of the swap in use, in sections 13.6 and 19.2
+  of `docs/validation.md`, as about 5% low. Checked afterwards against the harness of
+  issue 78 and the readings that are kept, they are in units of 1e9 bytes as they
+  stand, and nothing of them is to be changed.

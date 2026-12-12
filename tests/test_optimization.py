@@ -2567,7 +2567,7 @@ def test_a_result_that_did_not_converge_has_no_ranges(iteration_limit: int) -> N
 
 @pytest.mark.parametrize(
     ("variable_count", "constraint_count", "expected_batch_sizes"),
-    [(32, 2, []), (33, 0, [32]), (33, 1, [32, 8]), (33, 2, [32, 8, 8])],
+    [(32, 2, []), (33, 0, [8]), (33, 1, [8, 8]), (33, 2, [8, 8, 8])],
 )
 def test_second_derivatives_are_taken_in_batches_only_beyond_32_variables(
     monkeypatch: pytest.MonkeyPatch,
@@ -2575,11 +2575,11 @@ def test_second_derivatives_are_taken_in_batches_only_beyond_32_variables(
     constraint_count: int,
     expected_batch_sizes: list[int],
 ) -> None:
-    # Beyond 32 variables the second derivatives are taken forward over reverse: those
-    # of the minimized quantity 32 directions at a time, then those of each constraint
-    # by themselves, 8 directions at a time. Without a constraint only those of the
-    # minimized quantity are. The second constraint, sum(x**2) >= n / 64, has room at
-    # the optimum of the first, where sum(x**2) is n / 16.
+    # Beyond 32 variables the second derivatives are taken forward over reverse, 8
+    # directions at a time: those of the minimized quantity, then those of each
+    # constraint by themselves. Without a constraint only those of the minimized
+    # quantity are. The second constraint, sum(x**2) >= n / 64, has room at the optimum
+    # of the first, where sum(x**2) is n / 16.
     asked: list[int] = []
     mapped: list[int | None] = []
     forward_over_reverse = optimization._second_derivatives
@@ -2663,6 +2663,44 @@ def test_the_second_derivatives_of_several_functions_are_one_matrix_for_each() -
     assert_allclose(second_derivatives[1], expected[1], rtol=1e-13)
 
 
+def recorded_problems(monkeypatch: pytest.MonkeyPatch) -> list[ScaledProblem]:
+    """Record every scaled problem that `optimize` hands to SLSQP from here on."""
+    problems: list[ScaledProblem] = []
+
+    def recording_run(
+        problem: ScaledProblem, point: Any, objective_scale: float, iteration_limit: int
+    ) -> Any:
+        problems.append(problem)
+        return _run(problem, point, objective_scale, iteration_limit)
+
+    monkeypatch.setattr(optimization, "_run", recording_run)
+    return problems
+
+
+@pytest.mark.parametrize("variable_count", [32, 33, 40, 41])
+def test_the_minimized_quantity_gets_its_second_derivatives_in_the_scaled_variables(
+    monkeypatch: pytest.MonkeyPatch, variable_count: int
+) -> None:
+    # The variables run from -1 to 1, so that x = 2 s - 1 with s the scaled variable,
+    # and a second derivative with respect to s is 4 times that with respect to x. The
+    # cost is S sum(x**3), whose second derivatives `weighted_square_and_cubic` gives
+    # in closed form: they change with the point, so that a matrix taken at another
+    # point would show, and they are in the units of the cost, over no scale. 32
+    # variables take them all at once. Beyond that they are taken 8 directions at a
+    # time: 33 are four batches and one direction more, 40 are five batches and nothing
+    # more, and 41 are five batches and one direction more.
+    row, functions, expected = weighted_square_and_cubic(variable_count)
+    assembly = assemble({"cost": functions[1]})
+    variables = {"row": (np.full(variable_count, -1.0), np.full(variable_count, 1.0))}
+    problems = recorded_problems(monkeypatch)
+
+    optimize(assembly, "cost", variables, start={"row": row}, iteration_limit=1)
+    second_derivatives = problems[0].objective_hessian(jnp.asarray((row + 1.0) / 2.0))
+
+    assert second_derivatives.shape == (variable_count, variable_count)
+    assert_allclose(second_derivatives, 4.0 * expected[1], rtol=1e-12)
+
+
 @pytest.mark.parametrize("variable_count", [32, 33])
 def test_each_constraint_gets_its_own_second_derivatives_over_its_own_scale(
     monkeypatch: pytest.MonkeyPatch, variable_count: int
@@ -2686,15 +2724,8 @@ def test_each_constraint_gets_its_own_second_derivatives_over_its_own_scale(
     )
     variables = {"row": (np.full(variable_count, -1.0), np.full(variable_count, 1.0))}
     squared_norm_bound, weighted_square_bound = 0.75 * variable_count, 0.125
-    problems: list[ScaledProblem] = []
+    problems = recorded_problems(monkeypatch)
 
-    def recording_run(
-        problem: ScaledProblem, point: Any, objective_scale: float, iteration_limit: int
-    ) -> Any:
-        problems.append(problem)
-        return _run(problem, point, objective_scale, iteration_limit)
-
-    monkeypatch.setattr(optimization, "_run", recording_run)
     optimize(
         assembly,
         "cost",

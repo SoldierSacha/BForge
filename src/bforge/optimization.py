@@ -22,11 +22,12 @@ _DEFAULT_ITERATION_LIMIT = 500
 # Up to this many variables the derivatives of the constraints are taken in forward
 # mode, one pass for each variable. Beyond it their first derivatives are taken in
 # reverse mode, one pass for each constraint, and every second derivative forward over
-# reverse: those of the minimized quantity this many directions at a time.
+# reverse.
 _FORWARD_VARIABLE_LIMIT = 32
-# Beyond that many variables the second derivatives of the constraints are taken one
-# constraint at a time, this many directions at a time.
-_CONSTRAINT_DIRECTION_BATCH = 8
+# Beyond that many variables every second derivative is taken this many directions at a
+# time: those of the minimized quantity, and those of the constraints one constraint at
+# a time.
+_DIRECTION_BATCH = 8
 _MESSAGE_NO_ITERATION = "no iteration was allowed"
 _RELATIONS = ("at_least", "at_most", "equal_to")
 
@@ -313,15 +314,15 @@ def optimize(
 
     With more than 32 variables the first derivatives of the constraints are taken in
     reverse mode, one pass for each constraint, and every second derivative forward
-    over reverse: those of the minimized quantity along 32 variables at a time, and
-    those of the constraints one constraint at a time, along 8 variables at a time.
-    The time then grows with the number of variables and of constraints, and the
-    number of directions taken at once does not. Up to 32 variables the first and the
-    second derivatives of the constraints are taken in forward mode. The two give the
-    same derivatives to rounding. The second derivatives are a matrix for the
-    minimized quantity and one for each constraint, each with as many rows and columns
-    as there are variables, and the refinement takes them again at every step (section
-    13.6 of ``docs/validation.md`` has the time and the memory for a set of coils).
+    over reverse, along 8 variables at a time: those of the minimized quantity, and
+    those of the constraints one constraint at a time. The time then grows with the
+    number of variables and of constraints, and the number of directions taken at once
+    does not. Up to 32 variables the first and the second derivatives of the
+    constraints are taken in forward mode. The two give the same derivatives to
+    rounding. The second derivatives are a matrix for the minimized quantity and one
+    for each constraint, each with as many rows and columns as there are variables, and
+    the refinement takes them again at every step (sections 13.6 and 19.2 of
+    ``docs/validation.md`` have the time and the memory for sets of coils).
 
     Where the minimized quantity and the constraints are the same along some direction
     of the variables, as for a curve whose coefficients change with the origin of its
@@ -492,7 +493,7 @@ def optimize(
         objective_hessian=jax.jit(
             jax.hessian(_objective)
             if is_forward
-            else _second_derivatives(_objective, _FORWARD_VARIABLE_LIMIT)
+            else _second_derivatives(_objective, _DIRECTION_BATCH)
         ),
         margins=jax.jit(_scaled_margins),
         margins_jacobian=jax.jit(_first_derivatives(_scaled_margins, point.size)),
@@ -1177,11 +1178,11 @@ def _second_derivatives_of_each(
     Callable[[Array], Array]
         A function of the scaled variables that returns the second derivatives of
         every function, one matrix for each in the order given. Each is taken by
-        `_second_derivatives`, `_CONSTRAINT_DIRECTION_BATCH` variables at a time and
-        one function after the other, and not all at once. Section 13.6 of
+        `_second_derivatives`, `_DIRECTION_BATCH` variables at a time and one
+        function after the other, and not all at once. Section 13.6 of
         ``docs/validation.md`` has what that saves for a set of coils.
     """
-    each = [_second_derivatives(function, _CONSTRAINT_DIRECTION_BATCH) for function in functions]
+    each = [_second_derivatives(function, _DIRECTION_BATCH) for function in functions]
 
     def _differentiate_each_twice(scaled_variables: Array) -> Array:
         """Stack the second derivatives of every function."""
