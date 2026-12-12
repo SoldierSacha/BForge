@@ -5945,6 +5945,10 @@ is as the approved plan has it, with 8 for both. Whether it is to take another n
 is for the maintainer to decide: the change would be held to the bar of section 13.6
 anew.
 
+Decided by the maintainer on 2026-12-12, at pull request 87: the number stays 8 for
+both. 4 saves memory and not time, and its figures are added to issue 80, where the
+7.9 GB that the process holds at its start is the larger target.
+
 *The two sets of values.* `second_derivatives` and then `second_derivatives 23b989f`
 evaluated the second derivatives of the flux once each at the start, in a process each.
 With the package checked out, which takes them along 8 variables at a time, the

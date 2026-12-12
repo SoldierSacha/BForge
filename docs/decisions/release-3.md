@@ -1950,3 +1950,15 @@ every release.
   the number. The library is as the approved plan has it. Another number is a change
   of the library beyond 32 variables, and would be held to the bar of section 13.6
   anew. Section 19.2 of `docs/validation.md` has the table.
+- Decided 2026-12-12, by the maintainer, at pull request 87: what the pull request of
+  issue 82 recorded is accepted as it stands, with 8 variables at a time for the
+  minimized quantity and for each constraint. No pull request is made for 4, which
+  saves memory and not time: its figures are added to issue 80
+  (<https://github.com/SoldierSacha/BForge/issues/80>), where the 7.9 GB that the
+  process holds at its start is the larger target. A pointer from the text written
+  before the runs to its correction goes to issue 86
+  (<https://github.com/SoldierSacha/BForge/issues/86>). The first report of the pull
+  request had also listed older figures of the swap in use, in sections 13.6 and 19.2
+  of `docs/validation.md`, as about 5% low. Checked afterwards against the harness of
+  issue 78 and the readings that are kept, they are in units of 1e9 bytes as they
+  stand, and nothing of them is to be changed.
