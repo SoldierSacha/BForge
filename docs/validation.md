@@ -4483,8 +4483,9 @@ read, under the compiler that was used, GNU Fortran 15.2.0. The rules of list-di
 input speak of blanks and name neither a tab nor a carriage return, and for those the
 program shows what this compiler does.
 
-**Cases.** Nine texts, `FORMS` of `validation/stellopt_coils_reader.py`, each a coils
-file. The first five are the forms of the plan, and the last four are added to them.
+**Cases.** Ten texts, `FORMS` of `validation/stellopt_coils_reader.py`, each a coils
+file. The first five are the forms of the plan, and the next four are added to them. The
+tenth came with issue 65 and has its own paragraph, below the result of these nine.
 
 | Text | What it has |
 |---|---|
@@ -4518,7 +4519,7 @@ list-directed input (J3/18-007r1, the interpretation document of Fortran 2018, s
 which were read for the plan and again for this section. The program had not been
 compiled when this section was committed.
 
-**Result.** For each of the nine texts and for the coil of STELLOPT,
+**Result.** For each of the first nine texts and for the coil of STELLOPT,
 `read_makegrid_coils` returns what the program prints, in every number. The tests are
 `test_reader_gives_what_the_statements_of_stellopt_read` and
 `test_reader_gives_the_coil_of_stellopt_as_its_statements_read_it` of
@@ -4544,6 +4545,32 @@ parser and the standard had been read to say:
   read as `NAME`.
 - The coil of STELLOPT has 127 points, -3.045e6 A, the group 1 and the name
   `MODULAR_COIL_01`, in a file of 4 field periods.
+
+**A tenth text, added with issue 65.** `digits_of_another_script` has digits that are
+not ASCII. Until that issue the reader took any digit of Unicode for a digit, and it now
+takes the ten of Fortran alone. The first line of the text is a full-width three
+(U+FF13), an asterisk and `periods`, and then `2`. The second line of its coil has a
+full-width five (U+FF15) for its fifth field, and a sixth field. Its last line has the
+group 7 and, for the name, the full-width three, an asterisk and `T`.
+
+The expected values are equalities, as those of the nine texts: 2 field periods, and one
+coil of the points (1, 0, 0), (0, 1, 0) and (0, 0, 1) m with 5 A, of the group 7, whose
+name is the last field as the file has it. They are what the rules give. The ten digits
+of Fortran are 0 to 9 (J3/18-007r1, section 6.1.3), and the count before an asterisk is an
+unsigned integer constant (section 13.10.2). The first field of the first line and the
+name are therefore no repeat counts, and each is a value of characters without quotes.
+The fifth field of the second line of the coil is no whole number, so that the line is a
+point, as the line of `other_fields` with the fifth field `turns` is.
+
+The script writes its texts and reads what the program prints as UTF-8 since this text
+was added, where it took ASCII: the nine other texts are the same bytes as before. These
+values were written here before the program was run on the text, and they are committed
+together with its result.
+
+The program prints them, each one: `periods 2`, and one coil of 3 points with 5 A, of the
+group 7 and with the name between its brackets as the file has it, at the three points.
+For the nine other texts it prints what the script of `main` prints, line for line. The
+test is the tenth case of `test_reader_gives_what_the_statements_of_stellopt_read`.
 
 **What the program does not decide.** The program stops where STELLOPT builds a coil,
 so it does not show which coils STELLOPT leaves open: that is read from

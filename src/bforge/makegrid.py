@@ -19,12 +19,14 @@ _POINT_FIELD_COUNT = 4
 _CLOSED_COIL_POINT_COUNT = 3
 # A number as a field of Fortran has it: digits with at most one point, and then an
 # exponent, which is the letter E or D before a whole number, or a signed whole number
-# alone.
+# alone. A digit is one of the ten of Fortran, 0 to 9, which is why no pattern has the
+# class of digits of Python: that class holds the digits of every script.
 _REAL = re.compile(
-    r"(?P<mantissa>[+-]?(?:\d+\.?\d*|\.\d+))(?:[EeDd](?P<lettered>[+-]?\d+)|(?P<bare>[+-]\d+))?"
+    r"(?P<mantissa>[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+))"
+    r"(?:[EeDd](?P<lettered>[+-]?[0-9]+)|(?P<bare>[+-][0-9]+))?"
 )
-_WHOLE_NUMBER = re.compile(r"[+-]?\d+")
-_REPEAT_COUNT = re.compile(r"\d+\*")
+_WHOLE_NUMBER = re.compile(r"[+-]?[0-9]+")
+_REPEAT_COUNT = re.compile(r"[0-9]+\*")
 # A blank or a tab separates two fields, and nothing else that Python counts as white
 # space does.
 _BLANKS = " \t"
@@ -114,7 +116,9 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
     - Every line up to one that begins with ``end`` gives a point: ``x``, ``y``,
       ``z`` and a current. Fields are separated by blanks, by tabs or by commas, and
       by nothing else, and a number may have an exponent with ``E`` or with ``D``.
-      A line ends at a line feed, at a carriage return or at the two together.
+      The digits of a number are the ten of Fortran, ``0`` to ``9`` [4]_: a field
+      written with a digit of another script, such as a full-width digit, is no
+      number. A line ends at a line feed, at a carriage return or at the two together.
       Nothing after the line of ``end`` is read, and a file may stop without one
       after the last line of a coil.
     - A line with a fifth field that is a whole number, and a sixth, ends a coil:
@@ -142,11 +146,12 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
       the last coil that no line ends are dropped by STELLOPT.
     - On a file without a coil STELLOPT stops, unless a line of ``end`` follows the
       three lines of the header: it then goes on with one group of no coil.
-    - Of the forms of the list-directed input of Fortran, the reader does not take a
-      repeat count (``3*0.0``), an empty field between two commas, a name in quotes,
-      a semicolon in the fifth field of a line or in a name, a slash right after the
-      four numbers or right after the number of the group, where Fortran stops
-      reading the line, or a number that is not decimal, such as ``NaN``.
+    - Of the forms of the list-directed input of Fortran [4]_, the reader does not
+      take a repeat count (``3*0.0``), an empty field between two commas, a name in
+      quotes, a first field of the first line that begins with a quote, a semicolon in
+      the fifth field of a line or in a name, a slash right after the four numbers or
+      right after the number of the group, where Fortran stops reading the line, or a
+      number that is not decimal, such as ``NaN``.
 
     Lines are read whole, where STELLOPT reads the first 200 characters of a line.
     Section 15 of ``docs/validation.md`` compares the reader with the statements of
@@ -161,6 +166,10 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
        ``LIBSTELL/Sources/Modules/biotsavart.f``.
     .. [3] The same repository and commit, ``bsc_construct_coil`` and ``bsc_k2_def``
        of ``LIBSTELL/Sources/Modules/bsc_T.f``.
+    .. [4] J3/18-007r1, "F2018 Interpretation Document", the working draft of
+       Fortran 2018 (2018), https://j3-fortran.org/doc/year/18/18-007r1.pdf, section
+       6.1.3 for the digits and sections 13.10.2 and 13.10.3.1 for list-directed
+       input.
 
     Examples
     --------
@@ -279,9 +288,9 @@ def _field_period_count(lines: list[str], header_index: int) -> int:
     Raises
     ------
     ValueError
-        If the line does not exist or does not contain ``periods``, if its second
-        field is not a whole number, or if one of its first two fields has a repeat
-        count or a semicolon.
+        If the line does not exist or does not contain ``periods``, if its first
+        field begins with a quote, if its second field is not a whole number, or if
+        one of its first two fields has a repeat count or a semicolon.
     """
     line = lines[header_index] if header_index < len(lines) else ""
     if _PERIODS_WORD not in line:
@@ -290,6 +299,11 @@ def _field_period_count(lines: list[str], header_index: int) -> int:
             f"got {line!r}"
         )
     fields, _ = _fields(line)
+    if fields and fields[0].startswith(_QUOTES):
+        raise ValueError(
+            f"line {header_index + 1} of the coils file has a first field in quotes, "
+            f"{fields[0]!r}, which the reader does not take"
+        )
     for field in fields[:2]:
         _refuse_unread_form(field, header_index + 1)
     if len(fields) < 2 or _WHOLE_NUMBER.fullmatch(fields[1]) is None:
@@ -430,7 +444,7 @@ def _group(fields: list[str], has_slash: bool, line_number: int) -> _Group | Non
     if has_slash:
         raise ValueError(
             f"line {line_number} of the coils file has a slash before its group number or "
-            "its name, where Fortran stops reading and keeps those of an earlier line"
+            "its name, where Fortran stops reading and leaves its variables as they were"
         )
     return None
 
