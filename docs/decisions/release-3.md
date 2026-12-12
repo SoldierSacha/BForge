@@ -1974,7 +1974,18 @@ every release.
   called the closed form Maxwell's formula names the function of the tests that has it.
   The file of SIMSOPT 1.11.1 that the docstring of `symmetric_coil_set` cites for the
   order of the coils, `src/simsopt/field/coil.py`, is saved as `simsopt_2026_coil.py`
-  and has its row in `validation/papers.md`. The order that the docstring states is that
-  of the file: the coil of index `2 C k + C f + i` is the image of coil `i` in the field
-  period `k`, without and then with the half turn. No number of the code or of the tests
-  changes, and nothing of `src/` is changed.
+  and has its row in `validation/papers.md`. It has the loops, over the field periods
+  `k`, then over the flip `f`, then over the coils `i`, which give the index
+  `2 C k + C f + i` of the docstring, and the sign of the currents. What a flipped coil
+  is, it leaves to the class `RotatedCurve` of `src/simsopt/geo/curve.py`, which the
+  docstring does not name: the coil turned about the `z` axis and then
+  `diag(1, -1, -1)`, the half turn about the `x` axis after the turn, as the docstring
+  has it. The physics review of the pull request found that, and the file is saved as
+  `simsopt_2026_curve.py` in the same row. With three field periods or more a half turn
+  before the turn gives other coils, and the comparison with SIMSOPT that is committed,
+  section 14.2 of `docs/validation.md`, has two, where it gives the same. Reported only,
+  from scripts that are not in the repository, which the review wrote and which were run
+  again: `coils_via_symmetries` of SIMSOPT 1.11.1 and `symmetric_coil_set` give the same
+  coils within 7e-16 of the largest coordinate, and the same currents, for random coils
+  with 1, 2, 3 and 5 field periods. No number of the code or of the tests changes, and
+  nothing of `src/` is changed.
