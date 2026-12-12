@@ -9,6 +9,8 @@ statements with which STELLOPT reads a coils file and runs them on the same text
 Fourier coefficients of that coil are copied from the output of
 ``validation/simsopt_makegrid.py``, run with SIMSOPT 1.11.1. The tolerances were
 committed in that section before either script was run and before the reader existed.
+The tenth text of `FORMS` came with issue 65: what STELLOPT reads from it was written
+into that section from the rules of list-directed input before the script was run on it.
 The coils files that the reader refuses are decisions of
 ``docs/decisions/release-3.md``, and no reference gives them.
 
@@ -125,6 +127,16 @@ FORMS: dict[str, str] = {
         "0.0 0.0 0.0 0.0 4 NAME/rest\n"
         "end\n"
     ),
+    "digits_of_another_script": (
+        "\uff13*periods 2\n"
+        "begin filament\n"
+        "mirror NIL\n"
+        "1.0 0.0 0.0 5.0\n"
+        "0.0 1.0 0.0 5.0 \uff15 P\n"
+        "0.0 0.0 1.0 5.0\n"
+        "1.0 0.0 0.0 0.0 7 \uff13*T\n"
+        "end\n"
+    ),
 }
 
 
@@ -192,6 +204,14 @@ STELLOPT_READS: dict[str, tuple[int, list[StelloptCoil]]] = {
     "separators_at_the_end": (
         1,
         [StelloptCoil([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]], 2.0, 4, "NAME")],
+    ),
+    # What the script prints, which is what the rules of list-directed input gave before
+    # it was run on this text (section 15.2). A full-width digit is no digit of Fortran,
+    # so the first field of the first line and the name are no repeat counts, and the
+    # line whose fifth field is a full-width five is a point.
+    "digits_of_another_script": (
+        2,
+        [StelloptCoil([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 5.0, 7, "\uff13*T")],
     ),
 }
 
@@ -354,6 +374,15 @@ SIMSOPT_COEFFICIENTS: FloatArray = np.array(
 HEADER = "periods 1\nbegin filament\nmirror NIL\n"
 TRIANGLE = "1.0 0.0 0.0 2.0\n0.0 1.0 0.0 2.0\n0.0 0.0 1.0 2.0\n"
 TRIANGLE_END = "1.0 0.0 0.0 0.0 1 T\n"
+# A whole coil after its first number, and a whole file after its first line: with a
+# number or a first line that the reader is to refuse before them, nothing else of the
+# file is wrong.
+AFTER_FIRST_NUMBER = TRIANGLE.removeprefix("1.0") + TRIANGLE_END
+AFTER_FIRST_LINE = "begin filament\nmirror NIL\n" + TRIANGLE + TRIANGLE_END
+# The full-width digits one, three and five (U+FF11, U+FF13, U+FF15) and the
+# Arabic-Indic digit three (U+0663), which Python takes for digits and Fortran does not.
+FULL_WIDTH_ONE, FULL_WIDTH_THREE, FULL_WIDTH_FIVE = "\uff11", "\uff13", "\uff15"
+ARABIC_INDIC_THREE = "\u0663"
 # Coils files that the reader refuses, each with a part of what the error says.
 # docs/decisions/release-3.md has why: STELLOPT stops on the file, goes on with numbers
 # that it did not read, reads a coil that is no closed polyline, or reads a form of
@@ -402,8 +431,15 @@ REFUSED: dict[str, tuple[str, str]] = {
     ),
     "points of no coil at the end of the file": (HEADER + TRIANGLE, "belong to no coil"),
     "slash before the fourth number": (HEADER + "1.0 0.0 / 0.0 2.0\n", "fewer than four"),
-    "slash after the fourth number": (HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 / 1 T\n", "slash"),
-    "slash after the group number": (HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 1 / T\n", "slash"),
+    "slash after the fourth number": (
+        HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 / 1 T\n",
+        "slash before its group number or its name, where Fortran stops reading and leaves "
+        "its variables as they were",
+    ),
+    "slash after the group number": (
+        HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 1 / T\n",
+        "leaves its variables as they were",
+    ),
     "repeat count in a group number": (HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 2*1\n", "repeat"),
     "repeat count in a name": (HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 1 2*T\n", "repeat"),
     "empty field for the group number": (HEADER + TRIANGLE + "1.0,0.0,0.0,0.0,,T\n", "empty"),
@@ -431,6 +467,52 @@ REFUSED: dict[str, tuple[str, str]] = {
         "periods; 3\nbegin filament\nmirror NIL\n",
         "semicolon",
     ),
+    "full-width digit before the point of a number": (
+        HEADER + FULL_WIDTH_ONE + ".5" + AFTER_FIRST_NUMBER,
+        "not a decimal number",
+    ),
+    "full-width digit after the point of a number": (
+        HEADER + "1." + FULL_WIDTH_FIVE + AFTER_FIRST_NUMBER,
+        "not a decimal number",
+    ),
+    "full-width digit after a point that begins a number": (
+        HEADER + "." + FULL_WIDTH_FIVE + AFTER_FIRST_NUMBER,
+        "not a decimal number",
+    ),
+    "full-width digit in an exponent with a letter": (
+        HEADER + "1.0E" + FULL_WIDTH_ONE + AFTER_FIRST_NUMBER,
+        "not a decimal number",
+    ),
+    "full-width digit in an exponent without a letter": (
+        HEADER + "1.0+" + FULL_WIDTH_ONE + AFTER_FIRST_NUMBER,
+        "not a decimal number",
+    ),
+    "full-width digits in a point before a coil": (
+        HEADER + FULL_WIDTH_ONE + "." + FULL_WIDTH_FIVE + " 2 5 3\n" + TRIANGLE + TRIANGLE_END,
+        "not a decimal number",
+    ),
+    "Arabic-Indic digit for a number": (
+        HEADER + ARABIC_INDIC_THREE + AFTER_FIRST_NUMBER,
+        "not a decimal number",
+    ),
+    "full-width digit for the number of periods": (
+        "periods " + FULL_WIDTH_THREE + "\n" + AFTER_FIRST_LINE,
+        "second field",
+    ),
+    "Arabic-Indic digit for the number of periods": (
+        "periods " + ARABIC_INDIC_THREE + "\n" + AFTER_FIRST_LINE,
+        "second field",
+    ),
+    "full-width digit for the group number": (
+        HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 " + FULL_WIDTH_ONE + " T\n",
+        "belong to no coil",
+    ),
+    "first field in quotes that holds a blank": (
+        "'periods 5 ' 7\n" + AFTER_FIRST_LINE,
+        "first field in quotes",
+    ),
+    "first field in double quotes": ('"periods" 3\n' + AFTER_FIRST_LINE, "first field in quotes"),
+    "slash before the word periods": ("/periods 3\n" + AFTER_FIRST_LINE, "second field"),
 }
 
 

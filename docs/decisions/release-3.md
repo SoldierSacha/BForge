@@ -1996,3 +1996,57 @@ every release.
   the coils of `symmetric_coil_set` with SIMSOPT at three field periods, committed as
   that of section 14.2 is, is issue 89
   (<https://github.com/SoldierSacha/BForge/issues/89>), to be taken after issue 34.
+- Added 2026-12-12, with issue 65: a digit of the reader of coils files is one of the
+  ten of Fortran, 0 to 9 (J3/18-007r1, section 6.1.3). Its three patterns had the class
+  of digits of Python, which holds the digits of every script, and `float` and `int` of
+  Python take those digits too. The line `１.５ 2 5 3`, in full-width digits, was read as
+  the point (1.5, 2, 5) m with 3 A, and `periods ３` as three field periods, where issue
+  65 reports that the statements of STELLOPT, compiled by
+  `validation/stellopt_coils_reader.py` with GNU Fortran 15.2.0, read no number. A
+  coordinate or a current written with such a digit is now no decimal number, and a
+  number of field periods written with one is no whole number: the reader raises
+  `ValueError` for both, as the entry of 2026-12-07 has it for a file on which STELLOPT
+  goes on without what it needs. Reported only, from the program that the script
+  compiles, run for this pull request on files that are not in the repository: for the
+  first line it prints a point of zeros with a current of zero, and for the second a
+  number of field periods that the file does not have, which is what variables that the
+  statements did not set held.
+- Added 2026-12-12, with issue 65: two forms with such a digit are read, where the issue
+  asked that each case be a refused file. A fifth field written with one is no whole
+  number, so that its line is a point, as any line whose fifth field is no whole number.
+  And the count before an asterisk is an unsigned integer constant (J3/18-007r1, section
+  13.10.2), so that a field which begins with such a digit and an asterisk is no repeat
+  count: it was refused as one, and it is now the name, or the first field of the first
+  line, that it is for Fortran. The maintainer decided on 2026-12-12, at the approval of
+  the plan, that the reader reads these as the standard says, and that a tenth text of
+  section 15.2 of `docs/validation.md`, `digits_of_another_script`, holds it to the
+  compiled statements of STELLOPT. The script of that section writes and reads UTF-8
+  for it, where it took ASCII. The expected values were written into that section from
+  the standard before the program was run on the text, and the program printed them:
+  two field periods, and one coil of three points with 5 A, the group 7 and the name as
+  the file has it. Reported only, from the same program on a file that is not in the
+  repository: with a full-width digit for the group number of the line that would end
+  a coil, no coil ends, and the four lines are points of no coil, for which the reader
+  raises `ValueError`.
+- Added 2026-12-12, with issue 65: a first line whose first field begins with a quote
+  raises `ValueError`. Fortran reads a value of characters that begins with a quote up
+  to the quote that closes it, with the blanks, the commas and the slashes between them
+  (J3/18-007r1, section 13.10.3.1), where the reader splits a line at its blanks and its
+  commas. Of the first line `'periods 5 ' 7` the reader made five field periods, and
+  issue 65 reports seven from the compiled statements, which the program gave again for
+  this pull request, reported only. A name in quotes was refused on
+  the line that ends a coil, and a first field in quotes was not. The maintainer decided
+  on 2026-12-12, at the approval of the plan, that any first field that begins with a
+  quote is refused, `"periods" 3` too, of which the reader made three, as the same
+  section has Fortran read it and as the program printed.
+- Added 2026-12-12, with issue 65: the error for a slash before the group number or the
+  name said that Fortran "keeps those of an earlier line". It says, as the docstrings
+  and the entry of 2026-12-07 do, that Fortran leaves its variables as they were, which
+  need not be the values of an earlier line. No other message or docstring of `src/`
+  had the earlier wording.
+- Added 2026-12-12, with issue 65: the five files of STELLOPT that the planning of pull
+  request 9 saved without a row have their rows in `validation/papers.md`, each written
+  from the file. Each saved copy has the git blob hash of its path at the commit
+  `8f292717e0eb54c5f9c605bbf797b5e5dd8de141` on GitHub, read again on 2026-12-12. No
+  code and no document of the repository cites any of the five. The row of the document
+  of Fortran names section 6.1.3 with the sections that were read before.
