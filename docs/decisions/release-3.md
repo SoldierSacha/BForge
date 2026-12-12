@@ -1831,3 +1831,45 @@ every release.
   changing when the refinement releases a bound. The choice between the two waits for
   the speedup of the second derivatives of the flux and for a rerun of 9e. Issue 39
   lists the three.
+- Added 2026-12-11, with issue 83: the docstring of `winding_pack_set_peak_field` no
+  longer says that what `winding_pack_magnetic_field` says of the field along the
+  tangent holds for it. It says that the field of a coil in its own conductor lacks the
+  field along the tangent that the turns of a wound conductor add where the frame
+  twists, and that the second order of `winding_pack_magnetic_field` does not hold for
+  the function: with `b t` a field left out along the tangent `t` of the coil, and `B`
+  the field that the function has, the field strength changes by `b t . B / |B|` to
+  first order in `b`, with either sign, because `B` has a component along `t`, that of
+  the field of the other coils and that which the coil's own field has where its centre
+  line does not lie in a plane. It points to section 19.4 of `docs/validation.md` for
+  the measurement and repeats none of its figures. Nothing of what the function
+  computes is changed. The last paragraph of section 19.4 said that the docstring takes
+  the second order over and that the correction was for the maintainer to decide: it now
+  says that this was so when the measurement was made, and what was decided, and no
+  longer that the second order is so for a coil alone. The docstring of
+  `winding_pack_magnetic_field` is left as it is.
+- Added 2026-12-11, in the review of issue 83, for the maintainer to decide: what
+  replaces the last column of section 19.4 of `docs/validation.md` and the `f² / 2` of
+  its sections 5.2 and 19.4, and whether the docstrings of `winding_pack_magnetic_field`
+  and `winding_pack_peak_field` are to be corrected. Sections 5.2 and 19.4 take the
+  model of a coil in its own conductor to have no field along the tangent, so that a
+  coil alone would be off by `f² / 2` and a coil of a set by what the whole tangential
+  field of the bundle changes, and issue 83 repeats both. Reported only, from scratch
+  scripts that are not in the repository, on the four coils that the run of 9e kept, at
+  the places of section 19.4. The field of `winding_pack_magnetic_field` has
+  -9.4e-3, -7.9e-3, -6.4e-3 and -3.0e-3 T along the tangent there, all of it from its
+  regularized field, where the bundle has -2.29e-2, -1.82e-2, -1.50e-2 and -7.5e-3 T.
+  With the difference of the two as what `winding_pack_set_peak_field` leaves out, its
+  peak field is too low by 5.1e-4, 1.9e-4 and 8.1e-5 of itself on the first three coils
+  and too high by 5.8e-5 on the fourth, where section 19.4 has 7.6e-4, 2.7e-4, 9.4e-5
+  and 1.1e-4: the signs stand, and so does "below a part in a thousand". For each coil
+  alone, the term of first order in the field left out is larger than that of second
+  order, 1.9e-4 against 1.4e-4 of the field strength on the first coil, and the change
+  is 3.3e-4 where `f² / 2` is 4.0e-4. A bundle whose frame is turned so that it does not
+  twist at the cross-section keeps -1.93e-2, -1.48e-2, -1.24e-2 and -6.1e-3 T along the
+  tangent at those places: the twist gives 16% to 19% of the tangential field of the
+  bundle there, and the model has about half of the rest. `validation/stage_two_coils.py
+  tangential` takes out the whole tangential component of the bundle. The docstring of
+  `winding_pack_peak_field` has the sentence that issue 83 corrected in that of
+  `winding_pack_set_peak_field`, for a coil that is given the field of other coils. The
+  docstring of `winding_pack_set_peak_field` says only what holds whichever of these is
+  taken out, and nothing else of the repository is changed.
