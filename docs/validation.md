@@ -4483,8 +4483,9 @@ read, under the compiler that was used, GNU Fortran 15.2.0. The rules of list-di
 input speak of blanks and name neither a tab nor a carriage return, and for those the
 program shows what this compiler does.
 
-**Cases.** Nine texts, `FORMS` of `validation/stellopt_coils_reader.py`, each a coils
-file. The first five are the forms of the plan, and the last four are added to them.
+**Cases.** Ten texts, `FORMS` of `validation/stellopt_coils_reader.py`, each a coils
+file. The first five are the forms of the plan, and the next four are added to them. The
+tenth came with issue 65 and has its own paragraph, below the result of these nine.
 
 | Text | What it has |
 |---|---|
@@ -4518,7 +4519,7 @@ list-directed input (J3/18-007r1, the interpretation document of Fortran 2018, s
 which were read for the plan and again for this section. The program had not been
 compiled when this section was committed.
 
-**Result.** For each of the nine texts and for the coil of STELLOPT,
+**Result.** For each of the first nine texts and for the coil of STELLOPT,
 `read_makegrid_coils` returns what the program prints, in every number. The tests are
 `test_reader_gives_what_the_statements_of_stellopt_read` and
 `test_reader_gives_the_coil_of_stellopt_as_its_statements_read_it` of

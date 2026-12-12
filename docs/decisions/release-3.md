@@ -2050,3 +2050,20 @@ every release.
   `8f292717e0eb54c5f9c605bbf797b5e5dd8de141` on GitHub, read again on 2026-12-12. No
   code and no document of the repository cites any of the five. The row of the document
   of Fortran names section 6.1.3 with the sections that were read before.
+- Added 2026-12-12, in the review of the pull request of issue 65: three things were
+  corrected, and nothing that the reader does changes. No test had a first line whose
+  quote follows a blank, so that a check of the line in the place of its first field
+  passed every test: the first line ` 'periods 5 ' 7` is now a refused file of the tests.
+  Section 15.2 of `docs/validation.md` still said that `FORMS` has nine texts. And the
+  row of `write_mgrid.f` in `validation/papers.md` said that `compute_bfield` calls
+  `bfield` at each point of the grid, which holds without stellarator symmetry alone:
+  it says that the routine fills the grid from `bfield`.
+- Answered 2026-12-12, on the maintainer's behalf, at the pull request of issue 65. The
+  maintainer was away and had asked that what the pull requests of that night leave for
+  the maintainer be answered for them: this answer is not the maintainer's, and it waits
+  to be confirmed. What the review found outside the change is issue 90
+  (<https://github.com/SoldierSacha/BForge/issues/90>), left to a pull request of its
+  own as issue 65 was: the reader takes a whole number that a default integer of Fortran
+  does not hold, for the field periods and for the group, and it returns a name of more
+  than 100 characters whole, where the compiled statements of STELLOPT read no number
+  and keep 100 characters.

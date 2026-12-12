@@ -512,6 +512,10 @@ REFUSED: dict[str, tuple[str, str]] = {
         "first field in quotes",
     ),
     "first field in double quotes": ('"periods" 3\n' + AFTER_FIRST_LINE, "first field in quotes"),
+    "first field in quotes after a blank": (
+        " 'periods 5 ' 7\n" + AFTER_FIRST_LINE,
+        "first field in quotes",
+    ),
     "slash before the word periods": ("/periods 3\n" + AFTER_FIRST_LINE, "second field"),
 }
 
