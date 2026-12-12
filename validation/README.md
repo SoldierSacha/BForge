@@ -112,15 +112,17 @@ wrong number.
 `stage_two_optimization.py` is no battery: it makes one call of `optimize`, on the
 published stage-two case of Wechsung et al. with `stellarator_coils`, and times it. Its
 `start` takes seconds and optimizes nothing. Its `cost` optimizes nothing either and
-took 77 minutes on a machine of 18 GB while `optimize` took the second derivatives of
-the flux along 32 variables at a time: one evaluation then held 26 GB and took 18
-minutes there. Its `optimize` took as long for every step of the refinement, whose
-number it therefore takes beside the iteration limit, and keeps the coils it finds in
-`output/stage_two_optimization/`: section 19.2 of `docs/validation.md` says how the time
-of the run was bounded. Its `second_derivatives` evaluates the second derivatives of the
-flux once and keeps them there too, and with a revision it does so with `optimize` of
-that revision and compares the two: at a revision before issue 82 that one evaluation is
-the 18 minutes and the 26 GB. Run it with
+takes 3 minutes on a machine of 18 GB, with a footprint of 10 GB: one evaluation of the
+second derivatives of the flux takes 25 s there. It took 77 minutes while `optimize`
+took those second derivatives along 32 variables at a time, when one evaluation held
+26 GB and took 18 minutes. Its `optimize` then took 20 minutes for every step of the
+refinement, whose number it therefore takes beside the iteration limit, and keeps the
+coils it finds in `output/stage_two_optimization/`: section 19.2 of
+`docs/validation.md` says how the time of the run was bounded, and what a step costs
+since. Its `second_derivatives` evaluates the second derivatives of the flux once and
+keeps them there too, and with a revision it does so with `optimize` of that revision
+and compares the two: at a revision before issue 82 that one evaluation is 20 minutes
+and 26 GB. Run it with
 `.venv/bin/python`, not through `uv run`, where the memory of the process is to be read
 by `/usr/bin/time -l` as well. `stage_two_coils.py` evaluates `bforge` on the published
 coils, which it reads from `.reference/wechsung_2022_coils/` as

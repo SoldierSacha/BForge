@@ -28,8 +28,9 @@ makes one expansion of the refinement, and prints their times and the memory of 
 process, without optimizing. ``optimize`` takes the iteration limit and the largest
 number of steps of the refinement, and makes the one call of ``optimize``. That
 function gives its refinement the iteration limit less the iterations of its first
-stage, and a step costs a set of second derivatives, which for this flux is many
-minutes: the refinement is given the smaller of the two numbers of steps. The first
+stage, and a step costs a set of second derivatives, which for this flux was 20 minutes
+when the run of section 19.2 was made and is under a minute since issue 82: the
+refinement is given the smaller of the two numbers of steps. The first
 stage, the refinement, its expansions and the trials of its moves are wrapped to record
 them, and nothing else of ``optimize`` is changed. The script prints what the call
 returns, the iterations and the time of its first stage, the steps, the evaluations of

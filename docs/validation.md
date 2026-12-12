@@ -3976,6 +3976,69 @@ Two readers who ran nothing checked this text against the scripts and the record
 before it was committed. The standing of each row, and what the batteries can and
 cannot show, are theirs.
 
+**Result of the comparison at 8 variables at a time.** The bar is met: no decision
+differs in any call, every number is within its tolerance, and the two sets of second
+derivatives of the flux of section 19.2 are the same in every entry. The bar and the
+comparisons were committed with the change, in `8e9df47`, and the comparisons were run
+after that commit, on 2026-12-11, on the machine of section 19.2, with macOS 26.6.2 on
+arm64, JAX 0.12.1 and SciPy 1.18.1. The batteries as they are took 5 minutes, the
+comparison with every second derivative taken as beyond 32 variables 11 with the runs
+of the coils, and the one at an eighth 6.
+
+| Cases | Calls | Variables | Calls of 8 variables, and of more | The same decisions | Numbers within the tolerances | The same in every number | Largest difference of a coordinate | Largest difference of a multiplier or an end, over its tolerance | Variables at a time for the minimized quantity, before and after | Handed the same second derivatives bit for bit | Largest difference of a second derivative of the minimized quantity, over the largest of its matrix |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| The twelve batteries as they are, `package:23b989f` | 2,430 | 2 to 12 | | | | 2,430 | | | | | |
+| The same with every second derivative taken as beyond 32 variables, `derivatives:23b989f` | 2,430 | 2 to 12 | 16 and 83 | 2,430 | 2,430 | 2,430 | 0 | 0 | 32 and 8 | 2,430 | 0 |
+| The same at an eighth, `split:23b989f` | 2,430 | 2 to 12 | 16 and 83 | 2,430 | 2,430 | 2,430 | 0 | 0 | 4 and 1 | 2,430 | 0 |
+| `optimizer_coil_size.py 3 3 48 12 800 held` | 1 | 60 | | 1 | 1 | 0 | 7.0e-15 | 0 | 32 and 8 | 0 | 1.4e-16 |
+| `optimizer_coil_size.py 3 3 48 12 800 free` | 1 | 63 | | 1 | 1 | 1 | 0 | 0 | 32 and 8 | 0 | 1.4e-16 |
+| `optimizer_coil_size.py 4 5 64 16 3000 held` | 1 | 128 | | 1 | 1 | 1 | 0 | 0 | 32 and 8 | 1 | 0 |
+
+The rows of the batteries are the sums of the twelve rows that `table` prints. The
+comparison of the first row keeps less of a call than that of the others: the point, the
+multipliers, the number of iterations and the message, which are the same in every call,
+2,289 converged both ways at the same point and 141 converged neither way with the same
+message. In no call of any row does a multiplier or an end differ by more than 1e-9 of
+itself, so that the absolute term of the tolerance passes nothing here, and the second
+derivatives of the constraints differ in no call, as they must not.
+
+*What the batteries show.* That the comparison runs, and that the two ways give the
+same numbers on their problems: in every one of the 2,430 calls, under either
+comparison, the two packages hand their refinements the same second derivatives bit for
+bit. That holds in the 83 calls of more than 8 variables, where the package checked out
+takes 8 and then the rest, and in the 300 calls of `convex` and `nonconvex`, whose
+second derivatives are sums of several terms. As the bar says, such a call tests that
+and no more: the batteries show nothing of what a difference does.
+
+*The coils.* Each run decides as the result of pull request 79 has it: the run of 60
+variables converges after 216 iterations, one of them a step of the refinement, the run
+of 63 does not converge, after 234 iterations and no step, and the run of 128 converges
+after 636 iterations, two of them steps of the refinement, with the total length and the
+bend radius in the working set at each of its three points. At 60 and at 63 variables
+the two packages hand their refinements second derivatives of the squared flux that
+differ, by 1.4e-16 of the largest of their matrix. The run of 60 then ends at a point
+that differs by at most 7.0e-15 of the distance between the limits of a coordinate, with
+the same multipliers and ranges in every number. The run of 63 takes no step, and is the
+same in every number. At 128 variables, four batches of 32 against sixteen of 8, the
+second derivatives are the same bit for bit, and so is the run. The two calls of a run,
+that of `23b989f` first and each with its compilations, took 23.0 and 19.7 s at 60
+variables, 25.7 and 22.5 s at 63, and 104.1 and 103.1 s at 128.
+
+*The flux of section 19.2.* `optimize` of `23b989f` takes its 395 variables in twelve
+batches of 32 and one of 11, and the package checked out in forty-nine of 8 and one of
+3. Every entry of the two matrices is a number, and none of the 156,025 differs: the two
+files that the script keeps are the same in every byte. Each matrix differs from its
+transpose by 3.3e-16 of the largest entry, 4.016 m². Section 19.2 has the time and the
+memory of the two evaluations.
+
+*What this result is worth.* Where the two ways were compared, they give the same
+numbers nearly everywhere: in every call of the batteries, at 128 variables, and at the
+start of the problem that the change was made for. They differ in two runs of the coils,
+by 1.4e-16, and one of the two takes a step: the evidence of what a difference does is
+that one run, in which the point moves by 7.0e-15. Nothing here says that the two ways
+give the same numbers at another point of the problem of section 19.2, where the bar of
+pull request 79 would then be the test, and `optimize` was not run on it.
+
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 
 `surface_position`, `surface_normal` and `surface_element_area` give the points of a
@@ -5818,6 +5881,57 @@ have 0.13287 m. The variance of the speed of the four coils is 2.53e-06, 1.01e-0
 `peak_coil_field` is 1.034 T, `peak_force_per_length` 33.2 kN/m,
 `stored_magnetic_energy` 377 kJ, `coil_plasma_distance` 0.2697 m and
 `coil_coil_clearance` 0.0726 m.
+
+**The cost with the second derivatives of the flux taken 8 variables at a time.** Issue
+82, which the maintainer decided at pull request 81: its bar, and the order of what
+follows, are at the end of section 13.6, written before any of it was run.
+`validation/stage_two_optimization.py cost` was run again on 2026-12-11, from 22:00:43
+to 22:03:48, with the library of `8e9df47`, on the same machine. Nothing else was
+started beside it, and the session that ran it did nothing meanwhile. The comparisons
+of the batteries of section 13.6 had ended a minute before, and the load averages of
+the machine were 2.3, 6.2 and 6.5 at its start. A browser and the application of the
+session were open, at 10% to 15% of a core each, and a system service held a core when
+it ended. 7.1 GB of swap were in use before it and 10.3 GB after.
+
+| Function of the scaled problem | First call, with its compilation | The two after | Before, from the table above |
+|---|---|---|---|
+| The relative squared flux and its gradient | 0.05 s, compiled before | 0.04 s | 0.05 s, then 0.04 s |
+| Its second derivatives | 27.8 s | 23.9 and 25.3 s | 1,180 s, then 1,094 and 1,085 s |
+| The four margins | 0.3 s | 0.01 s | 2.1 s, then 0.01 s |
+| Their first derivatives | 0.7 s | 0.05 s | 1.1 s, then 0.05 s |
+| Their second derivatives | 19.3 s | 12.8 and 12.7 s | 20.8 s, then 13.5 and 13.4 s |
+| One expansion of the refinement | | 44.7 s | 1,196 s |
+
+The whole of `cost` took 184 s, where it took 77 minutes. Of the processor time, 1,197
+s were the process's and 98 s the system's, where they were 947 s and 2,990 s. The
+largest footprint of the process is 10.3 GB, where it was 26.1 GB, and its largest
+resident size 6.6 GB. The 10.3 GB are reached in the expansion. Up to there the largest
+footprint is 7.9 GB, which the process reaches before the first evaluation, in what
+`optimize` evaluates at its start, as in the scratch run above. After the evaluations
+of the second derivatives of the flux the process still holds 7.1 GB, and after those
+of the constraints 3.0 GB: an expansion takes the two one after the other, which is
+what the 10.3 GB are taken to be, and no measurement separates them. What was expected
+before the run, 26 to 29 s for an evaluation and about 8 GB, holds for the time, at
+23.9 to 27.8 s, and for the evaluations of the flux by themselves, and not for an
+expansion.
+
+A step of the refinement is then an expansion of 45 s and the trial of its moves, where
+it was 20 minutes.
+
+*The two sets of values.* `second_derivatives` and then `second_derivatives 23b989f`
+evaluated the second derivatives of the flux once each at the start, in a process each.
+With the package checked out, which takes them along 8 variables at a time, the
+evaluation took 27.7 s with its compilation, and the largest footprint of the process
+was 8.04 GB. With `optimize` of `23b989f`, which takes them along 32, it took 1,212 s
+and 25.8 GB, and 790 s of the 975 s of processor time were the system's: 18.9 GB of
+swap were in use when it ended. The two matrices of 395 rows and columns are the same in
+every entry, which meets the third line of the bar of section 13.6, and each differs
+from its transpose by 3.3e-16 of the largest entry, 4.016 m².
+
+`optimize` was not run again on the case. The result below is that of the library as it
+was, with 1,435 s and 1,276 s for its two evaluations of these second derivatives, and
+its bound of 5 steps was set for a step of 20 minutes. Whether the run is made again
+with more steps of the refinement is for the maintainer to say.
 
 ### 19.3 The field of the other coils as bundles of filaments: a consistency check
 

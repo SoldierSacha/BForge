@@ -1869,3 +1869,28 @@ every release.
   bit for bit. The evidence on the change is in the three runs of the coils, of 60, 63
   and 128 variables, and in the two matrices of 9e's flux. The plan is carried out as
   approved all the same, and the comparison at an eighth stays under the bar.
+- Added 2026-12-11, with the same pull request: what its comparisons and its
+  measurements found, after the commit that holds the bar (`8e9df47`). The bar is met.
+  In the three comparisons of the batteries, 2,430 calls each, every decision is the
+  same and every result is the same in every number. In the three runs of the coils
+  every decision is the same: the runs of 63 and of 128 variables are the same in every
+  number, and the run of 60 ends at a point that differs by at most 7.0e-15 of the
+  distance between the limits of a coordinate. The two sets of second derivatives of
+  9e's flux at the start of its problem, taken along 32 and along 8 variables at a
+  time, are the same in every entry. `validation/stage_two_optimization.py cost`, run
+  with nothing else started on the machine, gives 23.9 s to 27.8 s for one evaluation
+  of the second derivatives of the flux where the library had 1,085 s to 1,180 s, 44.7 s
+  for one expansion of the refinement where it had 1,196 s, and a largest footprint of
+  10.3 GB where it had 26.1 GB. The 10.3 GB are those of an expansion, which takes the
+  second derivatives of the constraints after those of the flux: through the
+  evaluations of the flux by themselves the footprint stays at the 7.9 GB that the
+  process reaches at its start. What the result is worth is limited, and section 13.6
+  says how. In every call of the batteries, at 128 variables and on 9e's flux the two
+  packages hand the refinement the same second derivatives bit for bit, so that those
+  cases show that the two ways agree there and nothing of what a difference does. The
+  two ways differ in the runs of 60 and of 63 variables alone, by 1.4e-16 of the
+  largest second derivative, and only the first of the two takes a step. `optimize` was
+  not run again on 9e's problem. A step of its refinement is now 45 s and the trial of
+  its moves, where it was 20 minutes, so that the bound of 5 steps of the run of
+  section 19.2 is no longer needed for the time: whether the run is made again with
+  more steps is for the maintainer to say, and issue 84 waits for that run.
