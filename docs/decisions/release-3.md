@@ -1831,3 +1831,18 @@ every release.
   changing when the refinement releases a bound. The choice between the two waits for
   the speedup of the second derivatives of the flux and for a rerun of 9e. Issue 39
   lists the three.
+- Added 2026-12-11, with issue 83: the docstring of `winding_pack_set_peak_field` no
+  longer takes over, for a coil of a set, what `winding_pack_magnetic_field` says of a
+  coil alone. It says that the field of a coil in its own conductor lacks the field
+  along the tangent that the turns of a wound conductor add where the frame twists, and
+  that the second order of `winding_pack_magnetic_field` is said of a coil alone and
+  does not hold for a coil of a set: with `b t` the field left out, along the tangent
+  `t` of the coil, and `B` the field that the function has, the field strength changes
+  by `b t . B / |B|` to first order in `b`, with either sign, because the field of the
+  other coils has a component along `t`. It points to section 19.4 of
+  `docs/validation.md` for the measurement and repeats none of its figures. Nothing of
+  what the function computes is changed. The last paragraph of section 19.4 said that
+  the docstring takes the second order over and that the correction was for the
+  maintainer to decide: it now says that this was so when the measurement was made, and
+  what was decided. The docstring of `winding_pack_magnetic_field`, which is about a
+  coil alone, is left as it is.

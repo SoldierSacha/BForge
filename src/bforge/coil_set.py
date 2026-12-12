@@ -424,9 +424,19 @@ def winding_pack_set_peak_field(
     which matters where the coils are closer than a few times the size of a winding
     pack. The cross-section of another coil changes its field by the order of the
     squared ratio of its size to the distance from its centre line, which is left
-    out, so the result is not to be trusted where two conductors nearly touch. What
-    `winding_pack_magnetic_field` says of the field of a wound conductor along the
-    tangent holds here.
+    out, so the result is not to be trusted where two conductors nearly touch.
+
+    :math:`\mathbf{B}_i` is the field of a current along the tangent of the centre
+    line. It lacks the field along the tangent that the turns of a wound conductor
+    add where the frame of the winding pack twists, which
+    `winding_pack_magnetic_field` describes. What is said there of the field
+    strength, that this field changes it only at second order, is said of a coil
+    alone and does not hold here. With :math:`b \, \mathbf{t}_i` the field that is
+    left out, along the tangent :math:`\mathbf{t}_i` of the coil, the field strength
+    changes by :math:`b \, \mathbf{t}_i \cdot \mathbf{B} / |\mathbf{B}|` to first
+    order in :math:`b`, with either sign, because the field of the other coils has a
+    component along :math:`\mathbf{t}_i`. Section 19.4 of ``docs/validation.md`` has
+    a measurement on the coils of an optimized set.
 
     References
     ----------
