@@ -5752,15 +5752,22 @@ has a component along the tangent of this one, so that the missing field counts 
 first order, and with either sign: the peak field of the fourth coil is too high by
 1.1e-4. The docstring of `winding_pack_magnetic_field`
 says that the field along the tangent changes the field strength only at second order,
-which is so for a coil alone, and that of `winding_pack_set_peak_field` said, when this
-was measured, that the same holds for a set. On these coils the error stays below a part
-in a thousand of the peak field. No tolerance is set here in the place of the plan's,
-and nothing of the library was changed with the measurement: it was for the maintainer
-to say whether that docstring is to be corrected and what bound, if any, replaces the
-0.01.
+and that of `winding_pack_set_peak_field` said, when this was measured, that the same
+holds for a set. On these coils the error stays below a part in a thousand of the peak
+field. No tolerance is set here in the place of the plan's, and nothing of the library
+was changed with the measurement: it was for the maintainer to say whether that
+docstring is to be corrected and what bound, if any, replaces the 0.01.
 
 **Decided 2026-12-11, by the maintainer** (`docs/decisions/release-3.md`). The
 expectation stays recorded as not met, with no tolerance in its place. The docstring of
 `winding_pack_set_peak_field` was corrected with issue 83, with nothing of what the
-function computes changed: it says that the field left out changes the field strength
-at first order for a coil of a set, and points here.
+function computes changed: it says that a field left out along the tangent changes the
+field strength at first order, with either sign, and points here.
+
+**Found in the review of that correction, and not yet taken into this section.** The
+last column is not the error of the function. The field of `winding_pack_magnetic_field`
+has a component along the tangent of its own where the centre line does not lie in a
+plane, and this section counts it with what the function leaves out. For the same reason
+the change for one coil alone is not `f² / 2`. The entry of 2026-12-11 on that review in
+`docs/decisions/release-3.md` has the figures, which no script of the repository prints,
+and leaves to the maintainer what replaces the column.
