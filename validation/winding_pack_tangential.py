@@ -12,7 +12,9 @@ the place of the surface of each of its 64 cross-sections where
 takes the field of a bundle of filaments that fills the conductor and the field of
 ``winding_pack_magnetic_field``. It prints the component of each along the tangent, over
 the strength of its field, and what the strength of the second changes when the
-difference of the two components is added to it.
+difference of the two components is added to it. The bundle has 16 by 16 filaments of
+4096 segments, and the script prints what other numbers of filaments and of segments
+change.
 
 The bundle, the places and the field of the model are those of
 ``validation/stage_two_coils.py``, which this script loads by its path and whose winding
@@ -52,9 +54,13 @@ PACK_WIDTH = 0.06
 PACK_RATIO = 1.5
 SIDE_PLACE_COUNT = 9
 POINT_COUNT = 64
-SEGMENT_COUNT = 512
-# The test of section 5.2 takes the cross-section of the largest field and every fourth.
+# The bundle whose measures are printed: its filaments along each side and its segments.
+CELLS = (16, 16)
+SEGMENT_COUNT = 4096
+# The test of section 5.2 takes the cross-section of the largest field and every fourth,
+# with a bundle of this many segments.
 TEST_SPACING = 4
+TEST_SEGMENT_COUNT = 512
 
 
 def write(line: str) -> None:
@@ -97,7 +103,7 @@ def load_bundles() -> ModuleType:
 
 
 def fields_where_each_section_peaks(
-    bundles: ModuleType, cells: tuple[int, int]
+    bundles: ModuleType, cells: tuple[int, int], segment_count: int
 ) -> tuple[FloatArray, FloatArray]:
     """Take the two fields at the place of each cross-section where the model's is largest.
 
@@ -107,6 +113,8 @@ def fields_where_each_section_peaks(
         The module of ``validation/stage_two_coils.py``.
     cells : tuple[int, int]
         The numbers of filaments of the bundle along the normal and along the binormal.
+    segment_count : int
+        The number of segments of each filament of the bundle.
 
     Returns
     -------
@@ -126,7 +134,7 @@ def fields_where_each_section_peaks(
     section = np.arange(POINT_COUNT)
     position = bundles.places_of(COIL, POINT_COUNT, offsets, PACK_ROTATION)[place, section]
     bundle: FloatArray = bundles.bundle_field(
-        COIL, COIL_CURRENT, position, cells, SEGMENT_COUNT, PACK_ROTATION
+        COIL, COIL_CURRENT, position, cells, segment_count, PACK_ROTATION
     )
     model: FloatArray = model_at_every_place[place, section]
     return model, bundle
@@ -236,7 +244,7 @@ def show_measures(measures: dict[str, FloatArray]) -> None:
 
 
 def main() -> None:
-    """Print the measures with bundles of 16 by 16 and of 32 by 32 filaments."""
+    """Print the measures with one bundle, and what other bundles change of them."""
     bundles = load_bundles()
     library = np.asarray(
         bforge.winding_pack_peak_field(
@@ -249,24 +257,30 @@ def main() -> None:
             SIDE_PLACE_COUNT,
         )
     )
-    coarse: dict[str, FloatArray] = {}
-    for cells in ((16, 16), (32, 32)):
-        model, bundle = fields_where_each_section_peaks(bundles, cells)
-        measures = tangential_measures(bundles, model, bundle)
-        write(f"bundle of {cells[0]} by {cells[1]} filaments with {SEGMENT_COUNT} segments:")
-        show_measures(measures)
-        if not coarse:
-            rebuilt = float(np.max(np.abs(measures["strength"] / library - 1.0)))
-            write(
-                "  largest field of a cross-section, rebuilt here against "
-                f"winding_pack_peak_field: largest relative difference {rebuilt:.2e}"
-            )
-            coarse = measures
-    write(
-        "between the two bundles: f differs by at most "
-        f"{np.max(np.abs(measures['bundle_fraction'] - coarse['bundle_fraction'])):.2e} and the "
-        f"change by at most {np.max(np.abs(measures['change'] - coarse['change'])):.2e}"
+    measures = tangential_measures(
+        bundles, *fields_where_each_section_peaks(bundles, CELLS, SEGMENT_COUNT)
     )
+    write(f"bundle of {CELLS[0]} by {CELLS[1]} filaments with {SEGMENT_COUNT} segments:")
+    show_measures(measures)
+    rebuilt = float(np.max(np.abs(measures["strength"] / library - 1.0)))
+    write(
+        "  largest field of a cross-section, rebuilt here against winding_pack_peak_field: "
+        f"largest relative difference {rebuilt:.2e}"
+    )
+    for cells, segment_count, which in (
+        ((32, 32), SEGMENT_COUNT, "twice the filaments along each side"),
+        (CELLS, SEGMENT_COUNT // 2, "half the segments"),
+        (CELLS, TEST_SEGMENT_COUNT, "the segments of the test of section 5.2"),
+    ):
+        other = tangential_measures(
+            bundles, *fields_where_each_section_peaks(bundles, cells, segment_count)
+        )
+        write(
+            f"with {which}, {cells[0]} by {cells[1]} filaments with {segment_count} segments: f "
+            "differs by at most "
+            f"{np.max(np.abs(other['bundle_fraction'] - measures['bundle_fraction'])):.2e} and "
+            f"the change by at most {np.max(np.abs(other['change'] - measures['change'])):.2e}"
+        )
 
 
 if __name__ == "__main__":

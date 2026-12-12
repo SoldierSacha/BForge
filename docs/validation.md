@@ -685,11 +685,11 @@ model when the difference of the two tangential fields is added to it:
 | Cross-section | Largest field strength | `f` | `g` | `f^2 / 2` | Change of the field strength of the model |
 |---|---|---|---|---|---|
 | Point 3 of 64, which has the largest field of the coil | 2.39 T | 0.0008 | 0.0005 | 3.3e-7 | 2.0e-7 |
-| Point 44 of 64, which has the largest `f` of the 64 | 2.20 T | 0.0069 | 0.0058 | 2.4e-5 | 6.7e-6 |
+| Point 44 of 64, which has the largest `f` of the 64 | 2.20 T | 0.0069 | 0.0058 | 2.4e-5 | 6.6e-6 |
 
 The largest field strength of this coil is therefore too low by 2.0e-7 of itself for the
 field along the tangent that the model lacks. On any cross-section it is too low by
-6.9e-6 at the most, at point 46, and on four of the 64 it is too high, by 2.6e-7 at the
+6.8e-6 at the most, at point 46, and on four of the 64 it is too high, by 2.6e-7 at the
 most: there the model has more field along the tangent than the bundle. The two
 tangential fields have the same sign on every cross-section, and at point 44 the model
 has -1.28e-2 T where the bundle has -1.51e-2 T. The test
@@ -697,14 +697,16 @@ has -1.28e-2 T where the bundle has -1.51e-2 T. The test
 on point 3 and on every fourth cross-section, and asserts `f < 0.01` and `g < 0.01`,
 which hold the change within 5e-5 either way. Both bounds were set after the two had
 been measured: on those cross-sections `f` is 0.0069 at the most and `g` 0.0058. The
-scan of all 64 cross-sections is reported only. Doubling the number of filaments along
-each side changes `f` by 1.1e-5 at the most, and the change of the field strength by
-6.5e-8.
+scan of all 64 cross-sections is reported only. The bundle of the script has 16 by 16
+filaments of 4096 segments. Doubling the number of filaments along each side changes `f`
+by 1.2e-5 at the most and the change of the field strength by 6.8e-8, and halving the
+number of segments changes them by 7.7e-7 and 5.6e-9. The bundle of the test has 512
+segments, with which `f` differs by 1.8e-5 at the most and the change by 1.3e-7.
 
 These bounds are for this coil and this winding pack. A coil whose centre line is
 further from a plane, whose frame twists more or whose pack is thicker should be
-measured in the same way. Section 19.4 does so on optimized coils, on which `f` is
-beyond 0.01.
+measured in the same way. Section 19.4 does so on four optimized coils, and `f` is
+beyond 0.01 on three of them.
 
 **Corrected 2026-12-12, with issue 86.** This section took the model to have no field
 along the tangent, so that the whole tangential field of the bundle counted as left out
@@ -6113,11 +6115,11 @@ the difference.
 | First | -2.29e-2 T | -9.41e-3 T | -1.94e-2 T | 5.07e-4 | 4.21e-4 | 3.35e-4 | 1.95e-4 | 4.02e-4 |
 | Second | -1.82e-2 T | -7.92e-3 T | -1.48e-2 T | 1.89e-4 | 1.39e-4 | 2.06e-4 | 1.25e-4 | 2.53e-4 |
 | Third | -1.50e-2 T | -6.40e-3 T | -1.24e-2 T | 8.12e-5 | 4.44e-5 | 1.46e-4 | 8.72e-5 | 1.78e-4 |
-| Fourth | -7.53e-3 T | -3.03e-3 T | -6.11e-3 T | -5.75e-5 | -6.87e-5 | 4.00e-5 | 2.30e-5 | 4.76e-5 |
+| Fourth | -7.53e-3 T | -3.03e-3 T | -6.13e-3 T | -5.75e-5 | -6.87e-5 | 4.00e-5 | 2.30e-5 | 4.76e-5 |
 
 The peak field that `winding_pack_set_peak_field` gives the first coil is too low by
 5.1e-4 of itself for the field along the tangent that it lacks, which is the most among
-the four, and that of the fourth coil is too high by 5.8e-5. The signs are those of the
+the four, and that of the fourth coil is too high by 5.75e-5. The signs are those of the
 last column of the first table, and the error stays below a part in a thousand of the
 peak field. With `b t` the field that is lacking, along the tangent `t`, and `B` the
 field of the function, the part of first order is `b t . B / |B|²` of the field
@@ -6129,22 +6131,24 @@ fraction of the field of the model, as in section 5.2: by 3.35e-4 for the first 
 1.95e-4 of it at first order, where `f² / 2` is 4.02e-4. For a coil alone the part of
 first order vanishes where the centre line lies in a plane. Bundles of 32 by 32
 filaments give each tangential field of the bundle within 6e-5 T and each change within
-3e-6.
+3e-6, and bundles of 5120 segments within 1.2e-5 T and within 2e-6.
 
 Not all of the tangential field of the bundle is that of its winding. The library's own
 field, which has no winding, has four tenths of it. One filament on the centre line,
 which cannot wind around it, has -2.09e-2, -1.59e-2, -1.34e-2 and -6.71e-3 T along the
 tangent at the four places, and 3.9e-6, -1.59e-3, -9.87e-4 and -1.74e-4 T at the places
 that mirror them through the centre line. The mean of the two, -1.04e-2, -8.72e-3,
--7.20e-3 and -3.44e-3 T, is 10% to 14% more than what the model has, which is the same
+-7.20e-3 and -3.44e-3 T, is 10% to 13% more than what the model has, which is the same
 over a cross-section. With its frame turned so that it does not twist at the
-cross-section, the bundle keeps the fourth column: the twist gives 0.155, 0.188, 0.175
-and 0.189 of the tangential field of the bundle at these places, and the model has about
-half of what the bundle keeps. The frame is turned in this way. The centroid frame turns
-about the tangent by 1.65, 1.55, 1.18 and 0.69 rad/m at the four cross-sections, and by
-0.14 to 0.15 rad/m in the mean along each coil, which cannot be taken off a frame that
+cross-section, the bundle keeps the fourth column: the twist gives 0.154, 0.186, 0.173
+and 0.185 of the tangential field of the bundle at these places, and the model has about
+half of what the bundle keeps. Of what the function lacks along the tangent there, the
+twist gives about three tenths, and the rest is field of the bundle with no twist that
+the model does not have. The frame is turned in this way. The centroid frame turns about
+the tangent by 1.64, 1.53, 1.17 and 0.67 rad/m at the four cross-sections, and by 0.14
+to 0.15 rad/m in the mean along each coil, which cannot be taken off a frame that
 closes. What the rate has beyond its mean is taken off along the whole coil, 1.10 to
-1.28 times, so that none is left at the cross-section, where the frame is as it was.
+1.29 times, so that none is left at the cross-section, where the frame is as it was.
 This is one of many frames that do not twist there, and the share of the twist is
 reported only.
 

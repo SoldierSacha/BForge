@@ -510,12 +510,12 @@ def winding_pack_magnetic_field(
 
     Of the four terms, :math:`\mathbf{B}_\mathrm{reg}` alone has a component along
     the tangent, and only where the centre line does not lie in a plane. With
-    :math:`b \, \mathbf{t}` a field that is left out along the tangent, the field
-    strength changes by :math:`b \, \mathbf{t} \cdot \mathbf{B} / |\mathbf{B}|` to
-    first order in :math:`b`, with either sign. Where the centre line lies in a plane
-    that term is zero, and the change is :math:`b^2 / (2 |\mathbf{B}|)` to leading
-    order. Sections 5.2 and 19.4 of ``docs/validation.md`` compare the field along
-    the tangent with that of a bundle of filaments that fills the conductor.
+    :math:`\beta \, \mathbf{t}` a field that is left out along the tangent, the field
+    strength changes by :math:`\beta \, \mathbf{t} \cdot \mathbf{B} / |\mathbf{B}|`
+    to first order in :math:`\beta`, with either sign. Where the centre line lies in a
+    plane that term is zero, and the change is :math:`\beta^2 / (2 |\mathbf{B}|)` to
+    leading order. Sections 5.2 and 19.4 of ``docs/validation.md`` compare the field
+    along the tangent with that of a bundle of filaments that fills the conductor.
 
     References
     ----------

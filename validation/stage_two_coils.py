@@ -835,16 +835,22 @@ def frame_twist(
     Returns
     -------
     tuple[FloatArray, FloatArray]
-        For each point, the angle by which the normal of the winding pack turns towards
-        its binormal up to the next point, in rad, and the distance to that point, in
-        m, each of shape ``(K,)``.
+        For each point, the angle by which the frame of the winding pack turns about
+        the tangent up to the next point, its normal towards its binormal, in rad, and
+        the distance to that point, in m, each of shape ``(K,)``. The angle is taken
+        against the mean of the frames at the two points, so that its error is of
+        second order in the distance: taken against the frame at the first point, it
+        is off by half the distance times the product of the two components of the
+        curvature.
     """
     centre = np.asarray(bforge.curve_position(coil, vertex_count))
     normal = np.asarray(bforge.winding_pack_normal(coil, vertex_count, rotation))
     binormal = np.asarray(bforge.winding_pack_binormal(coil, vertex_count, rotation))
-    following = np.roll(normal, -1, axis=0)
+    next_normal = np.roll(normal, -1, axis=0)
+    next_binormal = np.roll(binormal, -1, axis=0)
     turn: FloatArray = np.arctan2(
-        np.sum(following * binormal, axis=1), np.sum(following * normal, axis=1)
+        np.sum(next_normal * binormal, axis=1) - np.sum(normal * next_binormal, axis=1),
+        np.sum(next_normal * normal, axis=1) + np.sum(next_binormal * binormal, axis=1),
     )
     step: FloatArray = np.linalg.norm(np.roll(centre, -1, axis=0) - centre, axis=1)
     return turn, step
@@ -932,7 +938,7 @@ def strength_change(field: FloatArray, tangent: FloatArray, added: float) -> tup
 
 
 def show_bundle_fraction(
-    bundle: FloatArray, lines: FloatArray, tangent: FloatArray, cells: tuple[int, int]
+    bundle: FloatArray, lines: FloatArray, tangent: FloatArray, name: str
 ) -> None:
     """Print the three numbers that section 19.4 fixed before the run, for one bundle.
 
@@ -944,8 +950,8 @@ def show_bundle_fraction(
         The field of the other coils there, as filaments on their centre lines, in T.
     tangent : FloatArray
         The unit tangent of the coil at the cross-section.
-    cells : tuple[int, int]
-        The numbers of filaments of the bundle along the normal and the binormal.
+    name : str
+        The numbers of filaments and of segments of the bundle, in words.
     """
     along = float(bundle @ tangent)
     whole_field = bundle + lines
@@ -955,7 +961,7 @@ def show_bundle_fraction(
     word = "below" if fraction < TANGENTIAL_FRACTION_BOUND else "NOT below"
     of_whole = abs(along) / whole_strength
     write(
-        f"  bundle of {cells[0]} by {cells[1]} filaments: f = {fraction:.2e} of its own "
+        f"  bundle of {name}: f = {fraction:.2e} of its own "
         f"field, {word} {TANGENTIAL_FRACTION_BOUND:g}, and {of_whole:.2e} of the whole "
         f"field of {whole_strength:.6f} T, whose strength changes by "
         f"{1.0 - without / whole_strength:.2e} of itself without it"
@@ -1026,8 +1032,8 @@ def show_centre_line_filament(
     )
 
 
-def show_frame_twist(coil: FloatArray, vertex_count: int, vertex: int) -> FloatArray:
-    """Print how the frame of a coil twists at one point, and give the frame that does not.
+def show_frame_twist(coil: FloatArray, vertex_count: int, vertex: int) -> None:
+    """Print how the frame of a coil twists at one point, with and without its twist there.
 
     Parameters
     ----------
@@ -1037,13 +1043,6 @@ def show_frame_twist(coil: FloatArray, vertex_count: int, vertex: int) -> FloatA
         The number of points of the centre line at which the frame is taken.
     vertex : int
         The index of the point.
-
-    Returns
-    -------
-    FloatArray
-        The angle by which the winding pack is turned from the frame of the case at
-        each point so that it does not twist at the point given, in rad, of shape
-        ``(K,)``.
     """
     turn, step = frame_twist(coil, vertex_count, PACK_ROTATION)
     turned, factor = rotation_without_twist(turn, step, vertex)
@@ -1054,7 +1053,41 @@ def show_frame_twist(coil: FloatArray, vertex_count: int, vertex: int) -> FloatA
         f"along the coil; with what it has beyond the mean taken off {factor:.4f} times it turns "
         f"by {left:+.1e} rad/m at the cross-section"
     )
-    return turned
+
+
+def bundle_without_twist(
+    coil: FloatArray,
+    current: float,
+    position: FloatArray,
+    cells: tuple[int, int],
+    segment_count: int,
+    vertex: int,
+) -> FloatArray:
+    """Sum the field of a bundle whose frame is turned so that it does not twist at a point.
+
+    Parameters
+    ----------
+    coil : FloatArray
+        The coefficients of the centre line, in m, of shape ``(M, 3)``.
+    current : float
+        The current of the coil, in A.
+    position : FloatArray
+        The points at which the field is taken, in m, of shape ``(P, 3)``.
+    cells : tuple[int, int]
+        The numbers of filaments along the normal and along the binormal.
+    segment_count : int
+        The number of segments of each filament.
+    vertex : int
+        The index of the vertex of the centre line at which the frame does not twist.
+
+    Returns
+    -------
+    FloatArray
+        The field, in T, of shape ``(P, 3)``, with the frame of the case turned by the
+        angle of ``rotation_without_twist``.
+    """
+    turned, _ = rotation_without_twist(*frame_twist(coil, segment_count, PACK_ROTATION), vertex)
+    return bundle_field(coil, current, position, cells, segment_count, PACK_ROTATION + turned)
 
 
 def show_tangential_fractions(
@@ -1117,17 +1150,21 @@ def show_tangential_fractions(
         )
         current = float(whole_currents[coil])
         show_centre_line_filament(whole[coil], current, segment_count, places[place], tangent)
-        turned = show_frame_twist(whole[coil], segment_count, point * segment_count // point_count)
+        show_frame_twist(whole[coil], segment_count, point * segment_count // point_count)
         here = places[place][None]
-        for cells in ((16, 16), (32, 32)):
-            bundle = bundle_field(whole[coil], current, here, cells, segment_count)[0]
-            show_bundle_fraction(bundle, lines[place], tangent, cells)
+        for cells, segments in (
+            ((16, 16), segment_count),
+            ((32, 32), segment_count),
+            ((16, 16), 4 * segment_count),
+        ):
+            bundle = bundle_field(whole[coil], current, here, cells, segments)[0]
+            name = f"{cells[0]} by {cells[1]} filaments with {segments} segments"
+            show_bundle_fraction(bundle, lines[place], tangent, name)
             show_what_the_library_lacks(bundle, own[place], lines[place], tangent)
             along = float(bundle @ tangent)
+            vertex = point * segments // point_count
             without_twist = float(
-                bundle_field(
-                    whole[coil], current, here, cells, segment_count, PACK_ROTATION + turned
-                )[0]
+                bundle_without_twist(whole[coil], current, here, cells, segments, vertex)[0]
                 @ tangent
             )
             write(

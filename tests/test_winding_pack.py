@@ -1582,3 +1582,57 @@ def test_frame_matches_simsopt() -> None:
     arguments = (GENERAL_CURVE, SIMSOPT_POINT_COUNT, PACK_ROTATION)
     assert largest_relative_difference(winding_pack_normal(*arguments), SIMSOPT_NORMAL) < 1e-10
     assert largest_relative_difference(winding_pack_binormal(*arguments), SIMSOPT_BINORMAL) < 1e-10
+
+
+# The centre, the middle of a side, a place inside and a corner of the winding pack, as
+# offsets along its normal and its binormal, in m.
+TANGENTIAL_OFFSETS = [(0.0, 0.0), (0.03, 0.0), (-0.012, 0.016), (0.03, -0.02)]
+
+
+@pytest.mark.parametrize(("normal_offset", "binormal_offset"), TANGENTIAL_OFFSETS)
+def test_field_along_the_tangent_is_that_of_the_self_field_of_simsopt(
+    normal_offset: float, binormal_offset: float
+) -> None:
+    # Of the four terms of Eq. (16) of arXiv:2310.12087 the regularized field alone has
+    # a component along the tangent: the other three are along the normal and the
+    # binormal of the winding pack. Anywhere in a cross-section the field of the model
+    # along the tangent is therefore that of the regularized field, which SIMSOPT
+    # gives. With the tangent as the cross product of SIMSOPT's normal and binormal, it
+    # is 5.2e-3, -9.5e-3, -1.0e-2, -1.1e-3, 8.4e-5, -1.2e-2, -9.4e-3 and 4.5e-3 T at the
+    # eight points. The tolerance is that of the self-field in section 5.1 of
+    # docs/validation.md: 1e-8 of the largest magnitude of SIMSOPT's field.
+    tangent = np.cross(SIMSOPT_NORMAL, SIMSOPT_BINORMAL)
+    field = np.asarray(
+        winding_pack_magnetic_field(
+            GENERAL_CURVE,
+            SIMSOPT_POINT_COUNT,
+            COIL_CURRENT,
+            PACK_WIDTH,
+            PACK_RATIO,
+            PACK_ROTATION,
+            normal_offset,
+            binormal_offset,
+        )
+    )[::8]
+    expected = np.sum(SIMSOPT_SELF_FIELD * tangent, axis=-1)
+    tolerance = 1e-8 * np.max(np.linalg.norm(SIMSOPT_SELF_FIELD, axis=-1))
+    assert_allclose(np.sum(field * tangent, axis=-1), expected, rtol=0.0, atol=tolerance)
+
+
+@pytest.mark.parametrize(("normal_offset", "binormal_offset"), TANGENTIAL_OFFSETS)
+def test_field_along_the_tangent_vanishes_on_a_planar_coil(
+    normal_offset: float, binormal_offset: float
+) -> None:
+    # At a point of a centre line that lies in a plane the Biot-Savart integrand is
+    # normal to the plane, and the tangent lies in it: the regularized field has no
+    # component along the tangent, and the model has none anywhere in a cross-section.
+    # What is left is rounding, held to 1e-12 of the largest field strength.
+    point_count = 32
+    tangent = np.asarray(curve_tangent(ELLIPSE, point_count))
+    field = np.asarray(
+        winding_pack_magnetic_field(
+            ELLIPSE, point_count, COIL_CURRENT, *BUNDLE_PACK, normal_offset, binormal_offset
+        )
+    )
+    rounding = 1e-12 * np.max(np.linalg.norm(field, axis=-1))
+    assert_allclose(np.sum(field * tangent, axis=-1), 0.0, atol=rounding)

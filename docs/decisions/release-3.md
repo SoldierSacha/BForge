@@ -79,7 +79,7 @@ every release.
   tests by 2.4e-5 at most.
   - Pointer added 2026-12-12, with issue 86: the model has a field along the tangent of
     its own, and 2.4e-5 is `f² / 2` of the bundle, not what the largest field strength
-    changes, which is 6.9e-6 at the most. The entry "Decided 2026-12-12, by the
+    changes, which is 6.8e-6 at the most. The entry "Decided 2026-12-12, by the
     maintainer, for issue 86", below, has the correction.
 - Added 2026-11-27, with pull request 3: `winding_pack_peak_field` takes the field
   of the other coils on the centre line and holds it uniform over a cross-section,
@@ -2017,29 +2017,50 @@ every release.
   entry of 2026-12-11 here.
 - Added 2026-12-12, with issue 86: what was corrected, with nothing of what a function
   computes changed. `validation/stage_two_coils.py tangential` now also prints the
-  tangential field of the library's own field, what the difference of the two changes
-  of the peak field and of the field of the coil alone, the bundle with its frame turned
-  so that it does not twist at the cross-section, and one filament on the centre line.
-  Run on the coils that 9e's run kept, it gives what the entry of 2026-12-11 on the
-  review of issue 83 reported from scratch scripts. Where the field of each coil peaks
-  the bundle has -2.29e-2, -1.82e-2, -1.50e-2 and -7.53e-3 T along the tangent and the
+  tangential field of the library's own field, what the difference of the two changes of
+  the peak field and of the field of the coil alone, the bundle with its frame turned so
+  that it does not twist at the cross-section, and one filament on the centre line. Run
+  on the coils that 9e's run kept, it gives what the entry of 2026-12-11 on the review
+  of issue 83 reported from scratch scripts. Where the field of each coil peaks the
+  bundle has -2.29e-2, -1.82e-2, -1.50e-2 and -7.53e-3 T along the tangent and the
   library's own field -9.41e-3, -7.92e-3, -6.40e-3 and -3.03e-3 T, and the peak field of
-  `winding_pack_set_peak_field` is too low by 5.1e-4, 1.9e-4 and 8.1e-5 of itself on the
-  first three coils and too high by 5.8e-5 on the fourth. The twist gives 0.155 to 0.189
-  of the tangential field of the bundle there. A new script,
-  `validation/winding_pack_tangential.py`, measures the coil of section 5.2 in the same
-  way. Where the field of that coil peaks the model is too low by 2.0e-7 of the field
-  strength, and on any cross-section by 6.9e-6 at the most, where section 5.2 and the
-  entry of 2026-11-27 on the model of pull request 3 had 3e-7 and 2.4e-5. On four of its
-  64 cross-sections it is too high, by 2.6e-7 at the most. Sections 5.2 and 19.4 are
-  rewritten from what the two scripts print, as consistency checks whose results were
-  known before, and the part of section 19.4 that was committed before its run is as it
-  was. Three things outside the list of the issue were corrected with the maintainer's
-  approval. The entries of 2026-11-27 and of 2026-12-11 that state 2.4e-5 and 7.6e-4
-  have pointers. The comment of
+  `winding_pack_set_peak_field` is too low by 5.07e-4, 1.89e-4 and 8.12e-5 of itself on
+  the first three coils and too high by 5.75e-5 on the fourth, which that entry gave to
+  two digits. The twist gives 0.154 to 0.186 of the tangential field of the bundle
+  there. A new script, `validation/winding_pack_tangential.py`, measures the coil of
+  section 5.2 in the same way. Where the field of that coil peaks the model is too low
+  by 2.0e-7 of the field strength, and on any cross-section by 6.8e-6 at the most, where
+  section 5.2 and the entry of 2026-11-27 on the model of pull request 3 had 3e-7 and
+  2.4e-5. On four of its 64 cross-sections it is too high, by 2.6e-7 at the most.
+  Sections 5.2 and 19.4 are rewritten from what the two scripts print, as consistency
+  checks whose results were known before, and the part of section 19.4 that was
+  committed before its run is as it was. Three things outside the list of the issue were
+  corrected with the maintainer's approval. The entries of 2026-11-27 and of 2026-12-11
+  that state 2.4e-5 and 7.6e-4 have pointers. The comment of
   `test_divergence_vanishes_to_first_order_in_the_curvature` said that the model has no
   field along the tangent: at the point of that test it has -1.0e-2 T, whose derivative
   along the coil is 1.6e-3 T/m where the smallest term that the test bounds is 8.0e-2
   T/m, reported only, from a scratch script, so that the test stands as it is. And
   section 5.2 no longer says that `f` grows with the rate at which the frame twists
   times the size of the pack.
+- Added 2026-12-12, in the review of issue 86: four things were corrected, none of them
+  in what a function computes. The script of section 19.4 measured the rate at which a
+  frame turns about the tangent with the turn of each step taken against the frame at
+  the start of the step, which is of first order in the step. It gave 1.65, 1.55, 1.18
+  and 0.69 rad/m at the four cross-sections, where the rate is 1.64, 1.53, 1.17 and 0.67
+  rad/m, and it left 0.016 rad/m in the frame that was to have no twist there. The turn
+  is now taken against the mean of the frames at the two ends of a step. The share of
+  the twist was 0.155 to 0.189 and is 0.154 to 0.186, and the bundle of the fourth coil
+  with no twist has -6.13e-3 T along the tangent where it had -6.11e-3 T. The bundle of
+  the script of section 5.2 had 512 segments, with which the change of the field
+  strength was not converged: 6.7e-6 at point 44 and 6.9e-6 at the most, where 4096
+  segments give 6.6e-6 and 6.8e-6. Both scripts now print what another number of
+  segments changes. No test told the model from one whose field has no component along
+  the tangent: with that component taken out of the regularized field where the field
+  in the conductor is put together, all 187 tests of `tests/test_winding_pack.py` and
+  `tests/test_coil_set.py` passed. Two tests are added. The field along the tangent is
+  that of SIMSOPT's regularized field at four places of each of eight cross-sections,
+  at the tolerance of section 5.1 of `docs/validation.md`, and it vanishes on a coil in
+  a plane. And the docstring of `winding_pack_magnetic_field` writes `β` for the field
+  that is left out, where the choice as approved has `b`, which is a side of the
+  cross-section in that docstring.
