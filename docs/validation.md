@@ -4266,17 +4266,18 @@ complete the coils of half a field period by the symmetry of a stellarator.
 and `relative_squared_flux` measure what of that field crosses the boundary. Section 14.1
 compares them with closed forms and section 14.2 with SIMSOPT, on the boundary and at
 the starting coils of a published coil optimization. Section 14.3 reports what the sums
-of the functions leave, which no test asserts.
+of the functions leave, which no test asserts, and section 14.4, added later, is a
+consistency check of the order of the coils.
 
-The cases and the tolerances of both sections were fixed in the plan of pull request 9,
-which the maintainer approved on 2026-12-05, and were committed here before the
-functions and their tests were written and before the script of section 14.2 was run.
-The plan left the numbers of points of each case open. They are fixed here, with an
+The cases and the tolerances of sections 14.1 and 14.2 were fixed in the plan of pull
+request 9, which the maintainer approved on 2026-12-05, and were committed here before
+the functions and their tests were written and before the script of section 14.2 was
+run. The plan left the numbers of points of each case open. They are fixed here, with an
 estimate of the error of each sum that says why the tolerance of the plan can be met.
 Four rows were added to those of the plan. Three have tolerances that are rounding
-alone: the volume of a rotating ellipse, in section 14.1, and the order of the coils
-and the area and the volume of the whole boundary, in section 14.2. The fourth is a
-second number of the published log, at the precision with which the log prints it.
+alone: the volume of a rotating ellipse, in section 14.1, and the order of the coils and
+the area and the volume of the whole boundary, in section 14.2. The fourth is a second
+number of the published log, at the precision with which the log prints it.
 
 ### 14.1 Closed forms: the validation
 
@@ -4530,6 +4531,44 @@ The grid of the published optimization, 32 by 32 points, has the area to 3e-10 o
 itself and the relative squared flux of these starting coils to 1e-6. Coils that are
 nearer the boundary, or a field with finer structure on it, need more points for the
 same error.
+
+### 14.4 The order of the coils at three and at five field periods: a consistency check
+
+**Why.** Section 14.2 compares the order of the coils with SIMSOPT at two field periods,
+where the half turn `Q` before the turn `R_k` gives the same coil at every index as `Q`
+after it. With three field periods or more it does not (issue 89): `R_k Q` is `Q R_(-k)`,
+so that the set of the coils is the same and their order is not.
+
+**Reference.** `coils_via_symmetries` of SIMSOPT 1.11.1. The loops over the field periods,
+the flip and the coils, and the sign of the currents, are in `src/simsopt/field/coil.py`,
+and what a flipped coil is, in `RotatedCurve` of `src/simsopt/geo/curve.py`.
+
+**Case.** Two coils of order 1 without symmetry, with 100 kA and 130 kA, completed with 3
+and with 5 field periods to 12 and to 20 coils: the first point and the current of each,
+in their order. With `Q` before `R_k`, the images under `Q` of every field period but the
+first would be at other indices.
+
+**Tolerance.** 1e-12 of the largest coordinate for the points, and the currents exactly, as
+in section 14.2.
+
+**What was known.** The physics review of pull request 88 compared random coils at 1, 2, 3
+and 5 field periods with scripts that are not in the repository, and found the positions
+within 7e-16 and the same currents (`docs/decisions/release-3.md`, the entry of 2026-12-12
+on issue 74). The result was therefore expected, and this is a consistency check.
+
+**Script.** `validation/simsopt_coil_order.py`. The case and the tolerance were written
+before it was run, and are committed together with its result.
+
+**Result.**
+
+| Quantity | Largest difference, with 3 and with 5 field periods | Tolerance |
+|---|---|---|
+| First point of each coil, over the largest coordinate | 5.6e-16, 2.9e-16 | 1e-12 |
+| Current of each coil | none | exactly |
+
+The test is `test_order_of_the_coils_is_that_of_simsopt` of `tests/test_symmetry.py`. It
+fails for the half turn before the turn: the first points would then be up to 2.6 m and
+2.9 m from those of SIMSOPT at the same index, although the set of the coils is the same.
 
 ## 15. Coils files of MAKEGRID: closed forms, the statements of STELLOPT and the loader of SIMSOPT
 
