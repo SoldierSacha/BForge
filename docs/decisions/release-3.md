@@ -2216,3 +2216,18 @@ every release.
   and it vanishes on a coil in a plane. And the docstring of
   `winding_pack_magnetic_field` writes `β` for the field that is left out, where the
   choice as approved has `b`, which is a side of the cross-section in that docstring.
+- Decided 2026-12-15, by the maintainer, at pull request 92: the four things that the
+  review of the pull request of issue 86 reported outside the commits of its rounds are
+  accepted as they stand. The docstring of `winding_pack_magnetic_field` says that the
+  winding adds a field along the tangent of the order of `mu_0 I` times the rate of the
+  twist. That is its size on the axis of the winding pack, and not where the field
+  peaks. The sentence stays in that pull request, and is issue 94
+  (<https://github.com/SoldierSacha/BForge/issues/94>), which issue 39 lists. The three
+  others have no issue. The strength of the whole field of a bundle at a place of its
+  surface moves by 1.0e-3 of itself from 16 by 16 to 32 by 32 filaments, in what
+  `validation/stage_two_coils.py tangential` prints, and the review found no figure of
+  the pull request that depends on it. The 2.0e-7 of section 5.2 of
+  `docs/validation.md`, at point 3, is 2.02e-7 with 16 filaments a side and 2.08e-7 with
+  64, which is within what that section gives for doubling them. And the `f` of 0.0069
+  and the `f^2 / 2` of 2.4e-5 of that section, at point 44, are on a rounding boundary:
+  the largest `f` is 6.862e-3 with 16 filaments a side and 6.848e-3 with 64.
