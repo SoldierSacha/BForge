@@ -4870,7 +4870,11 @@ a file without a coil, on which STELLOPT stops unless a line of `end` follows th
 lines of the header. It does not raise everywhere STELLOPT stops: a file of more than
 1000 groups is read, where `read_coils_pass1` of STELLOPT stops. A coil of the group -1
 is read too, the number with which `read_coils_pass1` marks a group that is not in use, so
-that STELLOPT counts no group for such a coil. And STELLOPT finds the group of a coil from
+that STELLOPT counts no group for such a coil. With -1 as the only group it stops, with
+`number coilgroups = 0 <= 0`. With other groups `read_coils_pass2` puts the coil beyond the
+end of the array of the groups, and what follows is left to the compiler: in the runs
+reported below the groups 3 and -1 end in a segmentation fault, and the groups 1 to 30 and
+-1 are read without the coil of the group -1. And STELLOPT finds the group of a coil from
 differences of default integers, which can overflow. The program leaves that step out:
 `default_integers` shows what the statements read, and not that STELLOPT goes on with such
 a file. Reported only: the saved modules of STELLOPT, compiled with the same compiler and
