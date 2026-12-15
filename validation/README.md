@@ -65,16 +65,19 @@ of the sources included, goes to `output/audits/`, which git ignores.
 
 ## Scripts that evaluate published numbers or `bforge`
 
-Two scripts run with the project's interpreter, from the root of the repository, and
+Three scripts run with the project's interpreter, from the root of the repository, and
 compare with no reference code. `stellaris_sudo_ratios.py` evaluates the limit of Sudo
 et al. with the numbers of a published table, and takes from `bforge` only the
 reactivity, for the profile of the helium ash, and does not evaluate the plant.
 `other_coil_sum_error.py` measures the error of a sum of `bforge` against a closed form.
+`winding_pack_tangential.py` measures a field of `bforge` against a bundle of filaments,
+which it takes from `stage_two_coils.py`, below.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|
 | `stellaris_sudo_ratios.py` | The Sudo limit at the points of Table 5 of Lion et al. (2025), with each power that the paper prints or that its balance gives | 2.3 |
 | `other_coil_sum_error.py` | The sum for the field of another coil, against the closed form of a circular loop | 9.7 |
+| `winding_pack_tangential.py` | The field along the tangent of one coil in its own conductor, where the field of each cross-section peaks, against that of a bundle of filaments that fills the conductor | 5.2 |
 
 ## Batteries of the optimizer
 
