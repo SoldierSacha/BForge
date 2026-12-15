@@ -9,8 +9,9 @@ statements with which STELLOPT reads a coils file and runs them on the same text
 Fourier coefficients of that coil are copied from the output of
 ``validation/simsopt_makegrid.py``, run with SIMSOPT 1.11.1. The tolerances were
 committed in that section before either script was run and before the reader existed.
-The tenth text of `FORMS` came with issue 65: what STELLOPT reads from it was written
-into that section from the rules of list-directed input before the script was run on it.
+The tenth text of `FORMS` came with issue 65 and the eleventh with issue 90: what STELLOPT
+reads from each was written into that section, from the rules of list-directed input and
+the range of a whole number of 32 bits, before the script was run on it.
 The coils files that the reader refuses are decisions of
 ``docs/decisions/release-3.md``, and no reference gives them.
 
@@ -137,6 +138,24 @@ FORMS: dict[str, str] = {
         "1.0 0.0 0.0 0.0 7 \uff13*T\n"
         "end\n"
     ),
+    "default_integers": (
+        "\tperiods 2147483647\n"
+        "begin filament\n"
+        "mirror NIL\n"
+        "\t1.0 0.0 0.0 5.0\n"
+        "0.0 1.0 0.0 5.0 2147483648 P\n"
+        "0.0 0.0 1.0 5.0 -2147483649 P\n"
+        "1.0 0.0 0.0 0.0 2147483647 MOST\n"
+        "2.0 0.0 0.0 3.0\n"
+        "0.0 2.0 0.0 3.0 99999999999 P\n"
+        "0.0 0.0 2.0 3.0\n"
+        "2.0 0.0 0.0 0.0 -2147483648 LEAST\n"
+        "3.0 0.0 0.0 1.0\n"
+        "0.0 3.0 0.0 1.0\n"
+        "0.0 0.0 3.0 1.0\n"
+        "3.0 0.0 0.0 0.0 00000000002 ZEROS\n"
+        "end\n"
+    ),
 }
 
 
@@ -212,6 +231,20 @@ STELLOPT_READS: dict[str, tuple[int, list[StelloptCoil]]] = {
     "digits_of_another_script": (
         2,
         [StelloptCoil([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 5.0, 7, "\uff13*T")],
+    ),
+    # A default integer holds -2147483648 to 2147483647 under the compiler of the script,
+    # so the three lines whose fifth field is beyond that are points.
+    "default_integers": (
+        2147483647,
+        [
+            StelloptCoil(
+                [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 5.0, 2147483647, "MOST"
+            ),
+            StelloptCoil(
+                [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]], 3.0, -2147483648, "LEAST"
+            ),
+            StelloptCoil([[3.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 3.0]], 1.0, 2, "ZEROS"),
+        ],
     ),
 }
 
@@ -516,6 +549,18 @@ REFUSED: dict[str, tuple[str, str]] = {
         " 'periods 5 ' 7\n" + AFTER_FIRST_LINE,
         "first field in quotes",
     ),
+    "first field in quotes after a tab": (
+        "\t'periods 5 ' 7\n" + AFTER_FIRST_LINE,
+        "first field in quotes",
+    ),
+    "number of periods above a default integer": (
+        "periods 2147483648\n" + AFTER_FIRST_LINE,
+        "from -2147483648 to 2147483647",
+    ),
+    "number of periods below a default integer": (
+        "periods -2147483649\n" + AFTER_FIRST_LINE,
+        "from -2147483648 to 2147483647",
+    ),
     "slash before the word periods": ("/periods 3\n" + AFTER_FIRST_LINE, "second field"),
 }
 
@@ -635,6 +680,31 @@ def test_number_of_field_periods_is_the_second_field_whatever_follows(tmp_path: 
     text = SQUARE.replace("periods 3\n", "periods 3 4\n")
 
     assert read_makegrid_coils(write_coils_file(tmp_path, text)).field_period_count == 3
+
+
+def test_group_number_of_any_length_is_read_as_a_default_integer(tmp_path: Path) -> None:
+    # Python converts no string of more than 4300 digits to a whole number. A number of
+    # 5000 nines is beyond a default integer, so that its line is a point, and 5000 zeros
+    # before a 2 change nothing of the number 2.
+    text = HEADER + TRIANGLE + "1.0 0.0 0.0 0.0 " + "9" * 5000 + " P\n"
+    text += TRIANGLE + "1.0 0.0 0.0 0.0 " + "0" * 5000 + "2 T\n"
+
+    coils = read_makegrid_coils(write_coils_file(tmp_path, text))
+
+    assert coils.group_numbers == (2,)
+    # The three points of each triangle, the line between them, and the first again.
+    assert coils.filament_vertices[0].shape == (8, 3)
+
+
+def test_name_is_returned_whole(tmp_path: Path) -> None:
+    # STELLOPT reads the first 100 characters of a name (`group_id*100`, line 365 of
+    # biotsavart.f) and gives the first 30 of them to the group (line 476, and line 152 of
+    # bsc_T.f). The reader cuts nothing: docs/decisions/release-3.md has why. The name has
+    # 120 characters, of which the last is not ASCII.
+    name = "N" * 119 + "\u00e9"
+    text = HEADER + TRIANGLE + f"1.0 0.0 0.0 0.0 1 {name}\n"
+
+    assert read_makegrid_coils(write_coils_file(tmp_path, text)).group_names == (name,)
 
 
 def test_path_may_be_a_string(tmp_path: Path) -> None:

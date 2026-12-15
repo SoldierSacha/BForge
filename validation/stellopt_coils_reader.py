@@ -11,7 +11,7 @@ field periods, then for each coil the number of its points, its current, its gro
 number and its name, and its points. It ends with the first coil of a coils file of
 STELLOPT, ``validation/data/coils.COIL_OPT_FREE_first_coil``, of which it prints the
 first and the last point. Every printed line is quoted, so that a character that does
-not show is seen. The texts are written and the printed lines are read as UTF-8: the last
+not show is seen. The texts are written and the printed lines are read as UTF-8: the tenth
 text has digits that are not ASCII. ``tests/test_makegrid.py`` holds the same texts and
 the printed values.
 The script takes nothing from ``bforge``.
@@ -114,6 +114,24 @@ FORMS: dict[str, str] = {
         "0.0 1.0 0.0 5.0 \uff15 P\n"
         "0.0 0.0 1.0 5.0\n"
         "1.0 0.0 0.0 0.0 7 \uff13*T\n"
+        "end\n"
+    ),
+    "default_integers": (
+        "\tperiods 2147483647\n"
+        "begin filament\n"
+        "mirror NIL\n"
+        "\t1.0 0.0 0.0 5.0\n"
+        "0.0 1.0 0.0 5.0 2147483648 P\n"
+        "0.0 0.0 1.0 5.0 -2147483649 P\n"
+        "1.0 0.0 0.0 0.0 2147483647 MOST\n"
+        "2.0 0.0 0.0 3.0\n"
+        "0.0 2.0 0.0 3.0 99999999999 P\n"
+        "0.0 0.0 2.0 3.0\n"
+        "2.0 0.0 0.0 0.0 -2147483648 LEAST\n"
+        "3.0 0.0 0.0 1.0\n"
+        "0.0 3.0 0.0 1.0\n"
+        "0.0 0.0 3.0 1.0\n"
+        "3.0 0.0 0.0 0.0 00000000002 ZEROS\n"
         "end\n"
     ),
 }
