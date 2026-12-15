@@ -16,7 +16,8 @@ not of the fit, the comparison with the conductor of the thesis that the fit com
 from, in section 8.3, is a consistency check. That section also reports that the
 thesis plots its fit with another critical temperature than it prints. Section 8.4
 says what the fit does not show: it cannot validate the coils of Stellaris. Section 8.5
-compares it above 20 T with a slide of the maker of the tape. Section 9
+compares it above 20 T with a slide of the maker of the tape: it holds at 4.2 K, and is
+too high at 50 K. Section 9
 holds what the docstrings point to and sections 1 to 8 do not say: where a source takes
 its numbers from, how it compares with other sources and codes, the size of an error
 that a docstring used to state, and what the gradient of a function is where the function
@@ -1184,7 +1185,10 @@ asserts the numbers of the fit with either temperature.
   50 K, at 15 T at 22 and 33 K, and at 14.4, 11.5 and 7.5 T at 65, 72 and 77 K
   (Figure 5.9 of the thesis). PROCESS takes the fit to hold from 4.2 to 72 K, up
   to 15 T below 65 K and up to 11.5 T from there on. Beyond the measurements
-  `rebco_critical_current_density` and `rebco_temperature_margin` extrapolate it.
+  `rebco_critical_current_density` and `rebco_temperature_margin` extrapolate it. Section
+  8.5 compares them above 20 T with a slide of the maker of the tape: at 4.2 K the fit
+  follows it up to 31 T, at 50 K it is 17% to 45% too high, and between the two
+  temperatures there is nothing to compare with.
 - *Its critical temperature is in doubt by 2 K.* Section 8.3 has the evidence and
   what it changes.
 - *It cannot validate the coils of Stellaris.* They are at 24.9 T (section 2.2), where
@@ -1269,6 +1273,54 @@ an image, they are read from its raster, as those of Figure 5.9 of the thesis we
 **What follows.** No number of the function is changed in the pull request of this
 comparison. Its docstring and that of `rebco_temperature_margin` say what was found in
 the place of "unverified above 20 T", and section 8.4 follows.
+
+**Script.** `validation/audits/rebco_gade_checks/xie_series.py`, written and run after the
+commit that fixed everything above (`fd1639d`). The plot is drawn in the page. The labelled
+ticks of the two axes lie on a straight line within 0.009 T and 0.0008 of a decade, 0.2%
+of the ratio. The script evaluates the fit by itself, and the tests hold the function to
+its scaled points.
+
+**What the plot turned out to have.** Two things were not foreseen.
+
+- The legend lies over the plot between 20 T and 33 T, below a ratio of 0.08. Seven
+  points of the series at 50 K, from 22 T to 33 T, are drawn under it: they are in the
+  file and cannot be seen on the slide. Whether they were meant to be shown is not known.
+- The series at 4.2 K has two branches, from 0 to 16 T and from 4 to 31 T, which differ by
+  6% to 9% at the fields from 10 to 16 T where both have a point. The rule for the factor does not say
+  which to take. The second is taken, which alone goes beyond 20 T, with the eight
+  measurements of the thesis that it spans. With the points of both branches together the
+  factor is 7% smaller, the quotients run from 1.03 to 1.10, and the verdict is the same.
+
+**Result.**
+
+| Temperature | Factor, A/m² | Scatter of the factor | Points beyond the measurements | Function over the slide | Verdict |
+|---|---|---|---|---|---|
+| 4.2 K | 2.175e10 | −16.9% to +7.1% | 7, from 22 T to 31 T | 1.025 at 22 T, 1.010 at 25 T, 0.966 at 31 T | within the tolerance |
+| 14 K | 2.462e10 | −1.7% to +0.9% | none: the slide ends at 15 T | | no result |
+| 22 K | 2.470e10 | −1.3% to +1.0% | none: the slide ends at 15 T | | no result |
+| 33 K | 2.471e10 | −0.4% to +0.6% | none: the slide ends at 15 T | | no result |
+| 50 K | 2.452e10 | −1.2% to +1.3% | 7, from 22 T to 33 T | 1.171, 1.257, 1.346, 1.418, 1.393, 1.424 and 1.454 | not within the tolerance |
+| 65 K | 2.517e10 | −0.9% to +1.4% | 4, from 15.4 T to 18.4 T | 0.771, 0.659, 0.392 and 0 | reported only |
+| 72 K, 77 K | 2.514e10, 2.519e10 | −2.5% to +2.8%, −1.1% to +6.3% | none | | no result |
+
+- *The slide and the thesis have the same measurements from 14 K to 72 K*: the factor
+  scatters within 3% in each series. At 77 K it scatters by 6.3%, beyond the 5%, and the
+  seven factors from 14 K to 77 K are within 3% of one another. At 4.2 K the scatter is
+  larger and the factor is 12% below the others: the thesis has another series there.
+- *At 4.2 K the fit holds up to 31 T, against this series and for its dependence on the
+  field.* For the level the slide says less: with the factor of the seven other series,
+  2.470e10 A/m², the function is 10% below the slide at 22 T and 15% below it at 31 T,
+  which is the safe side (reported only).
+- *At 50 K the fit is too high above 20 T*, by 17% at 22 T, 26% at 24 T and 45% at 33 T.
+  The review of pull request 6 had read 24% to 42% between 24 and 33 T. A tape with the current
+  density of the slide has no margin left, and `rebco_temperature_margin` gives it 1.1 K at
+  22 T, 1.4 K at 26 T and 0.7 K at 33 T, which is the unsafe side. At 4.2 K the same error
+  is between +0.8 K and −1.0 K.
+- *At 65 K the fit is too low* beyond the measurements, by 0.4 K to 1.0 K of margin, with
+  the cause of section 8.3.
+- *Between 4.2 K and 50 K nothing is known above 20 T.* The coils of Stellaris, at 20 K and
+  24.9 T, are there: at 4.2 K the fit follows the slide, and at 50 K it is 26% too high at
+  24 T and 35% at 26 T.
 
 ## 9. Where the sources of the models come from, and how they compare
 

@@ -584,6 +584,54 @@ def test_rebco_critical_current_matches_process() -> None:
     assert_allclose(critical_current_density, PROCESS_REBCO[:, 2], rtol=1e-12)
 
 
+# Section 8.5 of docs/validation.md: the points above 20 T of slide 5 of Y. Y. Xie et al.,
+# MT-21, Hefei (October 2009), scaled to the measurements of the thesis of the fit, as
+# validation/audits/rebco_gade_checks/xie_series.py prints them. Each row is the field in T
+# and the critical current density in A/m^2.
+XIE_AT_4_KELVIN: FloatArray = np.array(
+    [
+        [21.99, 2.727e10],
+        [23.99, 2.602e10],
+        [24.99, 2.495e10],
+        [26.01, 2.418e10],
+        [28.00, 2.307e10],
+        [30.00, 2.201e10],
+        [31.00, 2.143e10],
+    ]
+)
+XIE_AT_50_KELVIN: FloatArray = np.array(
+    [
+        [21.99, 1.511e9],
+        [23.99, 1.082e9],
+        [26.01, 7.504e8],
+        [28.00, 5.066e8],
+        [30.00, 3.424e8],
+        [32.00, 1.997e8],
+        [33.00, 1.414e8],
+    ]
+)
+
+
+def test_rebco_critical_current_follows_the_slide_at_4_kelvin_up_to_31_tesla() -> None:
+    # The tolerance, a factor of 1.16 either way, is the fit's own largest error inside
+    # its measurements from 4.2 to 50 K. It was committed before the points were read.
+    field, measured = XIE_AT_4_KELVIN.T
+    quotient = np.asarray(rebco_critical_current_density(field, 4.2)) / measured
+    assert np.all((quotient > 1.0 / 1.16) & (quotient < 1.16))
+
+
+def test_rebco_critical_current_is_too_high_at_50_kelvin_above_20_tesla() -> None:
+    # The comparison that section 8.5 records as not met. It is held here so that the
+    # docstring stays true: 17% at 22 T and 45% at 33 T, and the margin that a tape at the
+    # critical current of the slide does not have, between 0.7 K and 1.4 K.
+    field, measured = XIE_AT_50_KELVIN.T
+    quotient = np.asarray(rebco_critical_current_density(field, 50.0)) / measured
+    assert_allclose(quotient[[0, -1]], [1.17, 1.45], atol=5e-3, rtol=0.0)
+    assert np.all(quotient > 1.16)
+    margin = np.asarray(rebco_temperature_margin(field, 50.0, measured))
+    assert_allclose([np.min(margin), np.max(margin)], [0.7, 1.4], atol=0.05, rtol=0.0)
+
+
 def test_rebco_temperature_margin_inverts_the_fit_over_its_range() -> None:
     # The margin is the rise of the temperature that brings the tape to its critical
     # current. Each point of the grid is taken as the temperature at which that happens:

@@ -2321,3 +2321,25 @@ every release.
   the copy of 1916 has. And Jackson's problem 5.34, which three tests cited until issue
   74, has two loops of one radius, an integral of Bessel functions and two series: it
   does not give the closed form in elliptic integrals.
+- Added 2026-12-15, with issue 34: the fit of REBCO above 20 T is compared with slide 5 of
+  the talk of SuperPower at MT-21, section 8.5 of `docs/validation.md`. The case and the
+  tolerance were committed before any point was read. The scale of each series is taken
+  from the measurements of the thesis and not from the function: a first draft took one
+  factor from the function, and a critic showed from the thesis alone that this would
+  have decided most of the result. At 4.2 K the fit follows the slide within 4% up to
+  31 T. At 50 K it is too high, by 17% at 22 T and 45% at 33 T, beyond the tolerance of a
+  factor of 1.16: 26% to 45% from 24 T on, where the review of pull request 6 had read 24%
+  to 42%.
+  At 14, 22 and 33 K the slide ends at 15 T and shows nothing. The points at 50 K above
+  20 T are drawn under the legend of the slide and cannot be seen on it.
+- Answered 2026-12-15, on the maintainer's behalf, with issue 34, which leaves the choice
+  to the maintainer if the fit is high. The maintainer was away and had asked that such
+  questions be answered for them: this answer is not the maintainer's, and it waits to be
+  confirmed. The constants of `rebco_critical_current_density` stay those that the
+  thesis prints, and the docstrings of the two functions say how far the fit is off. A
+  correction would be a fit of this library to seven points of one series, which its
+  own source covers with a legend and for which it names no sample and no uncertainty.
+  At 4.2 K, the one other temperature with points above 20 T, the fit needs none, and
+  between the two temperatures, where the coils of Stellaris are, there is nothing to
+  fit to. The error at 50 K is on the unsafe side and is 0.7 K to 1.4 K of margin, which a
+  design at that temperature and above 20 T has to allow for.
