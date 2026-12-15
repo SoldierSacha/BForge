@@ -19,7 +19,7 @@ References
 """
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import partial
 from itertools import combinations
@@ -87,6 +87,11 @@ _DECREASE_FRACTION = 0.1
 _HALVING_LIMIT = 40
 _CORRECTION_LIMIT = 20
 _RESTORATION_LIMIT = 60
+# The number of steps of Newton's method that take a point within tolerance of the
+# stationary point of a quadratic model onto it. Each takes off more than the one before,
+# and five leave less than 1e-12 where a move of the tolerance turns the gradient of a
+# constraint by a fifth.
+_SETTLING_STEPS = 5
 # The shortest step to a set of linear conditions is sought in at most this many
 # iterations for each condition.
 _CONDITION_SWEEPS = 10
@@ -245,6 +250,10 @@ class _Candidate:
     """The group of its members whose multipliers are not clearly positive."""
     multipliers: NDArray[np.float64]
     """The multiplier of each constraint."""
+    is_free: NDArray[np.bool_]
+    """Which variables it lets move. The others stay on their limits."""
+    is_active: NDArray[np.bool_]
+    """Which constraints are in it."""
 
 
 @dataclass(frozen=True)
@@ -421,7 +430,11 @@ def refine(
     and constraints balances the gradient with no wrong sign, and the model has no
     way down on that group, nor with its weakly held members released (see
     `_verified_multipliers`): the second-order conditions [1]_ then hold to within
-    `POINT_TOLERANCE`. Its multipliers are those of the stationary point of the
+    `POINT_TOLERANCE`. It is converged as well if such a group is met with equality
+    within that tolerance, at a point where none of its multipliers is negative and the
+    Lagrangian curves downward along no direction that is open once its weakly held
+    members are released, whatever way down the model without them has (see
+    `_multipliers_once_held`). Its multipliers are those of the stationary point of the
     model, which is closer than that tolerance.
 
     A curvature, a slope or a change of value is taken as zero when it is smaller
@@ -1104,7 +1117,7 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
     can be, the first part found is the step. If none is taken, the rescued moves are
     tried (see `_rescue`), then the steps that put on its limit a variable that stops
     a move at once, then the moves along which the model does not change. If none of
-    those is taken either, `_verified_multipliers` says whether the second-order
+    those is taken either, `_multipliers_of_a_minimum` says whether the second-order
     conditions hold.
     """
     working = _working_set(expansion)
@@ -1144,7 +1157,7 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
         if trial is not None:
             return _Assessment(trial[0], nothing, MESSAGE_LIMIT, True)
 
-    multipliers = _verified_multipliers(candidates, records, is_exhaustive)
+    multipliers = _multipliers_of_a_minimum(expansion, working, candidates, records, is_exhaustive)
     if multipliers is None:
         was_refused = any(record.has_way_down for record in records.values())
         return _Assessment(
@@ -1280,7 +1293,7 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
             ]
         )
         weakly_held = sum(1 << int(member) for member in np.flatnonzero(is_weak))
-        candidates.append(_Candidate(group, weakly_held, solution.multipliers))
+        candidates.append(_Candidate(group, weakly_held, solution.multipliers, is_free, is_active))
     record = _Record(bool(ways or rescues), bool(solution.moves), solution.is_ambiguous)
     return _Release(
         solution, is_free, is_active, ways, landings, settlings, rescues, candidates, record
@@ -1941,6 +1954,240 @@ def _verified_multipliers(
         if not has_way_down:
             return candidate.multipliers
     return None
+
+
+def _multipliers_of_a_minimum(
+    expansion: _Expansion,
+    working: _WorkingSet,
+    candidates: list[_Candidate],
+    records: dict[int, _Record],
+    is_exhaustive: bool,
+) -> NDArray[np.float64] | None:
+    """Find multipliers for which a point that no move leaves is a minimum.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    working : _WorkingSet
+        The working set of the point.
+    candidates : list of _Candidate
+        The working sets that are stationary with no wrong sign.
+    records : dict[int, _Record]
+        What releasing each group showed.
+    is_exhaustive : bool
+        Whether every group was released, or only none, each member alone, and all.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        Those of `_verified_multipliers`. Where it has none, those of the first candidate
+        for which `_multipliers_once_held` has some, whatever the releases showed. None
+        if it has for no candidate.
+    """
+    multipliers = _verified_multipliers(candidates, records, is_exhaustive)
+    for candidate in candidates:
+        if multipliers is None:
+            multipliers = _multipliers_once_held(expansion, working.limit_sign, candidate)
+    return multipliers
+
+
+def _multipliers_once_held(
+    expansion: _Expansion, limit_sign: NDArray[np.float64], candidate: _Candidate
+) -> NDArray[np.float64] | None:
+    """Find the multipliers of a minimum, whichever of the bounds that hold it weakly do.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    limit_sign : NDArray[np.float64]
+        For each variable, +1 if it is on its lower limit and -1 otherwise.
+    candidate : _Candidate
+        Limits and constraints that balance the gradient with no wrong sign.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        The multipliers at the point ``x`` beside the given one where the model of the
+        problem is stationary on the candidate and meets every constraint that has a
+        multiplier. None unless ``x`` is within `POINT_TOLERANCE`, no multiplier of an
+        inequality and no pull on a limit is negative there, the gradient of the
+        Lagrangian vanishes along every level direction, and the Lagrangian curves
+        downward, by more than rounding, along no direction that is open once every limit
+        and inequality whose multiplier is not clearly positive is released. A constraint
+        whose gradient depends on the others, as far as can be told, closes no direction.
+
+    Notes
+    -----
+    For a cost and margins that are quadratic, the cost at ``y`` less that at ``x`` is the
+    sum of the multipliers times the margins at ``y``, plus the pulls times how far the
+    variables are from their limits, plus ``(y - x) L (y - x) / 2`` with ``L`` the second
+    derivatives of the Lagrangian. Where ``y`` is feasible the first two sums are not
+    negative, and neither is the last along the directions that what clearly holds the
+    point leaves open: no feasible point along them is lower than ``x``, at any distance.
+    For any other problem this holds to second order. Where the Lagrangian curves upward
+    along all of them ``x`` is a minimum by the sufficient conditions of [1]_, since the
+    directions that those ask about are among them whichever of the small multipliers is
+    zero. A level direction passes, as it does in `_verified_multipliers`.
+
+    Releasing a weakly held member takes its multiplier to be zero, and with it the
+    curvature that a curved constraint gives the Lagrangian. The ways down that the model
+    then has may be none of the problem. `_verified_multipliers` cannot tell, and does not
+    verify a point beside such a way down although every move along it was refused.
+
+    References
+    ----------
+    .. [1] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
+       (2006), Theorem 12.6. DOI 10.1007/978-0-387-40065-5
+    """
+    held = _held_point(expansion, candidate)
+    if held is None:
+        return None
+    model, solution = held
+    pull = np.where(candidate.is_free, 0.0, limit_sign * solution.pull)
+    has_negative_multiplier = np.any(solution.multipliers[~model.is_equality] < 0.0)
+    if has_negative_multiplier or np.any(pull < 0.0) or _has_level_slope(model, solution):
+        return None
+    free, tangent = _open_directions(model, limit_sign, candidate, solution)
+    lagrangian = model.hessian - np.einsum("i,ijk->jk", solution.multipliers, model.margins_hessian)
+    nothing = np.zeros(free.size)
+    _, escapes, _, _ = _tangent_moves(
+        lagrangian[np.ix_(free, free)],
+        np.zeros((free.size, free.size)),
+        tangent,
+        nothing,
+        nothing,
+    )
+    return None if escapes else solution.multipliers
+
+
+def _held_point(
+    expansion: _Expansion, candidate: _Candidate
+) -> tuple[_Expansion, _Solution] | None:
+    """Take the model of a problem to where a working set is stationary and met.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    candidate : _Candidate
+        The working set.
+
+    Returns
+    -------
+    tuple[_Expansion, _Solution] or None
+        The model at the point beside the given one where it is stationary on the working
+        set and meets every constraint that has a multiplier, and its solution there.
+        None if there is no such point within `POINT_TOLERANCE`.
+    """
+    free = np.flatnonzero(candidate.is_free)
+    model = expansion
+    for _ in range(_SETTLING_STEPS + 1):
+        solution = _solve(model, candidate.is_free, candidate.is_active)
+        step = solution.step.copy()
+        met = np.flatnonzero(solution.is_followed)
+        step[free] += np.linalg.lstsq(
+            model.jacobian[np.ix_(met, free)], -model.margins[met], rcond=None
+        )[0]
+        held, model = model, _moved_model(model, step)
+    is_there = _length(step) <= ACTIVE_TOLERANCE
+    is_near = _length(held.point - expansion.point) <= POINT_TOLERANCE
+    return (held, solution) if is_there and is_near else None
+
+
+def _open_directions(
+    expansion: _Expansion,
+    limit_sign: NDArray[np.float64],
+    candidate: _Candidate,
+    solution: _Solution,
+) -> tuple[NDArray[np.intp], NDArray[np.float64]]:
+    """Find the directions that what clearly holds a point leaves open.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    limit_sign : NDArray[np.float64]
+        For each variable, +1 if it is on its lower limit and -1 otherwise.
+    candidate : _Candidate
+        The working set that holds the point.
+    solution : _Solution
+        The model minimized on it.
+
+    Returns
+    -------
+    free : NDArray[np.intp]
+        The variables that no limit of the set holds with a clearly positive multiplier.
+    tangent : NDArray[np.float64]
+        Orthonormal directions in those variables, one per column, that leave the
+        equalities of the set, and its inequalities with a clearly positive multiplier,
+        unchanged to first order.
+    """
+    limits, constraints = _is_weakly_held(expansion, limit_sign, solution)
+    free = np.flatnonzero(candidate.is_free | limits)
+    kept = np.flatnonzero(candidate.is_active & ~constraints)
+    gradients, bends, scales = _gradient_rows(expansion, kept, free)
+    orthogonal, _, _, rank = _factor_gradients(
+        gradients / scales[:, None], bends / scales[:, None], expansion.is_equality[kept]
+    )
+    return free, orthogonal[:, rank:]
+
+
+def _moved_model(expansion: _Expansion, step: NDArray[np.float64]) -> _Expansion:
+    """Expand the quadratic model of a problem at another point.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at a point.
+    step : NDArray[np.float64]
+        The step from there to the other point, in scaled variables.
+
+    Returns
+    -------
+    _Expansion
+        The value, the margins and their first derivatives as the second derivatives
+        carry them to the other point. The second derivatives and the sums of the
+        magnitudes of terms are those of the first point.
+    """
+    turned = expansion.hessian @ step
+    bent = expansion.margins_hessian @ step
+    return replace(
+        expansion,
+        point=expansion.point + step,
+        value=expansion.value + float(expansion.gradient @ step + 0.5 * step @ turned),
+        gradient=expansion.gradient + turned,
+        margins=expansion.margins + expansion.jacobian @ step + 0.5 * bent @ step,
+        jacobian=expansion.jacobian + bent,
+    )
+
+
+def _has_level_slope(expansion: _Expansion, solution: _Solution) -> bool:
+    """Tell whether the model has a slope along a direction that it has no curvature along.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    solution : _Solution
+        The model minimized on a working set.
+
+    Returns
+    -------
+    bool
+        Whether the gradient of the Lagrangian at the point has a component along a level
+        direction that is more than the rounding error of its terms. `_tangent_moves`
+        counts one as none where a move of the point within tolerance could cancel it.
+    """
+    directions = np.reshape(solution.level_directions, (-1, expansion.point.size))
+    terms = (
+        np.abs(solution.hessian) @ expansion.magnitude
+        + np.abs(expansion.gradient)
+        + np.abs(solution.multipliers) @ np.abs(expansion.jacobian)
+    )
+    slopes = np.abs(directions @ solution.slope)
+    return bool(np.any(slopes > _SLOPE_NOISE * (np.abs(directions) @ terms)))
 
 
 def _multiplier_ranges(

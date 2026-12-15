@@ -14,7 +14,7 @@ each family: a seed gives the same problem only as long as it is kept.
 
 import inspect
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import jax
 import jax.numpy as jnp
@@ -208,6 +208,128 @@ def shared_gradient_problem(
     multipliers = np.where(is_pulling, generator.integers(1, 3, size=count), 0.0)
     slope = _cost_slope(generator, curvature, gradients, multipliers, nice_point)
     return QuadraticProblem(curvature, slope, rates, bounds, bends, is_equality), nice_point
+
+
+def _held_problem(
+    nice_point: NDArray[np.float64],
+    curvature: NDArray[np.float64],
+    gradients: NDArray[np.float64],
+    bends: NDArray[np.float64],
+    is_equality: NDArray[np.bool_],
+    pull: NDArray[np.float64],
+) -> QuadraticProblem:
+    """Return the problem whose constraints pass through a point, and whose gradient is given.
+
+    ``gradients`` and ``pull`` are those of the margins and of the cost at the point.
+    """
+    rates = gradients - np.einsum("kij,j->ki", bends, nice_point)
+    bounds = rates @ nice_point + 0.5 * np.einsum("i,kij,j->k", nice_point, bends, nice_point)
+    slope = pull - curvature @ nice_point
+    return QuadraticProblem(curvature, slope, rates, bounds, bends, is_equality)
+
+
+def _weak(generator: np.random.Generator, size: int) -> NDArray[np.float64]:
+    """Draw small positive multipliers, between 1e-10 and 1e-6 by their logarithm."""
+    return np.asarray(10.0 ** generator.uniform(-10.0, -6.0, size=size))
+
+
+def weakly_held_problem(
+    generator: np.random.Generator,
+) -> tuple[QuadraticProblem, NDArray[np.float64], NDArray[np.float64]]:
+    """Draw a point that curved inequalities, and limits, hold with small multipliers.
+
+    The problem, its nice point and the multiplier of every constraint there. The first
+    one or two constraints are inequalities, each with a multiplier between 1e-10 and
+    1e-6 and with a margin that falls away from its linearization, by second derivatives
+    between 1 and 1e5 in size, both drawn by their logarithm. Half of the problems have
+    one constraint more, with the multiplier 1 or 2, an equality half of the time and
+    curved half of the time. A limit that the nice point is on pulls with 1, or half of
+    the time with a pull as small as those multipliers. Without the inequalities the
+    Lagrangian has the second derivatives of a sum of squares of fewer directions than
+    variables, plus a symmetric matrix of whole numbers times a factor between 1e-10 and
+    1, again by its logarithm: along some directions it is nearly level, of either sign,
+    and the inequalities may or may not make it positive there.
+    """
+    size = int(generator.integers(2, 5))
+    nice_point = generator.choice(NICE_VALUES, size=size)
+    weak_count = int(generator.integers(1, 3))
+    count = weak_count + int(generator.integers(0, 2))
+    gradients = _rates(generator, count, size)
+    bends = np.zeros((count, size, size))
+    for row in range(weak_count):
+        spread = generator.integers(-1, 2, size=(int(generator.integers(1, size + 1)), size))
+        bends[row] = -(10.0 ** generator.uniform(0.0, 5.0)) * (spread.T @ spread)
+    multipliers = np.ones(count)
+    multipliers[:weak_count] = _weak(generator, weak_count)
+    is_equality = np.zeros(count, dtype=bool)
+    if count > weak_count:
+        multipliers[-1] = float(generator.integers(1, 3))
+        is_equality[-1] = generator.random() < 0.5
+        if generator.random() < 0.5:
+            bends[-1] = _symmetric(generator, -1, 2, size)
+    squares = generator.integers(-2, 3, size=(int(generator.integers(1, size)), size))
+    nearly_level = 10.0 ** generator.uniform(-10.0, 0.0) * _symmetric(generator, -1, 2, size)
+    curvature = squares.T @ squares + nearly_level
+    curvature += np.einsum("k,kij->ij", multipliers[weak_count:], bends[weak_count:])
+    pulls = np.where(generator.random(size) < 0.5, _weak(generator, size), 1.0)
+    pulls = np.where(nice_point == 0.0, pulls, np.where(nice_point == 1.0, -pulls, 0.0))
+    pull = multipliers @ gradients + pulls
+    problem = _held_problem(nice_point, curvature, gradients, bends, is_equality, pull)
+    return problem, nice_point, multipliers
+
+
+def coupled_problem(
+    generator: np.random.Generator,
+) -> tuple[QuadraticProblem, NDArray[np.float64], NDArray[np.float64]]:
+    """Draw a point that one curved inequality holds, with couplings of unequal size.
+
+    The problem, its nice point, every variable at 1/2, and the multiplier of every
+    constraint there. With ``u`` and ``v`` the variables less 1/2, ``v`` the last of
+    them, the cost is ``m v + c.u v + v**2 / 2 + u E u / 2`` and the constraint
+    ``v >= u K u / 2``. The multiplier ``m`` is between 2.5e-8 and 1e-6, each coupling in
+    ``c`` between 1e-3 and 1 in size, and ``K`` between 1e2 and 3e7, all by their
+    logarithm, and ``E`` is nearly level, of either sign. A quarter of the problems has
+    one ``u``, and the others one to three. Half of the problems may have a second
+    constraint, which leaves one ``u``, or all of them, a distance between 2e-7 and 1e-5,
+    and in half of those ``K`` is bent the other way along some of them.
+
+    The point is a minimum where ``E + m K`` has no curvature below zero, and a saddle
+    where it has one.
+    """
+    kind = int(generator.integers(0, 4))
+    count = 1 if kind == 3 else int(generator.integers(1, 4))
+    size = count + 1
+    couplings = generator.choice([-1.0, 1.0], count) * 10.0 ** generator.uniform(-3.0, 0.0, count)
+    multiplier = 10.0 ** generator.uniform(-7.6, -6.0)
+    spread = generator.integers(-1, 2, size=(int(generator.integers(1, count + 1)), count))
+    bend = 10.0 ** generator.uniform(2.0, 7.5) * (spread.T @ spread)
+    if kind == 2:
+        is_bent_back = generator.integers(0, 2, count)
+        bend = bend - 10.0 ** generator.uniform(0.0, 7.0) * np.diag(is_bent_back)
+    level = 10.0 ** generator.uniform(-9.0, -1.0) * _symmetric(generator, -1, 2, count)
+    if generator.random() < 0.4:
+        level = np.abs(level) * np.eye(count)
+    curvature = np.eye(size)
+    curvature[:count, :count] = level
+    curvature[:count, -1] = curvature[-1, :count] = couplings
+    gradients = np.eye(size)[-1:]
+    bends = np.zeros((1, size, size))
+    bends[0, :count, :count] = -bend
+    room = np.zeros(1)
+    if kind in (1, 2) and generator.random() < 0.7:
+        is_bounded = np.zeros(size)
+        is_bounded[int(generator.integers(0, count))] = 1.0
+        if generator.random() < 0.3:
+            is_bounded[:count] = 1.0
+        gradients = np.vstack([gradients, np.zeros(size)])
+        bends = np.concatenate([bends, -np.diag(is_bounded)[None]])
+        room = np.array([0.0, 0.5 * 10.0 ** generator.uniform(-13.4, -10.0)])
+    multipliers = np.where(room == 0.0, multiplier, 0.0)
+    nice_point = np.full(size, 0.5)
+    is_equality = np.zeros(room.size, dtype=bool)
+    pull = multipliers @ gradients
+    problem = _held_problem(nice_point, curvature, gradients, bends, is_equality, pull)
+    return replace(problem, bounds=problem.bounds - room), nice_point, multipliers
 
 
 def start_beside(

@@ -102,6 +102,11 @@ times the same two ways. Its `split` comparison does the last without the coils,
 with the numbers of variables that the two packages take at once replaced by an eighth
 of them: it is written for the change of issue 82, and stops for a revision or a
 working tree whose texts are others.
+`optimizer_turned_results.py` compares the refinement with itself at a revision on five
+families of problems, two of them drawn around points that a constraint holds weakly. It
+judges every result that turns from not converged to converged, and fails if one of them
+does not meet the bar of section 13.7 of `docs/validation.md` or if any other result
+changes.
 `optimizer_coil_size.py` is no battery: it runs `optimize` once on a set of coils, with
 their coefficients as one array of variables, and takes minutes.
 `optimizer_range_ends.py` runs no optimization: it calls the search for an end of the

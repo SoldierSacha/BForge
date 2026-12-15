@@ -2363,3 +2363,46 @@ every release.
   periods or more a half turn before the turn "gives other coils". It gives the same set
   of coils in another order, so that the field of the whole set is the same and the coil
   at an index is not.
+- Decided 2026-12-15, by the maintainer, with issue 84: both of its routes are taken. The
+  refinement is changed in what it concludes of a point that a bound holds weakly, section
+  13.7 of `docs/validation.md`, and the case of section 19.2 is then run again with it. The
+  same case with equalities on the parameter of each coil, in the place of the bound on
+  `speed_variance`, is recorded beside the approved one and not in its place, in a pull
+  request of its own.
+- Added 2026-12-15, with issue 84: the rule that the maintainer chose for the refinement was
+  found unsound before its bar was run, and the maintainer approved another in its place.
+  It set a refused move aside where the model rises along it for more than 4e-7 before it
+  falls, which says nothing of the directions between the moves that are tried, and it
+  verified saddles on problems made by hand. No battery had shown it, because they draw
+  gradients of whole numbers. The rule taken asks instead that no multiplier is negative
+  and that the Lagrangian, with the multipliers as they are, curves downward along no
+  direction that the release of the weakly held bounds opens. For a quadratic problem that
+  is a proof. It is asked only of a point that the refinement does not verify otherwise, so
+  that no result verified before can change.
+- Added 2026-12-15, with issue 84: two conditions were added to that rule after its
+  approval and before its bar was committed, and each makes it refuse more. The proof needs
+  every bound that has a multiplier to be met with equality at the point it is made at. So
+  the refinement takes its model to that point, and asks that it is within 1e-7: a third
+  reader had found an inequality that counted as holding the point and was 1e-4 away along
+  the variables that were free to reach it. And a bound that holds the point clearly only
+  as long as another is kept is released with that other. A slope along a level direction,
+  which the refinement otherwise takes for none where a move of 1e-7 could cancel it, makes
+  the rule refuse too.
+- Decided 2026-12-15, by the maintainer, with issue 84: an inequality whose multiplier is
+  positive beyond its rounding error, and no more, is still released. Not releasing it
+  verifies the case of section 19.2 as well, and 608 of the 48,000 results of the fuzz of
+  section 13.4 with a lower point within 3e-7, and it stops at the saddle of
+  `test_a_saddle_on_a_curved_constraint_beside_a_limit_all_but_reached`.
+- Added 2026-12-15, with issue 84: section 19.2 called the moves that stopped its run moves
+  along directions of negative curvature. The curvature of the model along them is below
+  zero, the refinement counts it as none, and it follows their slope. The curvatures are no
+  rounding either, so that issue 77 is not what stops that run. The 7.9 GB that the process
+  holds before its first evaluation, which issue 80 asks about, are reached in
+  `_margin_sizes`, which takes the first derivatives of every constraint at once. Both were
+  measured on 2026-12-12 with scratch scripts.
+- Added 2026-12-15, with issue 84: the refinement, before this change and after it, verifies
+  some points from which the cost falls, where a curved inequality holds them with a small
+  multiplier that counts as clearly positive. The curvature with the inequality held is
+  below zero by less than a move of 1e-7 could cancel, and counts as none. It is issue 101
+  (<https://github.com/SoldierSacha/BForge/issues/101>), which the maintainer wants fixed
+  before release 3 closes.

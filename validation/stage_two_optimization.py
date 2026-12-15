@@ -35,7 +35,12 @@ stage, the refinement, its expansions and the trials of its moves are wrapped to
 them, and nothing else of ``optimize`` is changed. The script prints what the call
 returns, the iterations and the time of its first stage, the steps, the evaluations of
 the second derivatives and the time of its refinement, and the largest memory footprint
-of the process. It keeps the coils in ``output/stage_two_optimization/``, which git
+of the process. Where the refinement asks whether the point is a minimum once the bounds
+that hold it weakly are released, the script prints the least curvature that decides it,
+the same with the multipliers of those bounds at zero, and what share of them is enough.
+At the points where the minimized quantity was evaluated for the moves that were refused,
+it prints how often that rises, and by how much of what the model with every bound kept
+says. It keeps the coils in ``output/stage_two_optimization/``, which git
 ignores, with a line for every point that the refinement expands, and stops if a run
 is kept there already. ``steps`` reads those lines and prints how far each step of the
 refinement moved the variables, the points of the coils and the coils themselves, and
@@ -758,6 +763,103 @@ def _is_along(move: FloatArray, step: FloatArray) -> bool:
     return sizes > 0.0 and abs(float(move @ step)) > 0.999 * sizes
 
 
+def curvatures_of_a_hold(
+    expansion: Any, limit_sign: FloatArray, candidate: Any
+) -> dict[str, Any] | None:
+    """Say how much a point that some bounds hold weakly leans on their multipliers.
+
+    Parameters
+    ----------
+    expansion : Any
+        The expansion of the scaled problem at the point, of ``bforge._active_set``.
+    limit_sign : FloatArray
+        For each variable, +1 if it is on its lower limit and -1 otherwise.
+    candidate : Any
+        The limits and constraints that balance the gradient there.
+
+    Returns
+    -------
+    dict[str, Any] | None
+        How far the point is from where the model is stationary on those and meets every
+        constraint that has a multiplier, the constraints that hold it weakly there, how
+        many directions are open to first order without them, and for the second
+        derivatives of the Lagrangian along those, of a move of length 1 in the scaled
+        variables: the least with the multipliers as they are and with those of the weakly
+        held constraints at zero, how many are below zero in each, and the share of those
+        multipliers from which on none is, or ``nan`` if that takes more than all of them.
+        None where there is no such point within tolerance.
+    """
+    held = _active_set._held_point(expansion, candidate)
+    if held is None:
+        return None
+    model, solution = held
+    free, tangent = _active_set._open_directions(model, limit_sign, candidate, solution)
+    is_weak = _active_set._is_weakly_held(model, limit_sign, solution)[1]
+    is_weak = is_weak & (solution.multipliers != 0.0)
+
+    def curvatures(share: float) -> FloatArray:
+        """Give the curvatures with a share of the multipliers of the weakly held bounds."""
+        multipliers = np.where(is_weak, share, 1.0) * solution.multipliers
+        bent = np.einsum("i,ijk->jk", multipliers, model.margins_hessian)
+        along = (model.hessian - bent)[np.ix_(free, free)]
+        ascending: FloatArray = np.linalg.eigvalsh(tangent.T @ along @ tangent)
+        return ascending
+
+    with_them, without_them = curvatures(1.0), curvatures(0.0)
+    enough = float("nan")
+    if with_them[0] >= 0.0:
+        too_little, enough = 0.0, 1.0
+        while enough - too_little > 1.0e-4:
+            middle = 0.5 * (too_little + enough)
+            if curvatures(middle)[0] >= 0.0:
+                enough = middle
+            else:
+                too_little = middle
+    return {
+        "distance": float(np.max(np.abs(model.point - expansion.point))),
+        "weakly_held": [int(index) for index in np.flatnonzero(is_weak)],
+        "directions": int(tangent.shape[1]),
+        "least_curvature": float(with_them[0]),
+        "negative_count": int(np.sum(with_them < 0.0)),
+        "least_curvature_without": float(without_them[0]),
+        "negative_count_without": int(np.sum(without_them < 0.0)),
+        "share_that_is_enough": enough,
+    }
+
+
+def changes_by_the_whole_set(
+    problem: _active_set.ScaledProblem, expansion: Any, points: list[FloatArray]
+) -> list[float]:
+    """Give what the model of the point, with every bound that holds it, has at other points.
+
+    Parameters
+    ----------
+    problem : _active_set.ScaledProblem
+        The scaled problem.
+    expansion : Any
+        Its expansion at the point, of ``bforge._active_set``.
+    points : list[FloatArray]
+        The scaled variables of the other points.
+
+    Returns
+    -------
+    list[float]
+        For each, the change of the minimized quantity over its scale: that of the
+        Lagrangian with the multipliers of all the bounds that hold the point, to second
+        order, plus those multipliers times what the margins change by.
+    """
+    multipliers = _active_set._working_set(expansion).base.multipliers
+    slope = expansion.gradient - multipliers @ expansion.jacobian
+    second = expansion.hessian - np.einsum("i,ijk->jk", multipliers, expansion.margins_hessian)
+    changes = []
+    for point in points:
+        shift = point - expansion.point
+        margins = np.asarray(problem.margins(jnp.asarray(point)), dtype=np.float64)
+        gained = float(multipliers @ (margins - expansion.margins))
+        changes.append(float(slope @ shift + 0.5 * shift @ second @ shift) + gained)
+    return changes
+
+
 class _Recorder:
     """Count and time what the two stages of ``optimize`` do, and keep it."""
 
@@ -771,6 +873,7 @@ class _Recorder:
         self.seconds: dict[str, float] = dict.fromkeys(PROBLEM_FUNCTIONS, 0.0)
         self.record: dict[str, Any] = {}
         self.tried: list[dict[str, Any]] = []
+        self.holds: list[dict[str, Any]] = []
         self.began = time.perf_counter()
 
     def counted(self, problem: _active_set.ScaledProblem) -> _active_set.ScaledProblem:
@@ -915,6 +1018,7 @@ class _Recorder:
                 },
                 "scaled_multipliers": [float(entry) for entry in refinement.multipliers],
                 "tried_at_the_last_point": self.tried,
+                "holds": self.holds,
                 "memory": memory(),
                 "point": [float(entry) for entry in refinement.point],
             }
@@ -980,15 +1084,30 @@ class _Recorder:
         -------
         Callable[..., Any]
             The same with a note of each move: its largest component, the slope and the
-            curvature of the model along it, the largest curvature of the model, and
-            what part of it was taken. Several moves can be taken in part at one point:
-            the step is the last of them.
+            curvature of the model along it, the largest curvature of the model, what
+            part of it was taken, and at every point where the minimized quantity was
+            evaluated for it the change found and that of `changes_by_the_whole_set`.
+            Several moves can be taken in part at one point: the step is the last of
+            them.
         """
 
         def wrapper(*arguments: Any) -> Any:
             """Try a move and note what the model says of it and what was taken."""
-            expansion, move, solution = arguments[1], arguments[4], arguments[6]
-            trial = try_move(*arguments)
+            problem, expansion, objective_scale = arguments[:3]
+            move, solution = arguments[4], arguments[6]
+            points: list[FloatArray] = []
+            changes: list[float] = []
+
+            def noting(point: Any) -> Any:
+                """Evaluate the minimized quantity, and note where and how it changed."""
+                evaluated = problem.objective_and_gradient(point)
+                points.append(np.array(point, dtype=np.float64))
+                changes.append(float(evaluated[0]) / objective_scale - expansion.value)
+                return evaluated
+
+            trial = try_move(
+                dataclasses.replace(problem, objective_and_gradient=noting), *arguments[1:]
+            )
             # A note that cannot be made must not end a run of hours.
             try:
                 squared_length = max(float(move @ move), 1.0e-300)
@@ -1001,6 +1120,10 @@ class _Recorder:
                     "is_to_stationary_point": _is_along(move, solution.step),
                     "held_constraints": [int(index) for index in np.flatnonzero(arguments[8])],
                     "taken": trial is not None,
+                    "changes": changes,
+                    "changes_by_the_whole_set": changes_by_the_whole_set(
+                        problem, expansion, points
+                    ),
                 }
                 if trial is not None:
                     shift = trial[0] - expansion.point
@@ -1010,6 +1133,34 @@ class _Recorder:
                 note = {"taken": trial is not None, "error": repr(error)}
             self.tried.append(note)
             return trial
+
+        return wrapper
+
+    def hold(self, find_multipliers: Callable[..., Any]) -> Callable[..., Any]:
+        """Wrap the test of a point without the bounds that hold it weakly.
+
+        Parameters
+        ----------
+        find_multipliers : Callable[..., Any]
+            ``bforge._active_set._multipliers_once_held``.
+
+        Returns
+        -------
+        Callable[..., Any]
+            The same with a note of `curvatures_of_a_hold` and of whether it found any.
+        """
+
+        def wrapper(expansion: Any, limit_sign: FloatArray, candidate: Any) -> Any:
+            """Answer as the test does, and note the curvatures it decides by."""
+            multipliers = find_multipliers(expansion, limit_sign, candidate)
+            note: dict[str, Any] = {"is_minimum": multipliers is not None}
+            # A note that cannot be made must not end a run of hours.
+            try:
+                note.update(curvatures_of_a_hold(expansion, limit_sign, candidate) or {})
+            except (np.linalg.LinAlgError, ValueError, FloatingPointError) as error:
+                note["error"] = repr(error)
+            self.holds.append(note)
+            return multipliers
 
         return wrapper
 
@@ -1035,6 +1186,8 @@ def optimize_and_record(iteration_limit: int, step_cap: int) -> None:
         f"of the refinement; {json.dumps(memory())}"
     )
     kept = (optimization._run, optimization.refine, _active_set._expand, _active_set._try_move)
+    kept_test = _active_set._multipliers_once_held
+    _active_set._multipliers_once_held = recorder.hold(kept_test)
     optimization._run = recorder.first_stage(kept[0])
     optimization.refine = recorder.refinement(kept[1])
     _active_set._expand = recorder.expansion(kept[2])
@@ -1045,6 +1198,7 @@ def optimize_and_record(iteration_limit: int, step_cap: int) -> None:
     finally:
         optimization._run, optimization.refine = kept[0], kept[1]
         _active_set._expand, _active_set._try_move = kept[2], kept[3]
+        _active_set._multipliers_once_held = kept_test
     seconds = time.perf_counter() - began
     values = result.values
     np.savez(
@@ -1115,6 +1269,22 @@ def show_result(result: bforge.OptimizationResult, seconds: float, record: dict[
         f"refinement: {refinement['steps']} of {refinement['step_limit']} steps in "
         f"{refinement['seconds']:.1f} s; evaluations {json.dumps(refinement['evaluations'])}"
     )
+    refused = [
+        note
+        for note in refinement["tried_at_the_last_point"]
+        if not note["taken"] and note.get("changes")
+    ]
+    if refused:
+        changes = np.concatenate([note["changes"] for note in refused])
+        by_the_model = np.concatenate([note["changes_by_the_whole_set"] for note in refused])
+        write(
+            f"{len(refused)} moves refused at the last point, with {changes.size} evaluations of "
+            f"the minimized quantity: it rises at {int(np.sum(changes > 0.0))}; its change over "
+            "that of the model with every bound kept, least, median and most: "
+            f"{spread(list(changes / by_the_model))}"
+        )
+    for hold in refinement["holds"]:
+        write(f"the point without the bounds that hold it weakly: {json.dumps(hold)}")
     write(
         f"largest footprint: {first['memory']['largest_footprint']:.2f} GB to the end of the "
         f"first stage, {refinement['memory']['largest_footprint']:.2f} GB to the end of the "

@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from numpy.testing import assert_allclose
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 COMPARISON = "refinement:HEAD"
@@ -775,3 +776,298 @@ def test_the_package_of_a_revision_is_imported_beside_the_one_that_is_checked_ou
     found = json.loads(run.stdout.splitlines()[-1])
     assert found == dict.fromkeys(found, True)
     assert len(found) == 8
+
+
+@pytest.fixture
+def turned_results(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Load the script that judges the results that turn, with its neighbours on the path."""
+    monkeypatch.syspath_prepend(str(REPOSITORY / "validation"))
+    return load_script("optimizer_turned_results")
+
+
+CLEAR = [0.0, 0.0, 1e-15, 8e-15, 8e-15, 8e-15]
+FAR = [0.0, 0.0, 0.0, 0.0, 1e-9, 1e-9]
+NEAR = [9e-15, 0.0, 0.0, 0.0, 0.0, 0.0]
+FAILED = [0.0, 0.0, -np.inf, 0.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    ("whole", "kept", "is_curved", "curves_upward", "kind"),
+    [
+        # Nothing beyond 8 roundings of 1e-15 at any radius.
+        (CLEAR, CLEAR, False, False, "CLEAN"),
+        # A fall within the first radius is no minimum, whichever problem has it.
+        (NEAR, CLEAR, True, False, "LOWER"),
+        (CLEAR, NEAR, True, False, "LOWER"),
+        # Further out, what keeps everything that clearly holds the point is told from
+        # what does not.
+        (FAR, CLEAR, False, False, "PAST_A_HOLD"),
+        (FAR, FAR, False, False, "UNHELD"),
+        (CLEAR, FAR, False, False, "UNHELD"),
+        # Along a curved constraint, from 3e-5 to 1e-4 the square of the distance grows by
+        # 100 / 9. A first fall of 1e-13 within 1e-4 would be 9e-15 within 3e-5 beside a
+        # saddle, and seen there. One of 8e-14 would be 7.2e-15, and not seen. The first
+        # fall decides: within 1e-6, where the square grows by 100 / 9 as well.
+        (FAR, [0.0, 0.0, 0.0, 0.0, 0.0, 1e-13], True, False, "HIGHER_ORDER"),
+        (FAR, [0.0, 0.0, 0.0, 0.0, 0.0, 8e-14], True, False, "SHALLOW"),
+        (FAR, [0.0, 8e-14, 1e-9, 1e-9, 1e-9, 1e-9], True, False, "SHALLOW"),
+        # Where the Lagrangian curves upward the point is no saddle, whatever the fall.
+        (FAR, [0.0, 0.0, 0.0, 0.0, 0.0, 8e-14], True, True, "HIGHER_ORDER"),
+        (FAR, FAR, False, True, "UNHELD"),
+        # Nothing as low as the point the search starts from, which is in every box. The
+        # kept problem has to be searched only where the whole one has a lower point.
+        (FAILED, CLEAR, False, False, "NOT_SEARCHED"),
+        ([0.0, 0.0, 0.0, 0.0, -9e-15, 1e-9], CLEAR, False, False, "NOT_SEARCHED"),
+        (FAR, FAILED, False, False, "NOT_SEARCHED"),
+        (CLEAR, FAILED, False, False, "CLEAN"),
+        # No exactly feasible point beside it.
+        (None, CLEAR, False, False, "NOT_FEASIBLE"),
+        (FAR, None, False, False, "NOT_SEARCHED"),
+    ],
+)
+def test_a_result_that_turns_is_judged_by_where_the_lower_points_are(
+    turned_results: ModuleType,
+    whole: list[float] | None,
+    kept: list[float] | None,
+    is_curved: bool,
+    curves_upward: bool,
+    kind: str,
+) -> None:
+    verdicts = [
+        turned_results.Verdict(moved=np.nan, polish=np.nan, falls=(), noise=np.nan)
+        if falls is None
+        else turned_results.Verdict(moved=0.0, polish=0.0, falls=tuple(falls), noise=1e-15)
+        for falls in (whole, kept)
+    ]
+
+    found = turned_results.standing(*verdicts, is_curved, curves_upward)
+
+    assert found == getattr(turned_results, kind)
+
+
+def test_constraints_are_moved_to_a_point_only_where_it_violates_them(
+    turned_results: ModuleType,
+) -> None:
+    # Margins u0 - 1/2 of an equality, u0 - 3/4 and u0 - 1/8 of two inequalities, at
+    # u0 = 5/8: 1/8, -1/8 and 1/2. The first two are violated and moved to the point,
+    # and the third keeps its room.
+    problem = turned_results.QuadraticProblem(
+        curvature=np.zeros((1, 1)),
+        slope=np.zeros(1),
+        rates=np.ones((3, 1)),
+        bounds=np.array([0.5, 0.75, 0.125]),
+        bends=np.zeros((3, 1, 1)),
+        is_equality=np.array([True, False, False]),
+    )
+
+    moved = turned_results.moved_to(problem, np.array([0.625]))
+
+    assert_allclose(moved.margins(np.array([0.625])), [0.0, 0.0, 0.5], rtol=0.0, atol=0.0)
+
+
+@pytest.mark.parametrize("family", ["weak", "coupled"])
+def test_the_families_with_known_answers_are_stationary_at_their_nice_points(
+    turned_results: ModuleType, family: str
+) -> None:
+    # What the multipliers leave of the gradient of the cost is nothing along a variable
+    # off its limits, and pulls one that is on a limit against it. The bends of the family
+    # `coupled` are up to 3e7, whose roundings are 4e-9, and one of its constraints may
+    # leave room.
+    for seed in range(40):
+        case = turned_results.posed(family, seed)
+        point = case.nice_point
+        pulls = case.problem.gradient(point) - case.multipliers @ case.problem.jacobian(point)
+        inward = np.where(point == 0.0, pulls, np.where(point == 1.0, -pulls, 1.0))
+        margins = case.problem.margins(point)
+
+        assert np.sum((case.multipliers > 0.0) & (case.multipliers <= 1.0e-6)) >= 1
+        assert_allclose(margins[case.multipliers > 0.0], 0.0, rtol=0.0, atol=1e-8)
+        assert np.all(margins[case.multipliers == 0.0] > 0.0)
+        assert_allclose(pulls[(point > 0.0) & (point < 1.0)], 0.0, rtol=0.0, atol=1e-13)
+        assert np.all(inward > 0.0)
+
+
+def bent_bound(turned_results: ModuleType, multiplier: float, bend: float, pull: float) -> Any:
+    """The cost -(u - 1/2)**2 / 2 + m v + v**2 / 2 + p w over v >= 1/2 + b (u - 1/2)**2 / 2.
+
+    The point u = v = 1/2, w = 0 is stationary, with the multiplier ``m`` on the
+    constraint and the pull ``p`` on the lower limit of w.
+    """
+    bends = np.zeros((1, 3, 3))
+    bends[0, 0, 0] = -bend
+    problem = turned_results.QuadraticProblem(
+        curvature=np.diag([-1.0, 1.0, 0.0]),
+        slope=np.array([0.5, multiplier - 0.5, pull]),
+        rates=np.array([[0.5 * bend, 1.0, 0.0]]),
+        bounds=np.array([0.5 + 0.125 * bend]),
+        bends=bends,
+        is_equality=np.array([False]),
+    )
+    point = np.array([0.5, 0.5, 0.0])
+    assert_allclose(problem.margins(point), [0.0], rtol=0.0, atol=1e-12)
+    return problem, point, np.array([multiplier])
+
+
+@pytest.mark.parametrize(
+    ("multiplier", "pull", "constraint", "limit"),
+    [
+        # A move of 1e-7 changes the multiplier by 1e-7, through the second derivative of
+        # v, and twice that is asked of it. The pull on the limit of w does not change.
+        (2.1e-7, 1.0, True, True),
+        (1.9e-7, 1e-12, False, True),
+        (1.0, 0.0, True, False),
+        (1.0, -1.0, True, False),
+    ],
+)
+def test_what_clearly_holds_a_point_is_worked_out_from_how_its_multipliers_change(
+    turned_results: ModuleType, multiplier: float, pull: float, constraint: bool, limit: bool
+) -> None:
+    bound = bent_bound(turned_results, multiplier, 0.0, pull)
+
+    hold = turned_results.held_clearly(*bound, turned_results.everything_holding(*bound))
+
+    assert hold.constraints.tolist() == [constraint]
+    assert hold.limits.tolist() == [False, False, limit]
+
+
+@pytest.mark.parametrize(
+    ("bend", "is_held", "least"),
+    [
+        # With v held by the constraint only u is left, along which the Lagrangian has the
+        # curvature b m - 1 with m = 1. Its terms are 1, 1 and b.
+        (3.0, True, 2.0 / 5.0),
+        (0.5, True, -0.5 / 2.5),
+        # With the constraint open v is left as well, with the curvature 1.
+        (3.0, False, 1.0 / 5.0),
+    ],
+)
+def test_the_least_curvature_is_that_of_the_lagrangian_along_what_is_open(
+    turned_results: ModuleType, bend: float, is_held: bool, least: float
+) -> None:
+    hold = turned_results.Hold(np.array([is_held]), np.array([False, False, True]))
+
+    found = turned_results.least_curvature(*bent_bound(turned_results, 1.0, bend, 1.0), hold)
+
+    assert_allclose(found[0], least, rtol=1e-14)
+    assert found[1]
+
+
+@pytest.mark.parametrize(
+    ("multiplier", "bend", "pull", "shift", "condition"),
+    [
+        # The Lagrangian has the curvature b m - 1 along u, 1 along v and 0 along w.
+        (1.0, 3.0, 1.0, 0.0, None),
+        (1.0, 0.5, 1.0, 0.0, "the least curvature is"),
+        # With v beside 1/2 by 5e-8 the constraint is off by as much, and by 2e-7 the point
+        # is further than the tolerance.
+        (1.0, 3.0, 1.0, 5.0e-8, "a constraint with a multiplier is off by 5.0e-08"),
+        (1.0, 3.0, 1.0, 2.0e-7, "the point of the proof is 2.0e-07 away"),
+        (1.0, 3.0, -1.0, 0.0, "of the gradient"),
+        (-1.0e-9, -2.0e9, 1.0, 0.0, "the multipliers are"),
+    ],
+)
+def test_the_conditions_of_the_proof_are_worked_out_from_the_problem(
+    turned_results: ModuleType,
+    multiplier: float,
+    bend: float,
+    pull: float,
+    shift: float,
+    condition: str | None,
+) -> None:
+    problem, point, multipliers = bent_bound(turned_results, multiplier, bend, pull)
+    held_point = point + np.array([0.0, shift, 0.0])
+
+    proof = turned_results.proof_of(problem, point, multipliers, held_point)
+    found = turned_results.failing_condition(problem, point, proof)
+
+    assert found is None if condition is None else condition in found
+
+
+def test_multipliers_that_do_not_balance_the_gradient_prove_nothing(
+    turned_results: ModuleType,
+) -> None:
+    problem, point, multipliers = bent_bound(turned_results, 1.0, 3.0, 1.0)
+
+    proof = turned_results.proof_of(problem, point, multipliers - 3.0e-7, point)
+
+    assert "of the gradient" in turned_results.failing_condition(problem, point, proof)
+
+
+def test_a_problem_is_kept_on_the_constraints_and_the_limits_that_hold_a_point(
+    turned_results: ModuleType,
+) -> None:
+    problem, point, _ = bent_bound(turned_results, 1.0, 3.0, 1.0)
+    hold = turned_results.Hold(np.array([True]), np.array([False, False, True]))
+
+    kept = turned_results.kept_on(problem, point, hold)
+
+    assert kept.is_equality.tolist() == [True, True]
+    beside = np.array([0.5, 0.75, 0.25])
+    assert_allclose(kept.margins(beside), [0.25, 0.25], rtol=1e-14)
+    assert not problem.is_equality.any()
+
+
+def test_the_case_of_the_published_coils_notes_what_a_weak_bound_is_worth(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # With u and v the variables less 1/2, the cost m v + v**2 / 2 + u v / 10 over
+    # v >= k u**2 / 2, with m = 1e-7 and k m = 1/50, from u = v = 0. Once the constraint is
+    # released both variables are open, and with the share s of its multiplier kept the
+    # second derivatives of the Lagrangian are s / 50, 1/10 and 1: their determinant is
+    # s / 50 - 1/100, so that half of the multiplier is enough. The way down without the
+    # constraint is tried, and the cost rises along it.
+    case = load_script("stage_two_optimization")
+    active_set = case._active_set
+    multiplier, bend = 1.0e-7, 2.0e5
+    problem = turned_results.QuadraticProblem(
+        curvature=np.array([[0.0, 0.1], [0.1, 1.0]]),
+        slope=np.array([-0.05, multiplier - 0.55]),
+        rates=np.array([[0.5 * bend, 1.0]]),
+        bounds=np.array([0.5 + 0.125 * bend]),
+        bends=np.array([[[-bend, 0.0], [0.0, 0.0]]]),
+        is_equality=np.array([False]),
+    )
+    recorder = case._Recorder(tmp_path / "run.jsonl", 10)
+    for name, wrap in (
+        ("_try_move", recorder.trial),
+        ("_multipliers_once_held", recorder.hold),
+    ):
+        monkeypatch.setattr(active_set, name, wrap(getattr(active_set, name)))
+
+    result = active_set.refine(problem.scaled(), np.array([0.5, 0.5]), 1.0, 10)
+
+    assert result.converged
+    (hold,) = recorder.holds
+    assert hold["is_minimum"]
+    assert (hold["weakly_held"], hold["directions"]) == ([0], 2)
+    for key, kept in (("least_curvature", 0.02), ("least_curvature_without", 0.0)):
+        expected = np.linalg.eigvalsh([[kept, 0.1], [0.1, 1.0]])[0]
+        assert_allclose(hold[key], expected, rtol=1e-7)
+    assert (hold["negative_count"], hold["negative_count_without"]) == (0, 1)
+    assert_allclose(hold["share_that_is_enough"], 0.5, rtol=4e-4)
+    changes = np.concatenate([note["changes"] for note in recorder.tried])
+    by_the_model = np.concatenate([note["changes_by_the_whole_set"] for note in recorder.tried])
+    assert not any(note["taken"] for note in recorder.tried)
+    assert np.all(changes > 0.0)
+    # The problem is quadratic, so that the two are the same but for the roundings of the cost.
+    assert_allclose(by_the_model, changes, rtol=0.0, atol=1e-15)
+
+
+def test_verdicts_count_together_from_the_lowest_point_that_any_found(
+    turned_results: ModuleType,
+) -> None:
+    # The second starts 3 lower than the first, and what the first found within 3e-7, 2
+    # lower than its own start, is then no fall. Within 1e-6 the first failed, and within
+    # 1e-4 it found a point 6 below the first start, 1 below the second.
+    first, second = (
+        turned_results.Verdict(moved=0.0, polish=polish, falls=falls, noise=1.0)
+        for polish, falls in (
+            (2.0, (2.0, -np.inf, 0.0, 0.0, 0.0, 4.0)),
+            (5.0, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+        )
+    )
+
+    together = turned_results.pooled([first, second])
+
+    assert together.polish == 5.0
+    assert_allclose(together.falls, [0.0, 0.0, 0.0, 0.0, 0.0, 1.0], atol=0.0, rtol=1e-15)

@@ -41,11 +41,16 @@ from bforge._active_set import (
     _furthest,
     _has_other_curvature,
     _has_valid_signs,
+    _held_point,
     _kept_ranges,
     _Leeway,
+    _moved_model,
     _multiplier_ranges,
     _multiplier_tolerances,
+    _multipliers_once_held,
+    _open_directions,
     _range_programs,
+    _release,
     _rescue,
     _restore,
     _second_order_reach,
@@ -4946,3 +4951,493 @@ def test_a_pull_that_changes_by_a_rounding_of_its_terms_to_the_letter(
         assert np.all(np.isnan(ranges))
     else:
         assert_allclose(ranges, expected, rtol=0.0, atol=1e-14)
+
+
+def weakly_held_minimum(multiplier: float, bend: float) -> tuple[ScaledProblem, np.ndarray]:
+    """A point that a curved inequality holds with a small multiplier, and its problem.
+
+    With ``u`` and ``v`` the variables less 1/2, minimize ``m v + v**2 / 2 + u v / 10``
+    subject to ``v >= k u**2 / 2``, with ``m`` the multiplier and ``k`` the bend, from
+    ``u = v = 0``. There the gradient of the cost, ``(0, m)``, is ``m`` times that of the
+    margin.
+    """
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v = point - 0.5
+        return multiplier * v + 0.5 * v**2 + 0.1 * u * v
+
+    def margin(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 - 0.5 * bend * (point[0] - 0.5) ** 2
+
+    return scaled_problem(2, cost, [margin], [False]), np.array([0.5, 0.5])
+
+
+@pytest.mark.parametrize("multiplier", [1.0e-7, 2.5e-8, 1.0e-9])
+def test_a_minimum_that_a_bound_holds_weakly_is_verified(multiplier: float) -> None:
+    # For a given u the cost rises with v wherever m + v + u / 10 > 0. At the smallest v
+    # allowed, k u**2 / 2, that is at least m - 1 / (200 k), which is positive for
+    # k m > 1/200, so the least cost for a given u is that on the constraint,
+    # u**2 (k m / 2 + k u / 20 + k**2 u**2 / 8). The bracket has no root where
+    # k m > 1/100: the start is then the only minimum, and no point is as low.
+    #
+    # The multiplier m is not clearly positive: a move of 1e-7 changes it by up to
+    # 1.1e-7, the sum of the second derivatives of v with v and with u, and twice that is
+    # asked. Released, the model has the second derivatives 0, 1/10 and 1, with the
+    # determinant -1/100: it has a way down, which is tried and refused. With m kept, the
+    # Lagrangian has k m in the place of the 0, and the determinant k m - 1/100.
+    bend = 2.0e-2 / multiplier
+    problem, start = weakly_held_minimum(multiplier, bend)
+
+    result = refine(problem, start, 1.0, 10)
+
+    assert multiplier < 2.2 * POINT_TOLERANCE
+    assert result.converged
+    assert result.message == MESSAGE_VERIFIED
+    assert result.step_count == 0
+    assert_allclose(result.point, start, rtol=0.0, atol=0.0)
+    assert_allclose(result.multipliers, [multiplier], rtol=1e-9)
+    assert_allclose(result.multiplier_ranges, [[multiplier, multiplier]], rtol=1e-9)
+
+
+@pytest.mark.parametrize("has_clear_holds", [False, True])
+@pytest.mark.parametrize(("share", "is_verified"), [(0.9, False), (3.0, True)])
+def test_a_saddle_on_a_weakly_held_bound_is_not_verified(
+    share: float, is_verified: bool, has_clear_holds: bool
+) -> None:
+    # With u, v and w the variables less 1/2, minimize
+    # m v + (v + w)**2 / 2 - c u**2 / 2 + h u (v + w) subject to v >= k u**2 / 2, from
+    # u = v = w = 0, where the gradient of the cost is m times that of the margin. For a
+    # given u and v the cost is least at v + w = -h u, where it is
+    # m v - (c + h**2) u**2 / 2, and v is then least on the constraint: the cost is
+    # (m k - c - h**2) u**2 / 2. With c = 1e-6, h**2 = 1e-8 and m k = c times the share,
+    # the start is a saddle for the share 0.9 and the minimum for 3.
+    #
+    # The multiplier m = 1e-7 is not clearly positive, and the model with the constraint
+    # released is the same for both shares, with a way down. It is tried and refused in
+    # both: a straight move meets the constraint, and the way back to it raises v and
+    # leaves w. What tells the two apart is the curvature of the Lagrangian with m kept.
+    # Below zero, it is so by less than a move of 1e-7 could change it by through m, and
+    # the model with the constraint held counts it as none.
+    #
+    # Two more variables change nothing of this: one that its upper limit holds, with a
+    # pull of 1, and one that four copies of an equality hold, i q = i / 2 for i from 1 to
+    # 4, with multipliers for which the sum of i m_i is -1.
+    multiplier, level, coupling = 1.0e-7, 1.0e-6, 1.0e-4
+    bend = share * level / multiplier
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, w = point[:3] - 0.5
+        along = 0.5 * (v + w) ** 2 - 0.5 * level * u**2 + coupling * u * (v + w)
+        return multiplier * v + along - jnp.sum(point[3:] - jnp.array([1.0, 0.5])[: point.size - 3])
+
+    def copy_of_the_equality(factor: float) -> ScalarFunction:
+        return lambda point: factor * (point[4] - 0.5)
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 - 0.5 * bend * (point[0] - 0.5) ** 2
+    ]
+    start = np.array([0.5, 0.5, 0.5])
+    copies = np.arange(1.0, 5.0) if has_clear_holds else np.zeros(0)
+    if has_clear_holds:
+        margins += [copy_of_the_equality(factor) for factor in copies]
+        start = np.array([0.5, 0.5, 0.5, 1.0, 0.5])
+    is_equality = [False] + [True] * copies.size
+    problem = scaled_problem(start.size, cost, margins, is_equality)
+
+    result = refine(problem, start, 1.0, 10)
+
+    assert (multiplier * bend > level + coupling**2) == is_verified
+    u, v = 0.1, 0.5 * bend * 0.1**2
+    beside = start.copy()
+    beside[:3] += [u, v, -v - coupling * u]
+    assert (float(cost(jnp.asarray(beside)) - cost(jnp.asarray(start))) > 0.0) == is_verified
+    assert result.converged == is_verified
+    assert result.message == (MESSAGE_VERIFIED if is_verified else MESSAGE_NO_DECREASE)
+    if is_verified:
+        assert_allclose(result.multipliers[0], multiplier, rtol=1e-9)
+        assert_allclose(copies @ result.multipliers[1:] + has_clear_holds, 0.0, atol=1e-12)
+
+
+@pytest.mark.parametrize("has_limit", [False, True])
+def test_a_point_with_lower_ground_past_a_weakly_held_bound_is_not_verified(
+    has_limit: bool,
+) -> None:
+    # With a, b and v the variables less 1/2, minimize
+    # m v + v**2 / 2 - a v + b v / 100 + 1e-6 (a**2 + b**2) / 2 over
+    # v >= k (a - b)**2 / 2, with m = 1e-7 and k = 1e6, from a = b = v = 0. On the
+    # constraint the start is a strict minimum: with v = 0 to first order the cost has
+    # the curvatures 1e-6 and 1e-6 + 2 k m along a = b and across it. But along a = b = t
+    # the constraint asks only for v >= 0, and the cost is least at v = 0.99 t - m, where
+    # it is -(0.99 t - m)**2 / 2 + 1e-6 t**2: lower than at the start from a little past
+    # t = m / 0.99, or 1.01e-7, on. At t = 3e-7 it is lower by 1.9e-14, ten times the
+    # rounding error of the cost. The moves that are tried go along directions in which b
+    # leads, which meet the constraint, and none of them is taken.
+    #
+    # Where the limit v >= 0 holds the point as weakly as the constraint did, and the
+    # constraint starts 1e-6 below it, the same point is lower.
+    multiplier, bend = 1.0e-7, 1.0e6
+    depth = 1.0e-6 if has_limit else 0.0
+    base = 0.0 if has_limit else 0.5
+
+    def cost(point: jax.Array) -> jax.Array:
+        a, b, v = point[0] - 0.5, point[1] - 0.5, point[2] - base
+        flat = 0.5e-6 * (a**2 + b**2)
+        return multiplier * v + 0.5 * v**2 - a * v + 0.01 * b * v + flat
+
+    def margin(point: jax.Array) -> jax.Array:
+        return point[2] - base + depth - 0.5 * bend * (point[0] - point[1]) ** 2
+
+    problem = scaled_problem(3, cost, [margin], [False])
+    start = np.array([0.5, 0.5, base])
+    beside = start + np.array([3.0e-7, 3.0e-7, 0.99 * 3.0e-7 - multiplier])
+
+    result = refine(problem, start, 1.0, 10)
+
+    assert float(margin(jnp.asarray(beside))) > 0.0
+    fall = float(cost(jnp.asarray(start)) - cost(jnp.asarray(beside)))
+    assert_allclose(fall, 0.5 * (0.99 * 3.0e-7 - 1.0e-7) ** 2 - 9.0e-20, rtol=1e-2)
+    assert not result.converged
+    assert result.message == MESSAGE_NO_DECREASE
+
+
+def test_a_bound_that_holds_clearly_only_beside_another_is_released_with_it() -> None:
+    # With u, v and w the variables less 1/2, minimize
+    # (m - e) v + m w + v**2 / 2 + h u w over v >= h u w / e and v + w >= k u**2 / 2, with
+    # m = e = 5e-8, h = 1/4 and k m = 0.6, from u = v = w = 0. The multipliers are -e and
+    # m. With both, the second derivative of the Lagrangian with u and w is
+    # h - e h / e = 0: no move changes m, which counts as clearly positive, and only the
+    # first constraint is one that may be released. Without it m may change by h times
+    # half a move of u, and more by a move of v. Along w at u = -3e-7 and v = 0, which
+    # the first constraint allows, the cost is (m - 3e-7 h) w = -2.5e-8 w: at w = 1/10 it
+    # is lower by 2.5e-9.
+    #
+    # Kept on the second constraint the Lagrangian curves upward: along u and along
+    # w = -v it has the second derivatives k times the multiplier, which is m or a little
+    # more, and 1, with -1/4 between them, so that their determinant is 0.5375 or more.
+    multiplier, coupling = 5.0e-8, 0.25
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, w = point - 0.5
+        return multiplier * w + 0.5 * v**2 + coupling * u * w
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 - coupling / multiplier * (point[0] - 0.5) * (point[2] - 0.5),
+        lambda point: point[1] + point[2] - 1.0 - 0.5 * (0.6 / multiplier) * (point[0] - 0.5) ** 2,
+    ]
+    start = np.full(3, 0.5)
+    expansion = _expand(scaled_problem(3, cost, margins, [False, False]), start, 1.0)
+    working = _working_set(expansion)
+
+    (candidate,) = _release(expansion, working, 1).candidates
+
+    beside = jnp.asarray(start + np.array([-3.0e-7, 0.0, 0.1]))
+    assert all(float(margin(beside)) >= 0.0 for margin in margins)
+    assert_allclose(float(cost(beside) - cost(jnp.asarray(start))), -2.5e-9, rtol=1e-6)
+    assert working.member_constraints.tolist() == [0]
+    assert candidate.weakly_held == 0
+    assert candidate.is_active.tolist() == [False, True]
+    assert candidate.multipliers[0] == 0.0
+    assert multiplier <= candidate.multipliers[1] <= 1.5 * multiplier
+    solution = _solve(expansion, candidate.is_free, candidate.is_active)
+    _, tangent = _open_directions(expansion, working.limit_sign, candidate, solution)
+    assert tangent.shape == (3, 3)
+    assert _multipliers_once_held(expansion, working.limit_sign, candidate) is None
+
+
+@pytest.mark.parametrize(("rate", "room"), [(1.0e-3, 1.0e-7), (1.0e-6, 1.0e-10)])
+def test_a_weak_bound_that_is_not_met_within_tolerance_holds_nothing(
+    rate: float, room: float
+) -> None:
+    # With t and v the first two variables less 1/2 and w the third, on its lower limit,
+    # minimize s v + h v**2 / 2 + t v / 1000 + w + v w over w + d v + e >= K t**2 / 2, from
+    # t = v = w = 0, with s = 1.5e-7, h = 1e-4 and K = 1e5. The constraint counts as met,
+    # since w could close its room e by a move of no more than 1e-7. But the limit clearly
+    # holds w, and along v the room is e / d = 1e-4. With the multiplier s / d the
+    # gradient balances and the Lagrangian curves upward, its second derivatives being
+    # K s / d or 15 and more, 1e-4 and 1e-3 between them. Yet along v < 0 the cost falls
+    # from the start on, to -1.31e-11 at v = -9e-5.
+    slope, level, bend = 1.5e-7, 1.0e-4, 1.0e5
+
+    def cost(point: jax.Array) -> jax.Array:
+        t, v, w = point[0] - 0.5, point[1] - 0.5, point[2]
+        return slope * v + 0.5 * level * v**2 + 1.0e-3 * t * v + w + v * w
+
+    def margin(point: jax.Array) -> jax.Array:
+        return point[2] + rate * (point[1] - 0.5) + room - 0.5 * bend * (point[0] - 0.5) ** 2
+
+    start = np.array([0.5, 0.5, 0.0])
+    beside = jnp.asarray(start + np.array([0.0, -9.0e-5, 0.0]))
+
+    result = refine(scaled_problem(3, cost, [margin], [False]), start, 1.0, 1)
+
+    assert float(margin(beside)) > 0.0
+    assert_allclose(float(cost(beside) - cost(jnp.asarray(start))), -1.3095e-11, rtol=1e-6)
+    assert not result.converged
+
+
+def test_a_point_that_is_proven_is_within_tolerance_of_the_one_given() -> None:
+    # To the variables of `weakly_held_minimum`, with k m = 1/50 for which the start is
+    # the minimum, come z, the third less 1/2, and q, on its lower limit, with the cost
+    # s z + h z**2 / 2 + q + z q, s = 1.5e-7 and h = 1e-4, and the constraint
+    # q + z / 1000 + 1e-7 >= 0. The minimum along z is where that constraint is met, at
+    # z = -1e-4, with the multiplier 1000 (s - 1e-4 h) = 1.4e-4 and the pull 1 - 2.4e-4 on
+    # the limit of q. The start is 1e-4 from it, and 1.45e-11 higher.
+    multiplier, slope, level = 1.0e-7, 1.5e-7, 1.0e-4
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, z, q = point - jnp.array([0.5, 0.5, 0.5, 0.0])
+        held = multiplier * v + 0.5 * v**2 + 0.1 * u * v
+        return held + slope * z + 0.5 * level * z**2 + q + z * q
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 - 0.5 * (2.0e-2 / multiplier) * (point[0] - 0.5) ** 2,
+        lambda point: point[3] + 1.0e-3 * (point[2] - 0.5) + 1.0e-7,
+    ]
+    problem = scaled_problem(4, cost, margins, [False, False])
+    start = np.array([0.5, 0.5, 0.5, 0.0])
+    minimum = np.array([0.5, 0.5, 0.5 - 1.0e-4, 0.0])
+
+    result = refine(problem, start, 1.0, 1)
+    at_the_minimum = refine(problem, minimum, 1.0, 1)
+
+    fall = float(cost(jnp.asarray(start)) - cost(jnp.asarray(minimum)))
+    assert_allclose(fall, 1.45e-11, rtol=1e-4)
+    assert not result.converged
+    assert at_the_minimum.converged
+    assert_allclose(at_the_minimum.multipliers, [multiplier, 1.4e-4], rtol=1e-6)
+
+
+@pytest.mark.parametrize("offset", [(8.0e-8, -3.0e-8), (5.0e-8, 2.0e-8), (3.0e-8, 1.0e-8)])
+def test_the_multipliers_of_a_proof_are_those_of_the_minimum_beside_the_point(
+    offset: tuple[float, float],
+) -> None:
+    # The problem of `weakly_held_minimum` with m = 1e-7 and k m = 1/5, whose only minimum
+    # is at u = v = 0, from beside it. There the constraint is off by up to 4e-8 and the
+    # multiplier that balances the gradient is up to a third from m, the constraint being
+    # bent by k u = 0.16 at u = 8e-8.
+    multiplier = 1.0e-7
+    problem, minimum = weakly_held_minimum(multiplier, 2.0e6)
+    expansion = _expand(problem, minimum + np.array(offset), 1.0)
+    working = _working_set(expansion)
+    (candidate,) = _release(expansion, working, 0).candidates
+
+    held = _held_point(expansion, candidate)
+    multipliers = _multipliers_once_held(expansion, working.limit_sign, candidate)
+
+    assert abs(candidate.multipliers[0] - multiplier) > 0.05 * multiplier
+    assert held is not None
+    assert_allclose(held[0].point, minimum, rtol=0.0, atol=1e-11)
+    assert multipliers is not None
+    assert_allclose(multipliers, [multiplier], rtol=1e-6)
+
+
+def test_a_curvature_that_the_room_of_a_weak_bound_lends_is_not_counted() -> None:
+    # With u and v the variables less 1/2, minimize m v + v**2 / 2 - c u**2 / 2 over
+    # v >= k u**2 / 2, with m = 1e-7, c = 1e-3 and k m = 0.95 c, from u = 0 and v = 2e-8.
+    # The gradient of the cost there, m + 2e-8 along v, asks for a multiplier that is a
+    # fifth larger than m, with which the Lagrangian curves upward along u, as
+    # 1.2 * 0.95 - 1 is above zero. On the constraint it does not: u = v = 0 is a saddle.
+    multiplier, level, room = 1.0e-7, 1.0e-3, 2.0e-8
+    bend = 0.95 * level / multiplier
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v = point - 0.5
+        return multiplier * v + 0.5 * v**2 - 0.5 * level * u**2
+
+    def margin(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 - 0.5 * bend * (point[0] - 0.5) ** 2
+
+    problem = scaled_problem(2, cost, [margin], [False])
+    expansion = _expand(problem, np.array([0.5, 0.5 + room]), 1.0)
+    working = _working_set(expansion)
+    (candidate,) = _release(expansion, working, 0).candidates
+
+    held = _held_point(expansion, candidate)
+
+    assert_allclose(candidate.multipliers, [multiplier + room], rtol=1e-6)
+    assert held is not None
+    assert_allclose(held[1].multipliers, [multiplier], rtol=1e-6)
+    assert _multipliers_once_held(expansion, working.limit_sign, candidate) is None
+
+
+def test_a_point_that_the_model_does_not_settle_on_proves_nothing() -> None:
+    # With u and v the variables less 1/2, minimize m v + v**2 / 2 + u v over
+    # v >= k u**2 / 2, with m = 1e-7 and k m = 1/2, from beside u = v = 0. A move of 1e-7
+    # turns the gradient of the constraint by 1/2 there, so that Newton's method wanders
+    # first: its sixth step is still 8e-9 long.
+    multiplier, bend = 1.0e-7, 5.0e6
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v = point - 0.5
+        return multiplier * v + 0.5 * v**2 + u * v
+
+    def margin(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 - 0.5 * bend * (point[0] - 0.5) ** 2
+
+    problem = scaled_problem(2, cost, [margin], [False])
+    expansion = _expand(problem, np.array([0.5 + 2.5e-8, 0.5 + 4.0e-8]), 1.0)
+    (candidate,) = _release(expansion, _working_set(expansion), 0).candidates
+
+    assert _held_point(expansion, candidate) is None
+
+
+def test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound() -> None:
+    # To the variables of `weakly_held_minimum`, with k m = 1/50 for which the start is
+    # the minimum, come z and q, the last two less 1/2, with the constraint q >= 0 and the
+    # cost s z + q + z q. Along z it falls without bound, at the rate s = 9e-8. The
+    # refinement takes that slope for none, since a move of q by 1e-7 would cancel it, but
+    # the constraint clearly holds q.
+    multiplier, slope = 1.0e-7, 9.0e-8
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, z, q = point - 0.5
+        return multiplier * v + 0.5 * v**2 + 0.1 * u * v + slope * z + q + z * q
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 - 0.5 * (2.0e-2 / multiplier) * (point[0] - 0.5) ** 2,
+        lambda point: point[3] - 0.5,
+    ]
+    start = np.full(4, 0.5)
+
+    result = refine(scaled_problem(4, cost, margins, [False, False]), start, 1.0, 1)
+
+    assert float(cost(jnp.array([0.5, 0.5, 0.0, 0.5])) - cost(jnp.asarray(start))) < -4.0e-8
+    assert_allclose(result.point, start, rtol=0.0, atol=0.0)
+    assert not result.converged
+
+
+def test_the_model_of_a_quadratic_problem_is_the_problem_at_any_point() -> None:
+    generator = np.random.default_rng(84)
+    curvature, bend = (drawn + drawn.T for drawn in generator.normal(size=(2, 3, 3)))
+    slope, rates = generator.normal(size=(2, 3))
+    problem = scaled_problem(
+        3,
+        lambda point: slope @ point + 0.5 * point @ curvature @ point,
+        [lambda point: rates @ point + 0.5 * point @ bend @ point],
+        [False],
+    )
+    point, other = generator.uniform(size=(2, 3))
+    expected = _expand(problem, other, 2.0)
+
+    found = _moved_model(_expand(problem, point, 2.0), other - point)
+
+    for name in ("point", "value", "gradient", "hessian", "margins", "jacobian"):
+        assert_allclose(getattr(found, name), getattr(expected, name), rtol=1e-12)
+
+
+def test_a_saddle_that_a_second_constraint_hides_is_not_verified() -> None:
+    # The cost above without its small positive curvatures, with -1e-3 in their place
+    # and m = 5e-8, over the same constraint and a**2 + b**2 <= (3e-7)**2. Along
+    # a = b = t with v = 0 the cost is -1e-3 t**2: a saddle, although the second
+    # constraint, which is not met with equality, leaves only 2.1e-7 of that way.
+    multiplier, bend, radius = 5.0e-8, 1.0e6, 3.0e-7
+
+    def cost(point: jax.Array) -> jax.Array:
+        a, b, v = point - 0.5
+        return multiplier * v + 0.5 * v**2 - a * v + 0.01 * b * v - 0.5e-3 * (a**2 + b**2)
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[2] - 0.5 - 0.5 * bend * (point[0] - point[1]) ** 2,
+        lambda point: 0.5 * radius**2 - 0.5 * (point[0] - 0.5) ** 2 - 0.5 * (point[1] - 0.5) ** 2,
+    ]
+    problem = scaled_problem(3, cost, margins, [False, False])
+
+    result = refine(problem, np.array([0.5, 0.5, 0.5]), 1.0, 10)
+
+    assert not result.converged
+
+
+@pytest.mark.parametrize("bend", [0.0, 3.0e5])
+def test_a_limit_that_holds_weakly_is_released_with_the_bound(bend: float) -> None:
+    # With u and v the first two variables less 1/2 and w the third, on its lower limit,
+    # minimize m v + v**2 / 2 + u v / 10 + m w + w**2 / 2 + s u w with s = 1/10, over
+    # v >= k u**2 / 2. Both the constraint and the limit hold the start with m = 1e-7,
+    # which is not clearly positive. With k m > 1/50 the Lagrangian with both multipliers
+    # curves upward in all three variables, since its second derivatives are k m, 1 and
+    # 1 with 1/10 between the first and each of the others: the determinant is
+    # k m - 2/100. The start is then the minimum. Without the bend it is none: along
+    # u = -t, v = w = t / 10 the cost is m t / 5 - t**2 / 100, and the refinement leaves.
+    multiplier = 1.0e-7
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, w = point[0] - 0.5, point[1] - 0.5, point[2]
+        return multiplier * (v + w) + 0.5 * (v**2 + w**2) + 0.1 * u * (v + w)
+
+    def margin(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 - 0.5 * bend * (point[0] - 0.5) ** 2
+
+    problem = scaled_problem(3, cost, [margin], [False])
+    start = np.array([0.5, 0.5, 0.0])
+
+    result = refine(problem, start, 1.0, 20)
+
+    if bend * multiplier > 0.02:
+        assert result.converged
+        assert_allclose(result.point, start, rtol=0.0, atol=0.0)
+        assert_allclose(result.multipliers, [multiplier], rtol=1e-9)
+    else:
+        assert float(cost(jnp.asarray(result.point))) < -1.0e-4
+
+
+@pytest.mark.parametrize("has_limit", [True, False])
+@pytest.mark.parametrize(("pull", "bend"), [(1.0e-7, 9.0e3), (-1.0e-7, 3.0e4)])
+def test_two_weak_bounds_share_what_holds_the_point(
+    pull: float, bend: float, has_limit: bool
+) -> None:
+    # With u and v the first two variables less 1/2 and w the third on its lower limit,
+    # or less 1/2 with the constraint w >= 0, minimize
+    # m (v + w) + p w + (v**2 + w**2) / 2 - c u**2 / 2 over v + w >= k u**2 / 2, with
+    # c = 1e-3 and m = 1e-7, from u = v = w = 0. The bound on w pulls with p = 1e-7 or
+    # -1e-7, which a move of 1e-7 could cancel. Without it the stationary point is at
+    # v = -w = p / 2, with the multiplier m + p / 2 of the other constraint.
+    #
+    # That multiplier, n, is the one for which the start is a minimum. The cost less n
+    # times the margin, v + w - k u**2 / 2, is
+    # (v - p / 2)**2 / 2 + (w + p / 2)**2 / 2 + (k n - c) u**2 / 2 - p**2 / 4. For both
+    # cases k n > c, so that no feasible point, at any distance, has a cost lower than
+    # that of the start by more than p**2 / 4, or 2.5e-15. With the multiplier m, for
+    # p = 1e-7, k m < c and the same cannot be said, and for p = -1e-7 the multiplier of
+    # the bound on w is below zero.
+    multiplier, level = 1.0e-7, 1.0e-3
+    base = 0.0 if has_limit else 0.5
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, w = point[0] - 0.5, point[1] - 0.5, point[2] - base
+        return multiplier * (v + w) + pull * w + 0.5 * (v**2 + w**2) - 0.5 * level * u**2
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 + point[2] - base - 0.5 * bend * (point[0] - 0.5) ** 2
+    ]
+    if not has_limit:
+        margins.append(lambda point: point[2] - base)
+    problem = scaled_problem(3, cost, margins, [False] * len(margins))
+    start = np.array([0.5, 0.5, base])
+
+    result = refine(problem, start, 1.0, 20)
+
+    expected = multiplier + 0.5 * pull
+    assert bend * expected > level
+    assert result.converged
+    assert_allclose(result.point, start, rtol=0.0, atol=0.0)
+    assert_allclose(result.multipliers[0], expected, rtol=1e-6)
+    assert_allclose(result.multipliers[1:], 0.0, rtol=0.0, atol=1e-15)
+
+
+def test_a_point_that_a_bound_holds_weakly_is_still_left_for_a_lower_one() -> None:
+    # The problem above with k = 1e4 and m = 1e-7, where k m is below 1/100: the cost on
+    # the constraint, u**2 (k m / 2 + k u / 20 + k**2 u**2 / 8), falls below zero again
+    # beside the start. It is stationary where k m + 3 k u / 20 + k**2 u**2 / 2 = 0,
+    # whose root further from the start is the lower minimum. There the multiplier is
+    # the slope of the cost along v, m + v + u / 10.
+    multiplier, bend = 1.0e-7, 1.0e4
+    problem, start = weakly_held_minimum(multiplier, bend)
+    u = -(0.15 + math.sqrt(0.15**2 - 2.0 * bend * multiplier)) / bend
+    v = 0.5 * bend * u**2
+
+    result = refine(problem, start, 1.0, 50)
+
+    assert multiplier * v + 0.5 * v**2 + 0.1 * u * v < 0.0
+    assert result.converged
+    assert result.step_count > 0
+    assert_allclose(result.point, [0.5 + u, 0.5 + v], rtol=0.0, atol=POINT_TOLERANCE)
+    assert_allclose(result.multipliers, [multiplier + v + 0.1 * u], rtol=1e-4)
