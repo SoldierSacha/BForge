@@ -436,11 +436,11 @@ def rebco_critical_temperature(peak_coil_field: float) -> float:
 
 
 def rebco_grid() -> tuple[FloatArray, FloatArray]:
-    """Fields and temperatures inside the critical surface, over the range of the fit.
+    """Fields and temperatures inside the critical surface, up to 15 T and 72 K.
 
     The grid spans 0.05 to 15 T and 4.2 to 72 K, less the points at which the tape is no
     longer superconducting. PROCESS gives the fit those temperatures, with fields up to
-    15 T below 65 K and up to 11.5 T from there on, which the grid goes beyond from 65 K.
+    15 T below 65 K and up to 11.5 T from 65 K on, where the grid goes beyond that range.
     """
     peak_coil_field, conductor_temperature = np.meshgrid(
         np.linspace(0.05, 15.0, 60), np.linspace(4.2, 72.0, 70)
@@ -598,8 +598,8 @@ def test_rebco_temperature_margin_inverts_the_fit_over_its_range() -> None:
 
 def test_rebco_newton_iteration_has_steps_to_spare_over_the_range_of_the_fit() -> None:
     # The margin solves x**(p - beta) (1 - x)**q = J B**(1 - beta) / A for the reduced
-    # field x by a fixed number of Newton steps. Over the range of the fit half of them
-    # reach the same root.
+    # field x by a fixed number of Newton steps. Over the grid of `rebco_grid` half of
+    # them reach the same root.
     peak_coil_field, current_sharing_temperature = rebco_grid()
     log_ratio = jnp.asarray(
         np.log(rebco_fit(peak_coil_field, current_sharing_temperature))

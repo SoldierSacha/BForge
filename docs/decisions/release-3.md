@@ -2180,8 +2180,8 @@ every release.
     up to 11.5 T from there on, as section 8.4 of `docs/validation.md` has it.
   - The docstring of Rosa's term B in `tests/test_inductance.py` credited Table VIII of
     Rosa and Grover with the weight `n - m`. The heading of the table prints the weight
-    `m`, with which the sum is 0.1051 for three turns, and the values of the table are
-    those of `n - m`: 0.1663.
+    `m`, with which the sum is 0.1051 for three turns, and the values of the table up to
+    15 turns are those of `n - m`: 0.1663.
   - The citations of do Carmo and of Slack, Kerns and Miller name the edition and the
     theorem, and the table.
   - The row of Maxwell's Treatise names Art. 706 and the examples of Art. 692 that the
@@ -2194,8 +2194,9 @@ every release.
   the moves along negative curvature and the release of members in every combination,
   which the docstrings of the refinement describe beside its mark, are the library's own.
   Theorem 12.1 assumes that the gradients of the active constraints are independent, and
-  the ranges of the multipliers use its conditions where they are not, which the sentence
-  after the theorem covers. Kraft prints the step of Problem LDP without the minus sign
+  the ranges of the multipliers use its conditions where they are not. The book says on
+  the same page that many multipliers may then satisfy them, and the library starts from
+  multipliers that it has checked. Kraft prints the step of Problem LDP without the minus sign
   of Lawson and Hanson, whom the library follows. Fritsch and Butland credit the formula
   of the derivative to Brodlie, and the rule at the two ends is that of SciPy. The saved
   Bulletin of Rosa and Grover prints no number of a Scientific Paper, which the row of
