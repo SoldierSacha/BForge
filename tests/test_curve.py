@@ -233,8 +233,10 @@ def test_ellipse_length_matches_the_complete_elliptic_integral() -> None:
 
 def test_total_curvature_of_a_convex_plane_curve_is_a_full_turn() -> None:
     # The tangent of a closed convex plane curve turns once, so the integral of the
-    # curvature over the arc length is 2 pi (do Carmo, Differential Geometry of
-    # Curves and Surfaces, section 5-7). The arc length element is ds = |r'| dphi,
+    # curvature over the arc length is 2 pi (M. P. do Carmo, Differential Geometry of
+    # Curves and Surfaces, Prentice-Hall (1976), section 5-7, Theorem 3, of Fenchel: the
+    # total curvature of a simple closed curve is 2 pi where it is a plane convex curve,
+    # and larger elsewhere). The arc length element is ds = |r'| dphi,
     # with |r'|**2 = a**2 sin**2 + b**2 cos**2 for the ellipse (a cos, b sin, 0), and
     # the sum over the uniform grid converges geometrically.
     semi_axis_x, semi_axis_y, point_count = 1.5, 0.8, 64

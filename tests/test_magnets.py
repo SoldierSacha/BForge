@@ -438,8 +438,9 @@ def rebco_critical_temperature(peak_coil_field: float) -> float:
 def rebco_grid() -> tuple[FloatArray, FloatArray]:
     """Fields and temperatures inside the critical surface, over the range of the fit.
 
-    The grid spans 0.05 to 15 T and 4.2 to 72 K, the range that PROCESS gives for the
-    fit, less the points at which the tape is no longer superconducting.
+    The grid spans 0.05 to 15 T and 4.2 to 72 K, less the points at which the tape is no
+    longer superconducting. PROCESS gives the fit those temperatures, with fields up to
+    15 T below 65 K and up to 11.5 T from there on, which the grid goes beyond from 65 K.
     """
     peak_coil_field, conductor_temperature = np.meshgrid(
         np.linspace(0.05, 15.0, 60), np.linspace(4.2, 72.0, 70)
@@ -556,10 +557,11 @@ def test_rebco_critical_current_at_extreme_fields_is_finite(field_strength: floa
     assert critical_current_density >= 0.0
 
 
-# PROCESS at the commit of section 1 of docs/validation.md: `jcrit_rebco` with 90 K and
-# 132.5 T. The values are copied from the output of validation/process_rebco.py, the
-# script of section 8.2, where the tolerance was fixed before the script was run. Each
-# row is the temperature in K, the field in T and the critical current density in A/m^2.
+# PROCESS at the commit of section 1 of docs/validation.md: `jcrit_rebco` of
+# process/models/superconductors.py with 90 K and 132.5 T. The values are copied from
+# the output of validation/process_rebco.py, the script of section 8.2, where the
+# tolerance was fixed before the script was run. Each row is the temperature in K, the
+# field in T and the critical current density in A/m^2.
 PROCESS_REBCO: FloatArray = np.array(
     [
         [4.2, 0.5, 184739969501.28757],

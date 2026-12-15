@@ -1694,7 +1694,7 @@ def _second_order_reach(
         The largest fraction of the move, between 0 and 1, over which the margin of
         every member stays at zero or above along the path ``u + t d + t**2 w / 2``.
         Here ``w`` is the shortest correction that keeps the followed members to second
-        order, ``A w = -(d C_i d)`` for each of them with ``A`` their gradients for the
+        order [1]_, ``A w = -(d C_i d)`` for each of them with ``A`` their gradients for the
         free variables and ``C_i`` their second derivatives. Each member is taken to
         change at no rate along the move: its margin is ``m + s t**2 / 2``, with ``m``
         its margin at the point, zero for a limit, and ``s`` equal to ``d C d + a w``

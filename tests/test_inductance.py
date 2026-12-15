@@ -483,7 +483,10 @@ def mutual_correction_of_strips(turn_count: int) -> float:
 
     ``B = (2 / n) sum_m (n - m) ln(m / R_m)``, with ``R_m`` the geometric mean distance,
     in units of the pitch, of two strips of the current sheet whose centres are ``m``
-    pitches apart (Rosa and Grover (1912), Table VIII). The strips are two segments of
+    pitches apart (Rosa and Grover (1912), Table VIII). The heading of that table prints
+    the sum with the weight ``m``. Its values are those of the weight ``n - m``, the
+    number of pairs of turns that are ``m`` pitches apart: 0.1663 for three turns, where
+    the weight ``m`` gives 0.1051. The strips are two segments of
     one line, each as long as the pitch. The logarithm of their geometric mean distance
     is the mean of ``ln|x - y|`` over the two, and integrating the logarithm twice
     gives ``ln R_m = [(m + 1)^2 ln(m + 1) + (m - 1)^2 ln(m - 1) - 2 m^2 ln m] / 2 - 3/2``.

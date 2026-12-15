@@ -135,8 +135,8 @@ def test_cryogenic_power_of_an_ideal_refrigerator_is_the_carnot_work() -> None:
 
 def test_cryogenic_power_per_watt_at_the_temperature_of_liquid_helium() -> None:
     # Slack, Kerns and Miller, "Cryogenic system design for a compact tokamak
-    # reactor", UCRL-98733 (1989): a "Carnot efficiency [of] 16%" is "417 W per W at
-    # 4.5 K". The report does not state its warm temperature, hence the tolerance:
+    # reactor", UCRL-98733 (1989), Table 1: a "Carnot efficiency [of] 16%" is "417 W per
+    # W at 4.5 K". The report does not state its warm temperature, hence the tolerance:
     # with 293.15 K the factor is 401.
     assert_allclose(cryogenic_electric_power(1.0, 4.5, 0.16), 417.0, rtol=5e-2)
 

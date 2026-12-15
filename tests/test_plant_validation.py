@@ -193,11 +193,11 @@ PROCESS_STRESS = 145.9292206066e6
 # that the quench allows: the output of validation/process_quench.py, the script of
 # section 11.3 of docs/validation.md. A turn of 56 mm, with a conduit of 1.2 mm and an
 # insulation of 2 mm, holds a cable space of 0.9 times the square of what is left
-# (`calculate` in process/models/stellarator/coils/calculate.py), of which the input
-# gives 30% to the helium and 69% of the rest to the copper. The detection time of 3 s
-# is the default of PROCESS. Its tables state neither a temperature limit nor a purity
-# of the copper: 150 K above the operating temperature and a residual resistivity ratio
-# of 100 are assumed, as section 11.3 says.
+# (`calculate_winding_pack_geometry` in process/models/stellarator/coils/calculate.py),
+# of which the input gives 30% to the helium and 69% of the rest to the copper. The
+# detection time of 3 s is the default of PROCESS. Its tables state neither a
+# temperature limit nor a purity of the copper: 150 K above the operating temperature
+# and a residual resistivity ratio of 100 are assumed, as section 11.3 says.
 PROCESS_TURN_CURRENT = 1.79599791868087254e5
 PROCESS_DUMP_VOLTAGE = 2.95233986818905114e3
 PROCESS_DUMP_TIME = 10.0

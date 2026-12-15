@@ -2146,3 +2146,59 @@ every release.
   coils on one centre line with the currents `I` and `-(1 - e) I`: the sensitivity is that
   of one coil times `(1 + (1 - e)^2) / e^2`, which the function gives within 5e-16 at
   `e = 0.1` and within 2e-8 at `e = 1e-8`, reported only.
+- Added 2026-12-15, with issue 37: the sources that `src/` and `tests/` cited without a
+  saved copy are saved, and `validation/papers.md` lists them. The maintainer saved
+  eleven: the report of Kraft, the books of Nocedal and Wright, of Jackson, of Griffiths,
+  of Press et al. and of do Carmo, chapter 23 of Lawson and Hanson, the Bulletin of Rosa
+  and Grover in its printing of 1912, and the papers of Fritsch and Butland, of Hegna et
+  al. and of Slack, Kerns and Miller. Four source files of SIMSOPT 1.11.1 and one of
+  cfspopcon 9.0.2 are copied from the installed packages, four equations of the DLMF are
+  fetched, and the clone of PROCESS at its commit has a row for the files that are cited.
+  Every equation, theorem, section, table and page that is cited of them was read in its
+  source by four readers, one for each group of sources, and the rows say where each is.
+  Fifteen files and folders that were saved on 2026-12-05 without a row have one, and
+  nothing in the repository cites them.
+- Added 2026-12-15, with issue 37: what the reading corrected. No number of the code or of
+  the tests changes.
+  - `winding_pack_peak_field` cited section 1.8 of Jackson for the statement that a
+    harmonic function has no maximum inside its domain. That section is Green's theorem,
+    and the statement was not found in the book. Section 3.1.4 of Griffiths has it, and
+    the docstring cites that.
+  - The entry of Kraft's report in `optimize` had the institution, the institute and the
+    place of the reference of SciPy. The title page prints the Deutsche Forschungs- und
+    Versuchsanstalt für Luft- und Raumfahrt, its Institut für Dynamik der Flugsysteme and
+    Oberpfaffenhofen. `optimize` also called SLSQP "sequential least-squares quadratic
+    programming", which is neither the name that SciPy gives it nor a name of the report.
+  - `surface_position` cited the file of the class `SurfaceRZFourier` for the range
+    `"half period"` of the grid, which `src/simsopt/geo/surface.py` defines.
+  - `_second_order_reach` listed Eq. (15.36) of Nocedal and Wright without a mark in its
+    text.
+  - A comment of `tests/test_plant_validation.py` named a function `calculate` of PROCESS,
+    which has none of that name: the cable space is in `calculate_winding_pack_geometry`.
+    The docstring of the grid of `tests/test_magnets.py` called 0.05 to 15 T at 4.2 to
+    72 K the range that PROCESS gives its fit of REBCO, which is up to 15 T below 65 K and
+    up to 11.5 T from there on, as section 8.4 of `docs/validation.md` has it.
+  - The docstring of Rosa's term B in `tests/test_inductance.py` credited Table VIII of
+    Rosa and Grover with the weight `n - m`. The heading of the table prints the weight
+    `m`, with which the sum is 0.1051 for three turns, and the values of the table are
+    those of `n - m`: 0.1663.
+  - The citations of do Carmo and of Slack, Kerns and Miller name the edition and the
+    theorem, and the table.
+  - The row of Maxwell's Treatise names Art. 706 and the examples of Art. 692 that the
+    tests cite, and the row of the copy of 1916 of Rosa and Grover, which was read online,
+    points to the printing of 1912 that is saved.
+- Added 2026-12-15, with issue 37: found in the reading and left as it is. Section 5.16 of
+  Jackson states the force as the derivative of the energy at fixed currents, Eq. (5.151),
+  for a body in the field of fixed currents, and the statement for two circuits is its
+  problem 5.33. Algorithm 16.3 of Nocedal and Wright is for a convex quadratic program:
+  the moves along negative curvature and the release of members in every combination,
+  which the docstrings of the refinement describe beside its mark, are the library's own.
+  Theorem 12.1 assumes that the gradients of the active constraints are independent, and
+  the ranges of the multipliers use its conditions where they are not, which the sentence
+  after the theorem covers. Kraft prints the step of Problem LDP without the minus sign
+  of Lawson and Hanson, whom the library follows. Fritsch and Butland credit the formula
+  of the derivative to Brodlie, and the rule at the two ends is that of SciPy. The saved
+  Bulletin of Rosa and Grover prints no number of a Scientific Paper, which the row of
+  the copy of 1916 has. And Jackson's problem 5.34, which three tests cited until issue
+  74, has two loops of one radius, an integral of Bessel functions and two series: it
+  does not give the closed form in elliptic integrals.
