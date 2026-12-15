@@ -2406,3 +2406,11 @@ every release.
   compiler counts the characters of a file in UTF-8, it could also split a character that
   is not ASCII, and without a cut that question does not arise. The names of the two coils
   files of STELLOPT that were read have at most 15 characters.
+- Added 2026-12-15, in the review of the pull request of issue 90: two things were
+  corrected, and nothing that the reader does changes. No test had the number 0, for the
+  field periods or for a group, so that a reader which took it for no number passed every
+  test: a test has both. And section 15.2 of `docs/validation.md` said that the
+  differences from which STELLOPT finds the group of a coil can overflow for a number near
+  the two ends of the range. They can for two numbers that are far apart, and STELLOPT
+  stops on the eleventh text for its group 2147483647: the section says that the text shows
+  what the statements read, and no more.

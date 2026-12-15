@@ -696,6 +696,19 @@ def test_group_number_of_any_length_is_read_as_a_default_integer(tmp_path: Path)
     assert coils.filament_vertices[0].shape == (8, 3)
 
 
+def test_zero_is_a_number_of_field_periods_and_of_a_group(tmp_path: Path) -> None:
+    # A default integer of Fortran holds zero (J3/18-007r1, section 7.4.3.1), so the line
+    # with the group 0 ends a coil, and the two triangles are two coils.
+    text = "periods 0\nbegin filament\nmirror NIL\n" + TRIANGLE + "1.0 0.0 0.0 0.0 0 ZERO\n"
+    text += TRIANGLE + TRIANGLE_END
+
+    coils = read_makegrid_coils(write_coils_file(tmp_path, text))
+
+    assert coils.field_period_count == 0
+    assert coils.group_numbers == (0, 1)
+    assert coils.group_names == ("ZERO", "T")
+
+
 def test_name_is_returned_whole(tmp_path: Path) -> None:
     # STELLOPT reads the first 100 characters of a name (`group_id*100`, line 365 of
     # biotsavart.f) and gives the first 30 of them to the group (line 476, and line 152 of
