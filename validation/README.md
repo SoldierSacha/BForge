@@ -58,6 +58,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `process_rebco.py` | PROCESS | 8.2 |
 | `process_quench.py` | PROCESS | 11.3 |
 | `simsopt_stage_two.py` | SIMSOPT | 14.2 |
+| `simsopt_coil_order.py` | SIMSOPT | 14.4 |
 | `stellopt_coils_reader.py` | The statements with which STELLOPT reads a coils file, in `stellopt_coils_reader.f90` | 15.2 |
 | `simsopt_makegrid.py` | SIMSOPT | 15.3 |
 | `cfspopcon_reactivity.py` | cfspopcon | 16 |

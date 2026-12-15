@@ -4,12 +4,13 @@ A field with the symmetry of a stellarator has ``(B_R, B_phi, B_Z)(R, -phi, -Z) 
 (-B_R, B_phi, B_Z)(R, phi, Z)`` (L.-M. Imbert-Gérard, E. J. Paul and A. M. Wright,
 arXiv:1908.05360, Eqs. (332) to (334)), and one with ``Np`` field periods is the same
 after a turn of ``2 pi / Np`` about the ``z`` axis. Expected values are images worked
-out by hand, the law of Ampère and those two symmetries of the field. None comes from
-the code under test.
+out by hand, the law of Ampère, those two symmetries of the field and points that
+SIMSOPT prints. None comes from the code under test.
 
 The cases and the tolerances of the tests named after section 14.1 of
 ``docs/validation.md`` were committed there before this code existed. The order of the
-coils is compared with SIMSOPT in ``tests/test_stage_two_validation.py``.
+coils is compared with SIMSOPT in ``tests/test_stage_two_validation.py`` for two field
+periods, and here for three and five, with the points that SIMSOPT prints (section 14.4).
 
 Of the invariants CLAUDE.md lists, these apply and are tested: symmetry (the two
 symmetries of the field of the completed coil set) and linearity in ``coil_current``
@@ -266,6 +267,76 @@ def test_one_field_period_gives_a_coil_and_its_image_under_the_half_turn() -> No
         [[[1.0, 2.0, 3.0], [0.1, 0.2, 0.3]], [[1.0, -2.0, -3.0], [0.1, -0.2, -0.3]]],
     )
     assert_array_equal(symmetric_coil_currents([7.0], 1), [7.0, -7.0])
+
+
+# Section 14.4 of docs/validation.md: two coils, none of whose images is another, as the
+# rows of their constant, first sine and first cosine, in m, and what
+# validation/simsopt_coil_order.py prints for them with SIMSOPT 1.11.1: the first point of
+# every coil, in m, in its order.
+ORDER_COILS: FloatArray = np.array(
+    [
+        [[1.0, 0.2, 0.1], [0.1, -0.3, 0.4], [0.5, 0.1, -0.2]],
+        [[0.8, 0.5, -0.1], [-0.2, 0.4, 0.3], [0.3, 0.2, 0.4]],
+    ]
+)
+ORDER_CURRENTS: FloatArray = np.array([1.0e5, 1.3e5])
+SIMSOPT_FIRST_POINTS: dict[int, FloatArray] = {
+    3: np.array(
+        [
+            [1.5, 0.30000000000000004, -0.1],
+            [1.1, 0.7, 0.30000000000000004],
+            [1.5, -0.30000000000000004, 0.1],
+            [1.1, -0.7, -0.30000000000000004],
+            [-1.0098076211353315, 1.149038105676658, -0.1],
+            [-1.156217782649107, 0.6026279441628828, 0.30000000000000004],
+            [-1.0098076211353315, -1.149038105676658, 0.1],
+            [-1.156217782649107, -0.6026279441628828, -0.30000000000000004],
+            [-0.4901923788646691, -1.4490381056766577, -0.1],
+            [0.05621778264910633, -1.3026279441628825, 0.30000000000000004],
+            [-0.4901923788646691, 1.4490381056766577, 0.1],
+            [0.05621778264910633, 1.3026279441628825, -0.30000000000000004],
+        ]
+    ),
+    5: np.array(
+        [
+            [1.5, 0.30000000000000004, -0.1],
+            [1.1, 0.7, 0.30000000000000004],
+            [1.5, -0.30000000000000004, 0.1],
+            [1.1, -0.7, -0.30000000000000004],
+            [0.17820853667387507, 1.5192898727552144, -0.1],
+            [-0.32582086759416523, 1.2624740639871321, 0.30000000000000004],
+            [0.17820853667387507, -1.5192898727552144, 0.1],
+            [-0.32582086759416523, -1.2624740639871321, -0.30000000000000004],
+            [-1.389861067250163, 0.6389727801262256, -0.1],
+            [-1.3013683704171735, 0.08025188145925757, 0.30000000000000004],
+            [-1.389861067250163, -0.6389727801262256, 0.1],
+            [-1.3013683704171735, -0.08025188145925757, -0.30000000000000004],
+            [-1.0371899158746793, -1.124382976751194, -0.1],
+            [-0.4784690172077112, -1.2128756735841835, 0.30000000000000004],
+            [-1.0371899158746793, 1.124382976751194, 0.1],
+            [-0.4784690172077112, 1.2128756735841835, -0.30000000000000004],
+            [0.748842446450967, -1.3338796761302463, -0.1],
+            [1.0056582552190496, -0.8298502718622061, 0.30000000000000004],
+            [0.748842446450967, 1.3338796761302463, 0.1],
+            [1.0056582552190496, 0.8298502718622061, -0.30000000000000004],
+        ]
+    ),
+}
+
+
+@pytest.mark.parametrize("field_period_count", [3, 5])
+def test_order_of_the_coils_is_that_of_simsopt(field_period_count: int) -> None:
+    # With two field periods a half turn before the turn gives the same coils as one
+    # after it. With three and five it gives them in another order.
+    expected = SIMSOPT_FIRST_POINTS[field_period_count]
+    images = symmetric_coil_set(ORDER_COILS, field_period_count)
+    first_points = np.stack([np.asarray(curve_position(image, 8))[0] for image in images])
+
+    assert_allclose(first_points, expected, rtol=0.0, atol=1e-12 * np.max(np.abs(expected)))
+    assert_array_equal(
+        symmetric_coil_currents(ORDER_CURRENTS, field_period_count),
+        np.tile([1.0e5, 1.3e5, -1.0e5, -1.3e5], field_period_count),
+    )
 
 
 def test_points_of_an_image_are_the_images_of_the_points() -> None:

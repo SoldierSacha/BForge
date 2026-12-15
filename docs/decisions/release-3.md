@@ -2355,3 +2355,11 @@ every release.
   stands. A second source that could settle the level at 4.2 K, page 7 of the talk of
   Hazelton of 2011, is issue 97 (<https://github.com/SoldierSacha/BForge/issues/97>),
   opened on the maintainer's behalf.
+- Added 2026-12-15, with issue 89: the order of the coils of `symmetric_coil_set` is
+  compared with `coils_via_symmetries` of SIMSOPT 1.11.1 at three and at five field
+  periods, section 14.4 of `docs/validation.md`, by a script that is committed and with a
+  test. They agree. It is a consistency check, since the result was known from the review
+  of pull request 88. The entry of 2026-12-12 on issue 74 says that with three field
+  periods or more a half turn before the turn "gives other coils". It gives the same set
+  of coils in another order, so that the field of the whole set is the same and the coil
+  at an index is not.
