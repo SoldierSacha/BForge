@@ -283,9 +283,10 @@ def optimize(
     quantity has no size of its own: the constraint is then scaled by the size, around
     the start, of the difference between the constrained quantity and its bound, which
     is the larger of its value there and of its largest change across the limits of
-    one variable, to first order. The scaled problem is first solved by sequential
-    least-squares quadratic programming, SLSQP [1]_, as implemented in SciPy, with the
-    gradients of the minimized quantity and of the constraints computed exactly by JAX.
+    one variable, to first order. The scaled problem is first solved by SLSQP, the
+    sequential least-squares programming of SciPy, which implements the sequential
+    quadratic programming of [1]_, with the gradients of the minimized quantity and of
+    the constraints computed exactly by JAX.
 
     That method can stop early, at a point that is not an optimum, when the minimized
     quantity varies much more steeply in some directions than in others. Its result
@@ -397,8 +398,8 @@ def optimize(
     References
     ----------
     .. [1] D. Kraft, "A software package for sequential quadratic programming",
-       DFVLR-FB 88-28, DLR German Aerospace Center, Institute for Flight Mechanics,
-       Cologne (1988).
+       DFVLR-FB 88-28, Deutsche Forschungs- und Versuchsanstalt für Luft- und
+       Raumfahrt, Institut für Dynamik der Flugsysteme, Oberpfaffenhofen (1988).
     .. [2] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
        (2006), Theorems 12.5 and 12.6. DOI 10.1007/978-0-387-40065-5
     .. [3] Ibid., Section 16.2 (null-space method) and Algorithm 16.3 (active-set

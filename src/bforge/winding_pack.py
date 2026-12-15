@@ -647,8 +647,9 @@ def winding_pack_peak_field(
 
     References
     ----------
-    .. [1] J. D. Jackson, "Classical Electrodynamics", 3rd ed., Wiley (1999),
-       section 1.8: a harmonic function has no maximum inside its domain.
+    .. [1] D. J. Griffiths, "Introduction to Electrodynamics", 4th ed., Pearson
+       (2013), section 3.1.4: a harmonic function has no local maximum or minimum,
+       and its extreme values are on the boundary of its domain.
     .. [2] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
        self magnetic field, self-force, and self-inductance for electromagnetic
        coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eq. (16).

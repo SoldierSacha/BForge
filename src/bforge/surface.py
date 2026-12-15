@@ -104,7 +104,8 @@ def surface_position(
        Eqs. (1) and (2).
     .. [2] M. Landreman et al., "SIMSOPT: A flexible framework for stellarator
        optimization", J. Open Source Softw. 6, 3525 (2021), DOI 10.21105/joss.03525,
-       class ``SurfaceRZFourier`` in ``src/simsopt/geo/surfacerzfourier.py``,
+       class ``SurfaceRZFourier`` in ``src/simsopt/geo/surfacerzfourier.py`` and, for
+       the range ``"half period"``, ``src/simsopt/geo/surface.py``,
        https://github.com/hiddenSymmetries/simsopt.
 
     Examples
