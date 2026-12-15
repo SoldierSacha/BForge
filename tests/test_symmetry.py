@@ -4,8 +4,8 @@ A field with the symmetry of a stellarator has ``(B_R, B_phi, B_Z)(R, -phi, -Z) 
 (-B_R, B_phi, B_Z)(R, phi, Z)`` (L.-M. Imbert-Gérard, E. J. Paul and A. M. Wright,
 arXiv:1908.05360, Eqs. (332) to (334)), and one with ``Np`` field periods is the same
 after a turn of ``2 pi / Np`` about the ``z`` axis. Expected values are images worked
-out by hand, the law of Ampère and those two symmetries of the field. None comes from
-the code under test.
+out by hand, the law of Ampère, those two symmetries of the field and points that
+SIMSOPT prints. None comes from the code under test.
 
 The cases and the tolerances of the tests named after section 14.1 of
 ``docs/validation.md`` were committed there before this code existed. The order of the
@@ -269,9 +269,10 @@ def test_one_field_period_gives_a_coil_and_its_image_under_the_half_turn() -> No
     assert_array_equal(symmetric_coil_currents([7.0], 1), [7.0, -7.0])
 
 
-# Section 14.4 of docs/validation.md: two coils without symmetry, as the rows of their
-# constant, first sine and first cosine, in m, and what validation/simsopt_coil_order.py
-# prints for them with SIMSOPT 1.11.1: the first point of every coil, in m, in its order.
+# Section 14.4 of docs/validation.md: two coils, none of whose images is another, as the
+# rows of their constant, first sine and first cosine, in m, and what
+# validation/simsopt_coil_order.py prints for them with SIMSOPT 1.11.1: the first point of
+# every coil, in m, in its order.
 ORDER_COILS: FloatArray = np.array(
     [
         [[1.0, 0.2, 0.1], [0.1, -0.3, 0.4], [0.5, 0.1, -0.2]],

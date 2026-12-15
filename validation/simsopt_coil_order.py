@@ -5,11 +5,11 @@ SIMSOPT of ``tools/setup_reference.sh``::
 
     .reference/simsopt_env/bin/python validation/simsopt_coil_order.py
 
-The two coils of ``BASE_COILS`` have no symmetry. For three and for five field periods
-the script completes them by the symmetry of a stellarator and prints the number of
-field periods, then, for each coil in the order of SIMSOPT, its point at the curve
-parameter zero, in m, and its current, in A. ``tests/test_symmetry.py`` holds the
-printed values.
+No image of the two coils of ``BASE_COILS`` is another of their images. For three and for
+five field periods the script completes them by the symmetry of a stellarator and prints
+the number of field periods, then, for each coil in the order of SIMSOPT, its point at
+the curve parameter zero, in m, and its current, in A. ``tests/test_symmetry.py`` holds
+the printed values.
 """
 
 import sys

@@ -4543,8 +4543,8 @@ so that the set of the coils is the same and their order is not.
 the flip and the coils, and the sign of the currents, are in `src/simsopt/field/coil.py`,
 and what a flipped coil is, in `RotatedCurve` of `src/simsopt/geo/curve.py`.
 
-**Case.** Two coils of order 1 without symmetry, with 100 kA and 130 kA, completed with 3
-and with 5 field periods to 12 and to 20 coils: the first point and the current of each,
+**Case.** Two coils of order 1, none of whose images is another, with 100 kA and 130 kA,
+completed with 3 and with 5 field periods to 12 and to 20 coils: the first point and the current of each,
 in their order. With `Q` before `R_k`, the images under `Q` of every field period but the
 first would be at other indices.
 
