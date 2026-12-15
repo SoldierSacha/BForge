@@ -2326,8 +2326,9 @@ every release.
   tolerance were committed before any point was read. The scale of each series is taken
   from the measurements of the thesis and not from the function: a first draft took one
   factor from the function, and a critic showed from the thesis alone that this would
-  have decided most of the result. At 4.2 K the fit follows the slide within 4% up to
-  31 T. At 50 K it is too high, by 17% at 22 T and 45% at 33 T, beyond the tolerance of a
+  have decided most of the result. At 4.2 K the fit is within 4% of the slide up to 31 T
+  by the rule that was fixed, and 10% to 15% below it with the scale of the other series
+  of the slide. At 50 K it is too high, by 17% at 22 T and 45% at 33 T, beyond the tolerance of a
   factor of 1.16: 26% to 45% from 24 T on, where the review of pull request 6 had read 24%
   to 42%.
   At 14, 22 and 33 K the slide ends at 15 T and shows nothing. The points at 50 K above
@@ -2339,7 +2340,16 @@ every release.
   thesis prints, and the docstrings of the two functions say how far the fit is off. A
   correction would be a fit of this library to seven points of one series, which its
   own source covers with a legend and for which it names no sample and no uncertainty.
-  At 4.2 K, the one other temperature with points above 20 T, the fit needs none, and
-  between the two temperatures, where the coils of Stellaris are, there is nothing to
+  At 4.2 K, the one other temperature with points above 20 T, the fit is within the
+  tolerance, with an error that is small or on the safe side, and between the two temperatures, where the coils of Stellaris are, there is nothing to
   fit to. The error at 50 K is on the unsafe side and is 0.7 K to 1.4 K of margin, which a
   design at that temperature and above 20 T has to allow for.
+- Added 2026-12-15, in the review of the pull request of issue 34: the reviewer read the
+  points of the slide from the page's own drawing operators and confirmed every number.
+  What changed is how the result at 4.2 K is stated. The factor that brings the slide to
+  the thesis rises with the field there, so that "within 4%" holds for its median alone:
+  the docstrings and section 8.5 of `docs/validation.md` now name the other scale beside
+  it, and the script prints both. The verdict by the rule that was fixed stands. A
+  second source that could settle the level at 4.2 K, page 7 of the talk of Hazelton of
+  2011, is issue 97 (<https://github.com/SoldierSacha/BForge/issues/97>),
+  opened on the maintainer's behalf.

@@ -615,9 +615,11 @@ XIE_AT_50_KELVIN: FloatArray = np.array(
 def test_rebco_critical_current_follows_the_slide_at_4_kelvin_up_to_31_tesla() -> None:
     # The tolerance, a factor of 1.16 either way, is the fit's own largest error inside
     # its measurements from 4.2 to 50 K. It was committed before the points were read.
+    # The docstring says 4%, which is held here too, and was written after them.
     field, measured = XIE_AT_4_KELVIN.T
     quotient = np.asarray(rebco_critical_current_density(field, 4.2)) / measured
     assert np.all((quotient > 1.0 / 1.16) & (quotient < 1.16))
+    assert_allclose(quotient, np.ones_like(quotient), rtol=0.04)
 
 
 def test_rebco_critical_current_is_too_high_at_50_kelvin_above_20_tesla() -> None:

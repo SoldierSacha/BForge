@@ -14,6 +14,8 @@ It prints the largest residuals of the two axes; then, for each series of a fiel
 c axis, its factor, the spread of the factor, and for every point beyond the measurements of
 the thesis the field in T, the ratio of the slide, the scaled point in A/m^2 and the fit over
 that point. The slide has two branches at 4.2 K, of which the second goes beyond 16 T.
+It ends with that branch: the factor at each measurement of the thesis, and the fit over its
+points with the median factor of the seven other series.
 """
 
 import re
@@ -123,10 +125,11 @@ def calibrate(shapes: list[Shape]) -> tuple[FloatArray, FloatArray]:
             rows.add(round(points[0, 1], 2))
         if width < 0.1 and MAJOR_TICK_LENGTH[0] < height < MAJOR_TICK_LENGTH[1]:
             columns.add(round(points[0, 0], 2))
-    field_axis = np.polyfit(sorted(columns), TICK_FIELDS, 1)
-    ratio_axis = np.polyfit(sorted(rows), TICK_LOG_RATIOS, 1)
-    field_residual = np.max(np.abs(np.polyval(field_axis, sorted(columns)) - TICK_FIELDS))
-    ratio_residual = np.max(np.abs(np.polyval(ratio_axis, sorted(rows)) - TICK_LOG_RATIOS))
+    tick_columns, tick_rows = sorted(columns), sorted(rows)
+    field_axis = np.polyfit(tick_columns, TICK_FIELDS, 1)
+    ratio_axis = np.polyfit(tick_rows, TICK_LOG_RATIOS, 1)
+    field_residual = np.max(np.abs(np.polyval(field_axis, tick_columns) - TICK_FIELDS))
+    ratio_residual = np.max(np.abs(np.polyval(ratio_axis, tick_rows) - TICK_LOG_RATIOS))
     sys.stdout.write(f"axes: {field_residual:.4f} T, {ratio_residual:.5f} of a decade\n")
     return field_axis, ratio_axis
 
@@ -179,30 +182,84 @@ def thesis_measurements(conductor_temperature: float) -> FloatArray:
     return np.array(sorted(markers), dtype=np.float64)
 
 
+def factor_at_measurements(points: FloatArray, conductor_temperature: float) -> FloatArray:
+    """Return the current density of the thesis over the ratio of the slide.
+
+    Parameters
+    ----------
+    points : FloatArray
+        The field in T and the ratio of each point of a series, in the order of the field.
+    conductor_temperature : float
+        Temperature of the series in K.
+
+    Returns
+    -------
+    FloatArray
+        The field in T and the factor in A/m^2 at each measurement that the series spans,
+        one row for each.
+    """
+    field, ratio = points.T
+    measured = thesis_measurements(conductor_temperature)
+    spanned = (measured[:, 0] > field[0] - 0.05) & (measured[:, 0] < field[-1] + 0.05)
+    measured_field, density = measured[spanned].T
+    log_ratio = np.interp(measured_field, field, np.log10(ratio))
+    return np.stack([measured_field, density / 10**log_ratio], axis=1)
+
+
+def fit_over_slide(points: FloatArray, conductor_temperature: float, factor: float) -> FloatArray:
+    """Return the fit over each scaled point beyond the measurements of the thesis.
+
+    Parameters
+    ----------
+    points : FloatArray
+        The field in T and the ratio of each point of a series.
+    conductor_temperature : float
+        Temperature of the series in K.
+    factor : float
+        Current density in A/m^2 of a ratio of one.
+
+    Returns
+    -------
+    FloatArray
+        The field in T, the ratio, the scaled point in A/m^2 and the fit over it, one row
+        for each point.
+    """
+    last_measurement = LAST_MEASUREMENTS[conductor_temperature]
+    field, ratio = points[points[:, 0] > last_measurement + FIELD_SLACK].T
+    irreversibility_field = fit_irreversibility_field(
+        conductor_temperature, ZERO_FIELD_CRITICAL_TEMPERATURE
+    )
+    fit = critical_current_density_below_irreversibility(field, irreversibility_field)
+    return np.stack([field, ratio, factor * ratio, fit / (factor * ratio)], axis=1)
+
+
 def main() -> None:
     """Print the factor of each series and the fit over its points beyond the thesis."""
-    for name, points in sorted(slide_series().items()):
+    other_factors = []
+    series = {name: points[points[:, 0] > 0.1] for name, points in slide_series().items()}
+    for name, points in sorted(series.items()):
         temperature = float(name.split()[0])
-        field, ratio = points[points[:, 0] > 0.1].T
-        measured = thesis_measurements(temperature)
-        shared = measured[(measured[:, 0] > field[0] - 0.05) & (measured[:, 0] < field[-1] + 0.05)]
-        ratio_there = 10 ** np.interp(shared[:, 0], field, np.log10(ratio))
-        factors = shared[:, 1] / ratio_there
+        factors = factor_at_measurements(points, temperature)[:, 1]
         factor = float(np.median(factors))
         spread = factors / factor - 1.0
+        if temperature != 4.2:
+            other_factors.append(factor)
         sys.stdout.write(
             f"{name} K: factor {factor:.4g} A/m^2 from {len(factors)} measurements, "
-            f"{np.min(spread):+.3f} to {np.max(spread):+.3f}; last point {field[-1]:.1f} T\n"
+            f"{np.min(spread):+.3f} to {np.max(spread):+.3f}; last point {points[-1, 0]:.1f} T\n"
         )
-        irreversibility_field = fit_irreversibility_field(
-            temperature, ZERO_FIELD_CRITICAL_TEMPERATURE
-        )
-        fit = critical_current_density_below_irreversibility(field, irreversibility_field)
-        for i in np.flatnonzero(field > LAST_MEASUREMENTS[temperature] + FIELD_SLACK):
-            scaled = factor * ratio[i]
-            sys.stdout.write(
-                f"    {field[i]:.2f} T  {ratio[i]:.4g}  {scaled:.4g}  {fit[i] / scaled:.3f}\n"
-            )
+        for field, ratio, scaled, quotient in fit_over_slide(points, temperature, factor):
+            sys.stdout.write(f"    {field:.2f} T  {ratio:.4g}  {scaled:.4g}  {quotient:.3f}\n")
+
+    second_branch = series["4.2"]
+    for field, factor in factor_at_measurements(second_branch, 4.2):
+        sys.stdout.write(f"4.2 K, factor at {field:.2f} T: {factor:.3g} A/m^2\n")
+    common_factor = float(np.median(other_factors))
+    quotients = fit_over_slide(second_branch, 4.2, common_factor)[:, 3]
+    sys.stdout.write(
+        f"4.2 K with the factor {common_factor:.4g} A/m^2 of the other series: "
+        f"{', '.join(f'{quotient:.3f}' for quotient in quotients)}\n"
+    )
 
 
 if __name__ == "__main__":

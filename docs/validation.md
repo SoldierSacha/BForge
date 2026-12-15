@@ -16,8 +16,8 @@ not of the fit, the comparison with the conductor of the thesis that the fit com
 from, in section 8.3, is a consistency check. That section also reports that the
 thesis plots its fit with another critical temperature than it prints. Section 8.4
 says what the fit does not show: it cannot validate the coils of Stellaris. Section 8.5
-compares it above 20 T with a slide of the maker of the tape: it holds at 4.2 K, and is
-too high at 50 K. Section 9
+compares it above 20 T with a slide of the maker of the tape: it is within the tolerance at
+4.2 K, and too high at 50 K. Section 9
 holds what the docstrings point to and sections 1 to 8 do not say: where a source takes
 its numbers from, how it compares with other sources and codes, the size of an error
 that a docstring used to state, and what the gradient of a function is where the function
@@ -1186,9 +1186,9 @@ asserts the numbers of the fit with either temperature.
   (Figure 5.9 of the thesis). PROCESS takes the fit to hold from 4.2 to 72 K, up
   to 15 T below 65 K and up to 11.5 T from there on. Beyond the measurements
   `rebco_critical_current_density` and `rebco_temperature_margin` extrapolate it. Section
-  8.5 compares them above 20 T with a slide of the maker of the tape: at 4.2 K the fit
-  follows it up to 31 T, at 50 K it is 17% to 45% too high, and between the two
-  temperatures there is nothing to compare with.
+  8.5 compares them above 20 T with a slide of the maker of the tape: at 4.2 K, up to
+  31 T, the fit is within 4% of it or below it, at 50 K it is 17% to 45% too high, and
+  between the two temperatures there is nothing to compare with.
 - *Its critical temperature is in doubt by 2 K.* Section 8.3 has the evidence and
   what it changes.
 - *It cannot validate the coils of Stellaris.* They are at 24.9 T (section 2.2), where
@@ -1288,8 +1288,8 @@ its scaled points.
 - The series at 4.2 K has two branches, from 0 to 16 T and from 4 to 31 T, which differ by
   6% to 9% at the fields from 10 to 16 T where both have a point. The rule for the factor does not say
   which to take. The second is taken, which alone goes beyond 20 T, with the eight
-  measurements of the thesis that it spans. With the points of both branches together the
-  factor is 7% smaller, the quotients run from 1.03 to 1.10, and the verdict is the same.
+  measurements of the thesis that it spans. With the factor of the first, 1.989e10 A/m²,
+  the quotients would be 9% larger, from 1.06 to 1.12, and the verdict the same.
 
 **Result.**
 
@@ -1303,24 +1303,32 @@ its scaled points.
 | 65 K | 2.517e10 | −0.9% to +1.4% | 4, from 15.4 T to 18.4 T | 0.771, 0.659, 0.392 and 0 | reported only |
 | 72 K, 77 K | 2.514e10, 2.519e10 | −2.5% to +2.8%, −1.1% to +6.3% | none | | no result |
 
-- *The slide and the thesis have the same measurements from 14 K to 72 K*: the factor
-  scatters within 3% in each series. At 77 K it scatters by 6.3%, beyond the 5%, and the
-  seven factors from 14 K to 77 K are within 3% of one another. At 4.2 K the scatter is
-  larger and the factor is 12% below the others: the thesis has another series there.
-- *At 4.2 K the fit holds up to 31 T, against this series and for its dependence on the
-  field.* For the level the slide says less: with the factor of the seven other series,
-  2.470e10 A/m², the function is 10% below the slide at 22 T and 15% below it at 31 T,
-  which is the safe side (reported only).
+- *The slide and the thesis have the same measurements from 14 K to 72 K*, but for one
+  of the thesis at 14 K and 20 T, which the slide does not have: the factor scatters
+  within 3% in each series. At 77 K it scatters by 6.3%, beyond the 5%, and the
+  seven factors from 14 K to 77 K are within 3% of one another. At 4.2 K the thesis has
+  another series: the factor is 12% below the others, and it does not scatter but rises
+  with the field, from 1.81e10 A/m² at 4 T to 2.33e10 A/m² at 20 T.
+- *At 4.2 K the fit is within the tolerance up to 31 T by the rule that was fixed*, and
+  how well it does depends on the scale, because the factor drifts. With the median of
+  the factor it is within 4% of the slide. With the factor of the seven other series,
+  2.471e10 A/m², it is 10% below the slide at 22 T and 15% below it at 31 T, and the
+  points at 30 T and 31 T, 0.854 and 0.850, are then outside the tolerance of 0.862
+  (reported only). Which of the two is right cannot be told, since the slide does not say
+  whether its series at 4.2 K shares the sample and the denominator of the others. The
+  fit is below the slide by the second and not above it by more than 3% by the first, so
+  that its error at 4.2 K is small or on the safe side.
 - *At 50 K the fit is too high above 20 T*, by 17% at 22 T, 26% at 24 T and 45% at 33 T.
   The review of pull request 6 had read 24% to 42% between 24 and 33 T. A tape with the current
   density of the slide has no margin left, and `rebco_temperature_margin` gives it 1.1 K at
   22 T, 1.4 K at 26 T and 0.7 K at 33 T, which is the unsafe side. At 4.2 K the same error
-  is between +0.8 K and −1.0 K.
-- *At 65 K the fit is too low* beyond the measurements, by 0.4 K to 1.0 K of margin, with
-  the cause of section 8.3.
+  is between +0.8 K and −1.0 K with the median factor. These errors are what the function
+  gives at the scaled points: the tests hold those at 50 K.
+- *At 65 K the fit is too low* beyond the measurements, by about 0.5 K to 1.0 K of margin,
+  with the cause of section 8.3.
 - *Between 4.2 K and 50 K nothing is known above 20 T.* The coils of Stellaris, at 20 K and
-  24.9 T, are there: at 4.2 K the fit follows the slide, and at 50 K it is 26% too high at
-  24 T and 35% at 26 T.
+  24.9 T, are there: at 4.2 K the fit is within the tolerance, and at 50 K it is 26% too
+  high at 24 T and 35% at 26 T.
 
 ## 9. Where the sources of the models come from, and how they compare
 
