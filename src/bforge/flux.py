@@ -133,8 +133,8 @@ def relative_squared_flux(
         The relative squared flux, in m^2, a scalar. It is between zero, for a field
         that lies in the surface everywhere, and half the sum of the areas, for one
         that is along the normal everywhere. A point at which the field is exactly
-        zero gives ``nan``. A field that is what rounding leaves of sources that cancel
-        is not zero and gives a number: the notes say which. No points give zero.
+        zero gives ``nan``. What rounding leaves of sources that cancel is in general
+        not zero, and then gives a number: the notes say which. No points give zero.
 
     Raises
     ------
@@ -166,7 +166,8 @@ def relative_squared_flux(
     and the function is given the field and not its sources. It therefore cannot tell a
     small field from one that is what rounding leaves where the fields of several
     sources cancel: for such a field it returns the relative flux of that rounding, a
-    number between zero and half the sum of the areas that says nothing of the sources.
+    number between zero and half the sum of the areas that says nothing of the sources,
+    or ``nan`` where the rounding is exactly zero at a point.
     The second derivatives of the result with respect to the field grow as the inverse
     square of the field strength, so that a quantity which is taken from them, such as
     `curve_set_deviation_sensitivity`, has no bound there.

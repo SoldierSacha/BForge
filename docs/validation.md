@@ -5049,24 +5049,28 @@ give where the field of the coils cancels at the boundary. Its case has two coil
 centre line with opposite currents, completed by the symmetry of two field periods,
 around a torus of major radius 1 m and minor radius 0.3 m, at 6 by 3 points of the
 boundary. The lines of the issue were run again for this section, on macOS on arm64, and
-no test asserts what they print, because it is rounding and differs from one machine to
-another.
+no test asserts what they print, because it is rounding and can differ from one machine
+to another.
 
 | Points on a coil, current | Field strength at the 18 points | `relative_squared_flux` | `curve_set_deviation_sensitivity` |
 |---|---|---|---|
 | 24, 130 kA | 1.9e-19 T to 1.2e-17 T, nowhere zero | 0.434 m^2 | 1.1e34 |
 | 16, 100 kA | zero at one point, up to 8.0e-18 T | `nan` | 1.2e34 |
+| 12, 100 kA | 5.8e-19 T to 2.5e-17 T, nowhere zero | 0.421 m^2 | -1.3e34 |
+| 32, 100 kA | 2.8e-19 T to 2.2e-17 T, nowhere zero | 0.515 m^2 | -3.0e34 |
 
 One of the two coils alone, with its images, gives 0.017 T to 0.3 T at these points with
-130 kA, and half the area that the 18 points stand for is 1.480 m^2. For the second row
-the issue records -1.2e33 for the sensitivity, on another commit: the number is of any
-size and of either sign.
+130 kA, and half the area that the 18 points stand for is 1.480 m^2. The last two rows
+were added in the review of the pull request: the sensitivity is of either sign. For the
+second row the issue records -1.2e33. That was not reproduced: the physics review ran the
+row with the library at the commit that the issue names and got the number of the table.
 
 Neither function was changed. `relative_squared_flux` is given the field and not its
 sources, and its result does not change with the size of the field, which
 `test_squared_flux_follows_the_square_of_the_field_and_the_relative_one_does_not_change`
-holds down to 1e-25 T: it cannot tell a field that has cancelled from a small one, and
-gives `nan` where the field is exactly zero alone. Its second derivatives with respect to
+holds for a field multiplied by 1e-25: it cannot tell a field that has cancelled from a
+small one, and gives `nan` where the field is exactly zero alone. Its second derivatives
+with respect to
 the field grow as the inverse square of the field strength, which
 `test_second_derivatives_of_the_relative_flux_grow_as_the_inverse_square_of_the_field`
 holds, so that the sensitivity has no bound where the fields cancel. The docstrings of
