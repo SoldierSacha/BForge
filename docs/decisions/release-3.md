@@ -2375,3 +2375,9 @@ every release.
   with issue 70: the docstrings of `relative_squared_flux` and
   `curve_set_deviation_sensitivity` say what they give for a field that has cancelled,
   and no threshold is added.
+- Decided 2026-12-15, by the maintainer: the answer of 2026-12-15 that was given on the
+  maintainer's behalf with issue 34, and that waited to be confirmed, is confirmed, and
+  is the maintainer's. The constants of `rebco_critical_current_density` stay those that
+  the thesis prints, and the docstrings of that function and of
+  `rebco_temperature_margin` say how far the fit is off. The opening of issue 97, on the
+  maintainer's behalf, is confirmed with it.
