@@ -79,7 +79,12 @@ def curve_set_deviation_sensitivity(
         not at a minimum of the flux with respect to such deviations, so that random
         errors lower it on average: at an optimized coil set it should be positive. A
         point of the boundary that is also a point of the grid of a coil, where the
-        field of `curve_set_magnetic_field` is not finite, gives ``nan``.
+        field of `curve_set_magnetic_field` is not finite, gives ``nan``. Where the
+        fields of the coils cancel at a point of the boundary, exactly or to rounding,
+        as those of two coils on one centre line with opposite currents do, the result
+        has no meaning: it is ``nan`` or a number of any size, because the second
+        derivatives of `relative_squared_flux` grow as the inverse square of the field
+        strength.
 
     Raises
     ------
