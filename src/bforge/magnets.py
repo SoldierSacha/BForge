@@ -679,8 +679,8 @@ def rebco_critical_current_density(
     beyond them it is an extrapolation. A slide of the maker of the tape carries two
     series above 20 T [3]_. At 50 K the fit is too high, by 17% at 22 T and by 45% at
     33 T. At 4.2 K, up to 31 T, it is within 4% of the series scaled to those
-    measurements, and 10% to 15% below it with the scale of the slide's other series.
-    At other temperatures it is unverified above 20 T.
+    measurements, and from 15% below it to 12% above it by the other scales that the
+    slide allows. At other temperatures it is unverified above 20 T.
 
     Parameters
     ----------
@@ -788,9 +788,11 @@ def rebco_temperature_margin(
     The margin is that of the fit of `rebco_critical_current_density`: beyond the
     measurements of that fit, which stop at 15 T at 22 and 33 K and nowhere go above
     20 T, it rests on an extrapolation. Above 20 T the fit is too high at 50 K, and the
-    margin there too large by 0.7 K to 1.4 K at the critical current. At 4.2 K it is
-    within 4% of a measured series or below it up to 31 T, and at other temperatures it
-    is unverified above 20 T (section 8.5 of ``docs/validation.md``).
+    margin there too large by 0.7 K to 1.4 K at the critical current. At 4.2 K, up to
+    31 T, the error of the margin is between -1.0 K and 0.8 K by one scale of the
+    measured series and between -4.8 K and 3.5 K by the three that its source allows. At
+    other temperatures the margin is unverified above 20 T (section 8.5 of
+    ``docs/validation.md``).
 
     Parameters
     ----------

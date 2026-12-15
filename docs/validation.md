@@ -1187,8 +1187,9 @@ asserts the numbers of the fit with either temperature.
   to 15 T below 65 K and up to 11.5 T from there on. Beyond the measurements
   `rebco_critical_current_density` and `rebco_temperature_margin` extrapolate it. Section
   8.5 compares them above 20 T with a slide of the maker of the tape: at 4.2 K, up to
-  31 T, the fit is within 4% of it or below it, at 50 K it is 17% to 45% too high, and
-  between the two temperatures there is nothing to compare with.
+  31 T, the fit is within the tolerance, with a level that depends on the scale of the
+  slide, at 50 K it is 17% to 45% too high, and between the two temperatures there is
+  nothing to compare with.
 - *Its critical temperature is in doubt by 2 K.* Section 8.3 has the evidence and
   what it changes.
 - *It cannot validate the coils of Stellaris.* They are at 24.9 T (section 2.2), where
@@ -1314,16 +1315,17 @@ its scaled points.
   the factor it is within 4% of the slide. With the factor of the seven other series,
   2.471e10 A/m², it is 10% below the slide at 22 T and 15% below it at 31 T, and the
   points at 30 T and 31 T, 0.854 and 0.850, are then outside the tolerance of 0.862
-  (reported only). Which of the two is right cannot be told, since the slide does not say
-  whether its series at 4.2 K shares the sample and the denominator of the others. The
-  fit is below the slide by the second and not above it by more than 3% by the first, so
-  that its error at 4.2 K is small or on the safe side.
+  (reported only). With the factor of the first branch it is 6% to 12% above the slide.
+  Which of the three is right cannot be told, since the slide does not say whether its
+  series at 4.2 K shares the sample and the denominator of the others, so that the side
+  of the error is open: issue 97 has a second source.
 - *At 50 K the fit is too high above 20 T*, by 17% at 22 T, 26% at 24 T and 45% at 33 T.
   The review of pull request 6 had read 24% to 42% between 24 and 33 T. A tape with the current
   density of the slide has no margin left, and `rebco_temperature_margin` gives it 1.1 K at
   22 T, 1.4 K at 26 T and 0.7 K at 33 T, which is the unsafe side. At 4.2 K the same error
-  is between +0.8 K and −1.0 K with the median factor. These errors are what the function
-  gives at the scaled points: the tests hold those at 50 K.
+  is between +0.8 K and −1.0 K with the median factor, between −3.4 K and −4.8 K with that
+  of the other series and between +1.5 K and +3.5 K with that of the first branch. These
+  errors are what the function gives at the scaled points: the tests hold those at 50 K.
 - *At 65 K the fit is too low* beyond the measurements, by about 0.5 K to 1.0 K of margin,
   with the cause of section 8.3.
 - *Between 4.2 K and 50 K nothing is known above 20 T.* The coils of Stellaris, at 20 K and
