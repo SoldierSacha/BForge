@@ -676,7 +676,11 @@ def rebco_critical_current_density(
 
     The fit was made to measurements that stop at 20 T at 4.2, 14 and 50 K, at 15 T at
     22 and 33 K and at 14.4, 11.5 and 7.5 T at 65, 72 and 77 K (Fig. 5.9 of [1]_), and
-    beyond them it is an extrapolation, unverified above 20 T.
+    beyond them it is an extrapolation. A slide of the maker of the tape carries two
+    series above 20 T [3]_. At 50 K the fit is too high, by 17% at 22 T and by 45% at
+    33 T. At 4.2 K, up to 31 T, it is within 4% of the series scaled to those
+    measurements, and from 15% below it to 12% above it by the other scales that the
+    slide allows. At other temperatures it is unverified above 20 T.
 
     Parameters
     ----------
@@ -721,10 +725,10 @@ def rebco_critical_current_density(
     is mostly higher at these temperatures [2]_. The strain of the tape does not enter:
     a design limits it, as `tape_strain` describes.
 
-    Sections 8.2 to 8.4 of ``docs/validation.md`` say where the fit comes from, which
+    Sections 8.2 to 8.5 of ``docs/validation.md`` say where the fit comes from, which
     area its current density is over, how it compares with the PROCESS code, with the
-    conductor of [1]_ and with tapes made since, and what the critical temperature of
-    the lines that [1]_ plots is.
+    conductor of [1]_, with tapes made since and with [3]_, and what the critical
+    temperature of the lines that [1]_ plots is.
 
     References
     ----------
@@ -736,6 +740,8 @@ def rebco_critical_current_density(
        ultra-high fields: critical current surface and scaling relations", Supercond.
        Sci. Technol. 37, 115013 (2024), DOI 10.1088/1361-6668/ad7f95, Table 1 and
        Sec. 4.1.
+    .. [3] Y. Y. Xie et al., "Second-generation HTS wire for magnet applications",
+       MT-21, Hefei (October 2009), slide 5.
 
     Examples
     --------
@@ -781,7 +787,12 @@ def rebco_temperature_margin(
 
     The margin is that of the fit of `rebco_critical_current_density`: beyond the
     measurements of that fit, which stop at 15 T at 22 and 33 K and nowhere go above
-    20 T, it rests on an extrapolation, and it is unverified above 20 T.
+    20 T, it rests on an extrapolation. Above 20 T the fit is too high at 50 K, and the
+    margin there too large by 0.7 K to 1.4 K at the critical current. At 4.2 K, up to
+    31 T, the error of the margin is between -1.0 K and 0.8 K by one scale of the
+    measured series and between -4.8 K and 3.5 K by the three that its source allows. At
+    other temperatures the margin is unverified above 20 T (section 8.5 of
+    ``docs/validation.md``).
 
     Parameters
     ----------

@@ -65,3 +65,5 @@ BForge's stated range and its 92 K statement (11.1 and 6.7 T, against lines to 1
 - Which Tc0 the thesis's own THEA run used is not printed.
 - Whether the exact 16.40 K and 11.90 K agreement with 92 K is a coincidence: the source does not say.
 - The figures were read from rasters: Fig. 5.9 to about 0.5 px; the JPEGs of Figs. 3.8 and 3.9 to about 1 px (0.5 kA, 0.04 T, 0.1 K). Marker positions are the centres of their bounding boxes, and the 72 K line's end is hidden under its last marker. I did not run `bforge`.
+
+**Added 2026-12-15.** `rebco_gade_checks/xie_series.py` scales slide 5 of Xie et al. (2009, `xie_2009_mt21_slides.pdf`) to the markers of Fig. 5.9 and compares the printed fit with it beyond them: section 8.5 of `docs/validation.md`. From 14 to 72 K the slide and Fig. 5.9 have the same measurements, within 3%, but for the marker at 14 K and 20 T, which the slide does not have. Those measurements therefore date from 2009 or earlier, where the thesis credits a talk of 2011.

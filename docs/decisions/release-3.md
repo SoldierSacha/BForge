@@ -2321,3 +2321,37 @@ every release.
   the copy of 1916 has. And Jackson's problem 5.34, which three tests cited until issue
   74, has two loops of one radius, an integral of Bessel functions and two series: it
   does not give the closed form in elliptic integrals.
+- Added 2026-12-15, with issue 34: the fit of REBCO above 20 T is compared with slide 5
+  of the talk of SuperPower at MT-21, section 8.5 of `docs/validation.md`. The case and
+  the tolerance were committed before any point was read. The scale of each series is
+  taken from the measurements of the thesis and not from the function: a first draft
+  took one factor from the function, and a critic showed from the thesis alone that this
+  would have decided most of the result. At 4.2 K the fit is within the tolerance up to
+  31 T, and within 4% of the slide by the scale that was fixed. By the two other scales
+  that the slide allows it is 10% to 15% below it and 6% to 12% above it. At 50 K it is
+  too high, by 17% at 22 T and 45% at 33 T, beyond the tolerance of a factor of 1.16:
+  26% to 45% from 24 T on, where the review of pull request 6 had read 24% to 42%. At
+  14, 22 and 33 K the slide ends at 15 T and shows nothing. The points at 50 K above 20
+  T are drawn under the legend of the slide and cannot be seen on it.
+- Answered 2026-12-15, on the maintainer's behalf, with issue 34, which leaves the
+  choice to the maintainer if the fit is high. The maintainer was away and had asked
+  that such questions be answered for them: this answer is not the maintainer's, and it
+  waits to be confirmed. The constants of `rebco_critical_current_density` stay those
+  that the thesis prints, and the docstrings of the two functions say how far the fit is
+  off. A correction would be a fit of this library to seven points of one series, which
+  its own source covers with a legend and for which it names no sample and no
+  uncertainty. At 4.2 K, the one other temperature with points above 20 T, the fit is
+  within the tolerance, and the side of its error depends on the scale of the slide.
+  Between the two temperatures, where the coils of Stellaris are, there is nothing to
+  fit to. The error at 50 K is on the unsafe side and is 0.7 K to 1.4 K of margin, which
+  a design at that temperature and above 20 T has to allow for.
+- Added 2026-12-15, in the review of the pull request of issue 34: the reviewer read the
+  points of the slide from the page's own drawing operators and confirmed every number.
+  What changed is how the result at 4.2 K is stated. The factor that brings the slide to
+  the thesis rises with the field there, so that "within 4%" holds for its median alone:
+  the docstrings and section 8.5 of `docs/validation.md` now name the other scales
+  beside it. A first correction called the error at 4.2 K small or on the safe side,
+  which left out the scale of the first branch. The verdict by the rule that was fixed
+  stands. A second source that could settle the level at 4.2 K, page 7 of the talk of
+  Hazelton of 2011, is issue 97 (<https://github.com/SoldierSacha/BForge/issues/97>),
+  opened on the maintainer's behalf.
