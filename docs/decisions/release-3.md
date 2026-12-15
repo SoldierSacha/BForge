@@ -2363,3 +2363,15 @@ every release.
   periods or more a half turn before the turn "gives other coils". It gives the same set
   of coils in another order, so that the field of the whole set is the same and the coil
   at an index is not.
+- Decided 2026-12-15, by the maintainer: the four answers of 2026-12-12 that were given
+  on the maintainer's behalf, and that waited to be confirmed, are confirmed, and are
+  the maintainer's. At the pull request of issue 65: what the review found outside the
+  change is issue 90, left to a pull request of its own. The approval of the plan of
+  issue 50: with fewer than two places on a side `_surface_fractions` gives the four
+  corners, each once, and the places and their order from 2 upwards are kept as they
+  were. At the pull request of issue 50: the comment of `tests/test_winding_pack.py` is
+  corrected in that pull request, and the `4 S` of the docstrings and the offset of
+  `l ln 2` of a smooth minimum or maximum are left as they are, without an issue. And
+  with issue 70: the docstrings of `relative_squared_flux` and
+  `curve_set_deviation_sensitivity` say what they give for a field that has cancelled,
+  and no threshold is added.
