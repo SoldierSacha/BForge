@@ -4753,7 +4753,8 @@ their design: with deviations of the standard deviation `sigma`, the expected va
 `f + sigma^2 S` to second order. Section 17.1 compares it with a closed form and with
 the same number taken from the covariance of the deviations as its source prints it.
 Section 17.2 compares it with the mean over sampled coil sets. Section 17.3 reports what
-no test asserts.
+no test asserts, and section 17.4 what the function gives where the fields of the coils
+cancel.
 
 The plan of pull request 9, which the maintainer approved on 2026-12-05, had two rows
 for this function:
@@ -5040,6 +5041,41 @@ multiple too, and its difference from the closed form is rounding.
 a coil and 1024 points of the boundary, took about 4 s on a laptop, the compilation by
 JAX included. It takes `3 (2 K + 1)`, here 381, second derivatives for each of the four
 coils.
+
+### 17.4 Coils whose fields cancel: reported only
+
+Issue 70 asked what `relative_squared_flux` and `curve_set_deviation_sensitivity` are to
+give where the field of the coils cancels at the boundary. Its case has two coils on one
+centre line with opposite currents, completed by the symmetry of two field periods,
+around a torus of major radius 1 m and minor radius 0.3 m, at 6 by 3 points of the
+boundary. The lines of the issue were run again for this section, on macOS on arm64, and
+no test asserts what they print, because it is rounding and can differ from one machine
+to another.
+
+| Points on a coil, current | Field strength at the 18 points | `relative_squared_flux` | `curve_set_deviation_sensitivity` |
+|---|---|---|---|
+| 24, 130 kA | 1.9e-19 T to 1.2e-17 T, nowhere zero | 0.434 m^2 | 1.1e34 |
+| 16, 100 kA | zero at one point, up to 8.0e-18 T | `nan` | 1.2e34 |
+| 12, 100 kA | 5.8e-19 T to 2.5e-17 T, nowhere zero | 0.421 m^2 | -1.3e34 |
+| 32, 100 kA | 2.8e-19 T to 2.2e-17 T, nowhere zero | 0.515 m^2 | -3.0e34 |
+
+One of the two coils alone, with its images, gives 0.017 T to 0.3 T at these points with
+130 kA, and half the area that the 18 points stand for is 1.480 m^2. The last two rows
+were added in the review of the pull request: the sensitivity is of either sign. For the
+second row the issue records -1.2e33. That was not reproduced: the physics review ran the
+row with the library at the commit that the issue names and got the number of the table.
+
+Neither function was changed. `relative_squared_flux` is given the field and not its
+sources, and its result does not change with the size of the field, which
+`test_squared_flux_follows_the_square_of_the_field_and_the_relative_one_does_not_change`
+holds for a field multiplied by 1e-25: it cannot tell a field that has cancelled from a
+small one, and gives `nan` where the field is exactly zero alone. Its second derivatives
+with respect to
+the field grow as the inverse square of the field strength, which
+`test_second_derivatives_of_the_relative_flux_grow_as_the_inverse_square_of_the_field`
+holds, so that the sensitivity has no bound where the fields cancel. The docstrings of
+the two functions say so, and `docs/decisions/release-3.md` has why no threshold was
+added.
 
 ## 18. The assembly of a coil set: the functions it joins, closed forms on two coaxial loops, and circular coils recovered from an axisymmetric target
 

@@ -132,8 +132,9 @@ def relative_squared_flux(
     Array
         The relative squared flux, in m^2, a scalar. It is between zero, for a field
         that lies in the surface everywhere, and half the sum of the areas, for one
-        that is along the normal everywhere. A point at which the field is zero gives
-        ``nan``. No points give zero.
+        that is along the normal everywhere. A point at which the field is exactly
+        zero gives ``nan``. What rounding leaves of sources that cancel is in general
+        not zero, and then gives a number: the notes say which. No points give zero.
 
     Raises
     ------
@@ -160,6 +161,16 @@ def relative_squared_flux(
     whole surface is :math:`2 N_p` times the result. That is what the ``SquaredFlux`` of
     SIMSOPT returns with its definition ``"local"`` and no target. Eq. [1] of [2]_ is
     the same integral without the factor of one half.
+
+    The result does not change with the size of the field, however small the field is,
+    and the function is given the field and not its sources. It therefore cannot tell a
+    small field from one that is what rounding leaves where the fields of several
+    sources cancel: for such a field it returns the relative flux of that rounding, a
+    number between zero and half the sum of the areas that says nothing of the sources,
+    or ``nan`` where the rounding is exactly zero at a point.
+    The second derivatives of the result with respect to the field grow as the inverse
+    square of the field strength, so that a quantity which is taken from them, such as
+    `curve_set_deviation_sensitivity`, has no bound there.
 
     References
     ----------
