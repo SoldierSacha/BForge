@@ -134,7 +134,7 @@ def stellarator_coils(
     side_point_count : int
         Number ``S`` of places on each of the four sides of a cross-section at which
         the field is sampled and from which the clearance between two coils is taken.
-        A value below 2 takes one corner of each side.
+        A value below 2 takes the four corners, each once.
     plasma_surface_coefficients : ArrayLike
         Fourier coefficients of the plasma boundary, in m, of shape
         ``(M + 1, 2N + 1, 2)``, as `surface_position` takes them.

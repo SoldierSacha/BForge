@@ -383,7 +383,7 @@ def winding_pack_set_peak_field(
     side_point_count : int
         Number of places on each of the four sides of a cross-section at which the
         field is sampled, evenly spaced from corner to corner. A value below 2
-        samples one corner of each side. It must be a Python integer and not a traced
+        samples the four corners, each once. It must be a Python integer and not a traced
         value when the function is compiled.
 
     Returns

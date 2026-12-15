@@ -11,7 +11,9 @@ field periods, then for each coil the number of its points, its current, its gro
 number and its name, and its points. It ends with the first coil of a coils file of
 STELLOPT, ``validation/data/coils.COIL_OPT_FREE_first_coil``, of which it prints the
 first and the last point. Every printed line is quoted, so that a character that does
-not show is seen. ``tests/test_makegrid.py`` holds the same texts and the printed values.
+not show is seen. The texts are written and the printed lines are read as UTF-8: the last
+text has digits that are not ASCII. ``tests/test_makegrid.py`` holds the same texts and
+the printed values.
 The script takes nothing from ``bforge``.
 """
 
@@ -104,6 +106,16 @@ FORMS: dict[str, str] = {
         "0.0 0.0 0.0 0.0 4 NAME/rest\n"
         "end\n"
     ),
+    "digits_of_another_script": (
+        "\uff13*periods 2\n"
+        "begin filament\n"
+        "mirror NIL\n"
+        "1.0 0.0 0.0 5.0\n"
+        "0.0 1.0 0.0 5.0 \uff15 P\n"
+        "0.0 0.0 1.0 5.0\n"
+        "1.0 0.0 0.0 0.0 7 \uff13*T\n"
+        "end\n"
+    ),
 }
 
 
@@ -138,7 +150,7 @@ def stellopt_lines(program: Path, coils_file: Path) -> list[str]:
         carriage return that the program printed stays in its line.
     """
     completed = subprocess.run([str(program), str(coils_file)], check=True, capture_output=True)
-    return completed.stdout.decode("ascii").split("\n")[:-1]
+    return completed.stdout.decode("utf-8").split("\n")[:-1]
 
 
 def main() -> None:
@@ -146,7 +158,7 @@ def main() -> None:
     program = compile_program()
     for name, text in FORMS.items():
         coils_file = OUTPUT / f"coils.{name}"
-        coils_file.write_bytes(text.encode("ascii"))
+        coils_file.write_bytes(text.encode("utf-8"))
         sys.stdout.write(f"{name}\n")
         for line in stellopt_lines(program, coils_file):
             sys.stdout.write(f"    {line!r}\n")

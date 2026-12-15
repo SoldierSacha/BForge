@@ -5,7 +5,8 @@ Eqs. (3), (4) and (6), over the gaps from sampled points to straight boxes, one 
 cross-section of a coil. Section 12 of ``docs/validation.md`` defines the gap. Its
 sections 12.2 to 12.4 fix the cases and the tolerances of the tests that cite them, and
 were committed before this file and the functions existed. The tests that its sections
-12.5 and 12.6 name have values and bounds that were written after the functions existed.
+12.5, 12.6 and 12.7 name have values and bounds that were written after the functions
+existed.
 
 Expected values come from closed forms that are stated beside each test, from a loop of
 NumPy over the points and the boxes that is written here from the definitions of that
@@ -340,6 +341,31 @@ def test_clearance_of_two_coaxial_winding_packs(rotation: float, tolerance: floa
     assert_allclose(clearance, expected, rtol=tolerance)
 
 
+@pytest.mark.parametrize("rotation", [0.3, -0.3])
+@pytest.mark.parametrize("side_point_count", [1, 2, 5])
+def test_clearance_of_two_winding_packs_side_by_side_is_that_of_their_nearest_corners(
+    rotation: float, side_point_count: int
+) -> None:
+    # Issue 50, section 12.7 of docs/validation.md. Two circles of radius 1 m in one
+    # plane, with centres 2.5 m apart, carry winding packs of 0.2 m along the normal by
+    # 0.1 m, turned by the rotation. Where the circles are nearest, the normals point at
+    # one another and the two cross-sections are mirror images, so the packs are nearest
+    # at one corner of each, and a corner reaches a cos + b sin beyond its centre line,
+    # with a and b the half sides: the gap is 0.5 - 2 (0.1 cos 0.3 + 0.05 sin 0.3) =
+    # 0.279381 m for either sign of the rotation. Both circles have a point where they
+    # are nearest, so the corners are sampled places. The smooth minimum is below the gap
+    # by l ln K at most, with K the number of gaps: 1.2e-5 m, 4.3e-5 of the gap, for
+    # five places a side. With one place a side and 0.3 rad the result was 0.323366 m:
+    # the nearest corner of each coil was the one that was left out.
+    point_count, smoothing_length = 64, 1.0e-6
+    coils = np.stack([circle(1.0), circle(1.0, (2.5, 0.0, 0.0))])
+    expected = 0.5 - 2.0 * (0.1 * math.cos(rotation) + 0.05 * abs(math.sin(rotation)))
+    clearance = winding_pack_set_coil_clearance(
+        coils, point_count, 0.2, 2.0, rotation, side_point_count, smoothing_length
+    )
+    assert_allclose(clearance, expected, rtol=1e-4)
+
+
 def test_coaxial_clearances_are_those_of_the_closed_form() -> None:
     # The three expected values of the test above, written out.
     expected = [
@@ -421,8 +447,9 @@ def gap_beside_the_bent_coil(distance_from_axis: float, azimuth: float, height: 
 def test_gap_on_the_inside_of_a_bend_is_too_large_by_the_sagitta_at_most() -> None:
     # The point is 0.05 m inside the inner face of the winding pack, at the radius
     # 1.8 m, midway between two cross-sections. Bound of section 12.3:
-    # ds^2 kappa / 8 = 9.64e-3 m.
-    assert_allclose(BENT_SAGITTA, 9.64e-3, rtol=1e-3)
+    # ds^2 kappa / 8 = 9.64e-3 m. The tolerance is half a unit of the last digit that
+    # is printed, so that no other figure of three digits passes.
+    assert_allclose(BENT_SAGITTA, 9.64e-3, rtol=5e-4)
     gap = gap_beside_the_bent_coil(1.8, BENT_HALF_STEP, 0.0)
     assert 0.0 <= gap - BENT_GAP <= BENT_SAGITTA
     # Derived by hand: the inner faces of the boxes are planes 1.85 m from the axis,
@@ -436,7 +463,9 @@ def test_gap_on_the_outside_of_a_bend_is_too_small_by_the_sagitta_at_most() -> N
     # two cross-sections. Bound of section 12.3: (ds^2 kappa / 8) (1 + kappa D)^2 =
     # 1.145e-2 m, with D half the diagonal of the cross-section.
     bound = BENT_SAGITTA * (1.0 + 0.5 * math.hypot(0.5 * BENT_WIDTH, 0.5 * BENT_HEIGHT)) ** 2
-    assert_allclose(bound, 1.145e-2, rtol=1e-3)
+    # Half a unit of the last digit that is printed: 1.146e-2, which section 12.4 once
+    # had, does not pass.
+    assert_allclose(bound, 1.145e-2, rtol=4e-4)
     gap = gap_beside_the_bent_coil(2.2, BENT_HALF_STEP, 0.0)
     assert 0.0 <= BENT_GAP - gap <= bound
     # Derived by hand: the outer face of a box is a plane 2.15 m from the axis, and the
