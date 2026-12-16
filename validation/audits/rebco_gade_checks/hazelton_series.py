@@ -179,11 +179,14 @@ def find_markers(image: FloatArray, name: str) -> FloatArray:
         if other != name:
             is_free[coverage(image, colour) > 0.9] = 0.0
 
-    def misfit(row: int, column: int, down: float, right: float) -> tuple[float, float, float]:
-        window = np.s_[
+    def window_at(row: int, column: int) -> tuple[slice, slice]:
+        return np.s_[
             row - TEMPLATE_REACH : row + TEMPLATE_REACH + 1,
             column - TEMPLATE_REACH : column + TEMPLATE_REACH + 1,
         ]
+
+    def misfit(row: int, column: int, down: float, right: float) -> tuple[float, float, float]:
+        window = window_at(row, column)
         marker = ndimage.shift(template, (down, right), order=1)
         difference = is_free[window] * (marker - inside[window])
         size = float(np.sum(is_free[window] * marker**2))
@@ -204,10 +207,7 @@ def find_markers(image: FloatArray, name: str) -> FloatArray:
             (*misfit(row, column, down, right), down, right) for down in SHIFTS for right in SHIFTS
         )
         _, lack, visible, down, right = best
-        window = np.s_[
-            row - TEMPLATE_REACH : row + TEMPLATE_REACH + 1,
-            column - TEMPLATE_REACH : column + TEMPLATE_REACH + 1,
-        ]
+        window = window_at(row, column)
         solid = inside[window][is_solid & (is_free[window] > 0.0)]
         if lack < LARGEST_LACK and np.median(solid) > SMALLEST_SOLID_COVERAGE:
             markers.append((row + down, column + right, lack, visible))
