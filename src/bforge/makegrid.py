@@ -25,7 +25,14 @@ _REAL = re.compile(
     r"(?P<mantissa>[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+))"
     r"(?:[EeDd](?P<lettered>[+-]?[0-9]+)|(?P<bare>[+-][0-9]+))?"
 )
-_WHOLE_NUMBER = re.compile(r"[+-]?[0-9]+")
+# The numbers that a default integer of Fortran holds under the compiler of section 15.2 of
+# docs/validation.md, which are those of 32 bits: the standard leaves the range to the
+# compiler.
+_SMALLEST_DEFAULT_INTEGER = -(2**31)
+_LARGEST_DEFAULT_INTEGER = 2**31 - 1
+# A whole number of at most ten digits after its leading zeros: one of more digits is no
+# default integer, and Python converts no string of more than 4300 digits.
+_WHOLE_NUMBER = re.compile(r"(?P<sign>[+-]?)0*(?P<digits>[0-9]{1,10})")
 _REPEAT_COUNT = re.compile(r"[0-9]+\*")
 # A blank or a tab separates two fields, and nothing else that Python counts as white
 # space does.
@@ -95,11 +102,11 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
     ------
     ValueError
         If the file is not text in UTF-8, if its first line does not contain
-        ``periods`` followed by a whole number, if it has no coil, if a line of a
-        coil does not start with four decimal numbers, if points are left that no
-        line ends as a coil, if a coil is not a closed polyline, or if a line has a
-        form of the list-directed input of Fortran that the reader does not take. The
-        notes say which.
+        ``periods`` followed by a whole number from -2147483648 to 2147483647, if it
+        has no coil, if a line of a coil does not start with four decimal numbers, if
+        points are left that no line ends as a coil, if a coil is not a closed
+        polyline, or if a line has a form of the list-directed input of Fortran that
+        the reader does not take. The notes say which.
     OSError
         If the file cannot be opened.
 
@@ -124,6 +131,11 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
     - A line with a fifth field that is a whole number, and a sixth, ends a coil:
       they are the number of its group and its name. A name ends at a blank, a comma
       or a slash.
+    - The number of field periods and that of a group are default integers of Fortran,
+      which hold -2147483648 to 2147483647 under the compiler of section 15.2 of
+      ``docs/validation.md``: the standard leaves the range to the compiler [4]_. A
+      number beyond it is no whole number here, so that a line which has one for its
+      fifth field is a point and ends no coil.
     - The current of a coil is that of its first line. Those of its other lines are
       not used, and neither is the point of its last line: the coil is closed from
       the point before it to the first. The page asks that the last line repeat the
@@ -153,7 +165,9 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
       right after the number of the group, where Fortran stops reading the line, or a
       number that is not decimal, such as ``NaN``.
 
-    Lines are read whole, where STELLOPT reads the first 200 characters of a line.
+    Lines are read whole, where STELLOPT reads the first 200 characters of a line. A
+    name is returned whole too, where STELLOPT reads its first 100 characters and gives
+    the first 30 of them to the group [2]_, [3]_.
     Section 15 of ``docs/validation.md`` compares the reader with the statements of
     STELLOPT, compiled into a program of their own, and with the loader of SIMSOPT.
 
@@ -164,12 +178,12 @@ def read_makegrid_coils(file_path: str | os.PathLike[str]) -> MakegridCoils:
     .. [2] STELLOPT developers, STELLOPT, https://github.com/PrincetonUniversity/STELLOPT,
        commit 8f292717e0eb54c5f9c605bbf797b5e5dd8de141,
        ``LIBSTELL/Sources/Modules/biotsavart.f``.
-    .. [3] The same repository and commit, ``bsc_construct_coil`` and ``bsc_k2_def``
-       of ``LIBSTELL/Sources/Modules/bsc_T.f``.
+    .. [3] The same repository and commit, ``bsc_coilcoll``, ``bsc_construct_coil`` and
+       ``bsc_k2_def`` of ``LIBSTELL/Sources/Modules/bsc_T.f``.
     .. [4] J3/18-007r1, "F2018 Interpretation Document", the working draft of
        Fortran 2018 (2018), https://j3-fortran.org/doc/year/18/18-007r1.pdf, section
-       6.1.3 for the digits and sections 13.10.2 and 13.10.3.1 for list-directed
-       input.
+       6.1.3 for the digits, section 7.4.3.1 for the range of a default integer and
+       sections 13.10.2 and 13.10.3.1 for list-directed input.
 
     Examples
     --------
@@ -289,8 +303,9 @@ def _field_period_count(lines: list[str], header_index: int) -> int:
     ------
     ValueError
         If the line does not exist or does not contain ``periods``, if its first
-        field begins with a quote, if its second field is not a whole number, or if
-        one of its first two fields has a repeat count or a semicolon.
+        field begins with a quote, if its second field is not a whole number that a
+        default integer of Fortran holds, or if one of its first two fields has a
+        repeat count or a semicolon.
     """
     line = lines[header_index] if header_index < len(lines) else ""
     if _PERIODS_WORD not in line:
@@ -306,12 +321,14 @@ def _field_period_count(lines: list[str], header_index: int) -> int:
         )
     for field in fields[:2]:
         _refuse_unread_form(field, header_index + 1)
-    if len(fields) < 2 or _WHOLE_NUMBER.fullmatch(fields[1]) is None:
+    field_period_count = _default_integer(fields[1]) if len(fields) > 1 else None
+    if field_period_count is None:
         raise ValueError(
             f"line {header_index + 1} of the coils file must have the number of field "
-            f"periods as its second field, got {line!r}"
+            f"periods as its second field, a whole number from {_SMALLEST_DEFAULT_INTEGER} "
+            f"to {_LARGEST_DEFAULT_INTEGER}, got {line!r}"
         )
-    return int(fields[1])
+    return field_period_count
 
 
 def _fields(line: str) -> tuple[list[str], bool]:
@@ -336,6 +353,28 @@ def _fields(line: str) -> tuple[list[str], bool]:
     if fields[-1] == "":
         fields.pop()
     return fields, bool(slash)
+
+
+def _default_integer(field: str) -> int | None:
+    """Read a field as Fortran reads a default integer.
+
+    Parameters
+    ----------
+    field : str
+        The field.
+
+    Returns
+    -------
+    int or None
+        The number, or ``None`` if the field is no whole number or is one that a
+        default integer does not hold under the compiler of section 15.2 of
+        ``docs/validation.md``.
+    """
+    match = _WHOLE_NUMBER.fullmatch(field)
+    if match is None:
+        return None
+    number = int(match["sign"] + match["digits"])
+    return number if _SMALLEST_DEFAULT_INTEGER <= number <= _LARGEST_DEFAULT_INTEGER else None
 
 
 def _real(field: str, line_number: int) -> float:
@@ -402,7 +441,7 @@ def _point_line(line: str, line_number: int) -> tuple[_Point, float, _Group | No
 def _group(fields: list[str], has_slash: bool, line_number: int) -> _Group | None:
     """Read the group number and the name of a line that ends a coil.
 
-    Fortran reads the fifth field as a whole number and, if it is one, the sixth as
+    Fortran reads the fifth field as a default integer and, if it is one, the sixth as
     a name. A line on which it fails to read either is a point of the coil.
 
     Parameters
@@ -430,17 +469,18 @@ def _group(fields: list[str], has_slash: bool, line_number: int) -> _Group | Non
     if fields:
         _refuse_empty_field(fields[0], line_number)
         _refuse_unread_form(fields[0], line_number)
-        if _WHOLE_NUMBER.fullmatch(fields[0]) is None:
+        group_number = _default_integer(fields[0])
+        if group_number is None:
             return None
-    if len(fields) > 1:
-        _refuse_empty_field(fields[1], line_number)
-        _refuse_unread_form(fields[1], line_number)
-        if fields[1].startswith(_QUOTES):
-            raise ValueError(
-                f"line {line_number} of the coils file has a name in quotes, {fields[1]!r}, "
-                "which the reader does not take"
-            )
-        return int(fields[0]), fields[1]
+        if len(fields) > 1:
+            _refuse_empty_field(fields[1], line_number)
+            _refuse_unread_form(fields[1], line_number)
+            if fields[1].startswith(_QUOTES):
+                raise ValueError(
+                    f"line {line_number} of the coils file has a name in quotes, "
+                    f"{fields[1]!r}, which the reader does not take"
+                )
+            return group_number, fields[1]
     if has_slash:
         raise ValueError(
             f"line {line_number} of the coils file has a slash before its group number or "
