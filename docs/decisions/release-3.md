@@ -2427,3 +2427,21 @@ every release.
   filaments. The docstring of `winding_pack_set_peak_field`, which points to that
   description and gives no size, reads right and stays as it is. Nothing of what a
   function computes is changed.
+- Added 2026-12-15, with issue 97: the fit of REBCO at 4.2 K is compared with a second
+  slide of SuperPower, page 7 of the talk of Hazelton of 2011, section 8.5 of
+  `docs/validation.md`. The case, the tolerance and the rule for the scale were
+  committed before a script read the points. The slide has the critical current of 4 mm
+  of tape and no thickness of its layer, so that the verdict is open by the thickness:
+  with 1.0 µm the fit is from 4% below to 11% above it and within the tolerance, and
+  with 1.1 µm it is from 6% to 22% above it and outside the tolerance at 21 T, 23 T and
+  25 T. By the rule it does not decide which scale brings the slide of 2009 to the level
+  of the fit. With both thicknesses it is farthest from that of the other series, by
+  which the fit is too low. The two docstrings give the range beside those that they
+  had. No number of a function is changed.
+- Corrected 2026-12-15, with issue 97: two wordings on the comparison of issue 34. In
+  the answer of 2026-12-15, which the maintainer has confirmed, "at 4.2 K the fit is
+  within the tolerance" is by the scale that was fixed: by the scale of the slide's
+  other series the points at 30 T and 31 T are outside it. Sections 8.4 and 8.5 of
+  `docs/validation.md` now say so. And "the three that its source allows", in the
+  docstring of `rebco_temperature_margin`, meant the scales that the slide allows, which
+  it now says.

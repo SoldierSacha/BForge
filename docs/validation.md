@@ -1186,10 +1186,11 @@ asserts the numbers of the fit with either temperature.
   (Figure 5.9 of the thesis). PROCESS takes the fit to hold from 4.2 to 72 K, up
   to 15 T below 65 K and up to 11.5 T from there on. Beyond the measurements
   `rebco_critical_current_density` and `rebco_temperature_margin` extrapolate it. Section
-  8.5 compares them above 20 T with a slide of the maker of the tape: at 4.2 K, up to
-  31 T, the fit is within the tolerance, with a level that depends on the scale of the
-  slide, at 50 K it is 17% to 45% too high, and between the two temperatures there is
-  nothing to compare with.
+  8.5 compares them above 20 T with two slides of the maker of the tape. At 4.2 K, up to
+  31 T, the fit is within the tolerance of the first by the scale that was fixed, and by
+  the scale of the slide's other series its points at 30 T and 31 T are outside it.
+  Against the second the verdict is open by the thickness of the layer. At 50 K the fit is
+  17% to 45% too high, and between the two temperatures there is nothing to compare with.
 - *Its critical temperature is in doubt by 2 K.* Section 8.3 has the evidence and
   what it changes.
 - *It cannot validate the coils of Stellaris.* They are at 24.9 T (section 2.2), where
@@ -1318,7 +1319,7 @@ its scaled points.
   (reported only). With the factor of the first branch it is 6% to 12% above the slide.
   Which of the three is right cannot be told, since the slide does not say whether its
   series at 4.2 K shares the sample and the denominator of the others, so that the side
-  of the error is open: issue 97 has a second source.
+  of the error is open. The second source, below, does not decide it.
 - *At 50 K the fit is too high above 20 T*, by 17% at 22 T, 26% at 24 T and 45% at 33 T.
   The review of pull request 6 had read 24% to 42% between 24 and 33 T. A tape with the current
   density of the slide has no margin left, and `rebco_temperature_margin` gives it 1.1 K at
@@ -1329,8 +1330,9 @@ its scaled points.
 - *At 65 K the fit is too low* beyond the measurements, by about 0.5 K to 1.0 K of margin,
   with the cause of section 8.3.
 - *Between 4.2 K and 50 K nothing is known above 20 T.* The coils of Stellaris, at 20 K and
-  24.9 T, are there: at 4.2 K the fit is within the tolerance, and at 50 K it is 26% too
-  high at 24 T and 35% at 26 T.
+  24.9 T, are there. At 4.2 K the fit is within the tolerance by the scale that was fixed,
+  and by that of the slide's other series its points at 30 T and 31 T are outside it. At
+  50 K it is 26% too high at 24 T and 35% at 26 T.
 
 **A second source at 4.2 K: the case.** Added 2026-12-15 for issue 97, and committed,
 with its tolerance, before any point of the plot was read by a script. It is a
@@ -1397,6 +1399,50 @@ the markers of the legend at random places, all of which it found within 0.1 px.
 checks that follow the tolerance have not been evaluated.
 
 *What follows.* No number of the function is changed by it.
+
+**A second source at 4.2 K: the result.**
+`validation/audits/rebco_gade_checks/hazelton_series.py`, first run after the commit
+that fixed the case (`9b4290b`). A pixel of the plot is 1.1% of the field and of the
+current, and the ticks lie on the two axes within half a pixel. The finder of the
+markers was corrected after the first run, with the plot in view, and the case and its
+tolerance were not: at first it took the paler markers of the parallel field for those
+of the perpendicular one, and missed undoped markers that overlap. It now finds all 19
+of the undoped tape, some of them partly covered. Reported only: on artificial plots
+with the same markers at shifted places it gives each back within 0.4 px.
+
+| Field | Current of 4 mm | Function over it, 1.0 µm | Function over it, 1.1 µm |
+|---|---|---|---|
+| 21.06 T | 104.1 A | 1.110 | 1.221 |
+| 23.08 T | 98.5 A | 1.092 | 1.202 |
+| 24.88 T | 93.9 A | 1.078 | 1.185 |
+| 27.11 T | 92.2 A | 1.018 | 1.120 |
+| 28.99 T | 88.7 A | 0.996 | 1.095 |
+| 31.06 T | 85.7 A | 0.964 | 1.061 |
+
+- *The verdict is "open by the thickness"*, as expected. With 1.0 µm the function is
+  within the tolerance at all six points, and with 1.1 µm it is above it at 21 T, 23 T
+  and 25 T. It is within it at all six with any thickness from 0.90 µm to 1.04 µm. The
+  quotient falls by 13% from 21 T to 31 T, whatever the thickness.
+- *It does not decide between the scales of the slide of 2009.* The two have no one
+  shape: the current over the ratio rises from 67 A at 5 T to 87 A at 31 T, 14% below to
+  11% above its median. Beyond 20.25 T the median is 83.3 A, which is a factor of
+  2.08e10 A/m² with 1.0 µm and of 1.89e10 A/m² with 1.1 µm. The nearest scale is the
+  median of the thesis with the first, by a ratio of 1.045 against 1.047 for the first
+  branch, which is closer than the plot can be read, and the first branch with the
+  second. Without the point at 31 T, the last of both, the first branch would be the
+  nearest with both. The scale of the slide's other series, 2.471e10 A/m², by which the
+  fit is 10% to 15% below the slide, is the farthest in each case, 1.19 to 1.34 times
+  the factor. It would need a layer of 0.84 µm, thinner than the two that are printed.
+- *The thesis does not have these measurements*, by the 5% that were fixed. The
+  thickness scatters from 4% below to 14% above its median for the undoped tape, from
+  16% below to 43% above for that of 2009, and from 12% below to 15% above for that of
+  2010. That the undoped tape is that of the fit is therefore not confirmed. It is the
+  nearest in shape: from 6 T to 20 T its thickness is 0.85 µm to 0.89 µm.
+- *The error of the margin.* At the six points `rebco_temperature_margin` gives a tape
+  with the current of the page between −1.1 K and +3.3 K with 1.0 µm, and between +1.6 K
+  and +6.1 K with 1.1 µm, where it has none left. A reading error of 0.4 px in the
+  current moves these by 0.1 K. At the 25 T of the coils of Stellaris, at 4.2 K, the fit
+  is 8% or 19% above the page.
 
 ## 9. Where the sources of the models come from, and how they compare
 

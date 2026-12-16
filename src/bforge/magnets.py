@@ -680,7 +680,9 @@ def rebco_critical_current_density(
     series above 20 T [3]_. At 50 K the fit is too high, by 17% at 22 T and by 45% at
     33 T. At 4.2 K, up to 31 T, it is within 4% of the series scaled to those
     measurements, and from 15% below it to 12% above it by the other scales that the
-    slide allows. At other temperatures it is unverified above 20 T.
+    slide allows. It is from 4% below to 22% above the critical currents of a second
+    slide [4]_, which states no thickness of the layer, with one of 1.0 to 1.1 um. At
+    other temperatures it is unverified above 20 T.
 
     Parameters
     ----------
@@ -727,8 +729,8 @@ def rebco_critical_current_density(
 
     Sections 8.2 to 8.5 of ``docs/validation.md`` say where the fit comes from, which
     area its current density is over, how it compares with the PROCESS code, with the
-    conductor of [1]_, with tapes made since and with [3]_, and what the critical
-    temperature of the lines that [1]_ plots is.
+    conductor of [1]_, with tapes made since and with [3]_ and [4]_, and what the
+    critical temperature of the lines that [1]_ plots is.
 
     References
     ----------
@@ -742,6 +744,8 @@ def rebco_critical_current_density(
        Sec. 4.1.
     .. [3] Y. Y. Xie et al., "Second-generation HTS wire for magnet applications",
        MT-21, Hefei (October 2009), slide 5.
+    .. [4] D. W. Hazelton, "Application of SuperPower 2G HTS wire to high field
+       devices", MT-22, Marseille (September 2011), page 7, numbered 6.
 
     Examples
     --------
@@ -789,10 +793,10 @@ def rebco_temperature_margin(
     measurements of that fit, which stop at 15 T at 22 and 33 K and nowhere go above
     20 T, it rests on an extrapolation. Above 20 T the fit is too high at 50 K, and the
     margin there too large by 0.7 K to 1.4 K at the critical current. At 4.2 K, up to
-    31 T, the error of the margin is between -1.0 K and 0.8 K by one scale of the
-    measured series and between -4.8 K and 3.5 K by the three that its source allows. At
-    other temperatures the margin is unverified above 20 T (section 8.5 of
-    ``docs/validation.md``).
+    31 T, the error of the margin is between -1.0 K and 0.8 K by one scale of a measured
+    series, between -4.8 K and 3.5 K by the three scales that the slide with that series
+    allows, and between -1.1 K and 6.1 K against a second slide. At other temperatures
+    the margin is unverified above 20 T (section 8.5 of ``docs/validation.md``).
 
     Parameters
     ----------
