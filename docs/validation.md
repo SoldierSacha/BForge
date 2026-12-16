@@ -1332,6 +1332,72 @@ its scaled points.
   24.9 T, are there: at 4.2 K the fit is within the tolerance, and at 50 K it is 26% too
   high at 24 T and 35% at 26 T.
 
+**A second source at 4.2 K: the case.** Added 2026-12-15 for issue 97, and committed,
+with its tolerance, before any point of the plot was read by a script. It is a
+consistency check by `validation/README.md`, because the result is roughly known: see
+"What was known".
+
+*Reference.* Page 7 of D. W. Hazelton, "Application of SuperPower 2G HTS wire to high
+field devices", MT-22, Marseille, September 2011 (`hazelton_2011_mt22_slides.pdf` of
+`validation/papers.md`), the talk to which the thesis credits its measurements. Its
+right plot, at 4.2 K, has the critical current of 4 mm of width in A against the field
+in T, on two logarithmic axes, for three tapes: undoped, and doped with zirconium in the
+fiscal years 2009 and 2010, each in a field perpendicular to the wire and parallel to
+it. The page credits measurements at the NHMFL. It is a slide of the manufacturer, as
+that of 2009 is. It gives a current and not a ratio, so it is brought to a level without
+the thesis. It needs the thickness of the layer of REBCO instead, which the plot does
+not state.
+
+*Case.* The undoped tape in a perpendicular field. That it is the tape of the fit is an
+inference: the measurements of the thesis are those of a slide of October 2009 from 14 K
+to 72 K (above), and the two other tapes are named after their zirconium. The last check
+below can confirm or refute it. The quotient is the function times 4 mm times the
+thickness, over the current of the point. It is formed with the two thicknesses that the
+two talks print for a wire the maker sells or produces: 1.0 µm, of the drawing of the
+layers of its tape SCS4050 on slide 2 of the talk of 2009, and 1.1 µm, which the left
+plot of page 7 states for a "production wire" with 310 A per cm of width at 77 K without
+a field. Neither is stated for the tape of the right plot, so the 10% between them is an
+uncertainty of the level. The plot is an image, so the points are the centres of the
+markers in its raster, told apart by colour and shape, on axes fitted to the ticks. A
+marker that another one hides is left out, and is named in the result.
+
+*Tolerance.* Between 1/1.16 and 1.16, as above, at every point beyond 20.25 T. The
+verdict is "within the tolerance" if that holds with both thicknesses, "not within the
+tolerance" if it holds with neither, and "open by the thickness" otherwise.
+
+*Which scale of the slide of 2009 it supports.* At each point of page 7 that the second
+branch at 4.2 K of the slide of 2009 spans, the current over the ratio of that branch,
+interpolated as above, is the critical current at 77 K without a field by which the two
+would be one measurement. If it scatters by no more than 5% about its median, they are
+taken to have one shape. The median over the points beyond 20.25 T, over 4 mm and the
+thickness, is a factor in A/m², to be set beside the three above: 2.175e10 (the median
+of the thesis), 2.471e10 (the other series) and 1.989e10 (the first branch). A scale is
+supported if it is the nearest of the three, by their ratio, with both thicknesses. If
+the nearest is another with the other thickness, this source does not decide.
+
+*Whether the thesis has these measurements.* At each measurement of the thesis at 4.2 K
+that a series of page 7 spans, the current of the series, interpolated linearly in the
+logarithms of the field and of the current, over 4 mm and over the current density of
+the thesis is a thickness. If it scatters by no more than 5% about its median, the two
+are taken to be the same measurements, and the median to be the thickness by which the
+thesis divided. The quotient beyond 20.25 T is then given with that thickness too,
+beside the verdict and not in its place. This is done for each of the three tapes in a
+perpendicular field.
+
+*What was known.* The physics review of issue 34 read the page by eye: about 110 A, 93 A
+and 85 A at 19 T, 25 T and 31 T for the undoped tape, where the function with 1.0 µm
+gives 125 A, 101 A and 83 A. By that reading the quotient is about 1.08 at 25 T and 0.97
+at 31 T with 1.0 µm, within the tolerance, and 1.19 and 1.07 with 1.1 µm, of which the
+first is outside it: the verdict is expected to be "open by the thickness". For this
+case the page was looked at for its axes, its legend and its text. The first and the
+last marker of the undoped tape, at about 0.5 T and 31 T, lie beside the axes and were
+seen with them, the last at a little under 90 A, as the review had it. The script was
+written before this was committed and had been run only on an artificial plot, made of
+the markers of the legend at random places, all of which it found within 0.1 px. The two
+checks that follow the tolerance have not been evaluated.
+
+*What follows.* No number of the function is changed by it.
+
 ## 9. Where the sources of the models come from, and how they compare
 
 The docstrings say what each function computes, from which source and where that
