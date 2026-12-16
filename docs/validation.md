@@ -1439,8 +1439,10 @@ the finder does not know.
   the factor. It would need a layer of 0.84 µm, thinner than the two that are printed.
 - *What the slide of 2009 says of its own level.* Added 2026-12-16, at the maintainer's
   request. The note of slide 5 also says that its Je is calculated from a critical
-  current of 100 A for 4 mm of tape at 77 K without a field. With a layer of 1.0 µm that
-  is 2.5e10 A/m² in the layer, within 2% of the factors of the seven series other than
+  current of 100 A for 4 mm of tape at 77 K without a field. This Je is over the whole
+  tape: its axis has 25 kA/cm² at a ratio of one, which is that current over 4 mm by 100
+  µm. Slide 5 states no thickness of the layer, and slide 2 draws 1 µm. Over 4 mm by 1.0
+  µm the 100 A are 2.5e10 A/m², within 2% of the factors of the seven series other than
   that at 4.2 K. This suggests, and does not prove, that the thesis divided by a layer
   of 1.0 µm.
 - *The thesis does not have these measurements*, by the 5% that were fixed. The
