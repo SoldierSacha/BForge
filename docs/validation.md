@@ -1437,6 +1437,12 @@ the finder does not know.
   nearest with both. The scale of the slide's other series, 2.471e10 A/m², by which the
   fit is 10% to 15% below the slide, is the farthest in each case, 1.18 to 1.33 times
   the factor. It would need a layer of 0.84 µm, thinner than the two that are printed.
+- *What the slide of 2009 says of its own level.* Added 2026-12-16, at the maintainer's
+  request. The note of slide 5 also says that its Je is calculated from a critical
+  current of 100 A for 4 mm of tape at 77 K without a field. With a layer of 1.0 µm that
+  is 2.5e10 A/m² in the layer, within 2% of the factors of the seven series other than
+  that at 4.2 K. This suggests, and does not prove, that the thesis divided by a layer
+  of 1.0 µm.
 - *The thesis does not have these measurements*, by the 5% that were fixed. The
   thickness scatters from 4% below to 13% above its median for the undoped tape, from
   16% below to 43% above for that of 2009, and from 12% below to 15% above for that of
