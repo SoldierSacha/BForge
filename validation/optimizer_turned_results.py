@@ -7,8 +7,9 @@ with, a family of problems, the first seed and the one after the last::
     uv run python -W ignore validation/optimizer_turned_results.py 7527048 weak 0 12000
 
 The families are those of ``optimizer_problems.py``: ``weak`` is `weakly_held_problem`,
-``coupled`` is `coupled_problem`, ``shared`` is `shared_gradient_problem`, and ``curved``
-and ``mixed`` are the two kinds of `degenerate_start_problem`. Each seed draws one problem
+``coupled`` is `coupled_problem`, ``sloped`` is `sloped_problem`, ``tangled`` is
+`tangled_problem`, ``shared`` is `shared_gradient_problem`, and ``curved`` and ``mixed`` are
+the two kinds of `degenerate_start_problem`. Each seed draws one problem
 and six starts. Every start is refined with the module at the revision and with the module
 that is checked out.
 
@@ -30,7 +31,7 @@ anew, from the problem alone (`failing_condition`):
   `held_clearly`.
 
 In the three families of the older batteries the multipliers are also those that balance
-the gradient by least squares, as the battery of section 13.3 compares them. The other two
+the gradient by least squares, as the battery of section 13.3 compares them. The others
 have constraints whose gradient all but vanishes along the variables that are free, for
 which a multiplier of any size balances nothing.
 
@@ -59,7 +60,7 @@ of the point. Where a result that violates a constraint fails the judge, it is j
 more, on the problem with every constraint that it violates moved to where it stands, so
 that it meets them all, and is listed apart.
 
-In the families ``weak`` and ``coupled`` the multipliers are known from the numbers drawn.
+In the families that only this script has the multipliers are known from the numbers drawn.
 Where a result is the nice point of its problem, and the gradients of what holds that point
 are independent, the multipliers of the constraints that clearly hold it must be the drawn
 ones, within 1e-4 of themselves and twice what a move of 1e-7 changes them by. A result that
@@ -91,7 +92,9 @@ from optimizer_problems import (
     QuadraticProblem,
     coupled_problem,
     degenerate_start_problem,
+    sloped_problem,
     start_beside,
+    tangled_problem,
     weakly_held_problem,
 )
 from scipy.linalg import null_space
@@ -102,7 +105,12 @@ RADII = (3.0e-7, 1.0e-6, 3.0e-6, 1.0e-5, 3.0e-5, 1.0e-4)
 START_COUNT = 40
 SAMPLE_COUNT = 3000
 EFFORTS = (1, 4, 16)
-KNOWN_FAMILIES = {"weak": weakly_held_problem, "coupled": coupled_problem}
+KNOWN_FAMILIES = {
+    "weak": weakly_held_problem,
+    "coupled": coupled_problem,
+    "sloped": sloped_problem,
+    "tangled": tangled_problem,
+}
 FAMILIES = (*KNOWN_FAMILIES, "shared", "curved", "mixed")
 # How far below zero a curvature may be by rounding, as a fraction of the terms it is the
 # sum of, below what fraction of the largest a gradient counts as dependent on the others,

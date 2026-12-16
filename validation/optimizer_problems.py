@@ -332,6 +332,163 @@ def coupled_problem(
     return replace(problem, bounds=problem.bounds - room), nice_point, multipliers
 
 
+def sloped_problem(
+    generator: np.random.Generator,
+) -> tuple[QuadraticProblem, NDArray[np.float64], NDArray[np.float64]]:
+    """Draw a point that a curved inequality holds, beside a slope that nearly counts as none.
+
+    The problem, its nice point and the multiplier of every constraint there. With ``u``,
+    ``v``, ``z`` and ``q`` the variables less those of the nice point, the cost is
+    ``m v + c u v + v**2 / 2 + s z + p q + d z q`` and the first constraint is
+    ``v >= k u**2 / 2``. The multiplier ``m`` is between 1e-9 and 2e-7, ``c`` between 1e-2
+    and 0.3, and ``m k`` between 1 and 100 times ``c**2``, all by their logarithm, so that
+    the constraint makes ``u = v = 0`` a minimum of its two variables. What holds ``q`` at
+    zero pulls with ``p``, 1 to 3: an inequality, an equality or the limit 0, a third of
+    the time each. Half of the time the coupling ``d``, between 0.1 and 1 in size, is in
+    the second derivatives of that constraint and not in those of the cost.
+
+    Along ``z`` the Lagrangian is level. A third of the problems has no slope ``s`` there,
+    and the point is a minimum. In the others ``s`` is between 3e-9 and 3e-7 of ``d``, by
+    its logarithm and of either sign, and the cost falls to a limit of ``z``. A move of
+    ``q`` by 1e-7 changes the slope by 1e-7 of ``d``, so that a point beside this one may
+    count as level where this one does not.
+    """
+    multiplier = 10.0 ** generator.uniform(-9.0, -6.7)
+    coupling = 10.0 ** generator.uniform(-2.0, -0.5)
+    bend = coupling**2 * 10.0 ** generator.uniform(0.0, 2.0) / multiplier
+    turn = float(generator.choice([-1.0, 1.0])) * 10.0 ** generator.uniform(-1.0, 0.0)
+    slope = 0.0
+    if generator.random() < 2.0 / 3.0:
+        slope = float(generator.choice([-1.0, 1.0])) * turn * 10.0 ** generator.uniform(-8.5, -6.5)
+    pull = float(generator.integers(1, 4))
+    kind = int(generator.integers(0, 3))
+    nice_point = np.full(4, 0.5)
+    gradients = np.array([[0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]])
+    bends = np.zeros((2, 4, 4))
+    bends[0, 0, 0] = -bend
+    curvature = np.zeros((4, 4))
+    curvature[0, 1] = curvature[1, 0] = coupling
+    curvature[1, 1] = 1.0
+    multipliers = np.array([multiplier, pull])
+    if kind == 2:
+        nice_point[3] = 0.0
+        gradients, bends, multipliers = gradients[:1], bends[:1], multipliers[:1]
+    if kind < 2 and generator.random() < 0.5:
+        bends[1, 2, 3] = bends[1, 3, 2] = -turn / pull
+    else:
+        curvature[2, 3] = curvature[3, 2] = turn
+    is_equality = np.array([False, kind == 1])[: multipliers.size]
+    at_the_point = np.array([0.0, multiplier, slope, pull])
+    problem = _held_problem(nice_point, curvature, gradients, bends, is_equality, at_the_point)
+    return problem, nice_point, multipliers
+
+
+def _turn(generator: np.random.Generator, size: int) -> NDArray[np.float64]:
+    """Draw an orthogonal matrix: half of the time none, and else of a few planes or of all."""
+    kind = int(generator.integers(0, 4))
+    if kind < 2:
+        return np.eye(size)
+    if kind == 2:
+        return np.asarray(np.linalg.qr(generator.normal(size=(size, size)))[0])
+    turn = np.eye(size)
+    for _ in range(int(generator.integers(1, 4))):
+        first, second = generator.choice(size, 2, replace=False)
+        angle = generator.choice([np.pi / 4.0, np.arctan(0.5), generator.uniform(0.0, 3.0)])
+        plane = np.eye(size)
+        plane[first, first] = plane[second, second] = np.cos(angle)
+        plane[second, first] = np.sin(angle)
+        plane[first, second] = -plane[second, first]
+        turn = turn @ plane
+    return turn
+
+
+def tangled_problem(
+    generator: np.random.Generator,
+) -> tuple[QuadraticProblem, NDArray[np.float64], NDArray[np.float64]]:
+    """Draw a weakly held point with level and clearly held variables that all meet.
+
+    The problem, its nice point and the multiplier of every constraint there. With the
+    variables less those of the nice point there are
+
+    - one or two ``u``, half of the time with second derivatives of the cost of either sign,
+      of a size between 1e-14 and 1;
+    - one or two ``v``, each with the cost ``m v + c.u v``, two thirds of the time
+      ``v**2 / 2`` more, and the inequality ``v >= k |S u|**2 / 2`` for a drawn matrix ``S``:
+      ``m`` is between 1e-10 and 5e-7, ``k`` between 1 and 1e8, and each coupling in ``c``
+      between 1e-4 and 1 in size;
+    - up to two ``z``, along which the cost is level but for a slope, six times in ten, of
+      1e-9 to 1e-6, and for couplings to ``u``, half of the time, of 1e-22 to 1e-8;
+    - up to two ``q``, each held by a constraint with the multiplier 1, 2 or 3, four times in
+      ten an equality and three times in ten curved, and seven times in ten with couplings
+      of 1e-3 to 10 to half of the others.
+
+    All but the whole numbers are drawn by their logarithm. Half of the time the variables
+    are then turned into one another. Where they are not, half of those that a constraint
+    holds clearly are on the limit 0 half of the time, in the place of the constraint. The
+    point is stationary where no ``z`` has a slope, and a minimum, a saddle or neither.
+    """
+    weak, level, clear = (int(generator.integers(low, 3)) for low in (1, 0, 0))
+    loose = int(generator.integers(1, 3))
+    size = loose + weak + level + clear
+    of_u, of_z = slice(0, loose), slice(loose + weak, loose + weak + level)
+    held = np.concatenate([np.arange(loose, loose + weak), np.arange(size - clear, size)])
+    curvature, slope = np.zeros((size, size)), np.zeros(size)
+    gradients, bends = np.eye(size)[held], np.zeros((held.size, size, size))
+    multipliers = np.concatenate(
+        [10.0 ** generator.uniform(-10.0, -6.3, weak), generator.integers(1, 4, clear)]
+    )
+    is_equality = np.concatenate([np.zeros(weak, dtype=bool), generator.random(clear) < 0.4])
+
+    def couplings(low: float, high: float, shape: int | tuple[int, int]) -> NDArray[np.float64]:
+        """Draw couplings of either sign between two powers of ten."""
+        signs = generator.choice([-1.0, 1.0], shape)
+        return np.asarray(signs * 10.0 ** generator.uniform(low, high, shape))
+
+    for row in range(weak):
+        spread = generator.normal(size=(loose, loose))
+        bends[row, of_u, of_u] = -(10.0 ** generator.uniform(0.0, 8.0)) * spread @ spread.T
+        curvature[held[row], held[row]] = generator.choice([0.0, 1.0, 1.0])
+        curvature[held[row], of_u] = couplings(-4.0, 0.0, loose)
+    if generator.random() < 0.5:
+        drawn = generator.normal(size=(loose, loose))
+        curvature[of_u, of_u] = 0.5 * 10.0 ** generator.uniform(-14.0, 0.0) * (drawn + drawn.T)
+    for row in range(weak, held.size):
+        if generator.random() < 0.3:
+            drawn = generator.normal(size=(size, size))
+            bends[row] = 0.5 * generator.choice([1.0e-3, 1.0]) * (drawn + drawn.T)
+        if generator.random() < 0.7:
+            others = couplings(-3.0, 1.0, size) * (generator.random(size) < 0.5)
+            others[held[row]] = 0.0
+            curvature[held[row]] += others
+    if generator.random() < 0.5:
+        curvature[of_z, of_u] = couplings(-22.0, -8.0, (level, loose))
+    if generator.random() < 0.6:
+        slope[of_z] = couplings(-9.0, -6.0, level)
+    # What is set so far is one triangle, but for the second derivatives along u.
+    beside = curvature.copy()
+    beside[of_u, of_u] = 0.0
+    curvature = curvature + beside.T - np.diag(np.diag(beside))
+
+    turn = _turn(generator, size)
+    nice_point = np.full(size, 0.5)
+    is_kept = np.ones(held.size, dtype=bool)
+    if np.array_equal(turn, np.eye(size)) and generator.random() < 0.5:
+        is_kept[weak:] = generator.random(clear) < 0.5
+        nice_point[held[~is_kept]] = 0.0
+    curvature = turn @ curvature @ turn.T
+    gradients, bends = gradients @ turn.T, turn @ bends @ turn.T
+    at_the_point = turn @ slope + multipliers @ gradients
+    problem = _held_problem(
+        nice_point,
+        0.5 * (curvature + curvature.T),
+        gradients[is_kept],
+        0.5 * (bends + bends.transpose(0, 2, 1))[is_kept],
+        is_equality[is_kept],
+        at_the_point,
+    )
+    return problem, nice_point, multipliers[is_kept]
+
+
 def start_beside(
     generator: np.random.Generator, nice_point: NDArray[np.float64], offset: float
 ) -> tuple[NDArray[np.float64], float]:

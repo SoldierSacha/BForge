@@ -2485,3 +2485,12 @@ every release.
   of the variance is positive, and not because of its size: with it at zero 41 curvatures
   are below zero, and 0.30% of it is enough for none to be. Section 19.2 has what says that
   it is positive without the refinement.
+- Added 2026-12-16, with issue 84: the review of the pull request found a point with a slope
+  that the rule of section 13.7 of `docs/validation.md` verified, and the search for its like
+  three more gaps, one of which let it verify a saddle with a curvature of -1. The proof is as
+  it was. How its conditions are asked is corrected, each correction makes the rule refuse
+  more, and each has a test. The bar had been met because none of its families draws such a
+  problem. Two families were added that do, and the whole bar and the case of section 19.2 are
+  run again. The library verifies saddles in the same way where it does not need this rule: a
+  coupling of 1e-8 can hide a curvature of any size from `_tangent_moves`. It is added to
+  issue 101 and not changed here.

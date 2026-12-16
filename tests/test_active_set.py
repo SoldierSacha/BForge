@@ -31,6 +31,7 @@ from bforge._active_set import (
     POINT_TOLERANCE,
     ScaledProblem,
     _assess,
+    _Candidate,
     _closest_step,
     _closing_step,
     _dependence,
@@ -40,6 +41,7 @@ from bforge._active_set import (
     _floats,
     _furthest,
     _has_other_curvature,
+    _has_slope,
     _has_valid_signs,
     _held_point,
     _kept_ranges,
@@ -61,6 +63,7 @@ from bforge._active_set import (
     _SolvedSets,
     _steadiest_part,
     _try_move,
+    _unchanging_directions,
     _ways_down,
     _working_set,
     refine,
@@ -5281,13 +5284,25 @@ def test_a_point_that_the_model_does_not_settle_on_proves_nothing() -> None:
     assert _held_point(expansion, candidate) is None
 
 
-def test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound() -> None:
+@pytest.mark.parametrize(
+    ("slope", "past_the_bound"),
+    [
+        # A move of q by 1e-7 would cancel the slope, which the refinement takes for none.
+        (9.0e-8, 0.0),
+        # It would where the start is, 5e-8 past the constraint and within tolerance of it:
+        # the slope there is 9e-8. On the constraint it is 1.4e-7, which counts as a slope.
+        (1.4e-7, 5.0e-8),
+    ],
+)
+def test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound(
+    slope: float, past_the_bound: float
+) -> None:
     # To the variables of `weakly_held_minimum`, with k m = 1/50 for which the start is
-    # the minimum, come z and q, the last two less 1/2, with the constraint q >= 0 and the
-    # cost s z + q + z q. Along z it falls without bound, at the rate s = 9e-8. The
-    # refinement takes that slope for none, since a move of q by 1e-7 would cancel it, but
-    # the constraint clearly holds q.
-    multiplier, slope = 1.0e-7, 9.0e-8
+    # the minimum, come z and q, the last two less 1/2, with the constraint q >= 0, which
+    # clearly holds q, and the cost s z + q + z q. On the constraint it falls along z at the
+    # rate s as far as the limit of z, by s / 2. From a start past the constraint, where
+    # the cost is lower by as much as q is below zero, that is still a fall.
+    multiplier = 1.0e-7
 
     def cost(point: jax.Array) -> jax.Array:
         u, v, z, q = point - 0.5
@@ -5297,13 +5312,166 @@ def test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound() -
         lambda point: point[1] - 0.5 - 0.5 * (2.0e-2 / multiplier) * (point[0] - 0.5) ** 2,
         lambda point: point[3] - 0.5,
     ]
-    start = np.full(4, 0.5)
+    start = np.array([0.5, 0.5, 0.5, 0.5 - past_the_bound])
 
     result = refine(scaled_problem(4, cost, margins, [False, False]), start, 1.0, 1)
 
-    assert float(cost(jnp.array([0.5, 0.5, 0.0, 0.5])) - cost(jnp.asarray(start))) < -4.0e-8
+    fall = float(cost(jnp.asarray(start)) - cost(jnp.array([0.5, 0.5, 0.0, 0.5])))
+    assert_allclose(fall, 0.5 * slope - past_the_bound, rtol=1e-6)
     assert_allclose(result.point, start, rtol=0.0, atol=0.0)
     assert not result.converged
+
+
+@pytest.mark.parametrize(
+    ("curvature", "slope", "coupling", "other_curvature", "is_minimum"),
+    [
+        (1.0, 0.0, 1e-9, 0.0, True),
+        # A saddle, and a point beside a minimum. The coupling to a, which is level, hides
+        # both from a test that scales every direction: it makes a unit of a 1e9 of b, and
+        # the rounding error of what couples a to q is then above the curvature along b.
+        (-1.0, 0.0, 1e-9, 0.0, False),
+        (1.0, 5e-8, 1e-9, 0.0, False),
+        # A saddle whose curvature is below the rounding error of the other.
+        (-1e-15, 0.0, 0.0, 1.0, False),
+    ],
+)
+def test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound(
+    curvature: float, slope: float, coupling: float, other_curvature: float, is_minimum: bool
+) -> None:
+    # To the variables of `weakly_held_minimum`, with k m = 1/50 for which u = v = 0 is the
+    # minimum, come a, b and q less 1/2, with the constraint q >= 0, which clearly holds q,
+    # and the cost q + a q + s b + c b**2 / 2 + e a b + d a**2 / 2. Along b it has the slope
+    # s and the curvature c. The curvature of the whole along a and b is below zero for c > 0
+    # as well, by e**2 = 1e-18, which is below the rounding error of c.
+    multiplier = 1.0e-7
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, a, b, q = point - 0.5
+        of_the_others = slope * b + 0.5 * curvature * b**2 + coupling * a * b
+        of_the_others += 0.5 * other_curvature * a**2 + q + a * q
+        return multiplier * v + 0.5 * v**2 + 0.1 * u * v + of_the_others
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 - 0.5 * (2.0e-2 / multiplier) * (point[0] - 0.5) ** 2,
+        lambda point: point[4] - 0.5,
+    ]
+    problem = scaled_problem(5, cost, margins, [False, False])
+    expansion = _expand(problem, np.full(5, 0.5), 1.0)
+    working = _working_set(expansion)
+    candidate = _Candidate(0, 1, working.base.multipliers, working.is_free, working.is_active)
+
+    multipliers = _multipliers_once_held(expansion, working.limit_sign, candidate)
+
+    if is_minimum:
+        assert multipliers is not None
+        assert_allclose(multipliers, [multiplier, 1.0], rtol=1e-6)
+    else:
+        assert multipliers is None
+
+
+@pytest.mark.parametrize("size", [1.0, 1.0e-20, 1.0e20])
+def test_a_bound_is_met_at_the_point_of_a_proof_whatever_its_unit(size: float) -> None:
+    # With u, v and q the variables less 1/2, minimize m v + v**2 / 2 + u v / 10 + q over
+    # v >= k u**2 / 2, with k m = 1/50, and q >= 0, which is written as size * q >= 0. From
+    # u = v = 0 and q = 5e-8 the minimum is at zero, with the multiplier 1 / size of q.
+    multiplier = 1.0e-7
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, q = point - 0.5
+        return multiplier * v + 0.5 * v**2 + 0.1 * u * v + q
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 - 0.5 * (2.0e-2 / multiplier) * (point[0] - 0.5) ** 2,
+        lambda point: size * (point[2] - 0.5),
+    ]
+    problem = scaled_problem(3, cost, margins, [False, False])
+    expansion = _expand(problem, np.array([0.5, 0.5, 0.5 + 5.0e-8]), 1.0)
+    (candidate,) = _release(expansion, _working_set(expansion), 0).candidates
+
+    held = _held_point(expansion, candidate)
+
+    assert held is not None
+    assert_allclose(held[0].point, np.full(3, 0.5), rtol=0.0, atol=1e-15)
+    assert_allclose(held[1].multipliers, [multiplier, 1.0 / size], rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("curvature", "slope", "has_slope"),
+    [(1.0, 5e-10, False), (1.0, 5e-9, True), (0.0, 5e-10, True), (0.0, 0.0, False)],
+)
+def test_a_slope_counts_unless_a_step_of_1e_9_takes_it_off(
+    curvature: float, slope: float, has_slope: bool
+) -> None:
+    # With z and q the variables less 1/2, minimize c z**2 / 2 + s z + 2 z q + q over
+    # q >= 0, at zero. Along the constraint the minimum is the step s / c away, and none
+    # where the cost is level. Across it the cost has a curvature below zero, as the
+    # determinant of its second derivatives is -4, which must not count.
+    def cost(point: jax.Array) -> jax.Array:
+        z, q = point - 0.5
+        return 0.5 * curvature * z**2 + slope * z + 2.0 * z * q + q
+
+    problem = scaled_problem(2, cost, [lambda point: point[1] - 0.5], [False])
+    expansion = _expand(problem, np.full(2, 0.5), 1.0)
+    is_free = np.ones(2, dtype=bool)
+
+    solution = _solve(expansion, is_free, np.ones(1, dtype=bool))
+
+    assert_allclose(solution.slope, [slope, 0.0], rtol=0.0, atol=1e-24)
+    assert _has_slope(expansion, is_free, solution) == has_slope
+
+
+@pytest.mark.parametrize("seed", [0, 3, 10])
+def test_a_minimum_of_many_variables_is_verified_beside_a_weak_bound(seed: int) -> None:
+    # `weakly_held_minimum` with k m = 1/50, for which u = v = 0 is the minimum, beside 78
+    # variables with curvatures from 1e-9 to 40, all turned into one another, from 3e-8 away.
+    # What rounding leaves of the slope adds up over the variables: on one machine it is 5
+    # to 18 roundings of its terms, where `_solve` stops at 16. The multiplier is
+    # m + v + u / 10, and the point of the proof is within `ACTIVE_TOLERANCE` of the minimum.
+    generator = np.random.default_rng(seed)
+    size, multiplier = 80, 1.0e-7
+    turn, _ = np.linalg.qr(generator.normal(size=(size, size)))
+    curvature = np.diag(np.concatenate([[0.0, 1.0], 10.0 ** generator.uniform(-9.0, 1.6, 78)]))
+    curvature[0, 1] = curvature[1, 0] = 0.1
+    turned, along_u, along_v = map(jnp.asarray, (turn @ curvature @ turn.T, turn[:, 0], turn[:, 1]))
+
+    def cost(point: jax.Array) -> jax.Array:
+        moved = point - 0.5
+        return multiplier * jnp.dot(along_v, moved) + 0.5 * moved @ turned @ moved
+
+    def margin(point: jax.Array) -> jax.Array:
+        u, v = jnp.dot(along_u, point - 0.5), jnp.dot(along_v, point - 0.5)
+        return v - 0.5 * (2.0e-2 / multiplier) * u**2
+
+    start = 0.5 + 3.0e-8 * generator.uniform(-1.0, 1.0, size)
+
+    result = refine(scaled_problem(size, cost, [margin], [False]), start, 1.0, 10)
+
+    assert result.converged
+    assert_allclose(result.multipliers, [multiplier], rtol=1.1 * ACTIVE_TOLERANCE / multiplier)
+    assert_allclose(result.point, np.full(size, 0.5), rtol=0.0, atol=POINT_TOLERANCE)
+
+
+@pytest.mark.parametrize("turn", [0.1, 0.3, 0.5, 0.7, 2.0, 5.0])
+def test_directions_that_leave_a_constraint_unchanged_have_no_rounding_error_in_them(
+    turn: float,
+) -> None:
+    # With z and q the last two variables less 1/2, the gradient of q + turn z q at z = 1/5
+    # and q = 0 is along q alone, so that the other three variables are free. The
+    # factorization of these, on one machine, gives a direction with 2e-16 of q, and what
+    # couples q to z would then count as a curvature along that direction.
+    problem = scaled_problem(
+        4,
+        lambda point: point[3],
+        [lambda point: (point[3] - 0.5) * (1.0 + turn * (point[2] - 0.5))],
+        [True],
+    )
+    expansion = _expand(problem, np.array([0.5, 0.5, 0.7, 0.5]), 1.0)
+
+    directions = _unchanging_directions(expansion, np.array([0]), np.arange(4))
+
+    assert directions.shape == (4, 3)
+    assert not np.any(directions[3])
+    assert_allclose(directions.T @ directions, np.eye(3), rtol=0.0, atol=1e-15)
 
 
 def test_the_model_of_a_quadratic_problem_is_the_problem_at_any_point() -> None:

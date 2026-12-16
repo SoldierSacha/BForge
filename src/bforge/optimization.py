@@ -359,9 +359,10 @@ def optimize(
     - a limit or an inequality whose multiplier is positive, but so small that moving
       the point by that 1e-7 could cancel it, is not taken to hold the point: the ways
       that open without it are tried as well. Where one was tried and does not lead
-      lower, the result is converged only if the point where every such bound is met
-      with equality is within that 1e-7, and the Lagrangian, with the multipliers there
-      as they are, curves downward along none of the directions that open;
+      lower, the result is converged only if a point within that 1e-7 meets every such
+      bound with equality and has no slope along what they leave open, and the
+      Lagrangian, with the multipliers there as they are, curves downward along none of
+      the directions that open;
     - a limit or a constraint counts as holding the point from within that 1e-7,
       but several of them only if they are all met within it of the point: beside
       the place where two constraints touch, the point is not taken for a corner of

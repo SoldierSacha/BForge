@@ -2475,7 +2475,7 @@ request for issue 51.
 | `validation/optimizer_end_to_end.py` | `optimize` on convex problems in physical units, against the minimum found by solving the conditions for one on every set of limits and constraints |
 | `validation/optimizer_stress.py` | `optimize` on nonlinear problems: `convex`, `nonconvex`, `degenerate` and `large` |
 | `validation/optimizer_before_after.py` | Every battery with each call of `optimize` or of `refine` made two ways, and the table of the pairs |
-| `validation/optimizer_turned_results.py` | `refine` against the module of a revision on five families of problems, with every result that turns from not converged to converged judged (section 13.7) |
+| `validation/optimizer_turned_results.py` | `refine` against the module of a revision on seven families of problems, with every result that turns from not converged to converged judged (section 13.7) |
 | `validation/optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, with the coefficients of the coils as one array of variables (section 13.6) |
 | `validation/optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers on random linear programs whose function is a sum of their conditions, against exact rational arithmetic (section 13.6) |
 | `validation/optimizer_range_units.py` | The ranges of the multipliers at points where every number is exact, with units far apart and with pulls on the limits that change by sums that cancel, against exact rational arithmetic (section 13.6) |
@@ -4277,11 +4277,13 @@ model is stationary on that set and meets every constraint of it that has a mult
 The result is verified if:
 
 - `x` is within the tolerance of 1e-7 of it;
-- no multiplier of an inequality and no pull on a limit is negative at `x`, and the
-  gradient of the Lagrangian vanishes along every direction that is level;
-- the Lagrangian, with the multipliers at `x` as they are, curves downward by more than
-  rounding along no direction that is open once every bound is released whose multiplier
-  is not clearly positive.
+- no multiplier of an inequality and no pull on a limit is negative at `x`;
+- the Lagrangian has no slope at `x` along what the set leaves open: along a direction
+  without curvature none beyond rounding, and along one that curves upward none that a
+  step of 1e-9 would not take off;
+- with the multipliers at `x` as they are it curves downward by more than rounding along
+  no direction that is open once every bound is released whose multiplier is not clearly
+  positive.
 
 The reason is an identity. For a cost and margins that are quadratic, with `L` the second
 derivatives of the Lagrangian,
@@ -4290,7 +4292,7 @@ derivatives of the Lagrangian,
 
 over the constraints with their multipliers `m_i` and the limits that `x` is on with
 their pulls `p_j`. Where `y` is feasible no term of the first two sums is negative, and by
-the third condition neither is the last, for a `y` that the bounds with a clearly positive
+the last condition neither is the last, for a `y` that the bounds with a clearly positive
 multiplier leave open to first order. No such point is lower than `x`, at any distance.
 For any other problem the same holds to second order, by Theorem 12.6 of Nocedal and
 Wright, whichever of the small multipliers is truly zero. Releasing a bound takes its
@@ -4334,6 +4336,38 @@ the rule refuse more.
   feasible one, and it is why the conditions are asked at `x` and not at the result.
   `test_a_weak_bound_that_is_not_met_within_tolerance_holds_nothing` holds it.
 
+**What the review found.** The bar below was run once as a whole on 2026-12-15, at
+`38d7703`, and every case met it, that of section 19.2 too. On 2026-12-16 a reviewer of
+the pull request found a point with a slope that the rule verified. Looking for its like,
+on problems of that kind and on problems in which level, weakly held and clearly held
+variables all meet, found three more gaps. Each was in how the conditions were asked and
+not in the proof, each makes the rule refuse more, and each has a test that fails without
+its correction.
+
+- *A slope that shows only at `x`.* A direction can count as level where the refinement
+  ended and have a slope at `x`, up to 1e-7 away. The slope then counted as a move of the
+  model, which nothing asked about.
+  `test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound`.
+- *A curvature that a small coupling hides.* The refinement scales the open directions
+  before it looks at their curvature. Where a level variable is coupled to another by 1e-8
+  or less, and to a clearly held one, the rounding error that it then counts is above any
+  curvature of the other, and above its slope. The rule verified a saddle with a curvature
+  of -1. It now asks for both without the scaling as well.
+  `test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound`. The refinement has the
+  same gap for the points that it verifies without this rule, which is in issue 101.
+- *Rounding errors in the open directions.* They carried up to 2e-16 of the variables that
+  are clearly held, and what couples those counted as a curvature. `_solve` takes them for
+  zero, and the rule now does.
+  `test_directions_that_leave_a_constraint_unchanged_have_no_rounding_error_in_them`.
+- *A bound whose gradient is 1e16 times smaller than another's* was not met at `x`,
+  although it has a multiplier there. No result that this made wrong was seen.
+  `test_a_bound_is_met_at_the_point_of_a_proof_whatever_its_unit`.
+
+Line 3 of the bar sees each of them, as it works the conditions out without the
+refinement. The bar had passed because none of its five families is drawn to give such a
+problem. Two were added on 2026-12-16, `sloped` after the reviewer's and `tangled` after
+the search, and the whole bar is run again with the rule as it is now.
+
 **A variant that was tried and dropped.** Not releasing an inequality whose multiplier
 is positive beyond its rounding error verifies the run of section 19.2 as well, with the
 same multipliers. It is dropped by the maintainer's decision of 2026-12-15, because it
@@ -4348,7 +4382,9 @@ of that test that start 3e-9 off a limit. These figures are from scratch scripts
 are not in the repository.
 
 **The bar.** Written on 2026-12-15 and committed, with the change, its tests and the
-script that holds results to it, before any of the cases below is run. A result *turns*
+script that holds results to it, before any case was run. The two families of 2026-12-16
+and the seeds of `weak` and `coupled` in the table below were added before any of them was
+run, and nothing else of the bar was changed. A result *turns*
 if it was not converged with the module of `7527048`, which is the one before the
 change, and is converged with the change.
 
@@ -4363,9 +4399,9 @@ change, and is converged with the change.
    `x` and 64 rounding errors.
 4. In the families of the older batteries the multipliers are those that least squares
    give, in the comparison of the battery of section 13.3, which allows an absolute error
-   of 1e-5. The two other families are left out of that: they have constraints whose
-   gradient all but vanishes along the free variables, where a multiplier of any size
-   balances nothing.
+   of 1e-5. The other families are left out of that: they have constraints whose gradient
+   all but vanishes along the free variables, where a multiplier of any size balances
+   nothing.
 5. The judge without slack of section 13.1 finds nothing lower within 3e-7, from 40
    starts of SLSQP and 3000 points. It looks at the problem, and at the same problem with
    everything *kept*, as an equality, that clearly holds the point. It measures from the
@@ -4380,7 +4416,8 @@ change, and is converged with the change.
    problem, it fails only if the whole problem has a lower point.
 6. It looks on within 1e-6, 3e-6, 1e-5, 3e-5 and 1e-4. What it may find there is decided
    below, at seed 7097.
-7. In the families `weak` and `coupled` the multipliers are known from the numbers drawn.
+7. In the families `weak`, `coupled`, `sloped` and `tangled` the multipliers are known from
+   the numbers drawn.
    Where a result is the nice point of its problem, to which a start is exactly equal once
    for each problem, and the gradients of what holds that point are independent, the
    multipliers of the constraints that clearly hold it are the drawn ones within 1e-4 of
@@ -4418,36 +4455,40 @@ decided here, before the runs.
   fails. The library has converged results of this kind already: section 13.5 counts 79.
 
 **The cases**, and what was known of each when this was written. "The first rule" is the
-one that was replaced, as its prototype ran it on 2026-12-12. What it gave does not say
-which results turn with the present rule, which was run on none of these.
+one that was replaced, as its prototype ran it on 2026-12-12, and "the first run" is that
+of 2026-12-15, with the rule as it was before the review. The present rule refuses more,
+and was run on none of these.
 
 | Cases | Starts or calls | What was known |
 |---|---|---|
-| `optimizer_turned_results.py 7527048 weak 0 12000` | 72,000 | No result, of either module, on these seeds. The family is new, and drawn to reach the rule: a point that one or two curved inequalities, and some of the limits it is on, hold with multipliers of 1e-10 to 1e-6, in a problem that is nearly level without them. |
-| The same with `coupled 0 2000` | 12,000 | No result on these seeds. The family is the second reader's, drawn around their counterexample: one curved inequality with a multiplier of 2.5e-8 to 1e-6, and couplings to it whose sizes differ by up to 1000 times. |
-| The same with `shared 8000 40000` | 192,000 | Nothing on these seeds. On seeds 0 to 7999 the first rule turned 22 results. On 8,000 other seeds an earlier form of the present rule turned none, so that few or none are expected, and what this row and the next three test is line 1. |
-| The same with `shared 0 8000` | 48,000 | The results of the first rule, above and at the two kinds of case. |
-| The same with `curved 0 3000` and `mixed 0 3000` | 18,000 each | Nothing on these seeds. The battery of section 13.3 draws 1,200 problems of each kind from one seed, and the first rule turned none of its 14,400 results, so that few are expected to turn here. |
-| `optimizer_before_after.py all refinement:7527048` | 16,830 | With the first rule, the same in every number. |
-| The recoveries of section 18.2, by `coil_recovery.py`, and the case of order 16 of section 13.6, from the end point of SLSQP that is kept | 5 | With the first rule, the same in every digit printed. The recovery of order 2 is expected to stay unverified, with the bound of the variance and without it: no bound holds the point in either, and section 18.2 says what stops each. |
-| The problem of section 19.2, from its start | 1 | Section 19.2 has it. The result is expected. |
+| `optimizer_turned_results.py 7527048 weak 12000 24000` | 72,000 | No result, of either module, on these seeds. In the first run, on the seeds before them, 1,405 of 72,000 results turned. The family is drawn to reach the rule: a point that one or two curved inequalities, and some of the limits it is on, hold with multipliers of 1e-10 to 1e-6, in a problem that is nearly level without them. |
+| The same with `coupled 2000 4000` | 12,000 | No result on these seeds. In the first run, on the seeds before them, 1,621 of 12,000 turned. The family is the second reader's, drawn around their counterexample: one curved inequality with a multiplier of 2.5e-8 to 1e-6, and couplings to it whose sizes differ by up to 1000 times. |
+| The same with `sloped 0 300` | 1,800 | No result on these seeds. The family is new: the point of `coupled` with one `u`, beside a level variable that is coupled to a clearly held one and has a slope, two times in three, of 3e-9 to 3e-7 of that coupling. On 300 other seeds the rule as it was before the review turns 927 results, 5 of which fail line 3. |
+| The same with `tangled 0 1500` | 9,000 | No result on these seeds. The family is new: level, weakly held and clearly held variables with couplings of every size between them, half of the time turned into one another. On 3,000 other seeds the rule as it was before the review turns 1,272 results, 7 of which fail line 3. |
+| The same with `shared 8000 40000` | 192,000 | The first run: 4 results turned. What this row and the next three test is line 1. |
+| The same with `shared 0 8000` | 48,000 | The results of the first rule, above and at the two kinds of case. The first run: none turned. |
+| The same with `curved 0 3000` and `mixed 0 3000` | 18,000 each | The first run: none turned. |
+| `optimizer_before_after.py all refinement:7527048` | 16,830 | The first run: one result turned, below. |
+| The recoveries of section 18.2, by `coil_recovery.py`, and the case of order 16 of section 13.6, from the end point of SLSQP that is kept | 5 | With the first rule and in the first run, the same in every digit printed. The recovery of order 2 is expected to stay unverified, with the bound of the variance and without it: no bound holds the point in either, and section 18.2 says what stops each. |
+| The problem of section 19.2, from its start | 1 | Section 19.2 has it. The result is that of the first run, and is expected. |
 
-What the bar rests on is the first two rows, and lines 3 to 7. Lines 1 and 2 follow from
+What the bar rests on is the first four rows, and lines 3 to 7. Lines 1 and 2 follow from
 the code: the rule is asked only of a point that was not verified, after every move has
 been tried, so that it cannot change a point, a number of steps or the message of a point
 that stays unverified.
 
-What the first two families cannot show. The judge sees a curvature below zero only where
+What these families cannot show. The judge sees a curvature below zero only where
 it makes a fall of more than its noise within 1e-4, which takes 2.5e-5 in the median
 problem of `weak`, and in a sixth of its problems the least curvature drawn is smaller.
-Line 3 is there for those. Neither family has an inequality that counts as met and is far
-along the free variables, as the third reader's has, for which the test stands, and
-neither has more than ten bounds. The script counts how many results turn with one bound
-held weakly and how many with more. If fewer than 100 turn in either family, it says
-little, and that is what is then reported.
+Line 3 is there for those. None of the four has an inequality that counts as met and is far
+along the free variables, as the third reader's has, or a gradient far smaller than
+another, for which the tests stand, and none has more than ten bounds. The script counts
+how many results turn with one bound held weakly and how many with more. If fewer than 100
+turn in one of the four, it says little, and that is what is then reported.
 
 *What had been run when this was written.* The prototype of the first rule, in a scratch
-copy of the package on 2026-12-12, as the table says. Of the present rule:
+copy of the package on 2026-12-12, as the table says. Of the rule as it was before the
+review, the first run and what was run before it:
 
 - the tests of `tests/test_active_set.py` and `tests/test_optimization.py`, and those
   tests on copies of the module with one part of the rule altered in each;
@@ -4464,13 +4505,33 @@ copy of the package on 2026-12-12, as the table says. Of the present rule:
 - by arithmetic on the second derivatives that the runs of 2026-12-12 kept, the problem of
   section 19.2 at its last point, which it verifies.
 
+Of the rule as it is now:
+
+- the tests, and those tests on copies of the module with one part of the rule altered in
+  each;
+- the script of the bar on seeds from 1,000,000 on, on which the corrections and the two new
+  families were developed. The judge passes all 189 results that turn on the seeds 1,000,000
+  to 1,000,399 of `tangled` and all 248 on 1,000,000 to 1,000,079 of `sloped`;
+- line 3 alone on other seeds: 2,455 results of `sloped`, 383 of `weak` and 556 of
+  `coupled` hold it, which are all that held it with the rule as it was before the review,
+  and 9 more of `sloped` that did not hold it no longer turn;
+- line 3 alone on 5,000 problems of a generator that is wilder than `tangled`, from a
+  scratch script, which also puts the constraints in units up to 1e12 apart. 2,049 results
+  hold it and none fails it. Of those that the rule verified before the review, 10 that did
+  not hold it no longer turn, and neither do 15 that did: in the ones that were looked at,
+  what is left of the slope at `x` moves the minimum by more than the 1e-9 that is allowed.
+  Line 3 was asked there with the gradient of each constraint in its own unit. The script
+  of the bar does not do that, and none of its families needs it;
+- the second derivatives that were kept of the problem of section 19.2, on which it verifies
+  the last point with the same multipliers.
+
 Three readers were asked to break the rules or their bar before this was committed, and
 ran none of the cases. The first read the bar of the first rule, the second found its
 counterexample, and the third found the second gap above and what in the bar would have let
 it pass: an allowance for what a result leaves open within its tolerance, which is gone.
 
-**What the bar gave.** Run on 2026-12-15 at `38d7703`, the commit that holds the bar, each
-case once and in the order of the table. No result fails a line of it.
+**What the first run gave.** It was made on 2026-12-15 at `38d7703`, with the rule as it was
+before the review, each case once. No result failed a line of the bar.
 
 | Cases | Results that turned | What the judge found |
 |---|---|---|
@@ -4516,12 +4577,13 @@ What was looked at by hand:
   other variables, and the cost rises as 10/7 of the cube of the distance from the limit.
   The release of that limit leaves a level direction, which counts as no way down.
 
-**What the change does not touch.** The second reader's problems also show points that the
-library verifies before the change, and after it, although the cost falls from them: an
-inequality whose multiplier counts as clearly positive holds them, and the curvature with
-it held is below zero by less than a move of 1e-7 could cancel, which counts as none. The
-two gaps above have their like there. That is issue 101, to be fixed before release 3
-closes.
+**What the change does not touch.** The library verifies some points from which the cost
+falls without asking this rule, before the change and after it. A small coupling hides
+their curvature, as above, so that `optimize` reports a saddle from which the cost falls by
+0.125. Or an inequality whose multiplier counts as clearly positive holds them, and the
+curvature with it held is below zero by less than a move of 1e-7 could cancel, which counts
+as none. Three of the other gaps above have their like there. That is issue 101, to be
+fixed before release 3 closes.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 
@@ -6678,6 +6740,9 @@ It is a consistency check, whose result is expected, and most of its numbers are
   between the limits, were to judge it and settle nothing: none was back within the bound
   of the variance after its 300 iterations, and each ended with a flux lower by 0.96 to
   1.0003 times what its violations are worth at those two multipliers.
+
+The run is made twice, as the bar of section 13.7 is: the rule was corrected after the
+first, and the same is asked of the second.
 
 **The result of the case again.** All four are met: `optimize` verifies the minimum and
 returns its multipliers. The run was made on 2026-12-15, from 21:20 to 22:05, with the
