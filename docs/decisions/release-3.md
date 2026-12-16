@@ -2496,6 +2496,16 @@ every release.
   opens, each measurement with a bound on its error, in the place of tests with blind spots.
   Where the bounds cannot decide, the point is not verified, and no further special case is
   added. Section 13.7 has why no direction goes untested.
+- Added 2026-12-16, with issue 84: a reader who was asked to break that measurement found
+  errors that it did not count, and the third run of the bar was stopped for it after nine
+  minutes, with no result seen. Those errors are counted since. The fall that counts as none is
+  held to the rounding error of the value alone, which is stricter than line 5 of the bar: that
+  of the margins times their multipliers hid a saddle beside a constraint with large terms.
+  That a point is on its constraints only to the rounding of their margins is a stated limit.
+- Added 2026-12-16, with issue 84: where the second derivatives mix level directions with the
+  others, the bounds are too wide to tell many minima from about 20 variables on with one such
+  direction, and from fewer with more of them. The rule refuses them, and the library did not
+  verify them before the change either. Section 13.7 has the figures.
 - Decided 2026-12-16, by the maintainer, with issue 84: the bar of section 13.7 is amended
   after a failure. Its second run ended in its first case, with one result of 1,461, seed
   16300 of `weak`, at which the random search of the judge fails. The result is right, as a

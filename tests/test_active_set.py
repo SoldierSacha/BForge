@@ -41,7 +41,6 @@ from bforge._active_set import (
     _expand,
     _floats,
     _furthest,
-    _gradient_terms,
     _has_other_curvature,
     _has_slope,
     _has_valid_signs,
@@ -55,6 +54,7 @@ from bforge._active_set import (
     _multiplier_tolerances,
     _multipliers_once_held,
     _open_directions,
+    _open_lagrangian,
     _OpenLagrangian,
     _range_programs,
     _release,
@@ -64,7 +64,6 @@ from bforge._active_set import (
     _settling_step,
     _SharedWork,
     _shares_to_the_letter,
-    _slope_terms,
     _solve,
     _SolvedSets,
     _steadiest_part,
@@ -5240,6 +5239,83 @@ def test_the_multipliers_of_a_proof_are_those_of_the_minimum_beside_the_point(
     assert_allclose(multipliers, [multiplier], rtol=1e-6)
 
 
+def test_the_model_of_a_proof_is_taken_to_its_point_in_one_move() -> None:
+    # It takes several steps to settle. Adding them up one by one would round its gradients
+    # as often, where the count of their errors has one move in it.
+    problem, minimum = weakly_held_minimum(1.0e-7, 2.0e6)
+    expansion = _expand(problem, minimum + np.array([8.0e-8, -3.0e-8]), 1.0)
+    (candidate,) = _release(expansion, _working_set(expansion), 0).candidates
+
+    held = _held_point(expansion, candidate)
+
+    assert held is not None
+    move = held[0].point - expansion.point
+    np.testing.assert_array_equal(held[0].gradient, expansion.gradient + expansion.hessian @ move)
+    np.testing.assert_array_equal(
+        held[0].jacobian, expansion.jacobian + expansion.margins_hessian @ move
+    )
+
+
+@pytest.mark.parametrize(("pull", "is_verified"), [(-1.0e-17, True), (-1.0e-12, False)])
+def test_a_pull_away_from_a_limit_counts_by_how_far_it_can_lead(
+    pull: float, is_verified: bool
+) -> None:
+    # `weakly_held_minimum` beside p >= 0 on its limit, with the cost 1 + pull p: it falls by
+    # up to the pull, and 1.4e-14 is what 64 rounding errors of it are. `_release` offers no
+    # such working set, but the way to the point of the proof can turn the sign of a pull.
+    multiplier = 1.0e-7
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v = point[:2] - 0.5
+        return 1.0 + pull * point[2] + multiplier * v + 0.5 * v**2 + 0.1 * u * v
+
+    def margin(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 - 0.5 * 2.0e5 * (point[0] - 0.5) ** 2
+
+    expansion = _expand(scaled_problem(3, cost, [margin], [False]), np.array([0.5, 0.5, 0.0]), 1.0)
+    is_free = np.array([True, True, False])
+    candidate = _Candidate(0, 1, np.array([multiplier]), is_free, np.array([True]))
+
+    multipliers = _multipliers_once_held(expansion, np.where(is_free, -1.0, 1.0), candidate)
+
+    assert (multipliers is not None) == is_verified
+
+
+@pytest.mark.parametrize("size", [1.0, 1.0e2, 1.0e4, 1.0e6, 1.0e8])
+def test_the_rounding_of_a_margin_hides_no_fall_of_the_cost(size: float) -> None:
+    # `weakly_held_minimum` beside two more parts. t >= size (3 - 1.3 p1 - 1.7 p2), with p1
+    # and p2 on their upper limits, holds the cost t with the multiplier 1 and has a margin
+    # with terms of 6 times the size. And b has the curvature -c beside e a b + a q, with q
+    # >= 0 that holds the cost q and e = 1e-8 sqrt(c), so that the refinement alone does not
+    # see c. Moving b by 1/2 lowers the cost by c / 8 = 2.5e-12 and changes no margin. 64
+    # rounding errors of the cost are 2e-14, and from a size of 1e4 on the rounding of the
+    # margin of t can be more than 2.5e-12.
+    multiplier, curvature = 1.0e-7, 2.0e-11
+    coupling = 1.0e-8 * np.sqrt(curvature)
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, a, b, q, t = point[:6] - 0.5
+        weak = multiplier * v + 0.5 * v**2 + 0.1 * u * v
+        return jnp.asarray(weak - 0.5 * curvature * b**2 + coupling * a * b + a * q + q + t)
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 - 0.5 * 2.0e5 * (point[0] - 0.5) ** 2,
+        lambda point: point[4] - 0.5,
+        lambda point: point[5] - 0.5 + size * (1.3 * point[6] + 1.7 * point[7] - 3.0),
+    ]
+    problem = scaled_problem(8, cost, margins, [False] * 3)
+    start = np.array([0.5] * 6 + [1.0] * 2)
+    lower = start.copy()
+    lower[3] = 0.0
+
+    result = refine(problem, start, 1.0, 10)
+
+    margins_at_both = [problem.margins(jnp.asarray(point)) for point in (lower, start)]
+    np.testing.assert_array_equal(margins_at_both[0], margins_at_both[1])
+    assert float(cost(jnp.asarray(lower))) < float(cost(jnp.asarray(start))) - 2.4e-12
+    assert not (result.converged and abs(float(result.point[3]) - 0.5) < 0.1)
+
+
 def test_a_curvature_that_the_room_of_a_weak_bound_lends_is_not_counted() -> None:
     # With u and v the variables less 1/2, minimize m v + v**2 / 2 - c u**2 / 2 over
     # v >= k u**2 / 2, with m = 1e-7, c = 1e-3 and k m = 0.95 c, from u = 0 and v = 2e-8.
@@ -5578,13 +5654,20 @@ def open_lagrangian(
     gradients: NDArray[np.float64] | None = None,
     slope: NDArray[np.float64] | None = None,
 ) -> _OpenLagrangian:
-    """Return a Lagrangian with the directions that some gradients leave open."""
+    """Return a Lagrangian whose numbers are right to the last digit, with what is open."""
     size = second.shape[0]
     closing = np.zeros((0, size)) if gradients is None else gradients
     tangent = np.linalg.svd(closing)[2][closing.shape[0] :].T if closing.size else np.eye(size)
     gradient = np.zeros(size) if slope is None else slope
+    last_digit = np.finfo(np.float64).eps
     return _OpenLagrangian(
-        gradient, np.abs(gradient), second, np.abs(second), closing, np.abs(closing), tangent
+        slope=gradient,
+        slope_errors=last_digit * np.abs(gradient),
+        second=second,
+        second_errors=last_digit * np.abs(second),
+        gradients=closing,
+        gradient_errors=last_digit * np.abs(closing),
+        tangent=tangent,
     )
 
 
@@ -5651,55 +5734,182 @@ def test_a_curvature_that_the_error_of_a_direction_hides_is_not_taken_for_none()
     level = np.array([1.0, 0.0, 0.0])
     second = 1.0e6 * (np.outer(level, held) + np.outer(held, level))
     tangent = np.array([[1.0, 0.0], [0.0, 0.8], [0.0, -0.6]])
-    lagrangian = _OpenLagrangian(
-        np.zeros(3), np.zeros(3), second, np.abs(second), held[None], held[None], tangent
-    )
+    lagrangian = replace(open_lagrangian(second, held[None]), tangent=tangent)
 
     assert _may_fall(lagrangian, 1.0e-14)
     assert not _may_fall(lagrangian, 1.0e-7)
 
 
 @pytest.mark.parametrize(
-    ("slope", "terms", "may_fall"),
-    [(1.0e-12, 1.0e-12, True), (1.0e-15, 1.0e-15, False), (0.0, 1.0e5, True)],
+    ("slope", "error", "may_fall"),
+    [(1.0e-12, 0.0, True), (1.0e-15, 0.0, False), (0.0, 1.0e-10, True)],
 )
 def test_a_slope_along_a_level_direction_counts_by_how_far_it_can_lead(
-    slope: float, terms: float, may_fall: bool
+    slope: float, error: float, may_fall: bool
 ) -> None:
     # Along a, which is level, the fall across the limits is the slope, of which 1e-14 counts.
-    # One that is zero but comes out of terms of 1e5 may be up to 1e-10.
-    lagrangian = _OpenLagrangian(
+    # One that is zero but may be off by 1e-10 counts as that.
+    lagrangian = replace(
+        open_lagrangian(np.diag([0.0, 1.0])),
         slope=np.array([slope, 0.0]),
-        slope_terms=np.array([terms, 0.0]),
-        second=np.diag([0.0, 1.0]),
-        terms=np.diag([0.0, 1.0]),
-        gradients=np.zeros((0, 2)),
-        gradient_terms=np.zeros((0, 2)),
-        tangent=np.eye(2),
+        slope_errors=np.array([error, 0.0]),
     )
 
     assert _may_fall(lagrangian, 1.0e-14) == may_fall
 
 
-def test_the_terms_of_a_slope_are_counted_before_they_cancel() -> None:
-    # At u = v = 1/2, v >= 1/2 + k (u - 1/2)**2 / 2 has the gradient (0, 1). Its component
-    # along u is -k u + k / 2, of which the second derivative -k and the size 1/2 of u give
-    # k / 2. The cost m v + (v - 1/2)**2 / 2 has the gradient (0, m), and its second
-    # derivative along v gives 1/2 more.
+def test_the_errors_of_the_derivatives_count_terms_before_they_cancel() -> None:
+    # At u = v = 1/2 and w = 1, v >= 1/2 + k (u - 1/2)**2 / 2 has the gradient (0, 1). Its
+    # component along u is -k u + k / 2, of which the second derivative -k and the size 1/2
+    # of u give k / 2. The cost m v + (v - 1/2)**2 / 2 + p (1 - w) has the gradient (0, m),
+    # and its second derivative along v gives 1/2 more. Along u the Lagrangian has m k, and
+    # along v 1. The limit 1 holds w with the pull p, which is positive beyond any error. A
+    # sum over 3 variables, 1 constraint and the move to the point may be off by (5 + 2)
+    # roundings of its terms, 1e-16 each, and one over the constraint alone by (1 + 2).
     multiplier, bend = 1.0e-7, 1.0e12
 
     def cost(point: jax.Array) -> jax.Array:
-        return multiplier * point[1] + 0.5 * (point[1] - 0.5) ** 2
+        return multiplier * point[1] + 0.5 * (point[1] - 0.5) ** 2 + 1.0e-9 * (1.0 - point[2])
 
     def margin(point: jax.Array) -> jax.Array:
         return point[1] - 0.5 - 0.5 * bend * (point[0] - 0.5) ** 2
 
-    expansion = _expand(scaled_problem(2, cost, [margin], [False]), np.full(2, 0.5), 1.0)
-    solution = _solve(expansion, np.ones(2, dtype=bool), np.ones(1, dtype=bool))
+    start = np.array([0.5, 0.5, 1.0])
+    expansion = _expand(scaled_problem(3, cost, [margin], [False]), start, 1.0)
+    working = _working_set(expansion)
+    solution = _solve(expansion, working.is_free, np.ones(1, dtype=bool))
+    candidate = _Candidate(0, 1, solution.multipliers, working.is_free, working.is_active)
 
-    assert_allclose(_gradient_terms(expansion), [[0.5 * bend, 1.0]], rtol=1e-14)
-    expected = [0.5 * multiplier * bend, 0.5 + 2.0 * multiplier]
-    assert_allclose(_slope_terms(expansion, solution), expected, rtol=1e-14)
+    lagrangian = _open_lagrangian(expansion, working.limit_sign, candidate, solution)
+
+    rounding = np.finfo(np.float64).eps
+    expected = 3.5 * rounding * np.array([0.5 * multiplier * bend, 0.5 + 2.0 * multiplier])
+    assert_allclose(lagrangian.slope_errors[:2], expected, rtol=1e-13)
+    assert_allclose(lagrangian.slope_errors[2:], 0.0, rtol=0.0, atol=0.0)
+    second_errors = 1.5 * rounding * np.diag([multiplier * bend, 1.0])
+    assert_allclose(lagrangian.second_errors[:2, :2], second_errors, rtol=1e-13)
+
+
+def test_the_pull_on_a_limit_counts_for_what_rounding_can_leave_of_it() -> None:
+    # p >= 0 on its limit, with the pull b + c - d that is zero, of terms that add up to 4e6:
+    # it may be below zero by some rounding errors of those, and the cost fall by as much.
+    # Where the pull is 1e-6 it is positive beyond them.
+    def lagrangian_of(pull: float) -> _OpenLagrangian:
+        def cost(point: jax.Array) -> jax.Array:
+            p, q, u = point
+            return p * (2.0e6 * q - 2.0e6 + pull) - q + 0.5 * (u - 0.5) ** 2
+
+        start = np.array([0.0, 1.0, 0.5])
+        expansion = _expand(scaled_problem(3, cost, [], []), start, 1.0)
+        working = _working_set(expansion)
+        nothing = np.zeros(0, dtype=bool)
+        solution = _solve(expansion, working.is_free, nothing)
+        candidate = _Candidate(0, 1, np.zeros(0), working.is_free, nothing)
+        return _open_lagrangian(expansion, working.limit_sign, candidate, solution)
+
+    weak, clear = lagrangian_of(0.0), lagrangian_of(1.0e-6)
+
+    assert_allclose(weak.slope[0], 0.0, rtol=0.0, atol=0.0)
+    assert_allclose(weak.slope_errors[0], 3.0 * np.finfo(np.float64).eps * 2.0e6, rtol=1e-9)
+    assert_allclose(clear.slope_errors, 0.0, rtol=0.0, atol=2e-15)
+    assert _may_fall(weak, 1.0e-13)
+    assert not _may_fall(clear, 1.0e-13)
+
+
+@pytest.mark.parametrize("tilt", [1.0e-3, 0.1, 0.5])
+def test_the_share_of_a_direction_that_is_off_the_constraints_is_larger(tilt: float) -> None:
+    # The constraint holds (z + q) / sqrt(2), so that (z, q) = (1, -1) is open and has the
+    # length sqrt(2). Let the direction given be at the angle `tilt` from it. What is open of
+    # it has the length cos(tilt), of which that step is sqrt(2) / cos(tilt) times as much.
+    # By the notes of `_largest_fall` a share is at most the sum of the magnitudes of its
+    # components, plus sqrt(2) sin(tilt)**2 / (1 - sin(tilt)**2), and it is off what is open by
+    # sin(tilt). The slope s z falls by s, and what is measured by that share of its parts.
+    along, across = np.array([1.0, -1.0]) / np.sqrt(2.0), np.array([1.0, 1.0]) / np.sqrt(2.0)
+    direction = np.cos(tilt) * along + np.sin(tilt) * across
+    slope = np.array([1.0e-3, 0.0])
+    lagrangian = open_lagrangian(np.zeros((2, 2)), across[None, :], slope)
+    reach = float(np.sum(np.abs(direction)))
+
+    fall = _largest_fall(lagrangian, direction[:, None], np.array([reach]), 1.0e-15)
+
+    share = reach + np.sqrt(2.0) * np.tan(tilt) ** 2
+    assert share >= np.sqrt(2.0) / np.cos(tilt)
+    assert fall >= 1.0e-3
+    assert_allclose(fall, share * 1.0e-3 * (direction[0] + np.sin(tilt)), rtol=1e-6)
+
+
+def test_products_that_cancel_count_with_their_rounding_off_the_constraints() -> None:
+    # K q (y - z) with q and y - z held, so that w = (y, z) = (1, 1) / sqrt(2) is open and the
+    # products of its two components with K cancel. One of them is off by up to R = 4 last
+    # digits, by which w itself may be off the constraints: by sqrt(2) R, as the gradient of
+    # y - z has two components. What that leaves is twice sqrt(2) R times the rounding
+    # sqrt(2) R K of the products, and 2 R**2 times the sum 4 K of the second derivatives:
+    # 12 R**2 K in all. Half of it counts times the square of the share, which is 2.
+    stiffness, rounding = 1.0e20, 4.0 * np.finfo(np.float64).eps
+    second = np.zeros((3, 3))
+    second[2, :2] = second[:2, 2] = [stiffness, -stiffness]
+    closing = np.array([[0.0, 0.0, 1.0], [1.0, -1.0, 0.0]])
+    direction = np.array([[1.0], [1.0], [0.0]]) / np.sqrt(2.0)
+    exact = replace(
+        open_lagrangian(second, closing),
+        second_errors=np.zeros((3, 3)),
+        gradient_errors=np.zeros((2, 3)),
+    )
+
+    fall = _largest_fall(exact, direction, np.array([np.sqrt(2.0)]), 1.0e-15)
+
+    assert_allclose(fall, 12.0 * rounding**2 * stiffness, rtol=1e-9)
+
+
+def test_a_direction_across_what_is_open_bounds_nothing() -> None:
+    # The constraint holds (z + q) / sqrt(2), and the direction given is that one: it says
+    # nothing of z - q, which is open.
+    across = np.array([[1.0, 1.0]]) / np.sqrt(2.0)
+    lagrangian = open_lagrangian(np.eye(2), across)
+
+    assert _largest_fall(lagrangian, across.T, np.ones(1), 1.0) == np.inf
+
+
+def test_gradients_that_nearly_depend_on_one_another_bound_nothing() -> None:
+    # The second gradient differs from the first by 1e-16 of q, so that whether the two hold p
+    # and q or only one combination of them is lost in rounding. With 1e-6 in its place they
+    # do, and z is the one direction that is open.
+    def may_fall(difference: float) -> bool:
+        closing = np.array([[0.0, 1.0, 0.0], [0.0, 1.0, difference]])
+        lagrangian = open_lagrangian(np.diag([1.0, 1.0, -1.0]), closing)
+        return _may_fall(replace(lagrangian, tangent=np.eye(3)[:, :1]), 1.0e-8)
+
+    assert may_fall(1.0e-16)
+    assert not may_fall(1.0e-6)
+
+
+def test_a_constraint_that_is_not_met_at_the_point_of_a_proof_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # `weakly_held_minimum` with k m = 1/50 beside q >= 0, which holds q with the multiplier 1.
+    # Were q at 1e-10 at the point of the proof, the cost on the bound would be lower by that.
+    multiplier = 1.0e-7
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, q = point - 0.5
+        return multiplier * v + 0.5 * v**2 + 0.1 * u * v + q
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 - 0.5 * (2.0e-2 / multiplier) * (point[0] - 0.5) ** 2,
+        lambda point: point[2] - 0.5,
+    ]
+    problem = scaled_problem(3, cost, margins, [False, False])
+    expansion = _expand(problem, np.full(3, 0.5), 1.0)
+    working = _working_set(expansion)
+    (candidate,) = _release(expansion, working, 0).candidates
+    held = _held_point(expansion, candidate)
+    assert held is not None
+    assert _multipliers_once_held(expansion, working.limit_sign, candidate) is not None
+
+    off = replace(held[0], margins=held[0].margins + np.array([0.0, 1.0e-10]))
+    monkeypatch.setattr("bforge._active_set._held_point", lambda *_: (off, held[1]))
+
+    assert _multipliers_once_held(expansion, working.limit_sign, candidate) is None
 
 
 @pytest.mark.parametrize("unit", [1.0, 1.0e-20])
@@ -5717,9 +5927,7 @@ def test_what_a_direction_is_off_the_constraints_counts_as_an_error(
     gradient = np.array([-slope, 1.0, 0.0]) if slope else np.zeros(3)
     closing = np.array([[0.0, unit, 0.0], [0.0, 0.0, 1.0]])
     tangent = np.array([[1.0], [1.0e-9], [0.0]])
-    lagrangian = _OpenLagrangian(
-        gradient, np.abs(gradient), second, np.abs(second), closing, closing, tangent
-    )
+    lagrangian = replace(open_lagrangian(second, closing, gradient), tangent=tangent)
 
     assert _may_fall(lagrangian, 0.9e-9)
     assert not _may_fall(lagrangian, 1.0e-8)

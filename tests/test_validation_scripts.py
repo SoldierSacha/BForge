@@ -20,6 +20,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
+from bforge import _active_set
+
 REPOSITORY = Path(__file__).resolve().parent.parent
 COMPARISON = "refinement:HEAD"
 # One pair of results, with the fields the table reads.
@@ -955,6 +957,31 @@ def test_the_exact_proof_is_of_a_feasible_point_beside_the_result(
     assert not turned_results.is_proven(beside, point, proof, 1.0e-15)
 
 
+def test_a_point_at_hand_that_is_feasible_needs_no_search(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # t >= 0 for t = x - 1/2. Where no search for a point on the constraint brings one, the
+    # result is taken if it is feasible, else the point of its proof, else nothing.
+    problem = turned_results.QuadraticProblem(
+        curvature=np.zeros((1, 1)),
+        slope=np.ones(1),
+        rates=np.ones((1, 1)),
+        bounds=np.array([0.5]),
+        bends=np.zeros((1, 1, 1)),
+        is_equality=np.array([False]),
+    )
+    met, missed = np.array([0.5]), np.array([0.5 - 5.0e-8])
+    monkeypatch.setattr(turned_results, "onto_constraints", lambda *_: None)
+
+    def beside(point: np.ndarray, of_the_proof: np.ndarray) -> Any:
+        proof = turned_results.proof_of(problem, point, np.ones(1), of_the_proof)
+        return turned_results.feasible_beside(problem, point, proof)
+
+    np.testing.assert_array_equal(beside(met, missed), met)
+    np.testing.assert_array_equal(beside(missed, met), met)
+    assert beside(missed, missed) is None
+
+
 @pytest.mark.parametrize("seed", range(20))
 def test_the_bound_of_the_exact_proof_is_below_every_change(
     turned_results: ModuleType, seed: int
@@ -997,6 +1024,148 @@ def result_of(turned_results: ModuleType, family: str, seed: int, index: int) ->
     return case.problem, result.point, proof
 
 
+@pytest.mark.parametrize("size", [1.0, 1.0e3, 1.0e6])
+def test_the_exact_proof_is_not_content_with_a_point_that_is_feasible_but_for_rounding(
+    turned_results: ModuleType, size: float
+) -> None:
+    # Minimize w over a p + b q - c + w + k u >= 0, from u = w = 0 and p = q = 1, with c the
+    # sum of a and b as floating-point numbers give it, which is larger than it is. The margin
+    # there is zero but for rounding, and below zero. Every feasible point within 1e-7 has a
+    # cost above zero, and with u = 2e-5 one of zero is feasible.
+    generator = np.random.default_rng(1)
+    pairs = size * generator.uniform(1.0, 2.0, (300, 2))
+    lost = [Fraction(float(a)) + Fraction(float(b)) - Fraction(float(a + b)) for a, b in pairs]
+    first, second = pairs[lost.index(min(lost))]
+    problem = turned_results.QuadraticProblem(
+        curvature=np.zeros((4, 4)),
+        slope=np.array([0.0, 1.0, 0.0, 0.0]),
+        rates=np.array([[-float(min(lost)) * 1.0e5, 1.0, first, second]]),
+        bounds=np.array([first + second]),
+        bends=np.zeros((1, 4, 4)),
+        is_equality=np.array([False]),
+    )
+    point = np.array([0.0, 0.0, 1.0, 1.0])
+    proof = turned_results.proof_of(problem, point, np.zeros(1), point)
+
+    assert problem.margins(point)[0] == 0.0
+    assert turned_results._exact_margins(problem, point)[0] < 0
+    further = np.array([2.0e-5, 0.0, 1.0, 1.0])
+    assert turned_results._exact_margins(problem, further)[0] >= 0
+    assert problem.cost(further) == 0.0
+    assert not turned_results.is_proven(problem, point, proof, 0.0)
+
+
+def answers_of_the_rule(problem: Any, point: Any) -> list[Any]:
+    """Ask the rule of every set of limits and constraints that balances the gradient."""
+    expansion = _active_set._expand(problem.scaled(), point, 1.0)
+    working = _active_set._working_set(expansion)
+    candidates = _active_set._release(expansion, working, 0).candidates
+    assert candidates
+    return [
+        _active_set._multipliers_once_held(expansion, working.limit_sign, candidate)
+        for candidate in candidates
+    ]
+
+
+@pytest.mark.parametrize(
+    ("held_count", "place"), [(50, 0.07), (100, 0.07), (100, 0.1), (100, 0.15)]
+)
+def test_what_rounding_loses_over_many_held_variables_counts(
+    turned_results: ModuleType, held_count: int, place: float
+) -> None:
+    # `weakly_held_minimum` of tests/test_active_set.py beside p, which is level, and variables
+    # that the limit 1 holds. The first of them is coupled to p by -1, and the others by just
+    # less than half a rounding error of 1 each, all of which a sum over them loses. The slope
+    # along p that is left is up to 5e-15, where the cost is known to 2e-15.
+    size, half_rounding = held_count + 3, 2.0**-53
+    curvature = np.zeros((size, size))
+    curvature[1, 1], curvature[0, 1], curvature[1, 0] = 1.0, 0.1, 0.1
+    curvature[2, 3:] = curvature[3:, 2] = -0.99 * half_rounding
+    curvature[2, 3] = curvature[3, 2] = -1.0
+    point = np.concatenate([[0.01, 0.01, place], np.ones(held_count)])
+    slope = np.full(size, -1.0e-6)
+    slope[:2] = np.array([0.0, 1.0e-7]) - curvature[:2, :2] @ point[:2]
+    slope[2] = -(curvature @ point)[2]
+    bends = np.zeros((1, size, size))
+    bends[0, 0, 0] = -2.0e5
+    rates = np.zeros((1, size))
+    rates[0, :2] = 2.0e5 * 0.01, 1.0
+    bounds = rates @ point + 0.5 * np.einsum("i,kij,j->k", point, bends, point)
+    problem = turned_results.QuadraticProblem(
+        curvature, slope, rates, bounds, bends, np.array([False])
+    )
+
+    assert answers_of_the_rule(problem, point) == [None]
+
+
+@pytest.mark.parametrize(("held_count", "bend"), [(2, 0.0), (50, 1.7)])
+def test_the_margins_at_the_point_of_a_proof_are_known_to_their_rounding(
+    turned_results: ModuleType, held_count: int, bend: float
+) -> None:
+    # `weakly_held_minimum` beside the cost t - c s**2 / 2 over t >= s**2 / 2 - g(z), with the
+    # multiplier 1, for c = 1/2 and for 0.95, and g a function of variables on their upper
+    # limits that is zero at the point as it is computed. Without rounding it is R there, for a
+    # linear g of two terms of 1e6 and for a quadratic one of 2,500 terms. A step of s by
+    # sqrt(2 R) is then feasible, and lower by c R. The rule takes the margins as they are
+    # computed, and this is what it cannot see: no more than the rounding of their terms.
+    size = held_count + 4
+    curvature, rates, bends = np.zeros((size, size)), np.zeros((2, size)), np.zeros((2, size, size))
+    curvature[:2, :2] = [[0.0, 0.1], [0.1, 1.0]]
+    curvature[2, 2] = -0.95 if bend else -0.5
+    point = np.array([0.5] * 4 + [1.0] * held_count)
+    bends[0, 0, 0], bends[1, 2, 2], bends[1, 4:, 4:] = -2.0e5, -1.0, bend
+    rates[0, :2], rates[1, 2:4] = (1.0e5, 1.0), (0.5, 1.0)
+    rates[1, 4:] = 1.0 - bend * held_count if bend else (1200000.1, 1500000.7)
+    slope = np.zeros(size)
+    slope[1], slope[3] = 1.0e-7, 1.0
+    problem = turned_results.QuadraticProblem(
+        curvature, slope - curvature @ point, rates, np.zeros(2), bends, np.zeros(2, dtype=bool)
+    )
+    problem = replace(problem, bounds=problem.margins(point))
+
+    (multipliers,) = answers_of_the_rule(problem, point)
+
+    margin = float(turned_results._exact_margins(problem, point)[1])
+    terms = turned_results.margin_terms(problem, point)[1]
+    assert multipliers is not None
+    assert_allclose(multipliers, [1.0e-7, 1.0], rtol=1e-6)
+    assert_allclose(problem.margins(point), np.zeros(2), rtol=0.0, atol=0.0)
+    assert margin > 1.0e-11
+    assert margin < 0.5 * (size**2 + size + 1) * np.finfo(np.float64).eps * terms
+
+
+@pytest.mark.parametrize("is_met", [True, False])
+def test_equalities_that_nearly_depend_on_one_another_prove_nothing(
+    turned_results: ModuleType, is_met: bool
+) -> None:
+    # 60 equalities on 61 variables beside `weakly_held_minimum`, from the reader who was asked
+    # to break the rule during the third run of its bar. Their gradients are independent as far
+    # as the refinement can tell, and their least singular value is 7e-15. Along the one
+    # direction that they leave open the cost falls by 2e-6, at the point `lower`. And with
+    # other bounds, which are off by 5e-8, no step closes the equalities, and nothing said so.
+    kept = np.load(REPOSITORY / "tests" / "data" / "nearly_dependent_equalities.npz")
+    count, size = kept["rates"].shape
+    bends = np.zeros((count, size, size))
+    bends[0, 0, 0] = float(kept["bend"])
+    prefix = "" if is_met else "unmet_"
+    problem = turned_results.QuadraticProblem(
+        curvature=kept[f"{prefix}curvature"],
+        slope=kept[f"{prefix}slope"],
+        rates=kept["rates"],
+        bounds=kept[f"{prefix}bounds"],
+        bends=bends,
+        is_equality=np.arange(count) > 0,
+    )
+    point = np.full(size, 0.5)
+
+    if is_met:
+        assert problem.violation(kept["lower"]) < 1.0e-15
+        assert problem.cost(kept["lower"]) < problem.cost(point) - 2.0e-6
+    else:
+        assert problem.violation(point) > 1.0e-8
+    assert answers_of_the_rule(problem, point) == [None]
+
+
 def test_the_multipliers_of_a_proof_balance_the_gradient_at_its_point(
     turned_results: ModuleType,
 ) -> None:
@@ -1030,8 +1199,9 @@ def lowest_open_change(turned_results: ModuleType, problem: Any, proof: Any) -> 
     jacobian = rates + bends @ x
     slope = curvature @ x + turned_results._exact(problem.slope) - multipliers @ jacobian
     second = curvature - np.sum(multipliers[:, None, None] * bends, axis=0)
-    on_a_limit = proof.holding.limits
-    slope[on_a_limit] = Fraction(0)
+    # What pulls a variable against the limit that it is on does not lower the Lagrangian.
+    inward = np.where(proof.point == 0.0, slope, -slope)
+    slope[proof.holding.limits & (inward >= 0)] = Fraction(0)
     size = x.size
     moves = turned_results._exact(np.eye(size))[:, ~proof.clear.limits]
     for row in np.flatnonzero(proof.clear.constraints):
@@ -1135,8 +1305,11 @@ def test_a_result_whose_search_fails_passes_only_if_it_is_proven(
 ) -> None:
     # Seed 16300, start 0, of `weak` is the result at which the second run of the bar ended:
     # the search finds nothing as low as it, from 640 starts. The fall of the other problem
-    # is 0.2495 at the limit, and a search that has failed says nothing of it.
-    failed = turned_results.Verdict(moved=0.0, polish=0.0, falls=(0.0,) * 5 + (-1e-9,), noise=1e-15)
+    # is 0.2495 at the limit, and a search that has failed says nothing of it. The noise is
+    # that of the first problem.
+    failed = turned_results.Verdict(
+        moved=0.0, polish=0.0, falls=(0.0,) * 5 + (-1e-9,), noise=2.6e-14
+    )
     monkeypatch.setattr(turned_results, "searched", lambda *_: failed)
     point = np.array([0.5])
     with_lower_ground = falling_bowl(turned_results, 1.0e-3)

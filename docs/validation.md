@@ -4277,14 +4277,15 @@ model is stationary on that set and meets every constraint of it that has a mult
 The result is verified if:
 
 - `x` is within the tolerance of 1e-7 of it;
-- no multiplier of an inequality and no pull on a limit is negative at `x`;
+- no multiplier of an inequality is negative at `x`;
 - the Lagrangian has no slope at `x` along what the set leaves open: along a direction
   without curvature none beyond rounding, and along one that curves upward none that a
   step of 1e-9 would not take off;
 - with the multipliers at `x` as they are it cannot fall, by its slope and its curvature
-  together and by more than the rounding error of the value, along any direction that is open
-  once every bound is released whose multiplier is not clearly positive. Where rounding
-  errors leave that open, the point is not verified.
+  together and by more than 64 rounding errors of the value, along any direction that is open
+  once every bound is released whose multiplier is not clearly positive. What the constraints
+  are off being met at `x`, times their multipliers, counts with the fall, and so does a pull
+  away from a limit. Where rounding errors leave the answer open, the point is not verified.
 
 The reason is an identity. For a cost and margins that are quadratic, with `L` the second
 derivatives of the Lagrangian,
@@ -4294,13 +4295,14 @@ derivatives of the Lagrangian,
 over the constraints with their multipliers `m_i` and the limits that `x` is on with
 their pulls `p_j`. Where `y` is feasible no term of the first two sums is negative, and by
 the last condition neither is the last, for a `y` that the bounds with a clearly positive
-multiplier leave open to first order. No such point is lower than `x`, at any distance,
-by more than the rounding error of the value.
+multiplier leave open to first order. No such point is lower than `x`, at any distance, by
+more than those rounding errors and what "What this does not cover" says of the margins.
 For any other problem the same holds to second order, by Theorem 12.6 of Nocedal and
 Wright, whichever of the small multipliers is truly zero. Releasing a bound takes its
 multiplier to be zero, and with it the curvature that a curved constraint gives the
 Lagrangian: the ways down that the model then has need not be ways down of the problem. A
-level direction passes, as it does in the rest of the refinement.
+level direction passes where the errors leave it no larger fall, which "What the rule refuses
+without need" has the figures of.
 
 **How the rule came to be this one.** On 2026-12-12 a prototype of another rule was
 tested, and the maintainer chose it: a refused move was set aside where the model rises
@@ -4372,13 +4374,37 @@ The slope and the curvature are now measured along directions that cover all tha
 with a bound on the error of each measurement, and where the bounds cannot decide the point
 is not verified.
 
+A reader was asked to break that measurement while the third run of the bar was begun, and
+found errors that it did not count:
+
+- the rounding of the pull on a limit that holds weakly, which may be below zero where the
+  number is not: the cost fell by 2e-10 where 6e-14 counts;
+- the rounding of a sum over all the variables, which was counted for the free ones alone:
+  a fall of 5e-15 beside 100 variables on their limits, where 2e-15 counts;
+- how far a direction is off constraints whose gradients nearly depend on one another: up to
+  8e-4 beside 60 to 70 equalities with a least singular value of 5e-16 to 7e-15;
+- how far a constraint is off being met at `x`, which was taken to follow from the length of
+  the last step, and does not for such gradients.
+
+The rule was then put to the same reader again, before the next run. The margins at `x` are
+known to their own rounding errors only, and a feasible point can be lower by those times a
+multiplier: by 1.5e-8 where a constraint has terms of 1e8. Line 5 of the bar counts that as no
+fall, and the rule was made to do so too. The reader then showed what that lets pass: beside a
+constraint with terms of 3e8, a saddle whose cost falls by 8e-7 along a direction that has
+nothing to do with that constraint
+(`test_the_rounding_of_a_margin_hides_no_fall_of_the_cost`). The fall of the Lagrangian is held
+to the rounding error of the value alone, therefore, and what the margins leave open is stated
+below. The reader also corrected how much larger the share of a direction can be that is off
+the constraints, and found that minima were refused for the sign of a pull of 1e-20, where the
+error of the pull decides now.
+
 **Why no direction goes untested.** Let the limits that hold `x` weakly be released, and
 let `J` be the gradients, for the variables that are then free, of the equalities and of
 the inequalities that clearly hold it. The directions that the release opens are all `d`
 with `J d = 0`: the gradient of a weakly held bound is not in `J`, so that it closes none,
 and neither does one that counts as dependent on others, which is left out. The
 factorization of `J` gives as many orthonormal directions `T` as there are free variables
-less gradients in `J`, so that every open `d` is a combination `T y` of them.
+less gradients in `J`, so that but for rounding every open `d` is a combination `T y` of them.
 
 With `V` the eigenvectors of `T' L T`, the directions `W = T V` are as many again and
 orthonormal, as `V` is orthogonal. So every open `d` is also `sum_i c_i w_i`, with the shares
@@ -4386,18 +4412,60 @@ orthonormal, as `V` is orthogonal. So every open `d` is also `sum_i c_i w_i`, wi
 `sum_i c_i (r w_i) + sum_ij c_i c_j (w_i L w_j) / 2`, with `r` its gradient at `x`. Those
 products are finitely many and settle every open direction, if the ones of two different `w`
 are counted too. The eigenvectors make these zero but for rounding, which the rule does not
-rely on: it measures every product, with the most that the rounding of its terms, counted
-before they cancel, and what `w_i` is off `J d = 0` can change it by. A share is at most the
-sum of the magnitudes of the components of `w_i`, as a variable can move by at most 1 between
-its limits. From the products, their bounds and those shares follows how far the Lagrangian can
-fall along any open `d` across the whole range of the variables: the docstring of
-`_largest_fall` has the steps. The condition holds if that is at most 64 rounding errors of
-the value. `test_no_combination_of_the_directions_falls_further_than_the_bound` holds the
-bound for directions that are no eigenvectors.
+rely on: it measures every product, with the most that it can be off.
+
+- The slope, the second derivatives and `J` are each taken to be off by the rounding errors of
+  their terms, counted before they cancel and one for each term of a sum. The pull on a
+  released limit counts as no slope but as far as it, less its error, is the other way.
+- Each product is off by the rounding errors of its own terms.
+- The directions are off `J d = 0`. The shortest `e_i` with `J (w_i + e_i) = 0` is no longer
+  than `J w_i`, as measured and with its error, over the least singular value of `J` less the
+  error of `J`. The `w_i + e_i` are exactly open, as many and independent, so that every open
+  `d` is a combination of them. As `e_i` is a combination of the rows of `J`, the shares in
+  them differ from those above by at most `|e_i| |e| |d| / (1 - |e|**2)`, with `|e|**2` the sum
+  of the squares of those lengths, and count with that. What `e_i` can change of each product
+  is added to its error. Where the error of `J` is as large as that singular value, or `|e|` is
+  1 or more, nothing is bounded, and the point is not verified.
+
+A share is at most the sum of the magnitudes of the components of `w_i`, as a variable can
+move by at most 1 between its limits. From the products, their bounds and those shares
+follows how far the Lagrangian can fall along any open `d` across the whole range of the
+variables: the docstring of `_largest_fall` has the steps. The condition holds if that and
+what the margins are off zero at `x`, times their multipliers, are together at most 64 rounding
+errors of the terms of the value.
+`test_no_combination_of_the_directions_falls_further_than_the_bound` holds the bound for
+directions that are no eigenvectors.
 
 That `x` is the stationary point and not beside it is asked of the gradient along the
 orthonormal eigenvectors of the second derivatives on what the set leaves open. They span
 that, so that a slope along any direction of it has a component along one of them.
+
+What this does not cover. The derivatives that the rule is given are taken to be right to the
+rounding errors of the terms that a quadratic function with them has. The margins at `x` are
+taken as they are computed: a constraint is where it is to the rounding errors of its own sum
+only, and a feasible point can be lower than `x` by those times the multiplier. For a sum of
+2,500 terms of order 1 that was seen to be 1e-10, and for two terms of 1e8, 1.5e-8
+(`test_the_margins_at_the_point_of_a_proof_are_known_to_their_rounding`). And a direction that
+counts as clearly held is closed by its constraint to first order, as in the rest of the
+refinement.
+
+**What the rule refuses without need.** The bounds grow with the number of variables, and with
+the directions that are level where the second derivatives mix them with the others. The table
+has how many of 20 random minima `refine` verifies, each with one weakly held curved bound and
+with curvatures of 1e-3 to 10 turned into one another, beside how many the library did before
+the change.
+
+| Directions that are exactly level | 5 variables | 8 | 12 | 20 | 35 and 50 |
+|---|---|---|---|---|---|
+| 0 | 20, before 4 | 20, before 3 | 20, before 0 | 20, before 0 | 20, before 0 |
+| 1 | 20, before 5 | 20, before 3 | 19, before 1 | 12, before 0 | 0, before 0 |
+| 2 | 15, before 12 | 8, before 3 | 1, before 1 | 0, before 0 | 0, before 0 |
+| 5 | | 6, before 6 | 2, before 2 | 0, before 0 | 0, before 0 |
+
+The rule of the second run verified every one, with bounds that were not proven. No point that
+the library verified before is lost, as the rule is asked only where it did not. Products in
+higher precision would tell more of them. The case of section 19.2 has 395 variables and no
+level direction, and the bound there is zero.
 
 **The counterexamples.** Every point that a form of the rule was found to verify wrongly is
 a test, with who or what found it.
@@ -4412,11 +4480,15 @@ a test, with who or what found it.
 | The searches after it | A saddle and a slope that a small coupling hides, a bound that is not met for its unit | `test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound`, `test_a_bound_is_met_at_the_point_of_a_proof_whatever_its_unit` |
 | The same, at random | 25 problems of `sloped` and `tangled`, and 24 of three generators that are not in the repository, one of them by the reviewer of the corrections | `test_the_counterexamples_of_the_families_are_not_verified`, `test_the_counterexamples_of_the_searches_are_not_verified` |
 | The reviewer of the corrections | Saddles that a much stiffer variable hides as well, to which two stiffer ones are added, and a fall along a constraint that is tilted by 1.4e-14 | `test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound`, `test_a_fall_along_a_constraint_that_is_hardly_tilted_is_seen` |
+| The reader beside the third run | A pull that is below zero by rounding, sums over 50 and 100 variables on their limits, and equalities that nearly depend on one another, met and not met | `test_the_counterexamples_of_the_searches_are_not_verified`, `pull-`, `test_what_rounding_loses_over_many_held_variables_counts`, `test_equalities_that_nearly_depend_on_one_another_prove_nothing` |
+| The same, asked again | A saddle beside a constraint with large terms, the share of a tilted direction, and margins whose rounding errors count for more than those of the value, which is the stated limit | `test_the_rounding_of_a_margin_hides_no_fall_of_the_cost`, `test_the_share_of_a_direction_that_is_off_the_constraints_is_larger`, `test_the_margins_at_the_point_of_a_proof_are_known_to_their_rounding` |
 | The readers and the searches, of the library without this rule | The saddles of issue 101, put to the rule | `test_the_rule_refuses_the_saddles_of_issue_101` |
 
 Those that come from random problems are all where the Lagrangian of the proof falls by more
 than 64 rounding errors of the value along what is open, in 40-digit arithmetic. The tests ask
-that in rational arithmetic, by the functions of the script of the bar.
+that in rational arithmetic, by the functions of the script of the bar. Of the last reader's
+nine sets of equalities two are kept, as each is 60 by 61 numbers or more. The others come of
+the same generator.
 
 **The amendment of the bar.** The second run of the bar was made on 2026-12-16 at `9b9d366`,
 with the first four of those gaps closed. It ended in its first case. Of 1,461 results that
@@ -4435,8 +4507,16 @@ it succeeds. If not it fails as before. The proof was tried on results with lowe
 which it has to refuse, as well as on that one:
 `test_the_exact_proof_refuses_a_minimum_that_has_lower_ground_anywhere` goes down to a fall of
 1e-12, and `test_the_exact_proof_refuses_the_results_with_a_lower_point_further_out` has those
-of the first run. Nothing else of the bar was changed, and since the rule was corrected as
-well, the whole of it was then run again from its first case.
+of the first run. Nothing else of the bar was changed.
+
+The third run was begun on 2026-12-16 at `b98ad76`, with the rule corrected, the bar amended and
+everything from its first case. It was stopped by hand after nine minutes, in that case and with
+no result of it seen, when the reader above had broken the rule. The same reader found that the
+exact proof called a point feasible that was so but for rounding. It now asks for one that meets
+the inequalities without rounding
+(`test_the_exact_proof_is_not_content_with_a_point_that_is_feasible_but_for_rounding`), and an
+equality to four rounding errors of its terms, as no floating-point numbers may meet it. The
+whole of the bar is then run again from its first case.
 
 **A variant that was tried and dropped.** Not releasing an inequality whose multiplier
 is positive beyond its rounding error verifies the run of section 19.2 as well, with the
@@ -4579,24 +4659,25 @@ review, the first run and what was run before it:
 - by arithmetic on the second derivatives that the runs of 2026-12-12 kept, the problem of
   section 19.2 at its last point, which it verifies.
 
-Of the rule of the second run, its first case, and what led to the corrections above.
+Of the rule of the second run, its first case, and what led to the corrections above. Of that of
+the third run, nine minutes of its first case, of which nothing was seen.
 
 Of the rule as it is now:
 
-- the tests, and those tests on copies of the module with one part of the rule altered in
-  each;
+- the tests, and those tests on 39 copies of the module and of the script with one part of the
+  rule or of the exact proof altered in each. A test fails on every one;
 - the script of the bar on seeds from 1,000,000 on, on which the corrections and the two new
-  families were developed. The judge passes all 392 results that turn: 123 on the first 1,000
-  of those seeds of `weak`, 121 on the first 40 of `sloped`, 115 on the first 200 of `tangled`
-  and 33 on the first 60 of `coupled`. None needed the proof of a search that failed;
+  families were developed. On 1,300 problems 396 results turn, 123 of `weak`, 125 of `sloped`,
+  115 of `tangled` and 33 of `coupled`, and none fails a line;
 - the fall of the Lagrangian along what is open, in 40-digit arithmetic, by the script of the
   reviewer of the corrections. On 14,700 problems with six starts each, of `sloped`, of
   `tangled` and of three wilder generators, the rule of the first run verifies 80 results from
   which it falls by more than 64 rounding errors of the value, that of the second run 20, and
   the rule as it is now none. On other seeds of `weak`, `coupled`, `sloped`, `tangled` and one
-  of those generators it verifies 535 results, from which the Lagrangian falls by at most 10
-  rounding errors. It refuses two there that the rule of the second run verifies, from which
-  it falls by a quarter of one: the bounds do not decide them;
+  of those generators, 1,460 problems, it verifies 546 points from which it falls by at most 59.
+  There it refuses three starts of one problem of `tangled` that the rule of the second run
+  verified and that are minima: a curvature of 6e-16 beside terms of 1e6, for which the bound is
+  1.04 to 2.2 times what it may be;
 - the second derivatives that were kept of the problem of section 19.2, on which it verifies
   the last point with the same multipliers, and finds that every direction that is open
   curves upward beyond doubt.

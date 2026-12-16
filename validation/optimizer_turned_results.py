@@ -92,6 +92,7 @@ from optimizer_oracle import (
     EPSILON,
     TOLERANCE_ON_A_STEP,
     Verdict,
+    is_exactly_feasible,
     judge,
     margin_terms,
     onto_constraints,
@@ -547,6 +548,39 @@ def lowest_change(second: NDArray[np.object_], slope: NDArray[np.object_]) -> Fr
     return lowest
 
 
+def _exact_margins(problem: QuadraticProblem, point: NDArray[np.float64]) -> NDArray[np.object_]:
+    """Return the margin of every constraint at a point, without rounding."""
+    place, bends = _exact(point), _exact(problem.bends)
+    bent = np.array([place @ bend @ place / 2 for bend in bends], dtype=np.object_)
+    return np.asarray(_exact(problem.rates) @ place - _exact(problem.bounds) + bent)
+
+
+def feasible_beside(
+    problem: QuadraticProblem, point: NDArray[np.float64], proof: Proof
+) -> NDArray[np.float64] | None:
+    """Return the lowest feasible point that is at hand within 1e-7 of a result, or None.
+
+    It is between the limits and meets every inequality without rounding, and an equality as
+    far as floating-point numbers do, to four rounding errors of its terms. The result and
+    the point of its proof are tried, and where `onto_constraints` brings the latter, also
+    with the bounds of the inequalities raised by eight rounding errors.
+    """
+    lowest = np.maximum(point - TOLERANCE_ON_A_STEP, 0.0)
+    highest = np.minimum(point + TOLERANCE_ON_A_STEP, 1.0)
+    inside = np.where(problem.is_equality, 0.0, 8.0 * EPSILON * margin_terms(problem, proof.point))
+    raised = replace(problem, bounds=problem.bounds + inside)
+    tried = [point, np.clip(proof.point, lowest, highest)]
+    tried += [onto_constraints(one, proof.point, lowest, highest) for one in (problem, raised)]
+    feasible = [
+        place
+        for place in tried
+        if place is not None
+        and is_exactly_feasible(problem, place)
+        and not np.any(_exact_margins(problem, place)[~problem.is_equality] < 0)
+    ]
+    return min(feasible, key=problem.cost, default=None)
+
+
 def is_proven(
     problem: QuadraticProblem, point: NDArray[np.float64], proof: Proof, noise: float
 ) -> bool:
@@ -566,20 +600,20 @@ def is_proven(
     - what ``r`` has along a variable on a limit, where it pulls against the limit, is times
       a ``d`` of one sign that is at most 1, and is at least that pull times ``d**2``.
 
-    `lowest_change` bounds the rest. The result is proven if an exactly feasible point
-    within 1e-7 of it is above that bound by no more than what the judge counts as a fall,
-    eight times the noise of the cost. A problem that has a lower point is never proven.
+    `lowest_change` bounds the rest. The result is proven if the point that `feasible_beside`
+    finds within 1e-7 of it is above that bound by no more than what the judge counts as a
+    fall, eight times the noise of the cost. A problem that has a lower point is never proven,
+    where that point and the one beside the result meet the equalities as well as each other.
     One that has none may not be.
     """
-    lowest, highest = point - TOLERANCE_ON_A_STEP, point + TOLERANCE_ON_A_STEP
-    beside = onto_constraints(
-        problem, proof.point, np.maximum(lowest, 0.0), np.minimum(highest, 1.0)
-    )
-    if beside is None or np.any(proof.multipliers[~problem.is_equality] < 0.0):
+    beside = feasible_beside(problem, point, proof)
+    is_past_a_limit = np.any((proof.point < 0.0) | (proof.point > 1.0))
+    has_wrong_sign = np.any(proof.multipliers[~problem.is_equality] < 0.0)
+    if beside is None or is_past_a_limit or has_wrong_sign:
         return False
     curvature, rates, bends = map(_exact, (problem.curvature, problem.rates, problem.bends))
     bounds, multipliers, x = map(_exact, (problem.bounds, proof.multipliers, proof.point))
-    margins = rates @ x - bounds + np.array([x @ bend @ x / 2 for bend in bends], dtype=object)
+    margins = _exact_margins(problem, proof.point)
     jacobian = rates + bends @ x
     slope = curvature @ x + _exact(problem.slope) - multipliers @ jacobian
     second = curvature - np.sum(multipliers[:, None, None] * bends, axis=0)
