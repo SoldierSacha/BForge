@@ -4259,10 +4259,11 @@ expansion holds with 8, with 4 and with 2.
 
 ### 13.7 Issue 84: a point that a bound holds weakly
 
-The run of section 19.2 ends at the optimum of its problem and does not verify it. Its
-bound on the variance of the speed holds the point with a positive multiplier that is
-not clearly positive, so the refinement releases the bound, finds 41 moves along which
-its model falls, tries each, and takes none: the flux is higher along all of them. The
+The run of section 19.2 of 2026-12-11 ended at the optimum of its problem and did not
+verify it. Its bound on the variance of the speed holds the point with a positive
+multiplier that is not clearly positive, so the refinement releases the bound, finds 41
+moves along which its model falls, tries each, and takes none: the flux is higher along
+all of them. With the change that follows it verifies the point. The
 maintainer had the two routes of issue 84 tested on that problem on 2026-12-12 and
 decided on 2026-12-15 for both: the change of the library that this section holds, and
 equalities on the parameter of the coils as a second case, in a pull request of its own.
@@ -4467,6 +4468,53 @@ Three readers were asked to break the rules or their bar before this was committ
 ran none of the cases. The first read the bar of the first rule, the second found its
 counterexample, and the third found the second gap above and what in the bar would have let
 it pass: an allowance for what a result leaves open within its tolerance, which is gone.
+
+**What the bar gave.** Run on 2026-12-15 at `38d7703`, the commit that holds the bar, each
+case once and in the order of the table. No result fails a line of it.
+
+| Cases | Results that turned | What the judge found |
+|---|---|---|
+| `weak 0 12000` | 1,405 of 72,000 | Nothing lower within 1e-4 of any. For 6 of them, on seeds 1372 and 3985, that is on the problem with the constraints moved to the result, as for seed 1259. |
+| `coupled 0 2000` | 1,621 of 12,000 | Nothing lower within 1e-4 of 1,611. For 8 a lower point only past a bound that clearly holds the result, and for 2 one along a curved constraint. Both kinds are below. |
+| `shared 8000 40000` | 4 of 192,000 | Nothing lower within 1e-4. |
+| `shared 0 8000`, `curved 0 3000`, `mixed 0 3000` | 0 of 84,000 | |
+| `optimizer_before_after.py all` | 1 of 16,830 | Nothing lower within 1e-4. It is below. |
+| The recoveries and the case of order 16 | 0 of 5 | Every digit but the times as before. |
+| The problem of section 19.2 | 1 of 1 | All that its section asks of it holds, and is at its end. |
+
+Every other result is the same in every number, the recovery of order 2 stays unverified
+with the bound of the variance and without it, and 2,982 of the 3,026 results of the first
+two rows turn with at least one bound held weakly by the measure of the script. For the
+other 44 that measure counts every bound as clear at `x`, and so does the refinement's.
+In 42 of them, all of `coupled`, a bound counts as weak at the result, with 0.5 to 0.998
+of the multiplier that would be clear, and less than 1e-7 away, at `x`, it has 1.007 to 3.6
+times that multiplier. In the other two, one of each family, nothing holds the point at
+`x`: the minimum is in the open, beside a bound.
+
+What was looked at by hand:
+
+- *The 8 past a bound that clearly holds the result*, on seeds 266, 401, 573 and 625 of
+  `coupled`. The lower points are 1e-6 to 1e-5 away and lower by 1.5e-13 to 4.0e-13.
+- *Seed 625, four of those 8, is a near miss of the bar.* With what clearly holds the result
+  kept, the judge finds a point 2.4e-6 away that is lower by 9.2e-15. That is 7.2 times its
+  noise, and a fall counts from 8 times. Had it counted, the results would have failed,
+  since they are all but level along one direction and the fall is not shown to be steeper
+  than the square of the distance. Each of the four is a minimum all the same, worked in
+  exact arithmetic: along the curve of the kept constraint the cost rises as the square of
+  the distance, nothing on it is lower within 1e-6, and the cost is back at its value 1.1e-6
+  to 1.2e-6 away, where a term of third order has overtaken that rise.
+- *The 2 along a curved constraint*, seeds 42 and 1854, start 2 and start 3. The Lagrangian
+  curves upward there along everything that is open, by 0.04 and 0.46 of its terms, so that
+  neither is a saddle. The falls are 1.6e-13 within 1e-6, up to 1.1e-11 further out, and
+  1.3e-12 within 3e-5.
+- *One result within 1e-7 of a saddle by the numbers drawn*, seed 378, start 4. Nothing
+  holds it at `x`, and nothing is lower within 1e-4.
+- *The call of the battery*: `curved`, problem 982, start 1, counted from 0. The script of
+  the batteries compares and does not judge, so a scratch script drew the call again and
+  gave it to the functions of `optimizer_turned_results.py`, unchanged. Lines 2 to 6 hold.
+  The point is on a limit that nothing pulls it against, two equalities bind two of the
+  other variables, and the cost rises as 10/7 of the cube of the distance from the limit.
+  The release of that limit leaves a level direction, which counts as no way down.
 
 **What the change does not touch.** The second reader's problems also show points that the
 library verifies before the change, and after it, although the cost falls from them: an
@@ -6396,8 +6444,9 @@ problem. To first order, a bound of the variance twice as large would lower the 
 that is 1.4e-4 lower, so that the flux is far from linear in that bound. The multiplier
 of the length times the length over the flux is -17.9: the flux falls as the 18th power
 of the length, where the plan had the 19th from the published cases of 18 m and of 20 m.
-These two multipliers are reported only: `optimize` gives none, and no second-order test
-stands behind them.
+These two multipliers are reported only: `optimize` gave none in this run, and no
+second-order test stood behind them. With the change of section 13.7 it gives both: the
+end of this section.
 
 *Which of the two cases of the sections above this is.* Neither wholly. As in the case
 of order 16 of section 13.6, the variance ends at its bound, with a multiplier. As in
@@ -6578,6 +6627,59 @@ It is a consistency check, whose result is expected, and most of its numbers are
   between the limits, were to judge it and settle nothing: none was back within the bound
   of the variance after its 300 iterations, and each ended with a flux lower by 0.96 to
   1.0003 times what its violations are worth at those two multipliers.
+
+**The result of the case again.** All four are met: `optimize` verifies the minimum and
+returns its multipliers. The run was made on 2026-12-15, from 21:20 to 22:05, with the
+library and the script of `38d7703`.
+
+| Quantity | Found | Asked |
+|---|---|---|
+| `converged` and the message | True, "the second-order conditions for a local minimum hold" | The same |
+| Multiplier of `coil_set_length`, and both ends of its range | -4.727798286e-06 m² per m | -4.727798e-06, by `balance` |
+| Multiplier of `speed_variance`, and both ends of its range | -6.737177121e-04 m² | -6.737178e-04, by `balance` |
+| Multipliers of `bend_radius` and `coil_coil_distance`, with their ranges | 0 | 0 |
+| End point of the first stage | That of 2026-12-11 in all 395 numbers | The same |
+| `relative_squared_flux`, the lengths and the currents | Those of 2026-12-11 in every number | The tolerances of the table above |
+
+The refinement ended after the same one step, of the 40 it was given. The coils, all that
+the assembly gives on them and the 41 moves that were refused are those of 2026-12-11 too,
+in every number: what changed is `converged`, the message and the multipliers. To first
+order the least flux falls by 4.73e-6 m² for each metre that the bound of the length is
+raised, and by 6.74e-4 m² times what is added to the bound of the variance.
+
+*How much this leans on the multiplier of the variance.* In the scaled problem it is
+1.42e-9, where 2.27e-9 would count as clearly positive, and the verification takes it as
+positive. The least of the 394 curvatures of the Lagrangian along what is open with the
+length alone held, for a move of length 1 in the scaled variables:
+
+| Multiplier of the variance | Least curvature | Curvatures below zero |
+|---|---|---|
+| As it is | +1.2528e-06 | 0 |
+| Zero | -2.9130e-06 | 41 |
+
+With 0.30% of the multiplier none is below zero. So the minimum is verified because the
+multiplier is positive, by however little, and not because of its size. If it were zero
+the point would not be a minimum by this test.
+
+*What says that it is positive, beside the refinement.*
+
+- The published coils have the same length and ten times the variance, and their flux is
+  1.4e-4 lower: with more room for the variance the flux does fall.
+- At the 41 moves that the release of the bound opens, the flux was evaluated at 351
+  points, and it is higher than at the end point at all of them, by 0.80 to 1.05 times,
+  with a median of 1.00, what the model with the bound of the variance kept gives. The
+  model with that bound released has each of those moves end lower.
+- `balance` finds it from the gradients alone. The length by itself leaves 4.0e-3 of the
+  gradient of the flux, and the two leave 1.7e-8.
+
+The point of the proof is 3.5e-12 from the result, in the scaled variables, where 1e-7 is
+allowed.
+
+*The time.* 2,667 s, on a machine that other work loaded to an average of 25 to 29
+processes, so that the times do not compare with those above: 2,032 s of SLSQP and 605 s
+of the refinement, of which 241 s are the two evaluations of the second derivatives of the
+flux and 47 s those of the constraints. The largest footprint is the 7.91 GB that the
+process has reached by the end of the first stage.
 
 ### 19.3 The field of the other coils as bundles of filaments: a consistency check
 

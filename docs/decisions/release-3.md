@@ -2406,3 +2406,18 @@ every release.
   below zero by less than a move of 1e-7 could cancel, and counts as none. It is issue 101
   (<https://github.com/SoldierSacha/BForge/issues/101>), which the maintainer wants fixed
   before release 3 closes.
+- Added 2026-12-15, with issue 84: the bar of section 13.7 of `docs/validation.md` was run at
+  the commit that holds it, and every case meets it. 3,031 results turn from not converged to
+  converged, 3,026 of them in the two families that were drawn to reach the rule, and the
+  judge finds none with a lower point within 3e-7. Like seed 7097, 10 have a lower point
+  further out: 8 past a bound that clearly holds them, and 2 along a curved constraint, which
+  are no saddles. Like seed 1259, 6 are judged with the constraints moved to them. Four of
+  the 8 are a near miss, with a fall of 7.2 times the noise where one of 8 times would have
+  failed them, and by hand each of the four is a minimum.
+- Added 2026-12-15, with issue 84: the case of section 19.2 was run again from the published
+  start, and `optimize` verifies its minimum and returns its multipliers, -4.727798e-06 m²
+  per m for the length and -6.737177e-04 m² for the variance of the speed. The point and
+  every value on it are those of 2026-12-11. The minimum is verified because the multiplier
+  of the variance is positive, and not because of its size: with it at zero 41 curvatures
+  are below zero, and 0.30% of it is enough for none to be. Section 19.2 has what says that
+  it is positive without the refinement.
