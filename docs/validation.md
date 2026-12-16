@@ -6948,6 +6948,23 @@ ratio of 1.2, over the width that the numbers were taken at:
 | The peak field | Within 0.20% from 0.5 times to the width itself | 0.31% too low at 1.1 times, 1.5% at 1.4, 2.9% at 1.8. The largest field goes to another place of the same coil at 1.04 times |
 | The inductance | Within 0.104% from 0.5 to 1.8 times | Not tried |
 
+At the width that the numbers were taken at, with other ratios of the sides, added in the
+review of pull request 10 and reported only:
+
+| Ratio | The peak field | The force per length | The inductance |
+|---|---|---|---|
+| 0.5 | −5.81% | −2.98% | −0.067% |
+| 0.6 | −3.47% | −1.23% | −0.036% |
+| 0.8 | −1.41% | −0.04% | −0.009% |
+| 1.0 | −0.36% | −0.01% | −0.002% |
+| 1.5 | +0.03% | −0.01% | −0.002% |
+| 1.8 | −0.01% | −0.02% | −0.005% |
+| 2.4 | +0.03% | −0.05% | −0.011% |
+
+Below the ratio of the calibration the cause is that of a larger width. At 0.6 and 0.5 the
+largest force is on the first coil. At 1.0 and below the largest field is at another place of
+the same coil, as it is at 1.8 and above, where the plant is hardly off for it.
+
 These are the ranges of these coils. On others the largest load moves at other widths: on the
 eighteen coils of section 20.2 it does not move between 0.5 and 2 times the width of the
 optimum (section 20.6).

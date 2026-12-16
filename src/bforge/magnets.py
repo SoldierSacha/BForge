@@ -194,10 +194,11 @@ def peak_coil_field(
 
     `coil_set_reference` gives the three parameters of a coil set, with which the
     result has the value and the derivatives of the peak field of those coils at one
-    winding pack. On the coils of Wendelstein 7-X it then holds within 0.2% from 0.5 times
-    the width of that winding pack up to it, and is 1.5% too low at 1.4 times and 2.9% at 1.8
-    times, where the largest field is at another place (section 20.4 of
-    ``docs/validation.md``). Section 9.4 compares the form with Eq. (39) of [1]_.
+    winding pack. On the coils of Wendelstein 7-X, at the ratio of that winding pack, it
+    then holds within 0.2% from 0.5 times its width up to it. Where the largest field is at
+    another place the result is too low: by 1.5% at 1.4 times the width, by 2.9% at 1.8
+    times, and by 3.5% at half the ratio (section 20.4 of ``docs/validation.md``). Section
+    9.4 compares the form with Eq. (39) of [1]_.
 
     References
     ----------
@@ -394,8 +395,8 @@ def coil_set_inductance(
     `coil_set_reference` gives the inductance and the slope of a coil set. Section 1 of
     ``docs/validation.md`` compares the expression with the one the PROCESS code
     evaluates, which has no slope. With the two numbers taken at one winding pack it holds
-    within 0.11% from 0.5 to 1.8 times the width of that winding pack on the coils of
-    Wendelstein 7-X (section 20.4).
+    within 0.11% on the coils of Wendelstein 7-X from 0.5 to 1.8 times the width of that
+    winding pack at its ratio, and from half to twice its ratio at its width (section 20.4).
 
     References
     ----------
@@ -568,17 +569,18 @@ def peak_force_per_length(
     The last factor is for the winding pack, whose geometric mean distance from itself
     is :math:`\lambda = \sqrt{\delta a b}` for the sides :math:`a` and :math:`b`, with
     :math:`\delta` of Eqs. (12) and (13) of [2]_. The force of a coil on itself holds
-    :math:`-\mu_0 I^2 \ln(\lambda) / (4 \pi \rho)` along its curvature, by Eq. (14) and the
-    first term of Eq. (23) of [2]_, and the force of the other coils does not follow the
-    winding pack. This holds where :math:`\lambda` is small compared with the radius of
-    curvature :math:`\rho`.
+    :math:`-\mu_0 I^2 \ln(\lambda) / (4 \pi \rho)` away from the centre of its curvature,
+    by Eq. (14) and the first term of Eq. (23) of [2]_, and the force of the other coils
+    does not follow the winding pack. This holds where :math:`\lambda` is small compared
+    with the radius of curvature :math:`\rho`.
 
     `coil_set_reference` gives the force and the slope of a coil set. The force does not
     follow the peak field, as Eq. (42) of [1]_ and the PROCESS code have it: sections 7.3
     and 7.4 of ``docs/validation.md`` compare the two. With the two numbers taken at one
-    winding pack the expression holds within 0.4% from 0.5 to 1.35 times the width of that
-    winding pack on the coils of Wendelstein 7-X. Beyond, the largest force is on another
-    coil, and the result is 4.3% too low at 1.8 times (section 20.4).
+    winding pack the expression holds within 0.4% on the coils of Wendelstein 7-X from 0.5
+    to 1.35 times the width of that winding pack, at its ratio. Where the largest force is
+    on another coil the result is too low: by 4.3% at 1.8 times the width, and by 1.2% at
+    half the ratio (section 20.4).
 
     References
     ----------

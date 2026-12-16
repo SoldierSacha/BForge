@@ -137,8 +137,8 @@ def stellarator_coils(
     - ``coil_current``, in A, the largest magnitude of a current in ``coil_currents``, and
       ``coil_count``, the number :math:`2 N_p C` of all the coils;
     - ``coil_set_inductance``, in H: twice ``stored_magnetic_energy`` over the square of
-      ``coil_current``, which is the sum of the inductance matrix where all the coils carry
-      the same current;
+      ``coil_current``. Where the currents of all the coils have the same magnitude, that
+      is the sum of the inductance matrix with the signs of both currents on each entry;
     - ``major_radius`` and ``minor_radius``, in m, and ``plasma_surface_area``, in m^2, of
       the plasma boundary;
     - ``coil_major_radius``, in m, the mean distance of the centroids of the coils from the
@@ -191,6 +191,7 @@ def stellarator_coils(
         SI units. No coils give no field: a squared flux of zero without a target, a
         largest current of zero, and ``nan`` for the relative squared flux, the strength of
         the field, the inductance, the variance of the speed and the two radii of the coils.
+        Coils without a current give ``nan`` for the first three of these.
         The strength of the field is ``nan`` where the coils have no magnetic axis near the
         centre line of the boundary, as loops about the ``z`` axis have none.
         A quantity is ``nan`` or ``inf`` where a function that it is taken from is,

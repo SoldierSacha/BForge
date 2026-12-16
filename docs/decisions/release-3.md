@@ -2548,7 +2548,10 @@ every release.
 - Added 2026-12-15, at the maintainer's request after the results with Wendelstein 7-X: which coil
   bears the largest force and the largest field at every optimum of the loop, and how close the
   next one is (section 20.6 of `docs/validation.md`), and the range of widths over which one
-  calibration holds, in the docstrings of the three corrected forms. No optimum is near a
+  calibration holds, in the docstrings of the three corrected forms. Corrected 2026-12-16, in
+  the review: those ranges hold at the ratio of the sides that the numbers were taken at, and
+  the docstrings say so now. At that width and half that ratio the peak field is 3.5% too low
+  and the force 1.2% (section 20.4). No optimum is near a
   width at which another coil takes over. Two problems made to have their optimum at such a
   width show that the loop settles where a constraint holds the design there, and goes back
   and forth, not converged, where the change of coil itself makes the least value.

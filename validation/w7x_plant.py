@@ -101,6 +101,8 @@ WIDTH_FACTORS = (0.5, 0.7, 1.4, 1.8)
 COMPARED = ("peak_coil_field", "peak_force_per_length", "coil_set_inductance")
 # More widths, for the range over which one calibration holds.
 MORE_WIDTH_FACTORS = (0.6, 0.8, 0.9, 1.1, 1.2, 1.3, 1.35, 1.5, 1.6)
+# Ratios of the sides about that of the calibration, reported only.
+OTHER_RATIOS = (0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 1.8, 2.4)
 # Where another coil or place leads is looked for in steps of this factor of the width, from
 # the width of an optimum to a half and to twice of it.
 WIDTH_STEP = 0.01
@@ -370,12 +372,29 @@ def print_forms() -> None:
     for name, value in reference.items():
         write(f"  {name:36s} {float(value):.8g}")
     results = jax.jit(
-        lambda width: [
-            coils.evaluate({**values, "winding_pack_width": width})[name] for name in COMPARED
+        lambda width, ratio: [
+            coils.evaluate({**values, "winding_pack_width": width, "winding_pack_ratio": ratio})[
+                name
+            ]
+            for name in COMPARED
         ]
     )
-    write(f"width over {PACK_WIDTH} m, and the plant over the coils less 1: " + ", ".join(COMPARED))
-    for factor in (*WIDTH_FACTORS, 1.0, *MORE_WIDTH_FACTORS):
+
+    def differences(factor: float, ratio: float) -> str:
+        """Compare the plant with the coils at one winding pack.
+
+        Parameters
+        ----------
+        factor : float
+            The width of the winding pack over the width of the calibration.
+        ratio : float
+            The ratio of its sides, dimensionless.
+
+        Returns
+        -------
+        str
+            The plant over the coils less 1, for each quantity compared.
+        """
         width = factor * PACK_WIDTH
         design = jnp.stack(
             [
@@ -383,15 +402,26 @@ def print_forms() -> None:
                 size,
                 reference["reference_minor_radius"],
                 jnp.asarray(width),
-                jnp.asarray(PACK_RATIO),
+                jnp.asarray(ratio),
             ]
         )
         of_the_plant = tests.plant_magnets(design, reference)[1:4]
-        ratios = [
-            float(plant / coil) - 1.0
-            for plant, coil in zip(of_the_plant, results(width), strict=True)
+        return " ".join(
+            f"{float(plant / coil) - 1.0:+.3e}"
+            for plant, coil in zip(of_the_plant, results(width, ratio), strict=True)
+        )
+
+    write(f"width over {PACK_WIDTH} m, and the plant over the coils less 1: " + ", ".join(COMPARED))
+    for factor in (*WIDTH_FACTORS, 1.0, *MORE_WIDTH_FACTORS):
+        write(f"  {factor:4.2f} {differences(factor, PACK_RATIO)}")
+    write("ratio of the sides at that width, the same three, and where the largest loads are")
+    for ratio in OTHER_RATIOS:
+        places = [
+            f"{name} on coil {coil}, point {point}"
+            for name, load in loads_on_each_coil(w7x_case(), ratio).items()
+            for coil, point in [leader(load(PACK_WIDTH))]
         ]
-        write(f"  {factor:4.2f} " + " ".join(f"{ratio:+.3e}" for ratio in ratios))
+        write(f"  {ratio:4.2f} {differences(1.0, ratio)}  " + "; ".join(places))
     print_places()
 
 
