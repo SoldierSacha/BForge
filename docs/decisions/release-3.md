@@ -2363,6 +2363,70 @@ every release.
   periods or more a half turn before the turn "gives other coils". It gives the same set
   of coils in another order, so that the field of the whole set is the same and the coil
   at an index is not.
+- Decided 2026-12-15, by the maintainer: the four answers of 2026-12-12 that were given
+  on the maintainer's behalf, and that waited to be confirmed, are confirmed, and are
+  the maintainer's. At the pull request of issue 65: what the review found outside the
+  change is issue 90, left to a pull request of its own. The approval of the plan of
+  issue 50: with fewer than two places on a side `_surface_fractions` gives the four
+  corners, each once, and the places and their order from 2 upwards are kept as they
+  were. At the pull request of issue 50: the comment of `tests/test_winding_pack.py` is
+  corrected in that pull request, and the `4 S` of the docstrings and the offset of
+  `l ln 2` of a smooth minimum or maximum are left as they are, without an issue. And
+  with issue 70: the docstrings of `relative_squared_flux` and
+  `curve_set_deviation_sensitivity` say what they give for a field that has cancelled,
+  and no threshold is added.
+- Decided 2026-12-15, by the maintainer: the answer of 2026-12-15 that was given on the
+  maintainer's behalf with issue 34, and that waited to be confirmed, is confirmed, and
+  is the maintainer's. The constants of `rebco_critical_current_density` stay those that
+  the thesis prints, and the docstrings of that function and of
+  `rebco_temperature_margin` say how far the fit is off. The opening of issue 97, on the
+  maintainer's behalf, is confirmed with it.
+- Added 2026-12-15, with issue 90: a whole number of the reader of coils files is one that
+  a default integer of Fortran holds, from -2147483648 to 2147483647. The reader took one
+  of any size. The statements of STELLOPT read the number of field periods and the number
+  of a group into default integers, and the standard leaves their range to the compiler
+  (J3/18-007r1, section 7.4.3.1), so that the range is that of the compiler of section 15.2
+  of `docs/validation.md`, and the docstring says so. `periods 2147483648` now raises
+  `ValueError`, as a file on which STELLOPT goes on without what it needs. A line whose
+  fifth field is beyond the range is a point, as any line whose fifth field is no whole
+  number, so that two coils with such a line between them are read as one, which is what
+  the statements read. A number of more than 4300 digits raised the error of Python's own
+  conversion, and is now treated the same way. The maintainer approved the plan on
+  2026-12-15. An eleventh text of that section, `default_integers`, holds the range to the
+  compiled statements, and the tests hold the two gaps that the issue names, a quote after
+  a tab on the first line and a line that begins with a tab. Reported only, from the same
+  program on files that are not in the repository: for 439 other fields, most of them whole
+  numbers near the ends of the range, the reader and the statements agree, each tried as a
+  fifth field and as the number of field periods.
+- Added 2026-12-15, with issue 90: the name of a coil is returned whole, and the docstring
+  of `read_makegrid_coils` says so. The issue left open whether to cut it to the 100
+  characters that the statements read. Those 100 are not what STELLOPT keeps: it copies
+  them into the name of the group, which has 30 (`read_coils_pass2` of `biotsavart.f`, and
+  `bsc_coilcoll` of `bsc_T.f`). A cut could make two names equal. Counted in bytes, as the
+  compiler counts the characters of a file in UTF-8, it could also split a character that
+  is not ASCII, and without a cut that question does not arise. The names of the two coils
+  files of STELLOPT that were read have at most 15 characters.
+- Added 2026-12-15, in the review of the pull request of issue 90: two things were
+  corrected, and nothing that the reader does changes. No test had the number 0, for the
+  field periods or for a group, so that a reader which took it for no number passed every
+  test: a test has both. And section 15.2 of `docs/validation.md` said that the
+  differences from which STELLOPT finds the group of a coil can overflow for a number near
+  the two ends of the range. They can for two numbers that are far apart, and STELLOPT
+  stops on the eleventh text for its group 2147483647: the section says that the text shows
+  what the statements read, and no more.
+- Added 2026-12-15, with issue 94: the docstring of `winding_pack_magnetic_field` gave the
+  field that the twist of the winding pack adds along the tangent the order of `mu_0 I`
+  times the rate of the twist, without saying where. It now says that the field is
+  `mu_0 I / (2 pi)` times the rate on the axis of a straight bar that twists uniformly, and
+  that on the surface it can have either sign. The issue asked for "much smaller" at the
+  place of the surface where the field peaks. That holds for a straight bar with the
+  winding pack of the four coils of section 19.4 of `docs/validation.md`, where it is 14
+  times smaller, and not for every winding pack: on the surface of one of 0.4 m by 0.04 m
+  it is as large as on the axis. The section has a closed form for a straight bar, derived
+  there, and `validation/twisted_bar.py` prints its figures and those of bundles of
+  filaments. The docstring of `winding_pack_set_peak_field`, which points to that
+  description and gives no size, reads right and stays as it is. Nothing of what a
+  function computes is changed.
 - Decided 2026-12-15, by the maintainer, with issue 84: both of its routes are taken. The
   refinement is changed in what it concludes of a point that a bound holds weakly, section
   13.7 of `docs/validation.md`, and the case of section 19.2 is then run again with it. The

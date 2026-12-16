@@ -2,7 +2,7 @@
 
 Python platform for designing and optimizing fusion reactors, built on JAX and
 starting with stellarators. The first release is magnetic field calculations. This
-(will be) a public repository: every commit must be clean, documented, tested, and
+is a public repository: every commit must be clean, documented, tested, and
 consistent. The long-term vision is in `docs/proposal.md`; the chosen direction,
 the roadmap and the decisions that hold for every release are in
 `docs/investigation.md`. What each release decided is in a file of

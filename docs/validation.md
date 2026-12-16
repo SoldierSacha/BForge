@@ -5002,9 +5002,10 @@ read, under the compiler that was used, GNU Fortran 15.2.0. The rules of list-di
 input speak of blanks and name neither a tab nor a carriage return, and for those the
 program shows what this compiler does.
 
-**Cases.** Ten texts, `FORMS` of `validation/stellopt_coils_reader.py`, each a coils
+**Cases.** Eleven texts, `FORMS` of `validation/stellopt_coils_reader.py`, each a coils
 file. The first five are the forms of the plan, and the next four are added to them. The
-tenth came with issue 65 and has its own paragraph, below the result of these nine.
+tenth came with issue 65 and the eleventh with issue 90, and each has its own paragraph,
+below the result of these nine.
 
 | Text | What it has |
 |---|---|
@@ -5091,6 +5092,41 @@ group 7 and with the name between its brackets as the file has it, at the three 
 For the nine other texts it prints what the script of `main` prints, line for line. The
 test is the tenth case of `test_reader_gives_what_the_statements_of_stellopt_read`.
 
+**An eleventh text, added with issue 90.** `default_integers` has whole numbers at the
+two ends of what a default integer of Fortran holds, and beyond them, and two lines that
+begin with a tab. Until that issue the reader took a whole number of any size. The
+statements read the number of field periods and the number of a group into default
+integers. The standard asks of one only that its decimal exponent range be at least 5
+(J3/18-007r1, section 7.4.3.1), so that the range is the compiler's. Under the compiler of
+this section it has 32 bits, and the reader takes the numbers from -2147483648 to
+2147483647.
+
+The first line of the text is a tab and `periods 2147483647`, and the first line of its
+first coil begins with a tab. The second and the third line of that coil have the fifth
+fields `2147483648` and `-2147483649`, and the second line of the second coil has
+`99999999999`, each with a name after it. The three coils end with the groups
+`2147483647`, `-2147483648` and `00000000002`.
+
+The expected values are equalities, as those of the other texts: 2147483647 field periods,
+and three coils of three points. The first goes through (1, 0, 0), (0, 1, 0) and (0, 0, 1)
+m with 5 A, of the group 2147483647 with the name `MOST`. The second goes through
+(2, 0, 0), (0, 2, 0) and (0, 0, 2) m with 3 A, of the group -2147483648 with the name
+`LEAST`. The third goes through (3, 0, 0), (0, 3, 0) and (0, 0, 3) m with 1 A, of the
+group 2 with the name `ZEROS`. A field whose form is not acceptable to the processor for a
+whole number is an error (section 13.10.3.1), which leaves its line a point, and a digit
+string may begin with zeros. The standard does not settle -2147483648: its model of the
+integers (section 16.4) has the same largest magnitude for both signs, 2147483647 with 32
+bits. That number is expected to be read because 32 bits in two's complement hold it.
+
+These values were written here before the program was run on the text, and they are
+committed together with its result. What was known is what issue 90 reports from the same
+program: that it reads neither `periods 2147483648` nor the group `99999999999`, and that
+it reads a line that begins with a tab.
+
+The program prints them, each one, -2147483648 among them. For the ten other texts it
+prints what the script of `main` prints, line for line. The test is the eleventh case of
+`test_reader_gives_what_the_statements_of_stellopt_read`.
+
 **What the program does not decide.** The program stops where STELLOPT builds a coil,
 so it does not show which coils STELLOPT leaves open: that is read from
 `bsc_construct_coil`, above. And `read_makegrid_coils` raises `ValueError` for a coil
@@ -5099,7 +5135,22 @@ needs, and for the forms of list-directed input that no coils file was found to 
 The tests hold each, and `docs/decisions/release-3.md` lists them. It also raises for
 a file without a coil, on which STELLOPT stops unless a line of `end` follows the three
 lines of the header. It does not raise everywhere STELLOPT stops: a file of more than
-1000 groups is read, where `read_coils_pass1` of STELLOPT stops.
+1000 groups is read, where `read_coils_pass1` of STELLOPT stops. A coil of the group -1
+is read too, the number with which `read_coils_pass1` marks a group that is not in use, so
+that STELLOPT counts no group for such a coil. With -1 as the only group it stops, with
+`number coilgroups = 0 <= 0`. With other groups `read_coils_pass2` puts the coil beyond the
+end of the array of the groups, and what follows is left to the compiler. Reported only,
+from the saved modules of STELLOPT compiled as described below: the groups 3 and -1 end in
+a segmentation fault, and the groups 1 to 30 and -1 are read without the coil of the group
+-1. And STELLOPT finds the group of a coil from differences of default integers, which can
+overflow. The program leaves that step out: `default_integers` shows what the statements
+read, and not that STELLOPT goes on with such a file. Reported only: the saved modules of
+STELLOPT, compiled with the same compiler and with stand-ins for the routines that open a
+file, close it and change letters to lower case, stop on that text with
+`ID_GROUP != IGROUP`.
+A name is returned whole, where STELLOPT reads its first 100 characters into `group_id`
+and `read_coils_pass2` gives the first 30 of them to the group (`s_name` of
+`bsc_coilcoll`, in `LIBSTELL/Sources/Modules/bsc_T.f`).
 
 ### 15.3 The loader of SIMSOPT on a coil of STELLOPT: the validation of the reader and the fit together
 
@@ -6833,6 +6884,41 @@ mean along each coil, which cannot be taken off a frame that closes. What the ra
 beyond its mean is taken off along the whole coil, 1.10 to 1.29 times, so that none is
 left at the cross-section, where the frame is as it was. This is one of many frames that
 do not twist there, and the share of the twist is reported only.
+
+**The field of the twist over the cross-section.** Added 2026-12-15, with issue 94. The
+docstring of `winding_pack_magnetic_field` gave the field that the twist adds along the
+tangent the order of `mu_0 I` times the rate of the twist. That is its size on the axis,
+and not at the places of the table. Take a straight bar along `t` with a uniform current,
+whose cross-section turns about the axis at the rate `tau`. At the offset `r` from the
+axis its current density is `(I / A) (t + tau t x r)`, with `A` the area. The law of Biot
+and Savart gives the second part a field along `t` which is, to first order in `tau`,
+`mu_0 I tau / (2 pi A)` times the integral over the cross-section of
+`r' . (r' - r) / |r' - r|²`. With `r' . (r' - r) = |r' - r|² + r . (r' - r)` that is
+
+    tau [mu_0 I / (2 pi) - t . (r x B_0)],
+
+with `B_0` the field at `r` of the bar without the twist. `validation/twisted_bar.py`
+evaluates it, with `B_0` from `winding_pack_magnetic_field`. Over `mu_0 I tau`:
+
+| Cross-section, along the normal by along the binormal | On the axis | Least on the surface | Largest on the surface |
+|---|---|---|---|
+| 0.06 m by 0.04 m, the winding pack of the four coils | 0.15915 | -0.02720 | 0.05023 |
+| 0.04 m by 0.04 m | 0.15915 | -0.02158 | 0.02133 |
+| 0.12 m by 0.04 m | 0.15915 | -0.06337 | 0.09238 |
+| 0.4 m by 0.04 m | 0.15915 | -0.15885 | 0.13574 |
+
+On the axis it is `1 / (2 pi)` for every cross-section. On the surface of the winding
+pack of the four coils it is at most a third of that, with either sign, and on that of
+the flattest of the table it is as large as on the axis. At -0.03 m along the normal and
+0.005 m along the binormal, where the field of each of the four coils peaks, it is
+-0.01115: 14 times smaller than on the axis, and of the other sign. With the current and
+the rate of the first coil that is -2.30e-3 T, against 3.28e-2 T on the axis. The bundle
+of the first coil and that with no twist at the cross-section differ there by -3.5e-3 T,
+which has the same sign: the coil is no straight bar, and its rate of twist is not
+uniform. Bundles of 16 by 16, 32 by 32 and 64 by 64 filaments, twisted in the same way,
+have 0.15915 on the axis, and -0.01065, -0.01090 and -0.01102 at that place, and so
+approach the closed form. These are consistency checks: the review of pull request 92
+had the two fields of the first coil, with 16 by 16 filaments, from a scratch script.
 
 **Decided 2026-12-11, by the maintainer** (`docs/decisions/release-3.md`). The
 expectation stays recorded as not met, with no tolerance in its place. The docstring of
