@@ -1268,6 +1268,19 @@ def test_no_coils_give_no_field() -> None:
         assert np.isnan(quantities[name]), name
 
 
+def test_a_boundary_without_coefficients_is_the_origin() -> None:
+    quantities = stellarator_coils(1, 16, 2, np.zeros((0, 1, 2)), 4, 2).evaluate(LOOP_INPUTS)
+
+    # Each of the 8 points of the boundary is the origin, from which each of the 16 points
+    # of the loop and of its image is as far: the smooth minimum of N equal distances is
+    # the distance less the smoothing length times ln(N).
+    distance = np.hypot(LOOP_RADIUS, LOOP_HEIGHT) - SMOOTHING_LENGTH * np.log(8 * 2 * 16)
+    assert_allclose(quantities["coil_plasma_distance"], distance, rtol=1e-12)
+    assert_allclose(quantities["plasma_surface_area"], 0.0, atol=0.0)
+    for name in ("magnetic_field_strength", "major_radius", "minor_radius"):
+        assert np.isnan(quantities[name]), name
+
+
 def test_derivative_of_the_largest_force_is_nan_where_a_coil_bears_no_force() -> None:
     # Without a current no point bears a force, and the magnitude of a force of zero
     # has no derivative.
