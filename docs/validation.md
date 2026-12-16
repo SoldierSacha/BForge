@@ -81,7 +81,11 @@ field of a coil is off by 5.1e-4 of itself at the most for the rest. Section 20 
 about the loop that corrects the plant's models of its magnets from a coil set: the numbers
 of the coil set against closed forms, the plant against the coil set, and the loop against
 optima that are found otherwise. They are consistency checks, but for two radii that are
-compared with SIMSOPT.
+compared with SIMSOPT. Its section 20.4 is about the coils of Wendelstein 7-X, and is a
+validation: their magnetic axis is within 0.5 mm of the one in an input of VMEC, and their
+stored energy within 37 MJ of a published 600 MJ. Three of its tolerances are not met: with one
+calibration the plant's force, peak field and inductance are up to 4.3%, 2.9% and 0.104% too low
+at other widths of the winding pack, which the loop does not need.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -6823,6 +6827,83 @@ of 15 to 40 m that starts at 25 m, a width of the winding pack of 0.3 to 1.5 m t
 loop is run first. If it finds none, the limits are changed until it does, this section says
 how, and the direct optimum is run after that alone.
 
+**Results.** `validation/w7x_plant.py` prints them. The limits of the plant were not changed.
+
+| Quantity | BForge | Reference | Difference | Tolerance |
+|---|---|---|---|---|
+| The magnetic axis, the largest distance | | VMEC | 0.46 mm, and 0.20 mm in the mean | 5 mm |
+| The stored energy at 3 T | 637.0 MJ | 600 MJ | +37.0 MJ | 50 MJ |
+| The current of a coil at 3 T | 1.74536 MA | 1.745 MA | +0.02% | 1% |
+| The plant's peak field at 0.5, 0.7, 1.4 and 1.8 times the width | | The coil set | −0.20%, −0.03%, −1.52%, **−2.90%** | 2%: not met |
+| Its force per length | | The coil set | **−0.33%, −0.10%, −0.64%, −4.33%** | 0.05%: not met |
+| Its inductance | | The coil set | −0.06%, −0.02%, −0.03%, **−0.104%** | 0.1%: not met |
+| The optimum of the loop, the largest difference of a variable | | `optimize` with the coils in the plant | 1.6e-11 of the distance between its limits | 1e-6 |
+
+**One calibration carries less far on these coils than on those that were made up.** The
+largest force is that at one place of one coil, and the plant follows it there. At the design
+it is on the third of the five coils. At 1.4 times the width and beyond it is on the first, and
+the plant does not see that: at 1.8 times the width it is 4.3% too low against the largest
+force, and 0.35% too low against the force at the place that it follows. Of what is left at
+that place, two thirds is a matter of direction: the force of the coil on itself, which alone
+changes with the width, is at 128 degrees from the whole force, and the size of a sum of two
+vectors is no straight line where each of them is one. A line for each component would leave
+0.13%. The peak field, too, is at another place. The largest of several curves lies above the
+tangent of any one of them, so that for this reason a plant with one calibration is too low and
+never too high. The coils of the prototypes are nearly circular, and the tolerances were taken
+from them. At 1.8 times the width, 0.32 m, the winding packs would also overlap: the centre
+lines of two neighbouring coils are 0.28 m apart at the closest.
+
+**The range of one calibration**, from more widths of the same script, reported only. At the
+ratio of 1.2, over the width that the numbers were taken at:
+
+| | Holds | Beyond |
+|---|---|---|
+| The force per length | Within 0.34% from 0.5 to 1.35 times | 1.7% too low at 1.5 times, 4.3% at 1.8. At 1.351 times the largest force goes from the third coil to the first |
+| The peak field | Within 0.20% from 0.5 times to the width itself | 0.31% too low at 1.1 times, 1.5% at 1.4, 2.9% at 1.8. The largest field goes to another place of the same coil at 1.04 times |
+| The inductance | Within 0.104% from 0.5 to 1.8 times | Not tried |
+
+These are the ranges of these coils. On others the largest load moves at other widths: on the
+eighteen coils of section 20.2 it does not move between 0.5 and 2 times the width of the
+optimum (section 20.6).
+
+The loop does not rest on that range, because it takes the numbers again at each design: its
+last pass is right at the design where it ends. What a load that moves to another coil does to
+it is in section 20.6.
+
+**The loop and its direct counterpart.** The loop ended after 3 passes and 41 s, and `optimize`
+with the results of the coils in the plant took 17 minutes, on a machine that had other work.
+Four constraints hold the optimum: the plasma beta, the room between the plasma and the coils,
+the stress and the wall load.
+
+**The mean of the toroidal field is 4.4% below the mean strength** on this axis, which leaves
+its plane by 0.3 m. The current of the preset is that of the mean strength: with the mean of
+the toroidal field at 3 T the current would be 1.826 MA. The stored energy would then be 697
+MJ, outside the tolerance.
+
+**Beside the preset `W7X50`**, at 3 T and reported only:
+
+| Quantity | BForge | Preset |
+|---|---|---|
+| Major and minor radius of the plasma | 5.512 m, 0.513 m | 5.5 m, 0.49 m |
+| Area of the plasma surface | 136.7 m² | 128.3 m² |
+| Major and minor radius of the coils | 5.610 m, 1.181 m | 5.62 m, 1.18 m |
+| Inductance | 418.2 µH | 412.4 µH |
+| Peak field | 6.24 T | 6.3 T |
+| Largest force per length | 4.18 MN/m | 6.75 MN/m: 250 MN/m³ times 0.18 m by 0.15 m |
+| Least distance from the plasma to a coil | 0.395 m | 0.39 m |
+| Its slope with the minor radius | −0.16 | −1.0, which PROCESS marks as approximate |
+| Least bend radius of a coil | 0.396 m | 0.39 m |
+
+The two radii of the coils, which Lion et al. call averages without saying of what, agree with
+the means over the length that section 20.1 chose to 0.2%.
+
+**The slope of the distance to the plasma is not resolved on these coils.** Several places of
+the boundary are about as close to a coil, and the slope is that of the closest of the points.
+On 32 by 16, 64 by 33 and 128 by 65 points the distance is 0.3949, 0.3941 and 0.3933 m and the slope -0.16, -0.14
+and -0.32. It enters the plant only where the minor radius does not follow the major radius, and
+the plant of this section has it follow. A design that varies the two apart is to take the
+slope for what it is: the change at one place, for a small change of the minor radius.
+
 ### 20.5 The gap between neighbouring winding packs at every optimum of the loop
 
 Nothing in the plant keeps the winding packs of two coils apart. The maintainer asked, at the
@@ -6833,3 +6914,63 @@ size of the design. The insulation and the case of two coils take up twice the s
 `winding_pack_insulation_thickness` and `coil_case_thickness` of it, 0.156 m for the two
 plants. The missing limit affects a result where the gap is below that, and in section 20.1's
 loops, which have neither, where it is below zero.
+
+**Results.** `validation/w7x_plant.py` prints them, with its modes `optima` and `loop`.
+
+| Optimum | Width of the winding pack | Gap | Insulation and case of two coils |
+|---|---|---|---|
+| Two loops, the least width | 0.043 m | 1.571 m | None |
+| Two loops, the free optimum | 0.069 m | 1.554 m | None |
+| The plant around the eighteen coils | 0.582 m | 1.703 m | 0.156 m |
+| The plant around the coils of W7-X | 0.575 m | 0.647 m | 0.156 m |
+
+The gap is above what the insulation and the case take at every optimum, so the limit that the
+plant does not have affects none of these results.
+
+### 20.6 Which coil bears the most at every optimum, and the loop where that changes
+
+The maintainer asked for this section on 2026-12-15, after the results of section 20.4 were
+known. It is reported only, and no tolerance was fixed for it. The modes `optima`, `loop` and
+`switch` of `validation/w7x_plant.py` print it.
+
+**At the optima of the loop.** The next coil is the one among those of half a field period
+whose largest load comes closest, and the images of a coil bear what it bears. The last column
+says at which other width of the winding pack, as a factor of the one at the optimum and
+between 0.5 and 2, another coil leads, or another place of the same coil. The coils are counted
+from one.
+
+| Optimum | Load | Coil | Next coil | Changes at |
+|---|---|---|---|---|
+| Two loops, both optima | Force and field | The one given | None: its image bears the same | Nowhere |
+| The plant around the eighteen coils | Force | 3 of 3 | 1, 3.55% lower | Nowhere |
+| | Field | 3 of 3 | 2, 0.82% lower | Nowhere |
+| The plant around the coils of W7-X | Force | 3 of 5 | 4, 1.56% lower | Coil 1 from 2.00 times |
+| | Field | 2 of 5 | 3, 0.32% lower | No other coil. Another place of coil 2 below 0.98 and from 1.54 times |
+
+No optimum is near a width at which another coil takes over. The closest coil by its load is
+the one in the last row, 0.32% below in the peak field, and it does not take over at any width
+tried. One optimum is near a change of place: at 0.98 times the width of the W7-X optimum the
+largest field goes to another place of the same coil. The loop settled there, in three passes.
+That says little, because the peak field does not hold that optimum: the stress does, through
+the force.
+
+**At a change of coil.** Since none of those optima tests the loop at such a width, two
+problems were made whose optimum is at one. On the coils of W7-X, at their own size and with
+the ratio of 1.2, the largest force goes from coil 3 to coil 1 at a width of 0.2432 m. Below it
+the force falls as the width to the power -0.080, and above it grows to the power 0.070.
+
+- *Held by a constraint.* The least width at which the stress is at most what it is there. From
+  0.10, 0.18 and 0.40 m the loop settles after four passes, within 3e-8 of that width.
+- *A least value made by the change itself.* The sum of the width and the stress, weighted so
+  that it falls towards that width from both sides. The loop does not settle. Each pass takes
+  the slope of the coil that leads where it stands and goes past the width to the side where
+  the other leads, and the designs end up going back and forth between 3.9% below it and 3.6%
+  above it. After ten passes the loop says that it has not converged.
+
+So the loop settles where a constraint holds the design at a change of coil, and not where the
+design is best because of the change. A plant limited by the stress or by the critical current
+is of the first kind. In the second case the result is to be read as not converged, as it says.
+`optimize` with the coils themselves in the problem finds that least value, within 2e-7 of the
+width of the change, and the two designs of the loop are 0.23% and 0.19% above it. Making the
+loop find it is issue 105 (<https://github.com/SoldierSacha/BForge/issues/105>), with these two
+problems as its test cases.

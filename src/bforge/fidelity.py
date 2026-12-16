@@ -137,7 +137,7 @@ def coil_set_reference(
     of the winding pack from itself [1]_.
 
     Away from the winding pack of the design the plant is an approximation to the coils:
-    section 20.2 of ``docs/validation.md`` has how far off it is, and
+    sections 20.2 and 20.4 of ``docs/validation.md`` have how far off it is, and
     `optimize_with_corrections` takes the numbers again at each new design. The function can
     be differentiated and compiled by JAX, with ``coils`` held.
 
@@ -350,10 +350,12 @@ def optimize_with_corrections(
     assembly with the slow models.
 
     The method of [2]_ also limits how far each pass may go, with a trust region, so that
-    it can be shown to converge. This loop does not. It can fail to settle, where the
-    corrections change fast from one design to the next, and is then not converged. The
-    passes end at the first that moves no variable by more than that 1e-7, converged or
-    not, and at ``pass_limit``.
+    it can be shown to converge. This loop does not. It can fail to settle, and is then not
+    converged. It does so where the minimized quantity is least at a design at which the
+    corrections change abruptly, as the slope of the force does where the largest force moves
+    from one coil to another. Where a constraint holds the optimum at such a design, it
+    settles (section 20.6 of ``docs/validation.md``). The passes end at the first that moves
+    no variable by more than that 1e-7, converged or not, and at ``pass_limit``.
 
     Section 20.3 of ``docs/validation.md`` compares the loop with optima that are known
     otherwise.

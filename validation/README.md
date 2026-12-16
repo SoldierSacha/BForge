@@ -67,7 +67,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 
 ## Scripts that evaluate published numbers or `bforge`
 
-Four scripts run with the project's interpreter, from the root of the repository, and
+Five scripts run with the project's interpreter, from the root of the repository, and
 run no reference code. `stellaris_sudo_ratios.py` evaluates the limit of Sudo
 et al. with the numbers of a published table, and takes from `bforge` only the
 reactivity, for the profile of the helium ash, and does not evaluate the plant.
@@ -76,6 +76,11 @@ reactivity, for the profile of the helium ash, and does not evaluate the plant.
 which it takes from `stage_two_coils.py`, below.
 `process_force_form.py` evaluates the form with which PROCESS scales the force on a coil
 beside that of the plant, at the point whose printed numbers the tests of the plant hold.
+`w7x_plant.py` evaluates the coils of Wendelstein 7-X, which it reads from
+`.reference/papers/`, against numbers of VMEC, of a paper and of PROCESS, and runs the
+correction loop on a plant around them. It takes the plant and the loop from
+`tests/test_fidelity.py`. Each of its modes takes a minute or two, but for `direct`, which takes
+about 20 minutes and 10 GB.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|
@@ -83,6 +88,7 @@ beside that of the plant, at the point whose printed numbers the tests of the pl
 | `other_coil_sum_error.py` | The sum for the field of another coil, against the closed form of a circular loop | 9.7 |
 | `winding_pack_tangential.py` | The field along the tangent of one coil in its own conductor, where the field of each cross-section peaks, against that of a bundle of filaments that fills the conductor | 5.2 |
 | `process_force_form.py` | The largest force and the stress of `helias_5b` by the form of PROCESS and by the plant, against what PROCESS prints | 7.3 |
+| `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, and the loop where that changes | 20.4 to 20.6 |
 
 ## Batteries of the optimizer
 

@@ -194,8 +194,10 @@ def peak_coil_field(
 
     `coil_set_reference` gives the three parameters of a coil set, with which the
     result has the value and the derivatives of the peak field of those coils at one
-    winding pack. Section 20.2 of ``docs/validation.md`` says how far from it the result
-    holds, and section 9.4 compares the form with Eq. (39) of [1]_.
+    winding pack. On the coils of Wendelstein 7-X it then holds within 0.2% from 0.5 times
+    the width of that winding pack up to it, and is 1.5% too low at 1.4 times and 2.9% at 1.8
+    times, where the largest field is at another place (section 20.4 of
+    ``docs/validation.md``). Section 9.4 compares the form with Eq. (39) of [1]_.
 
     References
     ----------
@@ -391,7 +393,9 @@ def coil_set_inductance(
 
     `coil_set_reference` gives the inductance and the slope of a coil set. Section 1 of
     ``docs/validation.md`` compares the expression with the one the PROCESS code
-    evaluates, which has no slope, and section 20.2 with coil sets.
+    evaluates, which has no slope. With the two numbers taken at one winding pack it holds
+    within 0.11% from 0.5 to 1.8 times the width of that winding pack on the coils of
+    Wendelstein 7-X (section 20.4).
 
     References
     ----------
@@ -571,8 +575,10 @@ def peak_force_per_length(
 
     `coil_set_reference` gives the force and the slope of a coil set. The force does not
     follow the peak field, as Eq. (42) of [1]_ and the PROCESS code have it: sections 7.3
-    and 7.4 of ``docs/validation.md`` compare the two, and section 20.2 compares this
-    expression with coil sets.
+    and 7.4 of ``docs/validation.md`` compare the two. With the two numbers taken at one
+    winding pack the expression holds within 0.4% from 0.5 to 1.35 times the width of that
+    winding pack on the coils of Wendelstein 7-X. Beyond, the largest force is on another
+    coil, and the result is 4.3% too low at 1.8 times (section 20.4).
 
     References
     ----------

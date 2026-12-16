@@ -2486,3 +2486,28 @@ every release.
   - The second-order conditions are those of the corrected plant. To have them tested for the
     coils themselves, `optimize` is run from the result on a plant with the coils in it, which
     costs what the loop saves.
+- Added 2026-12-15, with the comparison of pull request 10 with Wendelstein 7-X (section 20.4
+  of `docs/validation.md`): the axis, the stored energy, the current and the optimum of the
+  loop are within their tolerances. Three rows are not: the plant with one calibration, at
+  widths of the winding pack from 0.5 to 1.8 times the one it was calibrated at. Its force is
+  up to 4.3% too low, its peak field up to 2.9% and its inductance up to 0.104%, against
+  tolerances of 0.05%, 2% and 0.1% taken from coils that are nearly circular. The largest force and
+  the largest field are then at another place of another coil. The tolerances are left as they
+  were committed, and the forms too: the loop calibrates again at each design. A plant that
+  is used without the loop, far from the winding pack of its reference point, is that far off.
+- Added 2026-12-15, with the same: the gap between neighbouring winding packs at every optimum
+  of the loop, which the maintainer asked for at the approval of the plan. It is 1.57, 1.55, 1.70
+  and 0.65 m, where the insulation and the case of two coils take 0.156 m at the most. The
+  spacing limit of issue 104 would change none of these results.
+- Added 2026-12-15, at the maintainer's request after the results with Wendelstein 7-X: which coil
+  bears the largest force and the largest field at every optimum of the loop, and how close the
+  next one is (section 20.6 of `docs/validation.md`), and the range of widths over which one
+  calibration holds, in the docstrings of the three corrected forms. No optimum is near a
+  width at which another coil takes over. Two problems made to have their optimum at such a
+  width show that the loop settles where a constraint holds the design there, and goes back
+  and forth, not converged, where the change of coil itself makes the least value.
+- Decided 2026-12-15, by the maintainer: the case in which the loop does not settle, an optimum
+  that the largest force sets by passing to another coil, is issue 105
+  (<https://github.com/SoldierSacha/BForge/issues/105>), linked from issue 39, with the two
+  problems of section 20.6 as its test cases. Its fix is for a later pull request. Damping
+  the loop and a trust region are candidates, and how to fix it is for the plan of that issue.
