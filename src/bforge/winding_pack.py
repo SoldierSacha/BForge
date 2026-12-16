@@ -505,11 +505,11 @@ def winding_pack_magnetic_field(
     conductor keep their place in the winding pack instead, and where the frame of
     the winding pack twists about the tangent they wind around the centre line. That
     adds a field along the tangent, which this model does not have. On the axis of a
-    straight bar that twists uniformly it is :math:`\mu_0 I / (2 \pi)` times the rate
-    of the twist. It differs over the cross-section, and on the surface, where the field
-    strength is largest, it can have either sign: section 19.4 of
-    ``docs/validation.md`` has its size there. It exerts no net force on a cross-section
-    at the order of the model.
+    straight bar that twists uniformly it is :math:`\mu_0 I / (2 \pi)` times the rate at
+    which the normal turns towards the binormal. It differs over the cross-section, and
+    on the surface, where the field strength is largest, it can have either sign: section
+    19.4 of ``docs/validation.md`` has its size there. It exerts no net force on a
+    cross-section at the order of the model.
 
     Of the four terms, :math:`\mathbf{B}_\mathrm{reg}` alone has a component along
     the tangent, and only where the centre line does not lie in a plane. With

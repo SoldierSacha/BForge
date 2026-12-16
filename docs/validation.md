@@ -6507,18 +6507,18 @@ evaluates it, with `B_0` from `winding_pack_magnetic_field`. Over `mu_0 I tau`:
 | 0.12 m by 0.04 m | 0.15915 | -0.06337 | 0.09238 |
 | 0.4 m by 0.04 m | 0.15915 | -0.15885 | 0.13574 |
 
-On the axis it is `1 / (2 pi)` for every cross-section. On the surface of the winding pack
-of the four coils it is at most a third of that, with either sign, and on that of a flat
-one it is as large as on the axis. At -0.03 m along the normal and 0.005 m along the
-binormal, where the field of each of the four coils peaks, it is -0.01115: 14 times smaller
-than on the axis, and of the other sign. With the current and the rate of the first coil
-that is -2.30e-3 T, against 3.28e-2 T on the axis. The bundle of the first coil and that
-with no twist at the cross-section differ there by -3.5e-3 T, which has the same sign: the
-coil is no straight bar, and its rate of twist is not uniform. Bundles of 16 by 16, 32 by
-32 and 64 by 64 filaments, twisted in the same way, have 0.15915 on the axis, and
--0.01065, -0.01090 and -0.01102 at that place, and so approach the closed form. These are
-consistency checks: the review of pull request 92 had the two fields of the first coil,
-with 16 by 16 filaments, from a scratch script.
+On the axis it is `1 / (2 pi)` for every cross-section. On the surface of the winding
+pack of the four coils it is at most a third of that, with either sign, and on that of
+the flattest of the table it is as large as on the axis. At -0.03 m along the normal and
+0.005 m along the binormal, where the field of each of the four coils peaks, it is
+-0.01115: 14 times smaller than on the axis, and of the other sign. With the current and
+the rate of the first coil that is -2.30e-3 T, against 3.28e-2 T on the axis. The bundle
+of the first coil and that with no twist at the cross-section differ there by -3.5e-3 T,
+which has the same sign: the coil is no straight bar, and its rate of twist is not
+uniform. Bundles of 16 by 16, 32 by 32 and 64 by 64 filaments, twisted in the same way,
+have 0.15915 on the axis, and -0.01065, -0.01090 and -0.01102 at that place, and so
+approach the closed form. These are consistency checks: the review of pull request 92
+had the two fields of the first coil, with 16 by 16 filaments, from a scratch script.
 
 **Decided 2026-12-11, by the maintainer** (`docs/decisions/release-3.md`). The
 expectation stays recorded as not met, with no tolerance in its place. The docstring of

@@ -2419,10 +2419,11 @@ every release.
   times the rate of the twist, without saying where. It now says that the field is
   `mu_0 I / (2 pi)` times the rate on the axis of a straight bar that twists uniformly, and
   that on the surface it can have either sign. The issue asked for "much smaller" at the
-  place of the surface where the field peaks. That holds for the four coils of section
-  19.4 of `docs/validation.md`, where it is 14 times smaller, and not for every winding
-  pack: on the surface of a flat one it is as large as on the axis. The section has a
-  closed form for a straight bar, derived there, and `validation/twisted_bar.py` prints
-  its figures and those of bundles of filaments. The docstring of
-  `winding_pack_set_peak_field`, which points to that description and gives no size, reads
-  right and stays as it is. Nothing of what a function computes is changed.
+  place of the surface where the field peaks. That holds for a straight bar with the
+  winding pack of the four coils of section 19.4 of `docs/validation.md`, where it is 14
+  times smaller, and not for every winding pack: on the surface of one of 0.4 m by 0.04 m
+  it is as large as on the axis. The section has a closed form for a straight bar, derived
+  there, and `validation/twisted_bar.py` prints its figures and those of bundles of
+  filaments. The docstring of `winding_pack_set_peak_field`, which points to that
+  description and gives no size, reads right and stays as it is. Nothing of what a
+  function computes is changed.
