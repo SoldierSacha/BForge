@@ -147,8 +147,8 @@ def stellarator_coils(
     - ``coil_plasma_distance_slope``, dimensionless: the derivative of
       ``coil_plasma_distance`` with respect to ``minor_radius``, with the coils held.
 
-    The last ten are those that the plant needs of a coil set, whose names they have: the
-    inputs of `stellarator_plant` that begin with ``reference_`` can be taken from them.
+    The last ten are those that the plant needs of a coil set: `coil_set_reference` takes
+    from them the numbers that its models scale from.
 
     Parameters
     ----------

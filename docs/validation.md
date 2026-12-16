@@ -77,7 +77,11 @@ the two checks, the expectation of section 19.4 is not met: the field along the 
 of a bundle of filaments that fills the conductor of a coil is up to 0.028 of the field
 of that bundle where the field of a coil peaks, where pull request 3 had bounded it at
 0.01 on another coil. The model of the conductor has a part of that field, and the peak
-field of a coil is off by 5.1e-4 of itself at the most for the rest.
+field of a coil is off by 5.1e-4 of itself at the most for the rest. Section 20 is
+about the loop that corrects the plant's models of its magnets from a coil set: the numbers
+of the coil set against closed forms, the plant against the coil set, and the loop against
+optima that are found otherwise. They are consistency checks, but for two radii that are
+compared with SIMSOPT.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -6650,6 +6654,15 @@ A force that follows the peak field, as the plant had it, has a slope of -0.93 o
 and fails the row of `peak_force_slope`. The centre line of the boundary, taken for the axis,
 is 3.7% longer than it on the two coils and fails both rows of the axis.
 
+**Results.** Every tolerance of the table is met, and the tests assert each row:
+`tests/test_magnets.py` those of `h(r)`, `tests/test_fidelity.py` those of the loops,
+`tests/test_axis.py` and `tests/test_coils.py` the others. For the boundary of Landreman and
+Paul `validation/simsopt_surface_radii.py` printed a minor radius of 0.168312 m and a major
+radius of 1.009874 m, the same on 64 by 64 and on 128 by 128 points to 6e-16, and
+`tests/test_stage_two_validation.py` asserts both. The area of that boundary and the volume in
+it had been compared with SIMSOPT in section 14.2, so what this comparison put at risk is the
+mean area of its cross-sections and how the two radii follow from it and the volume.
+
 ### 20.2 The plant against the coil set, at the design and at other winding packs
 
 **Case.** Eighteen coils: three in half of one of three field periods, at the toroidal angles
@@ -6682,6 +6695,8 @@ radius enlarges the terms of the poloidal orders from 1 on alone.
 
 The first two rows say what the loop rests on. The last three say how far one calibration
 carries. The reference is the library itself, so that what they test is the plant.
+
+**Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row.
 
 ### 20.3 The loop against optima that are known otherwise
 
@@ -6741,6 +6756,10 @@ corrected plant alone.
 
 The closed forms leave out 8e-7 of the force (section 20.1). The direct optimum and the loop
 both end where `optimize` verifies a minimum, within 1e-7 of those distances.
+
+**Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row. The loop
+ends after four passes on the plant. Four constraints hold its optimum: the plasma beta, the
+critical current, the wall load and the toroidal width.
 
 ### 20.4 Wendelstein 7-X
 

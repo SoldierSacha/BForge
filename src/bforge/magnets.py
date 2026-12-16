@@ -192,9 +192,10 @@ def peak_coil_field(
     with the current :math:`I` at the middle of a side that its width ends on, by Eqs.
     (17) and (18) of [3]_.
 
-    Section 20.1 of ``docs/validation.md`` says how the three parameters follow from the
-    peak field of a coil set and its derivatives at one winding pack, and section 9.4
-    compares the form with Eq. (39) of [1]_.
+    `coil_set_reference` gives the three parameters of a coil set, with which the
+    result has the value and the derivatives of the peak field of those coils at one
+    winding pack. Section 20.2 of ``docs/validation.md`` says how far from it the result
+    holds, and section 9.4 compares the form with Eq. (39) of [1]_.
 
     References
     ----------
@@ -388,9 +389,9 @@ def coil_set_inductance(
     of Eq. (22) of [2]_, and no mutual inductance follows the winding pack. This holds
     where :math:`\lambda` is small compared with the radius of curvature of the coils.
 
-    Section 1 of ``docs/validation.md`` compares the expression with the one the PROCESS
-    code evaluates, which has no slope, and section 20.1 says how the slope follows from a
-    coil set.
+    `coil_set_reference` gives the inductance and the slope of a coil set. Section 1 of
+    ``docs/validation.md`` compares the expression with the one the PROCESS code
+    evaluates, which has no slope, and section 20.2 with coil sets.
 
     References
     ----------
@@ -568,9 +569,10 @@ def peak_force_per_length(
     winding pack. This holds where :math:`\lambda` is small compared with the radius of
     curvature :math:`\rho`.
 
-    The force does not follow the peak field, as Eq. (42) of [1]_ and the PROCESS code have
-    it: sections 7.3 and 7.4 of ``docs/validation.md`` compare the two, and section 20.1
-    says how the slope follows from a coil set.
+    `coil_set_reference` gives the force and the slope of a coil set. The force does not
+    follow the peak field, as Eq. (42) of [1]_ and the PROCESS code have it: sections 7.3
+    and 7.4 of ``docs/validation.md`` compare the two, and section 20.2 compares this
+    expression with coil sets.
 
     References
     ----------

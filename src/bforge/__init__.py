@@ -58,6 +58,7 @@ from bforge.curve import (
     filament_curve_coefficients,
 )
 from bforge.deviation import curve_set_deviation_sensitivity
+from bforge.fidelity import coil_set_reference, optimize_with_corrections
 from bforge.field_line import poincare_section, trace_field_line
 from bforge.filament import filament_magnetic_field, filament_vector_potential
 from bforge.flux import relative_squared_flux, squared_flux
@@ -160,6 +161,7 @@ __all__ = [
     "coil_plasma_distance",
     "coil_set_inductance",
     "coil_set_magnetic_energy",
+    "coil_set_reference",
     "coil_thickness",
     "coil_volume",
     "coolant_pumping_power",
@@ -209,6 +211,7 @@ __all__ = [
     "neutron_wall_load",
     "operating_cost",
     "optimize",
+    "optimize_with_corrections",
     "peak_coil_field",
     "peak_force_per_length",
     "peak_winding_pack_stress",

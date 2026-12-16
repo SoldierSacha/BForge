@@ -152,3 +152,5 @@ them.
 | Models of an assembly by the name of the quantity each computes, and those added to a plant | `models`, `extra_models` |
 | Name of a quantity in a constraint, and the value or the quantity that bounds it | `quantity`, `bound` |
 | Assembly to optimize, name of the quantity to minimize, bounds of the quantities that vary, values of those that do not, constraints, starting values and largest number of iterations | `assembly`, `minimize`, `variables`, `fixed`, `constraints`, `start`, `iteration_limit` |
+| Assembly of the coils of a stellarator, and a value for each of its inputs by name | `coils`, `coil_values` |
+| Function from the inputs at a design to inputs of the models that hold there, and the largest number of times that it is called | `corrections`, `pass_limit` |

@@ -115,6 +115,8 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     ``inductance_slope`` describe one set of coils, at any size and current. The plant
     resizes those coils. A slope of zero leaves the size of the winding pack out of the
     force or of the inductance.
+    `coil_set_reference` gives all of them for the coils of `stellarator_coils`, and
+    `optimize_with_corrections` takes them again at each optimum.
 
     Parameters
     ----------

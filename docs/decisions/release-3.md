@@ -2474,16 +2474,15 @@ every release.
     differ, the inductance is defined so that the plant stores the energy of the coil set.
   - `coil_count` is a quantity of the coils now, so that an assembly of coils with a model of
     the plant that takes it, such as `dump_time`, no longer asks for it.
-- Added 2026-12-15, with the comparison of pull request 10 with Wendelstein 7-X (section 20.4
-  of `docs/validation.md`): the axis, the stored energy, the current and the optimum of the
-  loop are within their tolerances. Three rows are not: the plant with one calibration, at
-  widths of the winding pack from 0.5 to 1.8 times the one it was calibrated at. Its force is
-  up to 4.3% too low, its peak field up to 2.9% and its inductance up to 0.104%, against
-  tolerances of 0.05%, 2% and 0.1% taken from coils that are nearly circular. The largest force and
-  the largest field are then at another place of another coil. The tolerances are left as they
-  were committed, and the forms too: the loop calibrates again at each design. A plant that
-  is used without the loop, far from the winding pack of its reference point, is that far off.
-- Added 2026-12-15, with the same: the gap between neighbouring winding packs at every optimum
-  of the loop, which the maintainer asked for at the approval of the plan. It is 1.57, 1.55, 1.70
-  and 0.65 m, where the insulation and the case of two coils take 0.156 m at the most. The
-  spacing limit of issue 104 would change none of these results.
+
+- Added 2026-12-15, with the loop of pull request 10:
+  - `optimize_with_corrections` takes a function, `corrections`, and knows nothing of coils: it
+    is the loop for every later pair of a fast and a slow model. For the plant and a coil set
+    that function is one call of `coil_set_reference`.
+  - A pass that moves no variable by more than 1e-7 of the distance between its limits ends the
+    loop, the distance within which `optimize` verifies a minimum. No trust region limits a
+    pass, so a loop can go back and forth. It is then not converged and says how far its last
+    pass moved.
+  - The second-order conditions are those of the corrected plant. To have them tested for the
+    coils themselves, `optimize` is run from the result on a plant with the coils in it, which
+    costs what the loop saves.
