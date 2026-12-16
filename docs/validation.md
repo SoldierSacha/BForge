@@ -4277,15 +4277,15 @@ model is stationary on that set and meets every constraint of it that has a mult
 The result is verified if:
 
 - `x` is within the tolerance of 1e-7 of it;
-- no multiplier of an inequality is negative at `x`;
+- no multiplier of an inequality and no pull on a limit is negative at `x`;
 - the Lagrangian has no slope at `x` along what the set leaves open: along a direction
   without curvature none beyond rounding, and along one that curves upward none that a
   step of 1e-9 would not take off;
 - with the multipliers at `x` as they are it cannot fall, by its slope and its curvature
   together and by more than 64 rounding errors of the value, along any direction that is open
   once every bound is released whose multiplier is not clearly positive. What the constraints
-  are off being met at `x`, times their multipliers, counts with the fall, and so does a pull
-  away from a limit. Where rounding errors leave the answer open, the point is not verified.
+  are off being met at `x`, times their multipliers, counts with the fall. Where rounding
+  errors leave the answer open, the point is not verified.
 
 The reason is an identity. For a cost and margins that are quadratic, with `L` the second
 derivatives of the Lagrangian,
@@ -4395,8 +4395,7 @@ nothing to do with that constraint
 (`test_the_rounding_of_a_margin_hides_no_fall_of_the_cost`). The fall of the Lagrangian is held
 to the rounding error of the value alone, therefore, and what the margins leave open is stated
 below. The reader also corrected how much larger the share of a direction can be that is off
-the constraints, and found that minima were refused for the sign of a pull of 1e-20, where the
-error of the pull decides now.
+the constraints.
 
 **Why no direction goes untested.** Let the limits that hold `x` weakly be released, and
 let `J` be the gradients, for the variables that are then free, of the equalities and of
@@ -4416,7 +4415,8 @@ rely on: it measures every product, with the most that it can be off.
 
 - The slope, the second derivatives and `J` are each taken to be off by the rounding errors of
   their terms, counted before they cancel and one for each term of a sum. The pull on a
-  released limit counts as no slope but as far as it, less its error, is the other way.
+  released limit counts as no slope, and its error as far as it can leave a slope the other
+  way.
 - Each product is off by the rounding errors of its own terms.
 - The directions are off `J d = 0`. The shortest `e_i` with `J (w_i + e_i) = 0` is no longer
   than `J w_i`, as measured and with its error, over the least singular value of `J` less the
@@ -4467,6 +4467,10 @@ the library verified before is lost, as the rule is asked only where it did not.
 higher precision would tell more of them. The case of section 19.2 has 395 variables and no
 level direction, and the bound there is zero.
 
+And where the pull on a limit is exactly zero the sign of a rounding error decides. A set that
+leaves the variable free may then verify the point all the same: of 385 minima on other seeds
+1 was lost that way.
+
 **The counterexamples.** Every point that a form of the rule was found to verify wrongly is
 a test, with who or what found it.
 
@@ -4482,6 +4486,7 @@ a test, with who or what found it.
 | The reviewer of the corrections | Saddles that a much stiffer variable hides as well, to which two stiffer ones are added, and a fall along a constraint that is tilted by 1.4e-14 | `test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound`, `test_a_fall_along_a_constraint_that_is_hardly_tilted_is_seen` |
 | The reader beside the third run | A pull that is below zero by rounding, sums over 50 and 100 variables on their limits, and equalities that nearly depend on one another, met and not met | `test_the_counterexamples_of_the_searches_are_not_verified`, `pull-`, `test_what_rounding_loses_over_many_held_variables_counts`, `test_equalities_that_nearly_depend_on_one_another_prove_nothing` |
 | The same, asked again | A saddle beside a constraint with large terms, the share of a tilted direction, and margins whose rounding errors count for more than those of the value, which is the stated limit | `test_the_rounding_of_a_margin_hides_no_fall_of_the_cost`, `test_the_share_of_a_direction_that_is_off_the_constraints_is_larger`, `test_the_margins_at_the_point_of_a_proof_are_known_to_their_rounding` |
+| The script of the bar, in its fourth run | A point right in its place and its cost, with a limit that holds it the wrong way | `test_a_point_is_verified_by_nothing_that_holds_it_the_wrong_way` |
 | The readers and the searches, of the library without this rule | The saddles of issue 101, put to the rule | `test_the_rule_refuses_the_saddles_of_issue_101` |
 
 Those that come from random problems are all where the Lagrangian of the proof falls by more
@@ -4516,7 +4521,20 @@ exact proof called a point feasible that was so but for rounding. It now asks fo
 the inequalities without rounding
 (`test_the_exact_proof_is_not_content_with_a_point_that_is_feasible_but_for_rounding`), and an
 equality to four rounding errors of its terms, as no floating-point numbers may meet it. The
-whole of the bar is then run again from its first case.
+whole of the bar was then run again from its first case.
+
+The fourth run, on 2026-12-16 at `8972797`, ended in that case too. Of 1,461 results that
+turned, 5 failed line 3, all of seed 22589 of `weak`, and the rule was at fault. A change of
+that morning had let a negative pull on a limit count by how far the cost can fall for it, so
+as not to refuse minima for the sign of a rounding error. There a limit held a variable that
+the cost pulls off it by 1.6e-8, for a fall of 3.3e-17. The point is right, and its minimum is
+2e-9 away, but the multiplier was that of the wrong set, off by 2e-5 of itself. The condition
+on the sign of a pull is back as the maintainer had approved it, and the bar is as it was
+(`test_a_point_is_verified_by_nothing_that_holds_it_the_wrong_way`). The searches before that
+run had asked only for how far the cost falls, and the rehearsal drew no such problem. Line 3
+is since also asked of every result that a proof verifies on many more seeds that are in none
+of the cases, below. The same result, seed 16300, was proven in exact arithmetic in that run.
+The whole of the bar is then run once more from its first case.
 
 **A variant that was tried and dropped.** Not releasing an inequality whose multiplier
 is positive beyond its rounding error verifies the run of section 19.2 as well, with the
@@ -4615,7 +4633,7 @@ which ended in the first case. The present rule was run on none of these.
 
 | Cases | Starts or calls | What was known |
 |---|---|---|
-| `optimizer_turned_results.py 7527048 weak 12000 24000` | 72,000 | The second run, which ended here: 1,461 results turned, and one failed line 5, seed 16300, start 0. In the first run, on the seeds before them, 1,405 of 72,000 turned. The family is drawn to reach the rule: a point that one or two curved inequalities, and some of the limits it is on, hold with multipliers of 1e-10 to 1e-6, in a problem that is nearly level without them. |
+| `optimizer_turned_results.py 7527048 weak 12000 24000` | 72,000 | The second run, which ended here: 1,461 results turned, and one failed line 5, seed 16300, start 0. The fourth, which did too: 1,461 turned, and the five of seed 22589 failed line 3. In the first run, on the seeds before them, 1,405 of 72,000 turned. The family is drawn to reach the rule: a point that one or two curved inequalities, and some of the limits it is on, hold with multipliers of 1e-10 to 1e-6, in a problem that is nearly level without them. |
 | The same with `coupled 2000 4000` | 12,000 | No result on these seeds. In the first run, on the seeds before them, 1,621 of 12,000 turned. The family is the second reader's, drawn around their counterexample: one curved inequality with a multiplier of 2.5e-8 to 1e-6, and couplings to it whose sizes differ by up to 1000 times. |
 | The same with `sloped 0 300` | 1,800 | No result on these seeds. The family is new: the point of `coupled` with one `u`, beside a level variable that is coupled to a clearly held one and has a slope, two times in three, of 3e-9 to 3e-7 of that coupling. On 300 other seeds the rule of the first run turns 927 results, 5 of which fail line 3. |
 | The same with `tangled 0 1500` | 9,000 | No result on these seeds. The family is new: level, weakly held and clearly held variables with couplings of every size between them, half of the time turned into one another. On 3,000 other seeds the rule of the first run turns 1,272 results, 7 of which fail line 3. |
@@ -4667,17 +4685,30 @@ Of the rule as it is now:
 - the tests, and those tests on 39 copies of the module and of the script with one part of the
   rule or of the exact proof altered in each. A test fails on every one;
 - the script of the bar on seeds from 1,000,000 on, on which the corrections and the two new
-  families were developed. On 1,300 problems 396 results turn, 123 of `weak`, 125 of `sloped`,
+  families were developed. On 1,300 problems 393 results turn, 123 of `weak`, 122 of `sloped`,
   115 of `tangled` and 33 of `coupled`, and none fails a line;
+- lines 3 and 4, by the functions of that script and without the judge, on 69,000 problems that
+  are in none of the cases: 30,000 of `weak`, 10,000 each of `coupled`, `tangled` and `shared`,
+  and 3,000 each of `sloped`, `curved` and `mixed`. Of 24,977 results that a proof verifies, 13
+  fail line 3, from two problems of `weak` and two of `tangled`, and 1 fails line 4, of `shared`.
+  The forms of the rule of the first two runs fail on the same. All are right by the judge: it
+  finds nothing lower within 1e-4 of the 13, and of the other a lower point from 3e-5 on, past a
+  bound that clearly holds it. The 13 are at a limit that pulls with nothing. The script counts
+  it as holding the point, which changes the multipliers that it takes for its own measure of
+  what holds clearly, and leaving such limits out, none of the 13 fails. For the other the
+  comparison of section 13.3 takes a constraint that is 3e-7 away for one that holds the point.
+  Nothing of the script was changed for this. Of the cases below that were not run before, it
+  leaves about one chance in four that `tangled 0 1500` ends on such a result;
 - the fall of the Lagrangian along what is open, in 40-digit arithmetic, by the script of the
   reviewer of the corrections. On 14,700 problems with six starts each, of `sloped`, of
   `tangled` and of three wilder generators, the rule of the first run verifies 80 results from
   which it falls by more than 64 rounding errors of the value, that of the second run 20, and
   the rule as it is now none. On other seeds of `weak`, `coupled`, `sloped`, `tangled` and one
-  of those generators, 1,460 problems, it verifies 546 points from which it falls by at most 59.
-  There it refuses three starts of one problem of `tangled` that the rule of the second run
-  verified and that are minima: a curvature of 6e-16 beside terms of 1e6, for which the bound is
-  1.04 to 2.2 times what it may be;
+  of those generators, 1,460 problems, it verifies 540 points from which it falls by at most 59.
+  There it refuses four starts of two problems that the rule of the second run verified and that
+  are minima. Three are of `tangled`, with a curvature of 6e-16 beside terms of 1e6, for which
+  the bound is 1.04 to 2.2 times what it may be. One is of `sloped`, with a limit
+  whose pull is exactly zero;
 - the second derivatives that were kept of the problem of section 19.2, on which it verifies
   the last point with the same multipliers, and finds that every direction that is open
   curves upward beyond doubt.

@@ -2502,6 +2502,10 @@ every release.
   held to the rounding error of the value alone, which is stricter than line 5 of the bar: that
   of the margins times their multipliers hid a saddle beside a constraint with large terms.
   That a point is on its constraints only to the rounding of their margins is a stated limit.
+- Added 2026-12-16, with issue 84: the fourth run of the bar ended in its first case, on five
+  results of one problem, with a limit that held the point the wrong way. The condition that no
+  pull on a limit is negative had been replaced that morning by how far the cost can fall for
+  it. It is back as approved, and the bar is unchanged.
 - Added 2026-12-16, with issue 84: where the second derivatives mix level directions with the
   others, the bounds are too wide to tell many minima from about 20 variables on with one such
   direction, and from fewer with more of them. The rule refuses them, and the library did not

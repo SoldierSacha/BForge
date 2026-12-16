@@ -1300,6 +1300,22 @@ def test_the_counterexamples_of_the_families_are_not_verified(
     assert_nothing_verified_can_fall(turned_results, case.problem, start, scale)
 
 
+@pytest.mark.parametrize("index", [0, 1, 2, 3, 5])
+def test_a_point_is_verified_by_nothing_that_holds_it_the_wrong_way(
+    turned_results: ModuleType, index: int
+) -> None:
+    # Seed 22589 of `weak`, at which the fourth run of the bar ended. With the first constraint
+    # alone and the third variable on its limit, the cost pulls that variable off the limit by
+    # 1.6e-8. Its curvature there is 8, so that the minimum is 2e-9 from the limit and lower by
+    # 3.3e-17, which no measure of the fall can tell. The set that leaves the variable free
+    # verifies the point, with a multiplier that differs by 2e-5 of itself.
+    problem, point, proof = result_of(turned_results, "weak", 22589, index)
+
+    assert_allclose(point, [0.5, 0.75, 1.0], rtol=0.0, atol=1.0e-7)
+    assert proof.point[2] < 1.0
+    assert turned_results.failing_condition(problem, point, proof) is None
+
+
 def test_a_result_whose_search_fails_passes_only_if_it_is_proven(
     turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -2036,14 +2036,13 @@ def _multipliers_once_held(
         The multipliers at the point ``x`` beside the given one where the model of the
         problem is stationary on the candidate and meets every constraint that has a
         multiplier. None unless ``x`` is within `POINT_TOLERANCE`, no multiplier of an
-        inequality is negative there, the Lagrangian is stationary along what the candidate
-        leaves open (see `_has_slope`), and it cannot fall, by more than the rounding error of
-        the value, along any direction that is open once every limit and inequality whose
-        multiplier is not clearly positive is released (see `_may_fall`). What the margins
-        are off zero at ``x``, times their multipliers, counts with that fall, and so does a
-        pull away from a limit. Where rounding errors leave the answer open, it is None. A
-        constraint whose gradient depends on the others, as far as can be told, closes no
-        direction.
+        inequality and no pull on a limit is negative there, the Lagrangian is stationary
+        along what the candidate leaves open (see `_has_slope`), and it cannot fall, by more
+        than the rounding error of the value, along any direction that is open once every
+        limit and inequality whose multiplier is not clearly positive is released (see
+        `_may_fall`). What the margins are off zero at ``x``, times their multipliers, counts
+        with that fall. Where rounding errors leave the answer open, it is None. A constraint
+        whose gradient depends on the others, as far as can be told, closes no direction.
 
     Notes
     -----
@@ -2078,7 +2077,9 @@ def _multipliers_once_held(
     # are for the point that its last step, however short, leads to.
     model, solution = held
     multipliers = solution.multiplier_map @ model.gradient
-    if np.any(multipliers[~model.is_equality] < 0.0):
+    has_negative_multiplier = np.any(multipliers[~model.is_equality] < 0.0)
+    has_negative_pull = np.any(~candidate.is_free & (limit_sign * solution.slope < 0.0))
+    if has_negative_multiplier or has_negative_pull:
         return None
     if _has_slope(model, candidate.is_free, solution):
         return None
@@ -2125,7 +2126,7 @@ def _open_lagrangian(
     limit_sign : NDArray[np.float64]
         For each variable, +1 if it is on its lower limit and -1 otherwise.
     candidate : _Candidate
-        The working set that holds the point.
+        The working set that holds the point, with no negative pull on a limit.
     solution : _Solution
         The model minimized on it.
 
@@ -2134,8 +2135,8 @@ def _open_lagrangian(
     _OpenLagrangian
         Its gradient and its second derivatives for the variables that may move once the
         limits that hold weakly are released, with their errors. The gradient along a
-        variable on such a limit is zero, as it pulls the variable against the limit. Its
-        error is what it is the other way, as computed and by rounding.
+        variable on such a limit is zero: it pulls the variable against the limit, or not at
+        all. Its error is what rounding can leave of it the other way.
     """
     free, closing, tangent = _open_directions(expansion, limit_sign, candidate, solution)
     constraint_count = expansion.margins.size

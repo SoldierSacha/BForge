@@ -5256,13 +5256,13 @@ def test_the_model_of_a_proof_is_taken_to_its_point_in_one_move() -> None:
     )
 
 
-@pytest.mark.parametrize(("pull", "is_verified"), [(-1.0e-17, True), (-1.0e-12, False)])
-def test_a_pull_away_from_a_limit_counts_by_how_far_it_can_lead(
-    pull: float, is_verified: bool
+@pytest.mark.parametrize("pull", [0.0, -1.0e-17, -1.0e-12])
+def test_a_limit_that_pulls_the_wrong_way_at_the_point_of_a_proof_proves_nothing(
+    pull: float,
 ) -> None:
-    # `weakly_held_minimum` beside p >= 0 on its limit, with the cost 1 + pull p: it falls by
-    # up to the pull, and 1.4e-14 is what 64 rounding errors of it are. `_release` offers no
-    # such working set, but the way to the point of the proof can turn the sign of a pull.
+    # `weakly_held_minimum` beside p >= 0 on its limit, with the cost 1 + pull p. The sign
+    # decides, however small the fall along p is. `_release` offers no such working set, but
+    # the way to the point of the proof can turn the sign of a pull.
     multiplier = 1.0e-7
 
     def cost(point: jax.Array) -> jax.Array:
@@ -5278,7 +5278,7 @@ def test_a_pull_away_from_a_limit_counts_by_how_far_it_can_lead(
 
     multipliers = _multipliers_once_held(expansion, np.where(is_free, -1.0, 1.0), candidate)
 
-    assert (multipliers is not None) == is_verified
+    assert (multipliers is None) == (pull < 0.0)
 
 
 @pytest.mark.parametrize("size", [1.0, 1.0e2, 1.0e4, 1.0e6, 1.0e8])
