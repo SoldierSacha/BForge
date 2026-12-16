@@ -150,13 +150,12 @@ def magnetic_axis(
         Array
             The coefficients after the step.
         """
-        place = jnp.stack(
-            [cosine @ series[: _AXIS_ORDER + 1], sine @ series[_AXIS_ORDER + 1 :]], axis=1
-        )
+        distance_series, height_series = series[: _AXIS_ORDER + 1], series[_AXIS_ORDER + 1 :]
+        place = jnp.stack([cosine @ distance_series, sine @ height_series], axis=1)
         slope = jax.vmap(line_slope)(place, radial, toroidal)
         change = jax.vmap(jax.jacfwd(line_slope))(place, radial, toroidal)
-        distance_miss = cosine_rate @ series[: _AXIS_ORDER + 1] - slope[:, 0]
-        height_miss = sine_rate @ series[_AXIS_ORDER + 1 :] - slope[:, 1]
+        distance_miss = cosine_rate @ distance_series - slope[:, 0]
+        height_miss = sine_rate @ height_series - slope[:, 1]
         # The rate of the distance is odd in the angle and that of the height even.
         miss = jnp.concatenate([sine.T @ distance_miss, cosine.T @ height_miss])
         matrix = jnp.block(
