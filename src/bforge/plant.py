@@ -91,7 +91,7 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     as a constraint. ``critical_current_density`` is the first. The second is
     ``peak_winding_pack_stress``, the stress with which the force on a winding pack
     presses on its insulation, as in ``at_most("peak_winding_pack_stress", 1.0e8)``:
-    Section 7.4 of ``docs/validation.md`` says where its model holds. The third is the
+    section 7.4 of ``docs/validation.md`` says where its model holds. The third is the
     protection against a quench. ``stored_magnetic_energy``, the energy of the field of
     the coils, gives ``dump_time``, the time in which the coils are discharged at the
     voltage ``dump_voltage``, and that gives ``quench_current_density_limit``, the
@@ -109,6 +109,12 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     is replaced as often as its most loaded part. Each layer between the plasma and
     the coils has one thickness, which gives both its volume and the room it takes
     where the coils are closest.
+
+    The inputs whose names begin with ``reference_``, the fit parameters of the peak field
+    and the three slopes ``coil_plasma_distance_slope``, ``peak_force_slope`` and
+    ``inductance_slope`` describe one set of coils, at any size and current. The plant
+    resizes those coils. A slope of zero leaves the size of the winding pack out of the
+    force or of the inductance.
 
     Parameters
     ----------

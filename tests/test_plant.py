@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
@@ -49,8 +50,12 @@ PLANT_INPUTS = {
     "reference_coil_major_radius": 22.2,
     "reference_coil_minor_radius": 4.7,
     "reference_coil_set_inductance": 1.6e-3,
-    "reference_peak_coil_field": 11.5,
+    "reference_winding_pack_width": 0.7,
+    "reference_winding_pack_ratio": 1.2,
+    "inductance_slope": -0.2,
     "reference_peak_force_per_length": 6.0e7,
+    "peak_force_slope": -0.06,
+    "peak_field_ratio_exponent": 1.1,
     "peak_field_offset": 0.025,
     "peak_field_slope": 0.056,
     "coil_count": 50.0,
@@ -229,12 +234,17 @@ def test_stored_energy_is_that_of_the_resized_coil_set(plant_values: dict[str, j
     # The plant is 22.0 / 22.2 of its reference size and has 5.5 / 5.6 of its
     # reference field. The coils keep their shape, so the inductance of Lion et al.,
     # Nucl. Fusion 61, 126021 (2021), Eq. (51), grows as the size, and the current of
-    # each coil as the field times the size, Eq. (36). The energy is L I^2 / 2:
-    #   L = 1.6e-3 * 22.0 / 22.2 = 1.585586e-3 H
+    # each coil as the field times the size, Eq. (36). The winding pack is 0.8 m wide
+    # where that of the reference point, at this size, would be 0.7 * 22.0 / 22.2 m, and
+    # its ratio is the same, so its geometric mean distance has grown as its width, and
+    # the inductance has fallen by 0.2 for each unit of the logarithm. The energy is
+    # L I^2 / 2:
+    #   ln(0.8 / 0.7 * 22.2 / 22.0) = 0.1425812
+    #   L = 1.6e-3 * 22.0 / 22.2 * (1 - 0.2 * 0.1425812) = 1.540371e-3 H
     #   I = 13.0e6 * (5.5 / 5.6) * (22.0 / 22.2) = 1.265283e7 A
-    #   W = 0.5 * L * I^2 = 1.269215e11 J
+    #   W = 0.5 * L * I^2 = 1.233022e11 J
     size_ratio = 22.0 / 22.2
-    expected_inductance = 1.6e-3 * size_ratio
+    expected_inductance = 1.6e-3 * size_ratio * (1.0 - 0.2 * np.log(0.8 / 0.7 / size_ratio))
     expected_current = 13.0e6 * (5.5 / 5.6) * size_ratio
 
     assert_allclose(plant_values["coil_set_inductance"], expected_inductance, rtol=1e-12)
@@ -243,20 +253,22 @@ def test_stored_energy_is_that_of_the_resized_coil_set(plant_values: dict[str, j
         0.5 * expected_inductance * expected_current**2,
         rtol=1e-12,
     )
-    assert_allclose(plant_values["stored_magnetic_energy"], 1.269215e11, rtol=1e-6)
+    assert_allclose(plant_values["stored_magnetic_energy"], 1.233022e11, rtol=1e-6)
 
 
 def test_stored_energy_grows_as_the_cube_of_the_size_and_the_square_of_the_field() -> None:
     # W = L I^2 / 2 with L proportional to the size and I to the field times the size,
     # so the logarithmic derivative of the energy is 3 with respect to the major
     # radius and 2 with respect to the field strength: a field energy density
-    # B^2 / (2 mu_0) in a volume.
+    # B^2 / (2 mu_0) in a volume. That holds for a device enlarged as a whole, with its
+    # winding packs.
     plant = stellarator_plant()
 
     def log_stored_energy(log_major_radius: jax.Array, log_field_strength: jax.Array) -> jax.Array:
         inputs: dict[str, jax.Array | float] = {
             **PLANT_INPUTS,
             "major_radius": jnp.exp(log_major_radius),
+            "winding_pack_width": 0.8 / 22.0 * jnp.exp(log_major_radius),
             "magnetic_field_strength": jnp.exp(log_field_strength),
         }
         return jnp.log(plant.evaluate(inputs)["stored_magnetic_energy"])
@@ -272,18 +284,18 @@ def test_stored_energy_grows_as_the_cube_of_the_size_and_the_square_of_the_field
 def test_dump_time_is_that_of_the_stored_energy_at_the_dump_voltage(
     plant_values: dict[str, jax.Array],
 ) -> None:
-    # The stored energy is 1.269215e11 J, as above, in 50 coils that are each discharged
+    # The stored energy is 1.233022e11 J, as above, in 50 coils that are each discharged
     # at 10 kV through a conductor of 100 kA. The current decays with
-    # 2 W / (N U I) = 2 * 1.269215e11 / (50 * 1e4 * 1e5) = 5.07686 s (Lion et al., Nucl.
+    # 2 W / (N U I) = 2 * 1.233022e11 / (50 * 1e4 * 1e5) = 4.932086 s (Lion et al., Nucl.
     # Fusion 61, 126021 (2021), Eqs. (50) and (52)).
-    assert_allclose(plant_values["dump_time"], 5.07686, rtol=1e-6)
+    assert_allclose(plant_values["dump_time"], 4.932086, rtol=1e-6)
 
 
 def test_quench_limit_takes_the_dump_time_and_the_peak_field_of_the_plant(
     plant_values: dict[str, jax.Array],
 ) -> None:
     expected = bforge.quench_current_density_limit(
-        5.07686, 3.0, 4.2, 150.0, 0.3, 0.15, 0.1, 100.0, 11.418112
+        4.932086, 3.0, 4.2, 150.0, 0.3, 0.15, 0.1, 100.0, 11.418112
     )
 
     assert_allclose(plant_values["quench_current_density_limit"], expected, rtol=1e-6)
@@ -291,8 +303,9 @@ def test_quench_limit_takes_the_dump_time_and_the_peak_field_of_the_plant(
 
 def test_quench_limit_falls_as_a_larger_plant_takes_longer_to_discharge() -> None:
     # At a given voltage and conductor current the dump time follows the stored energy,
-    # which grows as the cube of the size. The current density that a quench allows goes
-    # as (tau / 2 + t_d)^(-1/2), here with tau = 5.07686 s and t_d = 3 s, and falls
+    # which grows as the cube of the size of a device enlarged with its winding packs. The
+    # current density that a quench allows goes
+    # as (tau / 2 + t_d)^(-1/2), here with tau = 4.932086 s and t_d = 3 s, and falls
     # further because the peak field, and with it the resistivity of the copper, grows
     # with the size.
     plant = stellarator_plant()
@@ -302,6 +315,7 @@ def test_quench_limit_falls_as_a_larger_plant_takes_longer_to_discharge() -> Non
             inputs: dict[str, jax.Array | float] = {
                 **PLANT_INPUTS,
                 "major_radius": jnp.exp(log_major_radius),
+                "winding_pack_width": 0.8 / 22.0 * jnp.exp(log_major_radius),
             }
             return jnp.log(plant.evaluate(inputs)[name])
 
@@ -311,7 +325,7 @@ def test_quench_limit_falls_as_a_larger_plant_takes_longer_to_discharge() -> Non
     limit_exponent = jax.grad(log_quantity("quench_current_density_limit"))(jnp.log(22.0))
 
     assert_allclose(time_exponent, 3.0, rtol=1e-12)
-    without_the_field = -0.5 * 3.0 * (0.5 * 5.07686) / (0.5 * 5.07686 + 3.0)
+    without_the_field = -0.5 * 3.0 * (0.5 * 4.932086) / (0.5 * 4.932086 + 3.0)
     assert float(limit_exponent) < without_the_field
     assert float(limit_exponent) > 1.5 * without_the_field
 
@@ -350,25 +364,27 @@ def test_stress_is_that_of_the_resized_coil_set(plant_values: dict[str, jax.Arra
     # 4.657658 m, and the peak field of `peak_coil_field` is, by hand,
     #   mu_0 * 50 * 1.265283e7 / (2 pi (22.0 - 4.657658)) = 7.295918 T
     #   7.295918 * (0.025 + 0.056 * 22.0 / 0.8) = 11.418112 T
-    # The largest force per length is the reference one times the ratios of the
-    # currents and of the peak fields (Lion et al., Nucl. Fusion 61, 126021 (2021),
-    # Eq. (42)), and the stress is that force over the toroidal width of the winding
-    # pack, 0.8 m / 1.2 (Eqs. (41) and (45)):
-    #   6.0e7 * (1.265283e7 / 13.0e6) * (11.418112 / 11.5) = 5.798185e7 N/m
-    #   5.798185e7 * 1.2 / 0.8 = 8.697278e7 Pa
+    # The largest force per length is the reference one times the squared ratio of the
+    # currents over that of the sizes, less 0.06 of it for each unit of the logarithm by
+    # which the winding pack has grown, 0.1425812 as above. The stress is that force over
+    # the toroidal width of the winding pack, 0.8 m / 1.2 (Lion et al., Nucl. Fusion 61,
+    # 126021 (2021), Eqs. (41) and (45)):
+    #   6.0e7 * (1.265283e7 / 13.0e6)^2 * (22.2 / 22.0) = 5.735487e7 N/m
+    #   5.735487e7 * (1 - 0.06 * 0.1425812) = 5.686420e7 N/m
+    #   5.686420e7 * 1.2 / 0.8 = 8.529631e7 Pa
     assert_allclose(plant_values["peak_coil_field"], 11.418112, rtol=1e-6)
-    assert_allclose(plant_values["peak_force_per_length"], 5.798185e7, rtol=1e-6)
-    assert_allclose(plant_values["peak_winding_pack_stress"], 8.697278e7, rtol=1e-6)
+    assert_allclose(plant_values["peak_force_per_length"], 5.686420e7, rtol=1e-6)
+    assert_allclose(plant_values["peak_winding_pack_stress"], 8.529631e7, rtol=1e-6)
 
 
 def test_stress_grows_as_the_square_of_the_field_and_falls_with_the_winding_pack() -> None:
-    # The force per length is the coil current times the peak field, and both follow
-    # the field strength, so the stress is quadratic in it. A narrower winding pack is
-    # pressed harder twice over: the same force bears on a narrower side, and the peak
-    # field of `peak_coil_field` rises, by its part 0.056 * 22.0 / 0.8 = 1.54 out of
-    # 0.025 + 1.54 that is inversely proportional to the width. The logarithmic
-    # derivative with respect to the width is therefore -(1 + 1.54 / 1.565). This is
-    # the model, which `peak_force_per_length` says overstates the second of the two.
+    # The force per length is a coil current times a field, and both follow the field
+    # strength, so the stress is quadratic in it. A narrower winding pack is pressed
+    # harder twice over: the force bears on a narrower side, and the force of the coil on
+    # itself is a little larger. The force is 1 - 0.06 x of its reference value with
+    # x = 0.1425812, as above, so the logarithmic derivative with respect to the width is
+    # -(1 + 0.06 / (1 - 0.06 x)). Were the force to follow the peak field, 0.06 would be
+    # 0.98.
     plant = stellarator_plant()
 
     def log_stress(log_field_strength: jax.Array, log_width: jax.Array) -> jax.Array:
@@ -384,7 +400,8 @@ def test_stress_grows_as_the_square_of_the_field_and_falls_with_the_winding_pack
     )
 
     assert_allclose(field_exponent, 2.0, rtol=1e-12)
-    assert_allclose(width_exponent, -(1.0 + 1.54 / 1.565), rtol=1e-12)
+    growth = np.log(0.8 / 0.7 * 22.2 / 22.0)
+    assert_allclose(width_exponent, -(1.0 + 0.06 / (1.0 - 0.06 * growth)), rtol=1e-12)
 
 
 def test_net_electric_power_falls_by_each_watt_of_base_load() -> None:

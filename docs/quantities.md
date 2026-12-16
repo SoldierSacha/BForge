@@ -69,7 +69,7 @@ them.
 | Angle of a winding pack about the tangent of its centre line, from the centroid frame | `winding_pack_rotation` | rad |
 | Distance from the centre line of a coil along the normal and the binormal of its winding pack | `normal_offset`, `binormal_offset` | m |
 | Number of places on each side of a cross-section at which a field is sampled | `side_point_count` | 1 |
-| Fit parameters of the peak field on the coils | `peak_field_offset`, `peak_field_slope` | 1 |
+| Fit parameters of the peak field on the coils, and the exponent with which its part that follows the winding pack goes with the ratio of the sides | `peak_field_offset`, `peak_field_slope`, `peak_field_ratio_exponent` | 1 |
 | Largest magnetic field strength on the conductor | `peak_coil_field` | T |
 | Fraction of the winding pack that is superconductor | `superconductor_fraction` | 1 |
 | Current density in the superconductor, and its critical value | `superconductor_current_density`, `critical_current_density` | A/m^2 |
@@ -89,6 +89,7 @@ them.
 | Temperature that the place of a quench reaches, and the highest it may reach | `hot_spot_temperature`, `hot_spot_temperature_limit` | K |
 | Current density in the superconductor at which the place of a quench reaches its temperature limit | `quench_current_density_limit` | A/m^2 |
 | Largest force per length on the coils of a coil set | `peak_force_per_length` | N/m |
+| Relative change of `peak_force_per_length`, and of `coil_set_inductance`, with the logarithm of the geometric mean distance of the winding pack from itself | `peak_force_slope`, `inductance_slope` | 1 |
 | Stress with which the force on a winding pack presses on its insulation, and its largest value in a coil set | `winding_pack_stress`, `peak_winding_pack_stress` | Pa |
 | Width of a superconducting tape | `tape_width` | m |
 | Strain at the edge of a wound tape from bending in its plane, from twisting, and their sum | `tape_bending_strain`, `tape_torsional_strain`, `tape_strain` | 1 |

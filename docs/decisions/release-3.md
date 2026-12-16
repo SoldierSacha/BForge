@@ -2455,3 +2455,11 @@ every release.
   half of the tolerance of the axis. And the field of a bar at the middle of its side is
   written in closed form, and not with the sum over corners that `winding_pack_peak_field`
   has, because that sum loses digits where the bar is much wider on one side.
+- Added 2026-12-15, with the corrected forms of pull request 10: what they change on
+  `helias_5b`. The largest force per length is 56.35 MN/m and the stress 131.0 MPa, 10.2%
+  below PROCESS's 62.76 MN/m and 145.93 MPa. `validation/process_force_form.py` evaluates the
+  form of PROCESS from the plant's current and peak field and gives PROCESS's two numbers,
+  and a test asserts both. The inductance, the stored energy and the peak field are those
+  of PROCESS as before, with an `inductance_slope` of zero and at the ratio of the preset.
+  The slope of the force, which PROCESS does not have, is that of a circular coil of the
+  preset's average minor radius, -0.062. Without it the stress would be 128.0 MPa.

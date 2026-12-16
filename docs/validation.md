@@ -9,7 +9,8 @@ results were known. So is the comparison with a solenoid, in section 6.2: the
 tolerance fixed for it in advance was not met, and the one it has now was set after
 the result was known. Section 7.2 compares a stack of turns with a thin solenoid at
 tolerances fixed in advance, and says what that does and does not put at risk. The
-comparison of the plant's stress with PROCESS, in section 7.3, is a consistency check.
+comparison of the plant's stress with PROCESS, in section 7.3, is a consistency check, and
+the plant's stress is 10% below that of PROCESS since pull request 10.
 Section 8 is about a high-temperature superconductor. The comparison of the critical
 current of REBCO with PROCESS, in section 8.2, is a validation of the arithmetic and
 not of the fit, the comparison with the conductor of the thesis that the fit comes
@@ -152,10 +153,12 @@ other quantity is within its tolerance as printed.
 3, from a second run of the same commit on the same input. Their tolerance of 0.1% was
 fixed in the plan of that pull request, before the output of that run was read.
 PROCESS scales the inductance of its preset, 1655.76 µH, by the expression of
-`coil_set_inductance`, and takes the energy as half of it times the square of the
+`coil_set_inductance` with an `inductance_slope` of zero, as this comparison has it, and
+takes the energy as half of it times the square of the
 current of one coil, as `stored_magnetic_energy` does. The two codes therefore agree
 to rounding wherever the coil current does. Eq. (51) of J. Lion et al., Nucl. Fusion 61,
-126021 (2021), DOI 10.1088/1741-4326/ac2dbf, is the expression of `coil_set_inductance`.
+126021 (2021), DOI 10.1088/1741-4326/ac2dbf, is that expression without the factor for the
+winding pack.
 PROCESS (`calculate_inductance` in `process/models/stellarator/coils/calculate.py`)
 multiplies it by the square of the ratio of the number of coils to that of the
 reference, which `coil_set_inductance` leaves out: PROCESS sets that ratio to one.
@@ -952,68 +955,88 @@ stress of a coil: a coil that a case and a structure hold in place has no hoop s
 that its own load determines, and the test derives the one of this solenoid from the
 equilibrium of half a turn.
 
-### 7.3 PROCESS on `helias_5b`: a consistency check of the plant's stress
+### 7.3 PROCESS on `helias_5b`: its form of the force, and the plant's stress 10% below it
 
-**Reference.** The run of section 1. PROCESS prints the largest force per volume of
-winding pack, 282.76 MN/m³, and its "maximal stress (approx.)", 145.93 MPa.
+**Reference.** The run of section 1. PROCESS prints the largest force per volume of winding
+pack, 282.76 MN/m³, and its "maximal stress (approx.)", 145.93 MPa.
 
-**Method.** The plant is given two more numbers of the preset "Helias 5b": the peak
-field at its reference point, 11.44 T, and the largest force per length there. PROCESS
-stores a force per volume, 120 MN/m³, and the area of the winding pack it belongs to,
-0.48 m², which it writes as `0.8 * 0.6`, and uses the two only as their product,
-57.6 MN/m, which is what `peak_force_per_length` takes. The two factors are not the
-sides of the winding pack: with the ratio of 1.2 of the preset it is 0.759 m wide along
-the radius, as the next paragraph says. PROCESS (`calculate_max_force_density` in
-`process/models/stellarator/coils/forces.py`) also divides the ratio of the currents by
-the ratio of the number of coils to that of the reference point, which it sets to one.
-Its stress, `calculate_maximum_stress` in the same file, is the expression of
-`peak_winding_pack_stress`. The preset also has a largest force per length of 98 MN/m,
-which is not that product and which the stress of PROCESS does not use.
+**The form of PROCESS.** PROCESS scales the largest force per length of its reference point by
+the ratio of the coil currents and by the ratio of the peak fields, Eq. (42) of Lion et al.
+(2021), and the plant did so until pull request 10. The preset "Helias 5b" gives the peak field
+at its reference point, 11.44 T, and the largest force there. PROCESS stores a force per
+volume, 120 MN/m³, and the area of the winding pack it belongs to, 0.48 m², which it writes as
+`0.8 * 0.6`, and uses the two only as their product, 57.6 MN/m, which is what
+`peak_force_per_length` takes. The two factors are not the sides of the winding pack: with the
+ratio of 1.2 of the preset it is 0.759 m wide along the radius, as the paragraph on the preset
+says. PROCESS (`calculate_max_force_density` in `process/models/stellarator/coils/forces.py`)
+also divides the ratio of the currents by the ratio of the number of coils to that of the
+reference point, which it sets to one. Its stress, `calculate_maximum_stress` in the same file,
+is the expression of `peak_winding_pack_stress`. The preset also has a largest force per length
+of 98 MN/m, which is not that product and which the stress of PROCESS does not use.
 
-**The preset disagrees with itself.** Its own fit of the peak field, `peak_coil_field`
-with its `a_1` = 0.688 and `a_2` = 0.025, gives 10.54 T at its reference point, 7.8%
-below the 11.44 T that it stores as the peak field there. That is with the winding pack
-of the preset, of 0.48 m² and a ratio of its sides of 1.2, which is
-`sqrt(0.48 m² × 1.2)` = 0.759 m wide along the radius. PROCESS scales the force per
-length by the ratio of the peak field to the stored 11.44 T, and so does the plant, so
-both take 10.54 / 11.44 = 0.92 of the stored force at the reference point itself. The
-comparison of this section is not affected, since both codes do the same. The numbers of
-the preset are kept as PROCESS has them.
+**The plant's form** has the square of the current over the size, and the logarithm of the size
+of the winding pack (section 20.1). It takes the winding pack of the reference point, 0.759 m
+wide with a ratio of 1.2, and one number that PROCESS does not have: how the force follows the
+winding pack. The slope is that of a circular coil, `-μ0 I² / (4π a f)`, with the 13.06 MA, the
+average minor radius of 4.76 m and the 57.6 MN/m of the preset: -0.0622.
 
-| Quantity | BForge | PROCESS | Difference | Tolerance |
+`validation/process_force_form.py` evaluates both at the point of PROCESS, with the current and
+the peak field of the plant:
+
+| | Largest force per length | Stress on the insulation | Against PROCESS | Tolerance |
 |---|---|---|---|---|
-| Largest force per length, PROCESS's force per volume times its winding pack area | 62.760 MN/m | 62.760 MN/m | 0.00% | 0.1% |
-| Stress on the insulation of the winding pack | 145.93 MPa | 145.93 MPa | 0.00% | 0.1% |
+| Printed by PROCESS, the force per length from its force per volume and the area | 62.760 MN/m | 145.93 MPa | | |
+| The form of PROCESS | 62.760 MN/m | 145.93 MPa | 0.00% | 0.1% |
+| The plant | 56.351 MN/m | 131.03 MPa | −10.21% | None: another model |
+| The plant with a slope of zero | 55.061 MN/m | 128.03 MPa | −12.27% | None |
 
-**This is a consistency check.** The two numbers of PROCESS were read, and reproduced
-by hand from its formula, while the plan of pull request 5 was written, so the
-tolerance was not fixed before the result was known. The comparison shows that the
-plant evaluates the expression of PROCESS. The two codes differ by 1.3e-10, the
+**The first comparison is a consistency check.** The two numbers of PROCESS were read, and
+reproduced by hand from its formula, while the plan of pull request 5 was written, so the
+tolerance was not fixed before the result was known. It shows that the form of PROCESS, with
+the plant's current and peak field, is what PROCESS evaluates. The two differ by 1.3e-10, the
 difference in the vacuum permeability of the peak field.
+
+**The second says how far the two models are apart.** The design has the field and the size of
+the reference point within 2%, and a winding pack two thirds as wide, 0.516 m. The peak field
+of a narrower winding pack is higher, and PROCESS has the force follow it: by 12% from the
+11.44 T of the preset. The force on a coil is the current times the mean of the field over the
+cross-section, which the width enters through a logarithm alone (section 7.4): by 2%. The
+maintainer decided on 2026-12-15 that the plant has this form with or without a coil set
+(`docs/decisions/release-3.md`).
+
+**The preset disagrees with itself.** Its own fit of the peak field, `peak_coil_field` with its
+`a_1` = 0.688 and `a_2` = 0.025, gives 10.54 T at its reference point, 7.8% below the 11.44 T
+that it stores as the peak field there. That is with the winding pack of the preset, of 0.48 m²
+and a ratio of its sides of 1.2, which is `sqrt(0.48 m² × 1.2)` = 0.759 m wide along the
+radius. The form of PROCESS scales the force per length by the ratio of the peak field to the
+stored 11.44 T, so it has 10.54 / 11.44 = 0.92 of the stored force at the reference point
+itself. The plant does not take the stored peak field, and has the stored force there.
 
 ### 7.4 Where the plant's model of the force holds
 
-`peak_force_per_length` scales the largest force per length by the coil current and
-by the peak field, as PROCESS does (Lion et al., Eq. (42)). The functions of a coil
-set do not make that assumption, so they say where it holds.
+`peak_force_per_length` scales the largest force per length by the square of the coil current
+over the size, and by the logarithm of the size of the winding pack. The functions of a coil
+set do not make that assumption, so they say where it holds. Section 20.2 has the comparison
+with coil sets. In short:
 
-- *A coil set resized as a whole.* The scaling is exact. A test asserts it at 1e-10
-  for three coils at 1.7 times their size, winding packs included, with 0.6 of their
-  currents. Every field of the set then follows the current over the size.
-- *A winding pack resized alone.* The scaling fails. The peak field of a narrower
-  winding pack is higher, about as the inverse of its width, while the average of the
-  field over its cross-section changes only by a term in the logarithm of its size, that
-  of the force of the coil on itself. Reported only: 16 circular coils of radius 2 m
-  around a major radius of 6 m, with 5 MA each in square winding packs. From a side of
-  0.4 m to one of 0.2 m the peak field rises from 6.55 T to 11.00 T, by 68%, and the
-  largest force per length from 9.84 MN/m to 10.71 MN/m, by 9%. The stress on the
-  insulation rises 2.2 times, where the scaling by the peak field gives 3.4 times. The
-  0.87 MN/m by which the force rises is `mu_0 I^2 ln(2) / (4 pi R)`, the change of the
-  hoop force of each coil, which a test asserts for two coaxial coils.
+- *A coil set resized as a whole.* The scaling is exact. A test asserts it at 1e-10 for three
+  coils at 1.7 times their size, winding packs included, with 0.6 of their currents. Every
+  field of the set then follows the current over the size.
+- *A winding pack resized alone.* The peak field of a narrower winding pack is higher, about as
+  the inverse of its width, while the average of the field over its cross-section changes only
+  by a term in the logarithm of its size, that of the force of the coil on itself. Reported
+  only: 16 circular coils of radius 2 m around a major radius of 6 m, with 5 MA each in square
+  winding packs. From a side of 0.4 m to one of 0.2 m the peak field rises from 6.55 T to 11.00
+  T, by 68%, and the largest force per length from 9.84 MN/m to 10.71 MN/m, by 9%. The stress
+  on the insulation rises 2.2 times. The plant's form gives both with the slope of a circular
+  coil, -0.127, where the scaling by the peak field gave 3.4 times the stress. The 0.87 MN/m by
+  which the force rises is `mu_0 I^2 ln(2) / (4 pi R)`, the change of the hoop force of each
+  coil, which a test asserts for two coaxial coils.
 
-The plant's stress is therefore too high for a winding pack narrower than that of the
-reference point and too low for a wider one, while `winding_pack_width` is a
-quantity that a design varies.
+The plant's force is therefore as good as its reference force and its slope, and section 20.1
+says how those follow from a coil set. With the form that it had until pull request 10 its
+stress was too high for a winding pack narrower than that of the reference point and too low
+for a wider one.
 
 ## 8. A high-temperature superconductor: the strain of a wound tape and the critical current of REBCO
 
@@ -1398,6 +1421,11 @@ factor `2 pi` and with the square root of the winding pack area in place of the 
 width `w` of the winding pack. The form of `peak_coil_field` is the one the PROCESS code
 evaluates (`bmax_from_awp` in `process/models/stellarator/coils/coils.py`), for which
 the parameters distributed with that code are fitted.
+
+Neither has the ratio of the sides of the winding pack but through its width or its area.
+`peak_coil_field` has a factor for it since pull request 10, which is 1 at the ratio that
+the parameters belong to (section 20.1). The comparison with PROCESS in section 1 is at that
+ratio, 1.2, so the factor does not enter it.
 
 ### 9.5 The critical current density of Nb3Sn: the strand of PROCESS
 

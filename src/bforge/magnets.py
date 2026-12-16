@@ -8,6 +8,7 @@ from jax import Array
 from numpy.typing import ArrayLike
 
 from bforge.constants import MU_0
+from bforge.winding_pack import _regularization_length
 
 # ITER-2008 parameterization of the critical surface of Nb3Sn, with the parameters of
 # the ITER reference strand for toroidal field conductors: scaling constant in A T for
@@ -120,11 +121,14 @@ def peak_coil_field(
     coil_count: ArrayLike,
     major_radius: ArrayLike,
     winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
     reference_major_radius: ArrayLike,
     reference_coil_major_radius: ArrayLike,
     reference_coil_minor_radius: ArrayLike,
+    reference_winding_pack_ratio: ArrayLike,
     peak_field_offset: ArrayLike,
     peak_field_slope: ArrayLike,
+    peak_field_ratio_exponent: ArrayLike,
 ) -> Array:
     r"""Largest magnetic field strength on the winding packs of a coil set.
 
@@ -138,6 +142,9 @@ def peak_coil_field(
         Major radius of the plasma, in m. The coils are scaled with it.
     winding_pack_width : ArrayLike
         Radial width of the winding pack, in m. Zero gives ``inf`` or ``nan``.
+    winding_pack_ratio : ArrayLike
+        Radial width of the winding pack over its toroidal width, dimensionless. A
+        negative value has no meaning.
     reference_major_radius : ArrayLike
         Major radius of the plasma at the reference point, in m. Zero gives ``inf`` or
         ``nan``.
@@ -146,10 +153,17 @@ def peak_coil_field(
     reference_coil_minor_radius : ArrayLike
         Average minor radius of the coils at the reference point, in m. A value equal
         to the major radius of the coils gives ``inf`` or ``nan``.
+    reference_winding_pack_ratio : ArrayLike
+        Ratio of the sides of the winding pack for which the three parameters below
+        hold, dimensionless. Zero gives ``inf`` or ``nan``.
     peak_field_offset : ArrayLike
-        Fit parameter :math:`a_1` of the configuration, dimensionless.
+        Parameter :math:`a_1` of the configuration, dimensionless.
     peak_field_slope : ArrayLike
-        Fit parameter :math:`a_2` of the configuration, dimensionless.
+        Parameter :math:`a_2` of the configuration, dimensionless.
+    peak_field_ratio_exponent : ArrayLike
+        Exponent :math:`q` with which the part of the field that follows the winding
+        pack goes with the field of a straight bar of its ratio, dimensionless. It is 1
+        for a bar alone.
 
     Returns
     -------
@@ -160,20 +174,27 @@ def peak_coil_field(
     Notes
     -----
     With the coil radii :math:`R_c` and :math:`a_c` scaled from their reference values
-    by :math:`R / \hat R`, and the radial width :math:`w` of the winding pack, the
-    PROCESS code evaluates [2]_
+    by :math:`R / \hat R`, the radial width :math:`w` of the winding pack and its ratio
+    :math:`r`, the peak field is
 
     .. math::
 
         B_\mathrm{max} = \frac{\mu_0 N I}{2 \pi (R_c - a_c)}
-                         \left( a_1 + a_2 \frac{R_c}{w} \right).
+                         \left[ a_1 + a_2 \frac{R_c}{w}
+                         \left( \frac{h(r)}{h(\hat r)} \right)^q \right], \qquad
+        h(r) = \frac{1}{\pi} \left[ r \tan^{-1} \frac{1}{2 r}
+               + \frac{1}{4} \ln(1 + 4 r^2) \right].
 
-    The factor in front is the field of an ideal toroid at the inboard side of the
-    coils, by Ampère's law. The two parameters are fitted, for one configuration and
-    one ratio of the sides of the winding pack, to the peak field computed from the
-    coil shapes for several winding pack sizes: a narrower winding pack carries the
-    same current closer to its own surface [1]_. Section 9.4 of
-    ``docs/validation.md`` compares this form with Eq. (39) of [1]_.
+    At the ratio :math:`\hat r` this is the expression of the PROCESS code [2]_, after
+    Eq. (39) of [1]_. The factor in front is the field of an ideal toroid at the inboard
+    side of the coils, by Ampère's law. A narrower winding pack carries the same current
+    closer to its own surface: :math:`\mu_0 I h(r) / w` is the field of a straight bar
+    with the current :math:`I` at the middle of a side that its width ends on, by Eqs.
+    (17) and (18) of [3]_.
+
+    Section 20.1 of ``docs/validation.md`` says how the three parameters follow from the
+    peak field of a coil set and its derivatives at one winding pack, and section 9.4
+    compares the form with Eq. (39) of [1]_.
 
     References
     ----------
@@ -183,14 +204,18 @@ def peak_coil_field(
     .. [2] UKAEA, PROCESS systems code, ``bmax_from_awp`` in
        ``process/models/stellarator/coils/coils.py``,
        https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
+    .. [3] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eqs. (17) and
+       (18).
 
     Examples
     --------
-    Fifty coils of 13 MA with a winding pack 0.8 m wide:
+    Fifty coils of 13 MA with a winding pack 0.8 m wide, of the ratio of the fit:
 
     >>> import bforge
     >>> peak_field = bforge.peak_coil_field(
-    ...     13e6, 50, 22.2, 0.8, 22.2, 22.2, 4.7, 0.0254, 0.0561
+    ...     13e6, 50, 22.2, 0.8, 1.2, 22.2, 22.2, 4.7, 1.2, 0.0254, 0.0561, 1.0
     ... )
     >>> float(peak_field)
     11.7533
@@ -206,9 +231,15 @@ def peak_coil_field(
     ideal_toroid_field = (
         MU_0 * total_current / (2.0 * jnp.pi * (coil_major_radius - coil_minor_radius))
     )
-    winding_pack_factor = jnp.asarray(peak_field_offset, dtype=jnp.float64) + jnp.asarray(
-        peak_field_slope, dtype=jnp.float64
-    ) * coil_major_radius / jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    ratio_factor = (
+        _bar_field_factor(winding_pack_ratio) / _bar_field_factor(reference_winding_pack_ratio)
+    ) ** jnp.asarray(peak_field_ratio_exponent, dtype=jnp.float64)
+    winding_pack_factor = jnp.asarray(peak_field_offset, dtype=jnp.float64) + (
+        jnp.asarray(peak_field_slope, dtype=jnp.float64)
+        * coil_major_radius
+        / jnp.asarray(winding_pack_width, dtype=jnp.float64)
+        * ratio_factor
+    )
     return ideal_toroid_field * winding_pack_factor
 
 
@@ -282,11 +313,16 @@ def superconductor_current_density(
 def coil_set_inductance(
     major_radius: ArrayLike,
     coil_minor_radius: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
     reference_major_radius: ArrayLike,
     reference_coil_minor_radius: ArrayLike,
+    reference_winding_pack_width: ArrayLike,
+    reference_winding_pack_ratio: ArrayLike,
     reference_coil_set_inductance: ArrayLike,
+    inductance_slope: ArrayLike,
 ) -> Array:
-    r"""Inductance of a coil set, scaled from a reference size.
+    r"""Inductance of a coil set, scaled from a reference size and winding pack.
 
     Parameters
     ----------
@@ -294,16 +330,33 @@ def coil_set_inductance(
         Major radius of the plasma, in m. Zero gives ``inf`` or ``nan``.
     coil_minor_radius : ArrayLike
         Average minor radius of the coils, in m.
+    winding_pack_width : ArrayLike
+        Radial width of the winding pack, in m. Zero or a negative value gives ``inf``
+        or ``nan``.
+    winding_pack_ratio : ArrayLike
+        Radial width of the winding pack over its toroidal width, dimensionless. Zero
+        or a negative value gives ``nan``.
     reference_major_radius : ArrayLike
         Major radius of the plasma at the reference point, in m.
     reference_coil_minor_radius : ArrayLike
         Average minor radius of the coils at the reference point, in m. Zero gives
         ``inf`` or ``nan``.
+    reference_winding_pack_width : ArrayLike
+        Radial width of the winding pack at the reference point, in m. Zero or a
+        negative value gives ``inf`` or ``nan``.
+    reference_winding_pack_ratio : ArrayLike
+        Ratio of the sides of the winding pack at the reference point, dimensionless.
+        Zero or a negative value gives ``nan``.
     reference_coil_set_inductance : ArrayLike
         Inductance of the coil set at the reference point, in H: the energy that the
         set stores is half of it times the square of the current of one coil, summed
         over its turns. It is the sum of all entries of the inductance matrix of the
         coils, such as `winding_pack_inductance_matrix` gives.
+    inductance_slope : ArrayLike
+        Derivative of the inductance with respect to the logarithm of the geometric mean
+        distance of the winding pack, over the inductance, at the reference point,
+        dimensionless. It is negative: :math:`-\mu_0 \ell / (2 \pi \hat L)` for coils of
+        the total length :math:`\ell`. Zero leaves the winding pack out.
 
     Returns
     -------
@@ -314,31 +367,51 @@ def coil_set_inductance(
     Notes
     -----
     The inductance :math:`\hat L` is found once, from the coil shapes at the major
-    radius :math:`\hat R` and the coil minor radius :math:`\hat a_c`, and then [1]_
+    radius :math:`\hat R` and the coil minor radius :math:`\hat a_c` with one winding
+    pack, and then
 
     .. math::
 
-        L = \hat L\, \frac{a_c^2}{\hat a_c^2}\, \frac{\hat R}{R}.
+        L = \hat L\, \frac{a_c^2}{\hat a_c^2}\, \frac{\hat R}{R}
+            \left( 1 + \sigma_L \ln \frac{\lambda / R}{\hat\lambda / \hat R} \right).
 
-    This is how the inductance of an ideal toroid changes with its two radii: its
-    turns hold a field that goes as :math:`1 / R` over a cross-section that goes as
-    :math:`a_c^2`. Where the coils keep their shape, so that :math:`a_c` goes as
-    :math:`R`, the inductance grows as the size, as that of any coil set does.
-    [1]_ states no range for the scaling. Section 1 of ``docs/validation.md``
-    compares the expression with the one the PROCESS code evaluates.
+    The first two factors are Eq. (51) of [1]_, which states no range for them. They are
+    how the inductance of an ideal toroid changes with its two radii: its turns hold a
+    field that goes as :math:`1 / R` over a cross-section that goes as :math:`a_c^2`.
+    Where the coils keep their shape, so that :math:`a_c` goes as :math:`R`, the
+    inductance grows as the size, as that of any coil set does.
+
+    The last factor is for the winding pack, whose geometric mean distance from itself
+    is :math:`\lambda = \sqrt{\delta a b}` for the sides :math:`a` and :math:`b`, with
+    :math:`\delta` of Eqs. (12) and (13) of [2]_. The self-inductance of a coil of the
+    length :math:`\ell` holds :math:`-\mu_0 \ell \ln(\lambda) / (2 \pi)`, the first term
+    of Eq. (22) of [2]_, and no mutual inductance follows the winding pack. This holds
+    where :math:`\lambda` is small compared with the radius of curvature of the coils.
+
+    Section 1 of ``docs/validation.md`` compares the expression with the one the PROCESS
+    code evaluates, which has no slope, and section 20.1 says how the slope follows from a
+    coil set.
 
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eq. (51).
+    .. [2] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eqs. (12), (13)
+       and (22).
 
     Examples
     --------
-    A coil set of 1.66 mH at a major radius of 22.2 m, built at half the size:
+    A coil set of 1.66 mH at a major radius of 22.2 m, built at half the size with a
+    winding pack half as wide:
 
     >>> import bforge
-    >>> float(bforge.coil_set_inductance(11.1, 2.38, 22.2, 4.76, 1.66e-3))
+    >>> inductance = bforge.coil_set_inductance(
+    ...     11.1, 2.38, 0.4, 1.2, 22.2, 4.76, 0.8, 1.2, 1.66e-3, -0.2
+    ... )
+    >>> float(inductance)
     0.00083
     """
     minor_radius_ratio = jnp.asarray(coil_minor_radius, dtype=jnp.float64) / jnp.asarray(
@@ -347,11 +420,17 @@ def coil_set_inductance(
     inverse_size_ratio = jnp.asarray(reference_major_radius, dtype=jnp.float64) / jnp.asarray(
         major_radius, dtype=jnp.float64
     )
+    log_distance_ratio = _log_distance_ratio(
+        (winding_pack_width, winding_pack_ratio),
+        (reference_winding_pack_width, reference_winding_pack_ratio),
+        inverse_size_ratio,
+    )
     return (
         jnp.asarray(reference_coil_set_inductance, dtype=jnp.float64)
         * minor_radius_ratio
         * minor_radius_ratio
         * inverse_size_ratio
+        * (1.0 + jnp.asarray(inductance_slope, dtype=jnp.float64) * log_distance_ratio)
     )
 
 
@@ -413,10 +492,15 @@ def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLi
 
 def peak_force_per_length(
     coil_current: ArrayLike,
-    peak_coil_field: ArrayLike,
+    major_radius: ArrayLike,
+    winding_pack_width: ArrayLike,
+    winding_pack_ratio: ArrayLike,
     reference_coil_current: ArrayLike,
-    reference_peak_coil_field: ArrayLike,
+    reference_major_radius: ArrayLike,
+    reference_winding_pack_width: ArrayLike,
+    reference_winding_pack_ratio: ArrayLike,
     reference_peak_force_per_length: ArrayLike,
+    peak_force_slope: ArrayLike,
 ) -> Array:
     r"""Largest force per length on the coils of a coil set, scaled from a reference.
 
@@ -424,72 +508,109 @@ def peak_force_per_length(
     ----------
     coil_current : ArrayLike
         Current in each coil, summed over its turns, in A.
-    peak_coil_field : ArrayLike
-        Largest magnetic field strength on the conductor, in T, with the sign of the
-        current as `peak_coil_field` gives it.
+    major_radius : ArrayLike
+        Major radius of the plasma, in m. The coils are scaled with it. Zero gives
+        ``inf`` or ``nan``.
+    winding_pack_width : ArrayLike
+        Radial width of the winding pack, in m. Zero or a negative value gives ``inf``
+        or ``nan``.
+    winding_pack_ratio : ArrayLike
+        Radial width of the winding pack over its toroidal width, dimensionless. Zero
+        or a negative value gives ``nan``.
     reference_coil_current : ArrayLike
         Current in each coil at the reference point, in A. Zero gives ``inf`` or
         ``nan``.
-    reference_peak_coil_field : ArrayLike
-        Largest magnetic field strength on the conductor at the reference point, in
-        T. Zero gives ``inf`` or ``nan``.
+    reference_major_radius : ArrayLike
+        Major radius of the plasma at the reference point, in m.
+    reference_winding_pack_width : ArrayLike
+        Radial width of the winding pack at the reference point, in m. Zero or a
+        negative value gives ``inf`` or ``nan``.
+    reference_winding_pack_ratio : ArrayLike
+        Ratio of the sides of the winding pack at the reference point, dimensionless.
+        Zero or a negative value gives ``nan``.
     reference_peak_force_per_length : ArrayLike
         Largest force per length of coil at the reference point, in N/m: the largest
         magnitude, over all coils, of what `winding_pack_set_force_per_length` gives
         for the coil set there.
+    peak_force_slope : ArrayLike
+        Derivative of the largest force per length with respect to the logarithm of the
+        geometric mean distance of the winding pack, over that force, at the reference
+        point, dimensionless. It is negative where the force points away from the
+        centre of curvature of the coil: :math:`-\mu_0 \hat I^2 / (4 \pi \rho \hat{\bar
+        f})` where the radius of curvature is :math:`\rho` and the whole force points
+        so. Zero leaves the winding pack out.
 
     Returns
     -------
     Array
         The largest force per length of coil, in N/m, with the broadcast shape of the
-        arguments. It is the same for either direction of the current, whose sign the
-        peak field has.
+        arguments. It is the same for either direction of the current.
 
     Notes
     -----
     The force per length on a conductor is its current times the field across it,
-    averaged over its cross-section. That average is taken to stay in the same ratio
-    to the peak field on the conductor, so the force :math:`\hat{\bar f}` found once,
-    from the coil shapes with the current :math:`\hat I` and the peak field
-    :math:`\hat B_\mathrm{max}`, becomes [1]_
+    averaged over its cross-section. The field of a coil set of fixed shape is the
+    current over the size, Eq. (36) of [1]_, so the force :math:`\hat{\bar f}` found
+    once, from the coil shapes with the current :math:`\hat I` at the major radius
+    :math:`\hat R` and one winding pack, becomes
 
     .. math::
 
-        \bar f = \hat{\bar f}\, \frac{I}{\hat I}\,
-                 \frac{B_\mathrm{max}}{\hat B_\mathrm{max}}.
+        \bar f = \hat{\bar f}\, \frac{I^2}{\hat I^2}\, \frac{\hat R}{R}
+                 \left( 1 + \sigma_f \ln \frac{\lambda / R}{\hat\lambda / \hat R}
+                 \right).
 
-    This is exact where the coil set is resized as a whole, with its winding packs,
-    and where its currents change together. Where the winding pack alone is resized,
-    the result is too large for a winding pack narrower than that of the reference
-    point and too small for a wider one. `winding_pack_set_force_per_length` gives the
-    force on a coil set without this assumption. Sections 7.3 and 7.4 of
-    ``docs/validation.md`` compare the expression with the one the PROCESS code
-    evaluates and say why it holds where it does.
+    The last factor is for the winding pack, whose geometric mean distance from itself
+    is :math:`\lambda = \sqrt{\delta a b}` for the sides :math:`a` and :math:`b`, with
+    :math:`\delta` of Eqs. (12) and (13) of [2]_. The force of a coil on itself holds
+    :math:`-\mu_0 I^2 \ln(\lambda) / (4 \pi \rho)` along its curvature, by Eq. (14) and the
+    first term of Eq. (23) of [2]_, and the force of the other coils does not follow the
+    winding pack. This holds where :math:`\lambda` is small compared with the radius of
+    curvature :math:`\rho`.
+
+    The force does not follow the peak field, as Eq. (42) of [1]_ and the PROCESS code have
+    it: sections 7.3 and 7.4 of ``docs/validation.md`` compare the two, and section 20.1
+    says how the slope follows from a coil set.
 
     References
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
-       Eq. (42).
+       Eqs. (36) and (42).
+    .. [2] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
+       self magnetic field, self-force, and self-inductance for electromagnetic
+       coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eqs. (12) to
+       (14) and (23).
 
     Examples
     --------
-    Coils with at most 57.6 MN/m at 13.06 MA and 11.44 T, at 12 MA and 12.5 T:
+    Coils with at most 57.6 MN/m at 13.06 MA, at 12 MA with a winding pack two thirds as
+    wide:
 
     >>> import bforge
-    >>> float(bforge.peak_force_per_length(12.0e6, 12.5, 13.06e6, 11.44, 57.6e6))
-    5.78288e+07
+    >>> force = bforge.peak_force_per_length(
+    ...     12.0e6, 22.2, 0.5, 1.2, 13.06e6, 22.2, 0.75, 1.2, 57.6e6, -0.062
+    ... )
+    >>> float(force)
+    4.98519e+07
     """
     current_ratio = jnp.asarray(coil_current, dtype=jnp.float64) / jnp.asarray(
         reference_coil_current, dtype=jnp.float64
     )
-    field_ratio = jnp.asarray(peak_coil_field, dtype=jnp.float64) / jnp.asarray(
-        reference_peak_coil_field, dtype=jnp.float64
+    inverse_size_ratio = jnp.asarray(reference_major_radius, dtype=jnp.float64) / jnp.asarray(
+        major_radius, dtype=jnp.float64
+    )
+    log_distance_ratio = _log_distance_ratio(
+        (winding_pack_width, winding_pack_ratio),
+        (reference_winding_pack_width, reference_winding_pack_ratio),
+        inverse_size_ratio,
     )
     return (
         jnp.asarray(reference_peak_force_per_length, dtype=jnp.float64)
         * current_ratio
-        * field_ratio
+        * current_ratio
+        * inverse_size_ratio
+        * (1.0 + jnp.asarray(peak_force_slope, dtype=jnp.float64) * log_distance_ratio)
     )
 
 
@@ -528,11 +649,8 @@ def peak_winding_pack_stress(
         \sigma = \frac{\bar f}{A}\, w = \frac{\bar f\, r}{w},
 
     the force per length over the toroidal width. It is `winding_pack_set_stress` of
-    a coil set at the place where the force per length is largest. With the force of
-    `peak_force_per_length` it carries the assumption of that model, and is too large
-    for a winding pack narrower than that of the reference point and too small for a
-    wider one. Section 7.3 of ``docs/validation.md`` compares it with the PROCESS
-    code.
+    a coil set at the place where the force per length is largest. Section 7.3 of
+    ``docs/validation.md`` compares it with the PROCESS code.
 
     The ground insulation withstands a stress of the order of 100 MPa [1]_. A design
     states its limit as a constraint: nothing here enforces it. The stress in the
@@ -888,6 +1006,62 @@ def rebco_temperature_margin(
         1.0 - jnp.where(has_no_field, 0.0, field_ratio)
     )
     return current_sharing_temperature - jnp.asarray(conductor_temperature, dtype=jnp.float64)
+
+
+def _bar_field_factor(winding_pack_ratio: ArrayLike) -> Array:
+    r"""Field of a straight bar at the middle of a side that its width ends on.
+
+    Parameters
+    ----------
+    winding_pack_ratio : ArrayLike
+        The width of the bar over its other side, dimensionless.
+
+    Returns
+    -------
+    Array
+        The field in units of :math:`\mu_0 I / w`, with :math:`I` the current in the bar
+        and :math:`w` its width, dimensionless. Zero gives zero.
+
+    Notes
+    -----
+    It is Eq. (17) of arXiv:2310.12087 at :math:`u = \pm 1` and :math:`v = 0`, with
+    :math:`G` of its Eq. (18) written out:
+    :math:`h(r) = [r \tan^{-1}(1 / (2r)) + \ln(1 + 4 r^2) / 4] / \pi`. The sum of Eq. (17)
+    itself subtracts numbers that grow as the inverse of the ratio, and loses its digits
+    for a ratio far below 1.
+    """
+    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+    return (ratio * jnp.arctan2(0.5, ratio) + 0.25 * jnp.log1p(4.0 * ratio * ratio)) / jnp.pi
+
+
+def _log_distance_ratio(
+    winding_pack: tuple[ArrayLike, ArrayLike],
+    reference_winding_pack: tuple[ArrayLike, ArrayLike],
+    inverse_size_ratio: Array,
+) -> Array:
+    r"""Logarithm of how a winding pack has grown more than the device it belongs to.
+
+    Parameters
+    ----------
+    winding_pack : tuple[ArrayLike, ArrayLike]
+        Radial width of the winding pack, in m, and its ratio to the toroidal width,
+        dimensionless.
+    reference_winding_pack : tuple[ArrayLike, ArrayLike]
+        The same at the reference point.
+    inverse_size_ratio : Array
+        Major radius at the reference point over the major radius, dimensionless.
+
+    Returns
+    -------
+    Array
+        :math:`\ln[(\lambda / R) / (\hat\lambda / \hat R)]`, dimensionless, with
+        :math:`\lambda` the geometric mean distance of the winding pack from itself and
+        :math:`R` the major radius. It is zero for a device enlarged as a whole.
+    """
+    distance_ratio = _regularization_length(*winding_pack) / _regularization_length(
+        *reference_winding_pack
+    )
+    return jnp.log(distance_ratio * inverse_size_ratio)
 
 
 def _nb3sn_strain_factor(strain: Array) -> Array:
