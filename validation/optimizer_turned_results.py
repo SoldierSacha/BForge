@@ -51,8 +51,10 @@ point that it finds within 1e-7 of the result, once that is on the constraints:
 A search that finds nothing as low as the point it starts from has failed, and says
 nothing. Where one has failed, and where a lower point is found, the judge is asked again
 with four times the starts and the points, and then with sixteen times, and the three
-count together (`pooled`). The result fails if a radius is left at which each of them
-failed.
+count together (`pooled`). Where a radius is left at which each of them failed, and none
+found a lower point, the script tries to prove in rational arithmetic that no feasible
+point of the problem is lower, at any distance (`is_proven`). A result that is proven is
+listed apart, and one that is not fails.
 
 A result may violate a constraint by up to the tolerance of 1e-7. The judge then has no
 exactly feasible point to measure from, or one whose cost is that of the violation and not
@@ -77,15 +79,23 @@ the judge found. It exits with an error if the bar is not met.
 import collections
 import sys
 from dataclasses import replace
+from fractions import Fraction
 from multiprocessing import Pool
 from typing import Any, NamedTuple
 from unittest.mock import patch
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 from optimizer_degenerate_starts import has_other_multipliers
 from optimizer_differential import PROCESS_COUNT, STEP_LIMIT, drawn, load
-from optimizer_oracle import EPSILON, TOLERANCE_ON_A_STEP, Verdict, judge, margin_terms
+from optimizer_oracle import (
+    EPSILON,
+    TOLERANCE_ON_A_STEP,
+    Verdict,
+    judge,
+    margin_terms,
+    onto_constraints,
+)
 from optimizer_problems import (
     DEGENERATE_OFFSETS,
     SHARED_GRADIENT_OFFSETS,
@@ -124,6 +134,7 @@ SETTLED = 1.0e-9
 FAILS = "FAILS"
 UNCHANGED = "the same in every number, converged or not"
 CLEAN = "turned, nothing lower within 1e-4"
+PROVEN = "turned, the search failed and exact arithmetic proves that nothing is lower"
 PAST_A_HOLD = "turned, a lower point past a limit or a constraint that clearly holds it"
 HIGHER_ORDER = "turned, a lower point along a curved constraint, and no saddle"
 LOWER = "FAILS: turned, a lower point within 3e-7"
@@ -504,6 +515,97 @@ def searched(
     return found
 
 
+def _exact(values: ArrayLike) -> NDArray[np.object_]:
+    """Return the rational numbers that floating-point numbers are."""
+    floats = np.asarray(values, dtype=np.float64)
+    rationals = np.empty(floats.shape, dtype=np.object_)
+    rationals.flat = [Fraction(float(value)) for value in floats.flat]
+    return rationals
+
+
+def lowest_change(second: NDArray[np.object_], slope: NDArray[np.object_]) -> Fraction:
+    """Bound ``slope @ d + d @ second @ d / 2`` from below, in rational arithmetic.
+
+    The bound holds for every ``d`` whose components are at most 1 in size. The variables
+    are taken off one by one, the one of the largest curvature first. One that curves
+    upward is put where it makes the sum least, whatever the others are, which changes the
+    slope and the second derivatives of the others. For one that does not, each term that
+    it is in is taken at its least.
+    """
+    second, slope, lowest = second.copy(), slope.copy(), Fraction(0)
+    left = list(range(slope.size))
+    while left:
+        taken = max(left, key=lambda index: second[index, index])
+        left.remove(taken)
+        curvature, couplings = second[taken, taken], second[taken, left]
+        if curvature > 0:
+            lowest -= slope[taken] ** 2 / (2 * curvature)
+            slope[left] = slope[left] - couplings * (slope[taken] / curvature)
+            second[np.ix_(left, left)] -= np.multiply.outer(couplings, couplings) / curvature
+        else:
+            lowest -= abs(curvature) / 2 + abs(slope[taken]) + sum(map(abs, couplings))
+    return lowest
+
+
+def is_proven(
+    problem: QuadraticProblem, point: NDArray[np.float64], proof: Proof, noise: float
+) -> bool:
+    """Tell whether exact arithmetic proves that no feasible point is lower, at any distance.
+
+    For the point ``x`` of the proof and its multipliers ``m``, and for any ``y`` with
+    ``d = y - x``, the cost and the margins being quadratic,
+
+        cost(y) - cost(x) = sum_i m_i (margin_i(y) - margin_i(x)) + r @ d + d @ L @ d / 2
+
+    with ``L`` the second derivatives of the Lagrangian at ``x`` and ``r`` its gradient, in
+    rational numbers without any error. Where ``y`` is feasible and between the limits:
+
+    - the margin ``t`` of an inequality is not negative, and where it is linear and at most
+      ``T`` between the limits, ``t`` is at least ``t**2 / T``, which curves upward;
+    - the margin of an equality is zero, and so is any multiple of its square;
+    - what ``r`` has along a variable on a limit, where it pulls against the limit, is times
+      a ``d`` of one sign that is at most 1, and is at least that pull times ``d**2``.
+
+    `lowest_change` bounds the rest. The result is proven if an exactly feasible point
+    within 1e-7 of it is above that bound by no more than what the judge counts as a fall,
+    eight times the noise of the cost. A problem that has a lower point is never proven.
+    One that has none may not be.
+    """
+    lowest, highest = point - TOLERANCE_ON_A_STEP, point + TOLERANCE_ON_A_STEP
+    beside = onto_constraints(
+        problem, proof.point, np.maximum(lowest, 0.0), np.minimum(highest, 1.0)
+    )
+    if beside is None or np.any(proof.multipliers[~problem.is_equality] < 0.0):
+        return False
+    curvature, rates, bends = map(_exact, (problem.curvature, problem.rates, problem.bends))
+    bounds, multipliers, x = map(_exact, (problem.bounds, proof.multipliers, proof.point))
+    margins = rates @ x - bounds + np.array([x @ bend @ x / 2 for bend in bends], dtype=object)
+    jacobian = rates + bends @ x
+    slope = curvature @ x + _exact(problem.slope) - multipliers @ jacobian
+    second = curvature - np.sum(multipliers[:, None, None] * bends, axis=0)
+    least = -(multipliers @ margins)
+    for variable, limit in enumerate(proof.point):
+        pull = slope[variable] if limit == 0.0 else -slope[variable]
+        if limit in (0.0, 1.0) and pull > 0:
+            second[variable, variable] += 2 * pull
+            slope[variable] = Fraction(0)
+    for row in np.flatnonzero(~np.any(problem.bends != 0.0, axis=(1, 2))):
+        room = sum(max(rate, Fraction(0)) for rate in rates[row]) - bounds[row]
+        if problem.is_equality[row]:
+            weight = 1 + sum(map(abs, second.flat)) * 2**20
+        elif room > 0:
+            weight = multipliers[row] / room
+        else:
+            continue
+        second += 2 * weight * np.multiply.outer(jacobian[row], jacobian[row])
+        slope += 2 * weight * margins[row] * jacobian[row]
+        least += weight * margins[row] ** 2
+    least += lowest_change(second, slope)
+    moved = _exact(beside) - x
+    above = (curvature @ x + _exact(problem.slope)) @ moved + moved @ curvature @ moved / 2
+    return bool(above - least <= Fraction(8.0 * noise))
+
+
 def found_by_judge(
     problem: QuadraticProblem, point: NDArray[np.float64], proof: Proof, seed: int
 ) -> tuple[str, str]:
@@ -512,6 +614,9 @@ def found_by_judge(
     kept = searched(kept_on(problem, point, proof.clear), point, proof, seed)
     is_curved = bool(np.any(problem.bends[proof.clear.constraints] != 0.0))
     kind = standing(whole, kept, is_curved, proof.least_curvature > CURVATURE_ROUNDING)
+    found_lower = first_fall(whole) is not None or first_fall(kept) is not None
+    if kind == NOT_SEARCHED and not found_lower and is_proven(problem, point, proof, whole.noise):
+        kind = PROVEN
     return kind, f"{described('whole', whole)}; {described('kept', kept)}"
 
 

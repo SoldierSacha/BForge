@@ -793,7 +793,7 @@ def curvatures_of_a_hold(
     if held is None:
         return None
     model, solution = held
-    free, tangent = _active_set._open_directions(model, limit_sign, candidate, solution)
+    free, _, tangent = _active_set._open_directions(model, limit_sign, candidate, solution)
     _, is_weak_constraint = _active_set._is_weakly_held(model, limit_sign, solution)
     is_weak = is_weak_constraint & (solution.multipliers != 0.0)
 

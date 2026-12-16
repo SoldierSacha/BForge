@@ -18,6 +18,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from numpy.typing import NDArray
 from scipy.optimize import minimize_scalar
 
 import bforge._active_set as active_set
@@ -40,17 +41,21 @@ from bforge._active_set import (
     _expand,
     _floats,
     _furthest,
+    _gradient_terms,
     _has_other_curvature,
     _has_slope,
     _has_valid_signs,
     _held_point,
     _kept_ranges,
+    _largest_fall,
     _Leeway,
+    _may_fall,
     _moved_model,
     _multiplier_ranges,
     _multiplier_tolerances,
     _multipliers_once_held,
     _open_directions,
+    _OpenLagrangian,
     _range_programs,
     _release,
     _rescue,
@@ -59,6 +64,7 @@ from bforge._active_set import (
     _settling_step,
     _SharedWork,
     _shares_to_the_letter,
+    _slope_terms,
     _solve,
     _SolvedSets,
     _steadiest_part,
@@ -5142,7 +5148,7 @@ def test_a_bound_that_holds_clearly_only_beside_another_is_released_with_it() ->
     assert candidate.multipliers[0] == 0.0
     assert multiplier <= candidate.multipliers[1] <= 1.5 * multiplier
     solution = _solve(expansion, candidate.is_free, candidate.is_active)
-    _, tangent = _open_directions(expansion, working.limit_sign, candidate, solution)
+    _, _, tangent = _open_directions(expansion, working.limit_sign, candidate, solution)
     assert tangent.shape == (3, 3)
     assert _multipliers_once_held(expansion, working.limit_sign, candidate) is None
 
@@ -5292,6 +5298,10 @@ def test_a_point_that_the_model_does_not_settle_on_proves_nothing() -> None:
         # It would where the start is, 5e-8 past the constraint and within tolerance of it:
         # the slope there is 9e-8. On the constraint it is 1.4e-7, which counts as a slope.
         (1.4e-7, 5.0e-8),
+        # The same, closer and closer to a move of 1e-7.
+        (1.05e-7, 1.0e-8),
+        (1.01e-7, 2.0e-9),
+        (1.0001e-7, 1.0e-10),
     ],
 )
 def test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound(
@@ -5323,40 +5333,55 @@ def test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound(
 
 
 @pytest.mark.parametrize(
-    ("curvature", "slope", "coupling", "other_curvature", "is_minimum"),
+    ("curvature", "slope", "coupling", "level_curvature", "stiffness", "is_minimum"),
     [
-        (1.0, 0.0, 1e-9, 0.0, True),
-        # A saddle, and a point beside a minimum. The coupling to a, which is level, hides
-        # both from a test that scales every direction: it makes a unit of a 1e9 of b, and
-        # the rounding error of what couples a to q is then above the curvature along b.
-        (-1.0, 0.0, 1e-9, 0.0, False),
-        (1.0, 5e-8, 1e-9, 0.0, False),
-        # A saddle whose curvature is below the rounding error of the other.
-        (-1e-15, 0.0, 0.0, 1.0, False),
+        (1.0, 0.0, 1e-9, 0.0, 0.0, True),
+        # Saddles, and a point beside a minimum. The coupling to a, which is level, hides the
+        # curvature and the slope along b from a test that scales every direction: it makes a
+        # unit of a 1e9 of b, and the rounding error of what couples a to q is then larger.
+        (-1.0, 0.0, 1e-9, 0.0, 0.0, False),
+        (1.0, 5e-8, 1e-9, 0.0, 0.0, False),
+        # Saddles that a much stiffer variable hides as well from a test that does not scale.
+        (-1e-6, 0.0, 1e-12, 0.0, 1e8, False),
+        (-1e-4, 0.0, 1e-11, 0.0, 1e10, False),
+        (-1e-3, 0.0, 1e-10, 0.0, 1e12, False),
+        (-1.0, 0.0, 1e-9, 0.0, 1e16, False),
+        (1.0, 0.0, 1e-9, 0.0, 1e16, True),
+        # The fall across the limits, at most half of the curvature, is above the rounding
+        # error of the cost, 1e-14, and below it.
+        (-1e-12, 0.0, 0.0, 1.0, 0.0, False),
+        (-1e-15, 0.0, 0.0, 1.0, 0.0, True),
     ],
 )
 def test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound(
-    curvature: float, slope: float, coupling: float, other_curvature: float, is_minimum: bool
+    curvature: float,
+    slope: float,
+    coupling: float,
+    level_curvature: float,
+    stiffness: float,
+    is_minimum: bool,
 ) -> None:
     # To the variables of `weakly_held_minimum`, with k m = 1/50 for which u = v = 0 is the
-    # minimum, come a, b and q less 1/2, with the constraint q >= 0, which clearly holds q,
-    # and the cost q + a q + s b + c b**2 / 2 + e a b + d a**2 / 2. Along b it has the slope
-    # s and the curvature c. The curvature of the whole along a and b is below zero for c > 0
-    # as well, by e**2 = 1e-18, which is below the rounding error of c.
+    # minimum, come a, b and q less 1/2 and w, which is on its limit 0. The constraint
+    # q >= 0 clearly holds q, and the cost is q + a q + s b + c b**2 / 2 + e a b +
+    # d a**2 / 2 + W w**2 / 2. Along b it has the slope s and the curvature c. The curvature
+    # of the whole along a and b is below zero for c > 0 as well, by e**2 = 1e-18, which is
+    # below the rounding error of c.
     multiplier = 1.0e-7
 
     def cost(point: jax.Array) -> jax.Array:
-        u, v, a, b, q = point - 0.5
+        u, v, a, b, q = point[:5] - 0.5
         of_the_others = slope * b + 0.5 * curvature * b**2 + coupling * a * b
-        of_the_others += 0.5 * other_curvature * a**2 + q + a * q
+        of_the_others += 0.5 * level_curvature * a**2 + q + a * q
+        of_the_others += 0.5 * stiffness * point[5] ** 2
         return multiplier * v + 0.5 * v**2 + 0.1 * u * v + of_the_others
 
     margins: list[ScalarFunction] = [
         lambda point: point[1] - 0.5 - 0.5 * (2.0e-2 / multiplier) * (point[0] - 0.5) ** 2,
         lambda point: point[4] - 0.5,
     ]
-    problem = scaled_problem(5, cost, margins, [False, False])
-    expansion = _expand(problem, np.full(5, 0.5), 1.0)
+    problem = scaled_problem(6, cost, margins, [False, False])
+    expansion = _expand(problem, np.array([0.5, 0.5, 0.5, 0.5, 0.5, 0.0]), 1.0)
     working = _working_set(expansion)
     candidate = _Candidate(0, 1, working.base.multipliers, working.is_free, working.is_active)
 
@@ -5367,6 +5392,81 @@ def test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound(
         assert_allclose(multipliers, [multiplier, 1.0], rtol=1e-6)
     else:
         assert multipliers is None
+
+
+@pytest.mark.parametrize(
+    ("cost", "margins", "lower"),
+    [
+        # A curvature of -1 along b that the coupling of 1e-9 hides from `_tangent_moves`.
+        (
+            lambda a, b, q: -0.5 * b**2 + 1e-9 * a * b + q + a * q,
+            [lambda _a, _b, q: q],
+            (0.0, -0.5, 0.0),
+        ),
+        # The same with nothing that holds the point, and the coupling at a rounding error.
+        (lambda a, b, q: -0.5 * b**2 + 1e-18 * a * b + 0.5 * q**2, [], (0.0, -0.5, 0.0)),
+        # The bound lends 0.95 of the curvature that the cost lacks along u.
+        (
+            lambda u, v, w: 4.2e-7 * v + 0.5 * (v + w) ** 2 - 5e-3 * u**2 + 1e-4 * u * (v + w),
+            [lambda u, v, _: v - 0.5 * (9.5e-3 / 4.2e-7) * u**2],
+            (5e-3, 0.2827380953, -0.2827385953),
+        ),
+        # A slope of 9e-8 that a move of q by 1e-7 would cancel.
+        (lambda z, q, _: 9e-8 * z + q + z * q, [lambda _z, q, _: q], (-0.5, 0.0, 0.0)),
+        # Two bounds of which each holds the point clearly beside the other.
+        (
+            lambda u, v, w: 5e-8 * w + 0.5 * v**2 + 0.5 * u * w,
+            [lambda u, v, w: v - 1e7 * u * w, lambda u, v, w: v + w - 1e7 * u**2],
+            (-3e-7, 0.0, 0.1),
+        ),
+    ],
+    ids=["hidden", "hidden-free", "lent", "slope", "joint"],
+)
+def test_the_rule_refuses_the_saddles_of_issue_101(
+    cost: Callable[..., jax.Array],
+    margins: list[Callable[..., jax.Array]],
+    lower: tuple[float, float, float],
+) -> None:
+    # The points of https://github.com/SoldierSacha/BForge/issues/101, each at zero of the
+    # three variables less 1/2, and a feasible point of each with a lower cost. The refinement
+    # verifies some of them without asking this rule, which is what the issue is about.
+
+    def of_the_point(function: Callable[..., jax.Array]) -> ScalarFunction:
+        return lambda point: function(*(point - 0.5))
+
+    problem = scaled_problem(
+        3, of_the_point(cost), [of_the_point(margin) for margin in margins], [False] * len(margins)
+    )
+    start, further = np.full(3, 0.5), 0.5 + np.array(lower)
+    expansion = _expand(problem, start, 1.0)
+    working = _working_set(expansion)
+    everything = np.ones(len(margins), dtype=bool)
+    candidate = _Candidate(0, 0, working.base.multipliers, np.ones(3, dtype=bool), everything)
+
+    assert float(cost(*(further - 0.5))) < -1.0e-9
+    assert all(float(margin(*(further - 0.5))) >= -1.0e-12 for margin in margins)
+    assert _multipliers_once_held(expansion, working.limit_sign, candidate) is None
+
+
+def test_a_fall_along_a_constraint_that_is_hardly_tilted_is_seen() -> None:
+    # To the variables of `weakly_held_minimum` come z and q less 1/2, with the equality
+    # q + d z = 0 and the cost q + d z + T z q, for d = 1.4e-14 and T = 1e4. On the equality
+    # the cost is -T d z**2, which is 3.5e-11 lower at the limit of z. A direction along z
+    # whose component along q is taken for a rounding error has no curvature.
+    multiplier, tilt, coupling = 1.0e-7, 1.4e-14, 1.0e4
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, z, q = point - 0.5
+        return multiplier * v + 0.5 * v**2 + 0.1 * u * v + q + tilt * z + coupling * z * q
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 - 0.5 * (2.0e-2 / multiplier) * (point[0] - 0.5) ** 2,
+        lambda point: point[3] - 0.5 + tilt * (point[2] - 0.5),
+    ]
+
+    result = refine(scaled_problem(4, cost, margins, [False, True]), np.full(4, 0.5), 1.0, 10)
+
+    assert not (result.converged and abs(float(result.point[2]) - 0.5) < 0.1)
 
 
 @pytest.mark.parametrize("size", [1.0, 1.0e-20, 1.0e20])
@@ -5451,27 +5551,256 @@ def test_a_minimum_of_many_variables_is_verified_beside_a_weak_bound(seed: int) 
     assert_allclose(result.point, np.full(size, 0.5), rtol=0.0, atol=POINT_TOLERANCE)
 
 
-@pytest.mark.parametrize("turn", [0.1, 0.3, 0.5, 0.7, 2.0, 5.0])
-def test_directions_that_leave_a_constraint_unchanged_have_no_rounding_error_in_them(
-    turn: float,
-) -> None:
-    # With z and q the last two variables less 1/2, the gradient of q + turn z q at z = 1/5
-    # and q = 0 is along q alone, so that the other three variables are free. The
-    # factorization of these, on one machine, gives a direction with 2e-16 of q, and what
-    # couples q to z would then count as a curvature along that direction.
-    problem = scaled_problem(
-        4,
-        lambda point: point[3],
-        [lambda point: (point[3] - 0.5) * (1.0 + turn * (point[2] - 0.5))],
-        [True],
+@pytest.mark.parametrize("seed", range(6))
+def test_directions_that_leave_constraints_unchanged_span_all_that_do(seed: int) -> None:
+    # Two linear constraints on six variables, of which the first is not free, and whose
+    # gradients are 1e6 apart in size: 5 - 2 = 3 independent directions change neither.
+    generator = np.random.default_rng(seed)
+    rates = generator.normal(size=(2, 6)) * np.array([[1.0], [1.0e6]])
+    margins: list[ScalarFunction] = [
+        lambda point: jnp.dot(rates[0], point - 0.5),
+        lambda point: jnp.dot(rates[1], point - 0.5),
+    ]
+    problem = scaled_problem(6, lambda point: point[0], margins, [True, False])
+    expansion = _expand(problem, np.array([0.0, 0.5, 0.5, 0.5, 0.5, 0.5]), 1.0)
+
+    independent, tangent = _unchanging_directions(expansion, np.arange(2), np.arange(1, 6))
+
+    assert sorted(independent) == [0, 1]
+    assert tangent.shape == (5, 3)
+    assert_allclose(tangent.T @ tangent, np.eye(3), rtol=0.0, atol=1e-15)
+    gradients = rates[:, 1:] / np.linalg.norm(rates[:, 1:], axis=1, keepdims=True)
+    assert_allclose(gradients @ tangent, np.zeros((2, 3)), rtol=0.0, atol=1e-15)
+
+
+def open_lagrangian(
+    second: NDArray[np.float64],
+    gradients: NDArray[np.float64] | None = None,
+    slope: NDArray[np.float64] | None = None,
+) -> _OpenLagrangian:
+    """Return a Lagrangian with the directions that some gradients leave open."""
+    size = second.shape[0]
+    closing = np.zeros((0, size)) if gradients is None else gradients
+    tangent = np.linalg.svd(closing)[2][closing.shape[0] :].T if closing.size else np.eye(size)
+    gradient = np.zeros(size) if slope is None else slope
+    return _OpenLagrangian(
+        gradient, np.abs(gradient), second, np.abs(second), closing, np.abs(closing), tangent
     )
-    expansion = _expand(problem, np.array([0.5, 0.5, 0.7, 0.5]), 1.0)
 
-    directions = _unchanging_directions(expansion, np.array([0]), np.arange(4))
 
-    assert directions.shape == (4, 3)
-    assert not np.any(directions[3])
-    assert_allclose(directions.T @ directions, np.eye(3), rtol=0.0, atol=1e-15)
+@pytest.mark.parametrize("seed", range(60))
+def test_no_combination_of_the_directions_falls_further_than_the_bound(seed: int) -> None:
+    # The directions are any independent combinations of the open ones, and not those that
+    # are chosen for a Lagrangian, so that the products of two of them count. The second
+    # derivatives have curvatures of 1e-6 to 1, one of them below zero by up to 1e-8 and one
+    # zero in half of the cases, and the slope is up to 1e-9. The fall of steps along 4,000
+    # open directions, of any length within the box, along the least curvature and against
+    # the slope among them, must not be above the bound.
+    generator = np.random.default_rng(seed)
+    size = 6
+    turn = np.linalg.qr(generator.normal(size=(size, size)))[0]
+    sizes = 10.0 ** generator.uniform(-6.0, 0.0, size)
+    sizes[0] = -(10.0 ** generator.uniform(-12.0, -8.0))
+    sizes[1] *= generator.integers(0, 2)
+    second = turn @ np.diag(sizes) @ turn.T
+    slope = 10.0 ** generator.uniform(-14.0, -9.0) * generator.normal(size=size)
+    lagrangian = open_lagrangian(second, generator.normal(size=(1, size)), slope)
+    tangent = lagrangian.tangent
+    near = np.linalg.eigh(tangent.T @ second @ tangent)[1]
+    directions = tangent @ (near + 1.0e-4 * generator.normal(size=near.shape))
+    directions = directions / np.max(np.abs(directions), axis=0)
+    reach = np.sum(np.abs(np.linalg.pinv(directions)), axis=1)
+
+    bound = _largest_fall(lagrangian, directions, reach, 1.0e-14)
+
+    steps = tangent @ generator.normal(size=(size - 1, 4000))
+    steps = np.concatenate([steps, tangent @ near, -tangent @ near], axis=1)
+    steps = np.concatenate([steps, (-tangent @ (tangent.T @ slope))[:, None]], axis=1)
+    steps = steps / np.max(np.abs(steps), axis=0)
+    lengths = np.array([1.0, 0.1, 1.0e-2, 1.0e-4])[:, None]
+    falls = -(lengths * (slope @ steps) + 0.5 * lengths**2 * np.sum(steps * (second @ steps), 0))
+    assert bound >= np.max(falls)
+
+
+def test_directions_whose_products_outweigh_their_curvature_bound_nothing() -> None:
+    # a**2 / 2 + b**2 / 2 - 3 a b / 2 curves upward along a and along b, and downward along
+    # a = b, by 1 / 2. The products of the two directions with themselves do not show it.
+    lagrangian = open_lagrangian(np.array([[1.0, -1.5], [-1.5, 1.0]]))
+
+    assert _largest_fall(lagrangian, np.eye(2), np.ones(2), 1.0e-14) == np.inf
+    assert _may_fall(lagrangian, 1.0e-14)
+
+
+@pytest.mark.parametrize("small", [-1.0e-7, 1.0e-7])
+def test_a_curvature_that_rounding_hides_is_not_taken_for_none(small: float) -> None:
+    # A curvature of 1e10 along (1, 1, 1), and 1e-7 of either sign along (1, -1, 0), in the
+    # units of the variables. The entries are known to 1e-6, so that the sign of the small
+    # one is lost, and with it whether the point is a minimum: neither is verified. Were the
+    # small one known, the fall across the limits would be up to 1e-7.
+    stiff, other = np.ones(3) / np.sqrt(3.0), np.array([1.0, -1.0, 0.0]) / np.sqrt(2.0)
+    second = 1.0e10 * np.outer(stiff, stiff) + small * np.outer(other, other)
+
+    assert _may_fall(open_lagrangian(second), 1.0e-14)
+
+
+def test_a_curvature_that_the_error_of_a_direction_hides_is_not_taken_for_none() -> None:
+    # z is level and coupled by 1e6 to 3/5 q + 4/5 r, which a constraint holds. The direction
+    # along z leaves the constraint unchanged to a rounding error, 1e-16, and what lies within
+    # it has a curvature of up to 1e-10, though the direction itself has none.
+    held = np.array([0.0, 0.6, 0.8])
+    level = np.array([1.0, 0.0, 0.0])
+    second = 1.0e6 * (np.outer(level, held) + np.outer(held, level))
+    tangent = np.array([[1.0, 0.0], [0.0, 0.8], [0.0, -0.6]])
+    lagrangian = _OpenLagrangian(
+        np.zeros(3), np.zeros(3), second, np.abs(second), held[None], held[None], tangent
+    )
+
+    assert _may_fall(lagrangian, 1.0e-14)
+    assert not _may_fall(lagrangian, 1.0e-7)
+
+
+@pytest.mark.parametrize(
+    ("slope", "terms", "may_fall"),
+    [(1.0e-12, 1.0e-12, True), (1.0e-15, 1.0e-15, False), (0.0, 1.0e5, True)],
+)
+def test_a_slope_along_a_level_direction_counts_by_how_far_it_can_lead(
+    slope: float, terms: float, may_fall: bool
+) -> None:
+    # Along a, which is level, the fall across the limits is the slope, of which 1e-14 counts.
+    # One that is zero but comes out of terms of 1e5 may be up to 1e-10.
+    lagrangian = _OpenLagrangian(
+        slope=np.array([slope, 0.0]),
+        slope_terms=np.array([terms, 0.0]),
+        second=np.diag([0.0, 1.0]),
+        terms=np.diag([0.0, 1.0]),
+        gradients=np.zeros((0, 2)),
+        gradient_terms=np.zeros((0, 2)),
+        tangent=np.eye(2),
+    )
+
+    assert _may_fall(lagrangian, 1.0e-14) == may_fall
+
+
+def test_the_terms_of_a_slope_are_counted_before_they_cancel() -> None:
+    # At u = v = 1/2, v >= 1/2 + k (u - 1/2)**2 / 2 has the gradient (0, 1). Its component
+    # along u is -k u + k / 2, of which the second derivative -k and the size 1/2 of u give
+    # k / 2. The cost m v + (v - 1/2)**2 / 2 has the gradient (0, m), and its second
+    # derivative along v gives 1/2 more.
+    multiplier, bend = 1.0e-7, 1.0e12
+
+    def cost(point: jax.Array) -> jax.Array:
+        return multiplier * point[1] + 0.5 * (point[1] - 0.5) ** 2
+
+    def margin(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 - 0.5 * bend * (point[0] - 0.5) ** 2
+
+    expansion = _expand(scaled_problem(2, cost, [margin], [False]), np.full(2, 0.5), 1.0)
+    solution = _solve(expansion, np.ones(2, dtype=bool), np.ones(1, dtype=bool))
+
+    assert_allclose(_gradient_terms(expansion), [[0.5 * bend, 1.0]], rtol=1e-14)
+    expected = [0.5 * multiplier * bend, 0.5 + 2.0 * multiplier]
+    assert_allclose(_slope_terms(expansion, solution), expected, rtol=1e-14)
+
+
+@pytest.mark.parametrize("unit", [1.0, 1.0e-20])
+@pytest.mark.parametrize(("curvature", "slope"), [(-2.0e-9, 0.0), (0.0, 1.0e-9)])
+def test_what_a_direction_is_off_the_constraints_counts_as_an_error(
+    curvature: float, slope: float, unit: float
+) -> None:
+    # Two constraints hold q and p, the first of them written in some unit, and the open
+    # direction is z. The direction given is (1, 1e-9, 0), which is off it by 1e-9 of q. Along
+    # that one the curvature 2 z q - 2e-9 z**2, or the slope q - 1e-9 z, is zero, and along z
+    # it is below zero: the fall is up to 1e-9.
+    second = np.zeros((3, 3))
+    if curvature:
+        second[0, 0], second[0, 1], second[1, 0] = curvature, 1.0, 1.0
+    gradient = np.array([-slope, 1.0, 0.0]) if slope else np.zeros(3)
+    closing = np.array([[0.0, unit, 0.0], [0.0, 0.0, 1.0]])
+    tangent = np.array([[1.0], [1.0e-9], [0.0]])
+    lagrangian = _OpenLagrangian(
+        gradient, np.abs(gradient), second, np.abs(second), closing, closing, tangent
+    )
+
+    assert _may_fall(lagrangian, 0.9e-9)
+    assert not _may_fall(lagrangian, 1.0e-8)
+
+
+def test_the_fall_is_that_of_the_whole_range_of_the_variables() -> None:
+    # -(a + b / 2 + c / 2)**2 / 3 falls by 4/3 at a = b = c = 1. The least eigenvector is
+    # (1, 1/2, 1/2), along which it falls by 3/4 as far as that has components of at most 1.
+    least = np.array([1.0, 0.5, 0.5])
+    lagrangian = open_lagrangian(-2.0 / 3.0 * np.outer(least, least))
+
+    assert _may_fall(lagrangian, 1.3)
+    assert not _may_fall(lagrangian, 1.4)
+
+
+@pytest.mark.parametrize(("scale", "is_verified"), [(1.0e-3, True), (1.0, True), (1.0e4, False)])
+def test_what_counts_as_no_fall_follows_the_size_of_the_cost(
+    scale: float, is_verified: bool
+) -> None:
+    # To the variables of `weakly_held_minimum`, with k m = 1/50 for which u = v = 0 is the
+    # minimum, comes b less 1/2, with the cost -1e-16 b**2 / 2, which falls by 5e-17 over a
+    # move of 1. The terms of the cost add up to 0.15 over the scale, so that 64 rounding
+    # errors of it are 2e-15 for a scale of 1 and 2e-19 for one of 1e4.
+    multiplier = 1.0e-7 / scale
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, b = point - 0.5
+        of_the_bound = multiplier * v + (0.5 * v**2 + 0.1 * u * v) / scale
+        return of_the_bound - 0.5e-16 * b**2
+
+    def margin(point: jax.Array) -> jax.Array:
+        return point[1] - 0.5 - 0.5 * (2.0e5) * (point[0] - 0.5) ** 2
+
+    expansion = _expand(scaled_problem(3, cost, [margin], [False]), np.full(3, 0.5), 1.0)
+    working = _working_set(expansion)
+    candidate = _Candidate(0, 1, working.base.multipliers, working.is_free, working.is_active)
+
+    multipliers = _multipliers_once_held(expansion, working.limit_sign, candidate)
+
+    assert (multipliers is not None) == is_verified
+
+
+def test_a_curvature_that_is_left_of_much_larger_ones_is_not_decided() -> None:
+    # Minimize m v + v**2 / 2 + m w + w**2 / 2 over v >= k u**2 / 2 and w >= -k u**2 / 2, all
+    # less 1/2, with m = 1e-7 and k = 1e12. Along u the multipliers give the Lagrangian the
+    # curvatures 1e5 and -1e5, whose rounding error is 1e-11: the cost is known to 1e-14.
+    # Counted from its middle u is zero, so that the gradients of the two have no such terms.
+    multiplier, bend = 1.0e-7, 1.0e12
+
+    def cost(point: jax.Array) -> jax.Array:
+        _, v, w = point - 0.5
+        return multiplier * (v + w) + 0.5 * (v**2 + w**2)
+
+    margins: list[ScalarFunction] = [
+        lambda point: point[1] - 0.5 - 0.5 * bend * (point[0] - 0.5) ** 2,
+        lambda point: point[2] - 0.5 + 0.5 * bend * (point[0] - 0.5) ** 2,
+    ]
+    problem = scaled_problem(3, cost, margins, [False, False])
+    problem = replace(problem, offsets=np.array([-0.5, 0.0, 0.0]))
+    expansion = _expand(problem, np.full(3, 0.5), 1.0)
+    working = _working_set(expansion)
+    candidate = _Candidate(0, 3, np.full(2, multiplier), working.is_free, np.ones(2, dtype=bool))
+
+    assert _multipliers_once_held(expansion, working.limit_sign, candidate) is None
+
+
+def test_a_level_direction_is_no_way_down() -> None:
+    # (a + b)**2 / 2 is level along a = -b, and its rounding errors are below 1e-14.
+    assert not _may_fall(open_lagrangian(np.ones((2, 2))), 1.0e-13)
+
+
+def test_a_direction_with_next_to_no_curvature_counts_as_level() -> None:
+    # A curvature of 1e-32 is above the rounding error of its one term, and its product with
+    # the other direction, 1e-17, is far larger than it. Neither can lower the Lagrangian by
+    # more than 1e-34.
+    second = np.array([[1.0e-32, 1.0e-17], [1.0e-17, 1.0]])
+    directions = np.eye(2)
+
+    fall = _largest_fall(open_lagrangian(second), directions, np.ones(2), 1.0e-14)
+
+    assert 0.0 < fall < 1.0e-30
 
 
 def test_the_model_of_a_quadratic_problem_is_the_problem_at_any_point() -> None:

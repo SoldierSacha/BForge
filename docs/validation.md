@@ -4281,9 +4281,10 @@ The result is verified if:
 - the Lagrangian has no slope at `x` along what the set leaves open: along a direction
   without curvature none beyond rounding, and along one that curves upward none that a
   step of 1e-9 would not take off;
-- with the multipliers at `x` as they are it curves downward by more than rounding along
-  no direction that is open once every bound is released whose multiplier is not clearly
-  positive.
+- with the multipliers at `x` as they are it cannot fall, by its slope and its curvature
+  together and by more than the rounding error of the value, along any direction that is open
+  once every bound is released whose multiplier is not clearly positive. Where rounding
+  errors leave that open, the point is not verified.
 
 The reason is an identity. For a cost and margins that are quadratic, with `L` the second
 derivatives of the Lagrangian,
@@ -4293,7 +4294,8 @@ derivatives of the Lagrangian,
 over the constraints with their multipliers `m_i` and the limits that `x` is on with
 their pulls `p_j`. Where `y` is feasible no term of the first two sums is negative, and by
 the last condition neither is the last, for a `y` that the bounds with a clearly positive
-multiplier leave open to first order. No such point is lower than `x`, at any distance.
+multiplier leave open to first order. No such point is lower than `x`, at any distance,
+by more than the rounding error of the value.
 For any other problem the same holds to second order, by Theorem 12.6 of Nocedal and
 Wright, whichever of the small multipliers is truly zero. Releasing a bound takes its
 multiplier to be zero, and with it the curvature that a curved constraint gives the
@@ -4340,33 +4342,101 @@ the rule refuse more.
 `38d7703`, and every case met it, that of section 19.2 too. On 2026-12-16 a reviewer of
 the pull request found a point with a slope that the rule verified. Looking for its like,
 on problems of that kind and on problems in which level, weakly held and clearly held
-variables all meet, found three more gaps. Each was in how the conditions were asked and
-not in the proof, each makes the rule refuse more, and each has a test that fails without
-its correction.
+variables all meet, found three more gaps. The reviewer of the corrections found a fifth,
+and the search for the like of that one a sixth. None was in the proof. Each was in how its
+conditions were asked.
 
 - *A slope that shows only at `x`.* A direction can count as level where the refinement
   ended and have a slope at `x`, up to 1e-7 away. The slope then counted as a move of the
   model, which nothing asked about.
-  `test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound`.
 - *A curvature that a small coupling hides.* The refinement scales the open directions
-  before it looks at their curvature. Where a level variable is coupled to another by 1e-8
-  or less, and to a clearly held one, the rounding error that it then counts is above any
-  curvature of the other, and above its slope. The rule verified a saddle with a curvature
-  of -1. It now asks for both without the scaling as well.
-  `test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound`. The refinement has the
-  same gap for the points that it verifies without this rule, which is in issue 101.
+  before it looks at their curvature. Where a level variable has a small coupling `e` to
+  another and one of order 1 to a clearly held one, the rounding error that it then counts
+  is above any curvature of the other from about `e**2 / 1e-14` on, and above its slope:
+  with `e` = 1e-9 the rule verified a saddle with a curvature of -1, where it saw one of
+  -1e-4. The refinement has the same gap for the points that it verifies without this rule,
+  which is in issue 101.
 - *Rounding errors in the open directions.* They carried up to 2e-16 of the variables that
-  are clearly held, and what couples those counted as a curvature. `_solve` takes them for
-  zero, and the rule now does.
-  `test_directions_that_leave_a_constraint_unchanged_have_no_rounding_error_in_them`.
+  are clearly held, and what couples those counted as a curvature, which hid another.
 - *A bound whose gradient is 1e16 times smaller than another's* was not met at `x`,
   although it has a multiplier there. No result that this made wrong was seen.
-  `test_a_bound_is_met_at_the_point_of_a_proof_whatever_its_unit`.
+- *A curvature that a much larger one hides.* The first correction asked for the curvature
+  without the scaling as well. Beside another of 1e14 times its size that does not see it
+  either, so that with a small coupling as above both were blind.
+- *A slope that a large curvature hides.* The rounding error of a slope grows with the second
+  derivatives that it comes from. Beside a stiff variable a slope along a level direction
+  counted as rounding from which the cost falls by 7e4 rounding errors of its value.
 
-Line 3 of the bar sees each of them, as it works the conditions out without the
-refinement. The bar had passed because none of its five families is drawn to give such a
-problem. Two were added on 2026-12-16, `sloped` after the reviewer's and `tangled` after
-the search, and the whole bar is run again with the rule as it is now.
+The fifth ended the corrections one at a time, by the maintainer's decision of 2026-12-16.
+The slope and the curvature are now measured along directions that cover all that is open,
+with a bound on the error of each measurement, and where the bounds cannot decide the point
+is not verified.
+
+**Why no direction goes untested.** Let the limits that hold `x` weakly be released, and
+let `J` be the gradients, for the variables that are then free, of the equalities and of
+the inequalities that clearly hold it. The directions that the release opens are all `d`
+with `J d = 0`: the gradient of a weakly held bound is not in `J`, so that it closes none,
+and neither does one that counts as dependent on others, which is left out. The
+factorization of `J` gives as many orthonormal directions `T` as there are free variables
+less gradients in `J`, so that every open `d` is a combination `T y` of them.
+
+With `V` the eigenvectors of `T' L T`, the directions `W = T V` are as many again and
+orthonormal, as `V` is orthogonal. So every open `d` is also `sum_i c_i w_i`, with the shares
+`c_i = w_i d`, and a step along it changes the Lagrangian by
+`sum_i c_i (r w_i) + sum_ij c_i c_j (w_i L w_j) / 2`, with `r` its gradient at `x`. Those
+products are finitely many and settle every open direction, if the ones of two different `w`
+are counted too. The eigenvectors make these zero but for rounding, which the rule does not
+rely on: it measures every product, with the most that the rounding of its terms, counted
+before they cancel, and what `w_i` is off `J d = 0` can change it by. A share is at most the
+sum of the magnitudes of the components of `w_i`, as a variable can move by at most 1 between
+its limits. From the products, their bounds and those shares follows how far the Lagrangian can
+fall along any open `d` across the whole range of the variables: the docstring of
+`_largest_fall` has the steps. The condition holds if that is at most 64 rounding errors of
+the value. `test_no_combination_of_the_directions_falls_further_than_the_bound` holds the
+bound for directions that are no eigenvectors.
+
+That `x` is the stationary point and not beside it is asked of the gradient along the
+orthonormal eigenvectors of the second derivatives on what the set leaves open. They span
+that, so that a slope along any direction of it has a component along one of them.
+
+**The counterexamples.** Every point that a form of the rule was found to verify wrongly is
+a test, with who or what found it.
+
+| Found by | What a form of the rule verified | Test |
+|---|---|---|
+| 900 starts made by hand | Saddles on a weakly held bound | `test_a_saddle_on_a_weakly_held_bound_is_not_verified` |
+| The second reader | A point with lower ground along `a = b`, and a saddle that a second constraint hides | `test_a_point_with_lower_ground_past_a_weakly_held_bound_is_not_verified`, `test_a_saddle_that_a_second_constraint_hides_is_not_verified` |
+| The script of the bar, in its rehearsal | A bound that is clear only beside another | `test_a_bound_that_holds_clearly_only_beside_another_is_released_with_it` |
+| The third reader | A bound that is not met within the tolerance, and a slope that a move of 1e-7 would cancel | `test_a_weak_bound_that_is_not_met_within_tolerance_holds_nothing`, `test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound` |
+| The reviewer of the pull request | A slope that shows only at `x`: four made by hand, and 11 of 1,600 random problems | The test above, and `test_the_counterexamples_of_the_searches_are_not_verified`, `level-` |
+| The searches after it | A saddle and a slope that a small coupling hides, a bound that is not met for its unit | `test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound`, `test_a_bound_is_met_at_the_point_of_a_proof_whatever_its_unit` |
+| The same, at random | 25 problems of `sloped` and `tangled`, and 24 of three generators that are not in the repository, one of them by the reviewer of the corrections | `test_the_counterexamples_of_the_families_are_not_verified`, `test_the_counterexamples_of_the_searches_are_not_verified` |
+| The reviewer of the corrections | Saddles that a much stiffer variable hides as well, to which two stiffer ones are added, and a fall along a constraint that is tilted by 1.4e-14 | `test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound`, `test_a_fall_along_a_constraint_that_is_hardly_tilted_is_seen` |
+| The readers and the searches, of the library without this rule | The saddles of issue 101, put to the rule | `test_the_rule_refuses_the_saddles_of_issue_101` |
+
+Those that come from random problems are all where the Lagrangian of the proof falls by more
+than 64 rounding errors of the value along what is open, in 40-digit arithmetic. The tests ask
+that in rational arithmetic, by the functions of the script of the bar.
+
+**The amendment of the bar.** The second run of the bar was made on 2026-12-16 at `9b9d366`,
+with the first four of those gaps closed. It ended in its first case. Of 1,461 results that
+turned, 1 failed a line: for seed 16300, start 0, of `weak`, the search of the judge found
+nothing as low as the point that it starts from, within 3e-5 and with sixteen times the
+starts and points, which line 5 counts as a failure. By hand the result is right. In rational
+arithmetic its Lagrangian curves upward along every direction and nothing but linear
+constraints holds it clearly, so that by the identity above no feasible point is lower at any
+distance, by more than 4e-19. The search fails from three other seeds of its own as well. Why
+it does not come back to the point was not found.
+
+On that failure the maintainer amended the bar on 2026-12-16, before anything else of it was
+run. Where a search has failed and no search has found a lower point, the script tries to
+prove in rational arithmetic what was proven by hand, and the result passes, listed apart, if
+it succeeds. If not it fails as before. The proof was tried on results with lower ground,
+which it has to refuse, as well as on that one:
+`test_the_exact_proof_refuses_a_minimum_that_has_lower_ground_anywhere` goes down to a fall of
+1e-12, and `test_the_exact_proof_refuses_the_results_with_a_lower_point_further_out` has those
+of the first run. Nothing else of the bar was changed, and since the rule was corrected as
+well, the whole of it was then run again from its first case.
 
 **A variant that was tried and dropped.** Not releasing an inequality whose multiplier
 is positive beyond its rounding error verifies the run of section 19.2 as well, with the
@@ -4382,9 +4452,9 @@ of that test that start 3e-9 off a limit. These figures are from scratch scripts
 are not in the repository.
 
 **The bar.** Written on 2026-12-15 and committed, with the change, its tests and the
-script that holds results to it, before any case was run. The two families of 2026-12-16
-and the seeds of `weak` and `coupled` in the table below were added before any of them was
-run, and nothing else of the bar was changed. A result *turns*
+script that holds results to it, before any case was run. On 2026-12-16 the two families
+`sloped` and `tangled` and other seeds of `weak` and `coupled` were added before any of them
+was run, and line 5 was amended as said above. Nothing else of it was changed. A result *turns*
 if it was not converged with the module of `7527048`, which is the one before the
 change, and is converged with the change.
 
@@ -4411,9 +4481,13 @@ change, and is converged with the change.
    their multipliers. A search that does not find even the point it starts from again has
    failed. Where one has, and where one finds a lower point, the judge is asked again with
    four and then with sixteen times the starts and points, and the three count together,
-   each from the lowest point that any of them found within 1e-7. The result fails if a
-   radius is left at which each of the three failed. Where that is the search of the kept
-   problem, it fails only if the whole problem has a lower point.
+   each from the lowest point that any of them found within 1e-7. Where a radius is left at
+   which each of the three failed, and none of them found a lower point, the script tries to
+   prove in rational arithmetic that no feasible point of the problem is lower than an exactly
+   feasible one within 1e-7 of the result, by as much as counts as a fall, at any distance
+   (`is_proven`). The result passes if it is proven, and is listed apart, and fails if not.
+   Where the search of the kept problem has failed, the result fails only if the whole problem
+   has a lower point.
 6. It looks on within 1e-6, 3e-6, 1e-5, 3e-5 and 1e-4. What it may find there is decided
    below, at seed 7097.
 7. In the families `weak`, `coupled`, `sloped` and `tangled` the multipliers are known from
@@ -4455,16 +4529,16 @@ decided here, before the runs.
   fails. The library has converged results of this kind already: section 13.5 counts 79.
 
 **The cases**, and what was known of each when this was written. "The first rule" is the
-one that was replaced, as its prototype ran it on 2026-12-12, and "the first run" is that
-of 2026-12-15, with the rule as it was before the review. The present rule refuses more,
-and was run on none of these.
+one that was replaced, as its prototype ran it on 2026-12-12, "the first run" is that of
+2026-12-15, with the rule as it was before the review, and "the second run" that of 2026-12-16,
+which ended in the first case. The present rule was run on none of these.
 
 | Cases | Starts or calls | What was known |
 |---|---|---|
-| `optimizer_turned_results.py 7527048 weak 12000 24000` | 72,000 | No result, of either module, on these seeds. In the first run, on the seeds before them, 1,405 of 72,000 results turned. The family is drawn to reach the rule: a point that one or two curved inequalities, and some of the limits it is on, hold with multipliers of 1e-10 to 1e-6, in a problem that is nearly level without them. |
+| `optimizer_turned_results.py 7527048 weak 12000 24000` | 72,000 | The second run, which ended here: 1,461 results turned, and one failed line 5, seed 16300, start 0. In the first run, on the seeds before them, 1,405 of 72,000 turned. The family is drawn to reach the rule: a point that one or two curved inequalities, and some of the limits it is on, hold with multipliers of 1e-10 to 1e-6, in a problem that is nearly level without them. |
 | The same with `coupled 2000 4000` | 12,000 | No result on these seeds. In the first run, on the seeds before them, 1,621 of 12,000 turned. The family is the second reader's, drawn around their counterexample: one curved inequality with a multiplier of 2.5e-8 to 1e-6, and couplings to it whose sizes differ by up to 1000 times. |
-| The same with `sloped 0 300` | 1,800 | No result on these seeds. The family is new: the point of `coupled` with one `u`, beside a level variable that is coupled to a clearly held one and has a slope, two times in three, of 3e-9 to 3e-7 of that coupling. On 300 other seeds the rule as it was before the review turns 927 results, 5 of which fail line 3. |
-| The same with `tangled 0 1500` | 9,000 | No result on these seeds. The family is new: level, weakly held and clearly held variables with couplings of every size between them, half of the time turned into one another. On 3,000 other seeds the rule as it was before the review turns 1,272 results, 7 of which fail line 3. |
+| The same with `sloped 0 300` | 1,800 | No result on these seeds. The family is new: the point of `coupled` with one `u`, beside a level variable that is coupled to a clearly held one and has a slope, two times in three, of 3e-9 to 3e-7 of that coupling. On 300 other seeds the rule of the first run turns 927 results, 5 of which fail line 3. |
+| The same with `tangled 0 1500` | 9,000 | No result on these seeds. The family is new: level, weakly held and clearly held variables with couplings of every size between them, half of the time turned into one another. On 3,000 other seeds the rule of the first run turns 1,272 results, 7 of which fail line 3. |
 | The same with `shared 8000 40000` | 192,000 | The first run: 4 results turned. What this row and the next three test is line 1. |
 | The same with `shared 0 8000` | 48,000 | The results of the first rule, above and at the two kinds of case. The first run: none turned. |
 | The same with `curved 0 3000` and `mixed 0 3000` | 18,000 each | The first run: none turned. |
@@ -4505,28 +4579,30 @@ review, the first run and what was run before it:
 - by arithmetic on the second derivatives that the runs of 2026-12-12 kept, the problem of
   section 19.2 at its last point, which it verifies.
 
+Of the rule of the second run, its first case, and what led to the corrections above.
+
 Of the rule as it is now:
 
 - the tests, and those tests on copies of the module with one part of the rule altered in
   each;
 - the script of the bar on seeds from 1,000,000 on, on which the corrections and the two new
-  families were developed. The judge passes all 189 results that turn on the seeds 1,000,000
-  to 1,000,399 of `tangled` and all 248 on 1,000,000 to 1,000,079 of `sloped`;
-- line 3 alone on other seeds: 2,455 results of `sloped`, 383 of `weak` and 556 of
-  `coupled` hold it, which are all that held it with the rule as it was before the review,
-  and 9 more of `sloped` that did not hold it no longer turn;
-- line 3 alone on 5,000 problems of a generator that is wilder than `tangled`, from a
-  scratch script, which also puts the constraints in units up to 1e12 apart. 2,049 results
-  hold it and none fails it. Of those that the rule verified before the review, 10 that did
-  not hold it no longer turn, and neither do 15 that did: in the ones that were looked at,
-  what is left of the slope at `x` moves the minimum by more than the 1e-9 that is allowed.
-  Line 3 was asked there with the gradient of each constraint in its own unit. The script
-  of the bar does not do that, and none of its families needs it;
+  families were developed. The judge passes all 392 results that turn: 123 on the first 1,000
+  of those seeds of `weak`, 121 on the first 40 of `sloped`, 115 on the first 200 of `tangled`
+  and 33 on the first 60 of `coupled`. None needed the proof of a search that failed;
+- the fall of the Lagrangian along what is open, in 40-digit arithmetic, by the script of the
+  reviewer of the corrections. On 14,700 problems with six starts each, of `sloped`, of
+  `tangled` and of three wilder generators, the rule of the first run verifies 80 results from
+  which it falls by more than 64 rounding errors of the value, that of the second run 20, and
+  the rule as it is now none. On other seeds of `weak`, `coupled`, `sloped`, `tangled` and one
+  of those generators it verifies 535 results, from which the Lagrangian falls by at most 10
+  rounding errors. It refuses two there that the rule of the second run verifies, from which
+  it falls by a quarter of one: the bounds do not decide them;
 - the second derivatives that were kept of the problem of section 19.2, on which it verifies
-  the last point with the same multipliers.
+  the last point with the same multipliers, and finds that every direction that is open
+  curves upward beyond doubt.
 
-Three readers were asked to break the rules or their bar before this was committed, and
-ran none of the cases. The first read the bar of the first rule, the second found its
+Three readers were asked to break the rules or their bar before the first run, and ran none
+of the cases. The first read the bar of the first rule, the second found its
 counterexample, and the third found the second gap above and what in the bar would have let
 it pass: an allowance for what a result leaves open within its tolerance, which is gone.
 

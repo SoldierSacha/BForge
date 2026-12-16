@@ -257,6 +257,26 @@ class _Candidate:
 
 
 @dataclass(frozen=True)
+class _OpenLagrangian:
+    """The derivatives of a Lagrangian and the directions that are open to it."""
+
+    slope: NDArray[np.float64]
+    """Its gradient, for the variables that may move."""
+    slope_terms: NDArray[np.float64]
+    """The sum of the magnitudes of the terms of each component, which sets its rounding error."""
+    second: NDArray[np.float64]
+    """Its second derivatives, for those variables."""
+    terms: NDArray[np.float64]
+    """The sum of the magnitudes of the terms of each of them."""
+    gradients: NDArray[np.float64]
+    """The gradients of the constraints that close a direction, one per row."""
+    gradient_terms: NDArray[np.float64]
+    """The sum of the magnitudes of the terms of each of their components."""
+    tangent: NDArray[np.float64]
+    """Orthonormal directions, one per column, that leave those constraints unchanged."""
+
+
+@dataclass(frozen=True)
 class _WorkingSet:
     """The limits and constraints that hold with equality at a point."""
 
@@ -431,11 +451,11 @@ def refine(
     way down on that group, nor with its weakly held members released (see
     `_verified_multipliers`): the second-order conditions [1]_ then hold to within
     `POINT_TOLERANCE`. It is converged as well if such a group is met with equality
-    within that tolerance, at a point where none of its multipliers is negative and the
-    Lagrangian has no slope along what it leaves open, and curves downward along no
-    direction that is open once its weakly held members are released, whatever way down
-    the model without them has (see `_multipliers_once_held`). Its multipliers are those
-    of the stationary point of the model, which is closer than that tolerance.
+    within that tolerance, at a point where the Lagrangian is stationary and none of its
+    multipliers is negative, and if the Lagrangian cannot fall along any direction that
+    is open once its weakly held members are released, whatever way down the model
+    without them has (see `_multipliers_once_held`). Its multipliers are those of the
+    stationary point of the model, which is closer than that tolerance.
 
     A curvature, a slope or a change of value is taken as zero when it is smaller
     than the rounding error of the terms it is computed from.
@@ -2012,11 +2032,12 @@ def _multipliers_once_held(
         The multipliers at the point ``x`` beside the given one where the model of the
         problem is stationary on the candidate and meets every constraint that has a
         multiplier. None unless ``x`` is within `POINT_TOLERANCE`, no multiplier of an
-        inequality and no pull on a limit is negative there, the Lagrangian has no slope
-        along what the candidate leaves open (see `_has_slope`), and it curves downward, by
-        more than rounding, along no direction that is open once every limit and inequality
-        whose multiplier is not clearly positive is released. A constraint whose gradient
-        depends on the others, as far as can be told, closes no direction.
+        inequality and no pull on a limit is negative there, the Lagrangian is stationary
+        along what the candidate leaves open (see `_has_slope`), and it cannot fall, by more
+        than the rounding error of the value, along any direction that is open once every
+        limit and inequality whose multiplier is not clearly positive is released (see
+        `_may_fall`). Where rounding errors leave that open, the answer is None. A constraint
+        whose gradient depends on the others, as far as can be told, closes no direction.
 
     Notes
     -----
@@ -2024,12 +2045,12 @@ def _multipliers_once_held(
     sum of the multipliers times the margins at ``y``, plus the pulls times how far the
     variables are from their limits, plus ``(y - x) L (y - x) / 2`` with ``L`` the second
     derivatives of the Lagrangian. Where ``y`` is feasible the first two sums are not
-    negative, and neither is the last along the directions that what clearly holds the
-    point leaves open: no feasible point along them is lower than ``x``, at any distance.
-    For any other problem this holds to second order. Where the Lagrangian curves upward
-    along all of them ``x`` is a minimum by the sufficient conditions of [1]_, since the
-    directions that those ask about are among them whichever of the small multipliers is
-    zero. A level direction passes, as it does in `_verified_multipliers`.
+    negative, and neither is the last, but for rounding, along the directions that what
+    clearly holds the point leaves open: no feasible point along them is lower than ``x``, at
+    any distance. For any other problem this holds to second order. Where the Lagrangian
+    curves upward along all of them ``x`` is a minimum by the sufficient conditions of [1]_,
+    since the directions that those ask about are among them whichever of the small
+    multipliers is zero. A level direction passes, as it does in `_verified_multipliers`.
 
     Releasing a weakly held member takes its multiplier to be zero, and with it the
     curvature that a curved constraint gives the Lagrangian. The ways down that the model
@@ -2044,17 +2065,31 @@ def _multipliers_once_held(
     held = _held_point(expansion, candidate)
     if held is None:
         return None
+    # Everything is asked at ``x`` itself, with the multipliers there: those of the solution
+    # are for the point that its last step, however short, leads to.
     model, solution = held
-    pull = np.where(candidate.is_free, 0.0, limit_sign * solution.pull)
-    has_negative_multiplier = np.any(solution.multipliers[~model.is_equality] < 0.0)
-    has_wrong_sign = bool(has_negative_multiplier or np.any(pull < 0.0))
-    if has_wrong_sign or _has_slope(model, candidate.is_free, solution):
+    multipliers = solution.multiplier_map @ model.gradient
+    has_negative_multiplier = np.any(multipliers[~model.is_equality] < 0.0)
+    has_negative_pull = np.any(~candidate.is_free & (limit_sign * solution.slope < 0.0))
+    if has_negative_multiplier or has_negative_pull:
         return None
-    free, tangent = _open_directions(model, limit_sign, candidate, solution)
-    lagrangian = model.hessian - np.einsum("i,ijk->jk", solution.multipliers, model.margins_hessian)
-    hessian, nothing = lagrangian[np.ix_(free, free)], np.zeros(free.size)
-    _, escapes, _, _ = _tangent_moves(hessian, np.zeros_like(hessian), tangent, nothing, nothing)
-    return None if escapes or _curves_downward(hessian, tangent) else solution.multipliers
+    if _has_slope(model, candidate.is_free, solution):
+        return None
+    free, closing, tangent = _open_directions(model, limit_sign, candidate, solution)
+    bends = np.abs(model.margins_hessian[np.ix_(np.arange(multipliers.size), free, free)])
+    # What a variable on a limit pulls with is not negative, as above, and counts as no slope.
+    lagrangian = _OpenLagrangian(
+        slope=np.where(candidate.is_free, solution.slope, 0.0)[free],
+        slope_terms=np.where(candidate.is_free, _slope_terms(model, solution), 0.0)[free],
+        second=solution.hessian[np.ix_(free, free)],
+        terms=np.abs(model.hessian[np.ix_(free, free)])
+        + np.einsum("i,ijk->jk", np.abs(multipliers), bends),
+        gradients=model.jacobian[np.ix_(closing, free)],
+        gradient_terms=_gradient_terms(model)[np.ix_(closing, free)],
+        tangent=tangent,
+    )
+    negligible = _CURVATURE_NOISE * (abs(model.value) + model.value_terms)
+    return None if _may_fall(lagrangian, negligible) else multipliers
 
 
 def _held_point(
@@ -2101,7 +2136,7 @@ def _open_directions(
     limit_sign: NDArray[np.float64],
     candidate: _Candidate,
     solution: _Solution,
-) -> tuple[NDArray[np.intp], NDArray[np.float64]]:
+) -> tuple[NDArray[np.intp], NDArray[np.intp], NDArray[np.float64]]:
     """Find the directions that what clearly holds a point leaves open.
 
     Parameters
@@ -2119,20 +2154,23 @@ def _open_directions(
     -------
     free : NDArray[np.intp]
         The variables that no limit of the set holds with a clearly positive multiplier.
+    closing : NDArray[np.intp]
+        The equalities of the set and its inequalities with a clearly positive multiplier,
+        without those whose gradient for those variables depends on the others.
     tangent : NDArray[np.float64]
-        Orthonormal directions in those variables, one per column, that leave the
-        equalities of the set, and its inequalities with a clearly positive multiplier,
-        unchanged to first order.
+        Orthonormal directions in those variables, one per column, that leave those
+        constraints unchanged to first order. There are as many as there are variables
+        less constraints, so that every such direction is a combination of them.
     """
     limits, constraints = _is_weakly_held(expansion, limit_sign, solution)
     free = np.flatnonzero(candidate.is_free | limits)
     kept = np.flatnonzero(candidate.is_active & ~constraints)
-    return free, _unchanging_directions(expansion, kept, free)
+    return (free, *_unchanging_directions(expansion, kept, free))
 
 
 def _unchanging_directions(
     expansion: _Expansion, kept: NDArray[np.intp], free: NDArray[np.intp]
-) -> NDArray[np.float64]:
+) -> tuple[NDArray[np.intp], NDArray[np.float64]]:
     """Find the directions that leave constraints unchanged to first order.
 
     Parameters
@@ -2146,46 +2184,134 @@ def _unchanging_directions(
 
     Returns
     -------
-    NDArray[np.float64]
-        Orthonormal directions in those variables, one per column. A component below the
-        rounding error of the others is zero, as in `_solve`.
+    independent : NDArray[np.intp]
+        Those of the constraints whose gradients for those variables are independent.
+    tangent : NDArray[np.float64]
+        Orthonormal directions in those variables, one per column, that span all that
+        leaves the constraints unchanged.
     """
     gradients, bends, scales = _gradient_rows(expansion, kept, free)
-    orthogonal, _, _, rank = _factor_gradients(
+    orthogonal, _, order, rank = _factor_gradients(
         gradients / scales[:, None], bends / scales[:, None], expansion.is_equality[kept]
     )
-    tangent = orthogonal[:, rank:]
-    return np.where(np.abs(tangent) > _CURVATURE_NOISE, tangent, 0.0)
+    return kept[order[:rank]], orthogonal[:, rank:]
 
 
-def _curves_downward(hessian: NDArray[np.float64], tangent: NDArray[np.float64]) -> bool:
-    """Tell whether a quadratic curves downward along some of the directions given.
+def _may_fall(lagrangian: _OpenLagrangian, negligible: float) -> bool:
+    """Tell whether a Lagrangian may fall along a direction that is open.
 
     Parameters
     ----------
-    hessian : NDArray[np.float64]
-        Its second derivatives.
-    tangent : NDArray[np.float64]
-        Orthonormal directions, one per column.
+    lagrangian : _OpenLagrangian
+        Its derivatives and the open directions.
+    negligible : float
+        The fall that counts as none, in units of the minimized quantity over its scale.
 
     Returns
     -------
     bool
-        Whether its least curvature along a combination of those directions is below zero
-        by more than the rounding error of the largest sum of the terms of a row.
+        False only if no combination of the open directions can lower it by more than that
+        within the range of the variables, whatever the rounding errors are. True where it
+        falls, by its slope or by its curvature, and where those errors leave it open.
 
     Notes
     -----
-    `_tangent_moves` scales the directions, so that it sees a small curvature beside a
-    large one. Where a scaled direction has components of very unequal size, their
-    rounding errors hide any curvature from it: with ``a`` and ``b`` open, that of
-    ``1e-18 a b - b**2 / 2``. This function sees it, and not a curvature that is below the
-    rounding error of another.
+    It is measured along the eigenvectors of its second derivatives among the open
+    directions. They are orthonormal combinations of those and as many, so that every open
+    direction ``d`` is a combination of them, in which each has the share ``w_i @ d``: at most
+    the sum of the magnitudes of its components where those of ``d`` are at most 1.
     """
-    sizes = np.abs(tangent)
-    largest = np.max(np.sum(sizes.T @ np.abs(hessian) @ sizes, axis=1), initial=0.0)
-    curvatures = np.linalg.eigvalsh(tangent.T @ hessian @ tangent)
-    return bool(np.min(curvatures, initial=0.0) < -_CURVATURE_NOISE * largest)
+    tangent = lagrangian.tangent
+    _, vectors = np.linalg.eigh(tangent.T @ lagrangian.second @ tangent)
+    directions = tangent @ vectors
+    reach = np.sum(np.abs(directions), axis=0)
+    return _largest_fall(lagrangian, directions, reach, negligible) > negligible
+
+
+def _largest_fall(
+    lagrangian: _OpenLagrangian,
+    directions: NDArray[np.float64],
+    reach: NDArray[np.float64],
+    negligible: float,
+) -> float:
+    """Bound how far a Lagrangian can fall along what is open.
+
+    Parameters
+    ----------
+    lagrangian : _OpenLagrangian
+        Its derivatives and the open directions.
+    directions : NDArray[np.float64]
+        Independent combinations of the open directions, one per column, as many as those.
+    reach : NDArray[np.float64]
+        The largest share that each of them has in an open direction whose components are
+        at most 1, which is how far a variable can move between its limits.
+    negligible : float
+        A direction along which the curvature changes the Lagrangian by less than this
+        counts among the level ones.
+
+    Returns
+    -------
+    float
+        No step along an open direction with components of at most 1 lowers the Lagrangian
+        by more than this. Infinity where the errors leave no bound.
+
+    Notes
+    -----
+    Every open direction is ``sum_i c_i w_i`` over the directions ``w_i`` given, with the
+    share ``c_i`` at most ``reach[i]``. With ``r`` the gradient of the Lagrangian and ``L`` its
+    second derivatives, a step along it changes the Lagrangian by
+    ``sum_i c_i (r @ w_i) + sum_ij c_i c_j (w_i @ L @ w_j) / 2``. All of those products are
+    measured, those of two different directions too, each with the most that it can be off:
+    the rounding errors of its terms, and what each direction is off the constraints, as
+    their gradients show it, times the slope of ``L`` there.
+
+    The directions that curve upward beyond doubt are taken in the unit of their own
+    curvature, which is then 1. Less the errors and the products with the others of them,
+    ``left`` of it remains, and where that is above zero for each, they carry ``left_i
+    c_i**2 / 2``. What opposes it, ``|c_i|`` times the slope ``s_i`` along it and its products
+    ``e_il`` with the level directions, takes at most ``(s_i + sum_l e_il reach_l)**2 /
+    (2 left_i)`` more than that, whatever ``c_i`` is. The level directions lose at most
+    ``reach_l s_l``, and among themselves half of the sum of the products of their reach and
+    the sizes of their curvatures below zero and of their errors. The bound is the sum of
+    these.
+
+    References
+    ----------
+    .. [1] N. J. Higham, "Accuracy and Stability of Numerical Algorithms", 2nd ed., SIAM
+       (2002), section 3.5. DOI 10.1137/1.9780898718027
+    """
+    second, terms, sizes = lagrangian.second, lagrangian.terms, np.abs(directions)
+    scales = np.max(lagrangian.gradient_terms, axis=1, initial=0.0, keepdims=True)
+    gradients = lagrangian.gradients / scales
+    gradient_terms = lagrangian.gradient_terms / scales
+    # A product of two matrices is off by one rounding error of its terms for each term of
+    # a sum [1]_. There are two products, and the derivatives are rounded as well.
+    rounding = 2.0 * (directions.shape[0] + 1.0) * _EPSILON
+    off_constraints = np.abs(gradients @ directions) + rounding * gradient_terms @ sizes
+    off = np.abs(np.linalg.pinv(gradients)) @ off_constraints
+    turned = np.abs(second @ directions)
+    errors = rounding * sizes.T @ terms @ sizes
+    errors += off.T @ turned + turned.T @ off + off.T @ terms @ off
+    products = directions.T @ second @ directions
+    own, own_errors = np.diag(products), np.diag(errors)
+    slopes = np.abs(directions.T @ lagrangian.slope) + off.T @ np.abs(lagrangian.slope)
+    slopes += rounding * sizes.T @ lagrangian.slope_terms
+
+    is_upward = (own > 8.0 * own_errors) & (own * reach**2 > negligible)
+    units = np.where(is_upward, 1.0 / np.sqrt(np.where(is_upward, own, 1.0)), 1.0)
+    losses = (np.abs(products) + errors) * np.outer(units, units)
+    np.fill_diagonal(
+        losses, np.where(is_upward, own_errors * units**2, np.maximum(own_errors - own, 0.0))
+    )
+    left = 1.0 - np.sum(losses[np.ix_(is_upward, is_upward)], axis=1)
+    if np.any(left <= 0.0):
+        return float("inf")
+    of_level = reach[~is_upward]
+    opposed = (slopes * units)[is_upward] + losses[np.ix_(is_upward, ~is_upward)] @ of_level
+    among_level = of_level @ losses[np.ix_(~is_upward, ~is_upward)] @ of_level
+    return float(
+        slopes[~is_upward] @ of_level + 0.5 * among_level + 0.5 * np.sum(opposed**2 / left)
+    )
 
 
 def _moved_model(expansion: _Expansion, step: NDArray[np.float64]) -> _Expansion:
@@ -2217,8 +2343,47 @@ def _moved_model(expansion: _Expansion, step: NDArray[np.float64]) -> _Expansion
     )
 
 
+def _gradient_terms(expansion: _Expansion) -> NDArray[np.float64]:
+    """Add up the magnitudes of the terms of the gradient of every constraint.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        One row per constraint: for each variable, the size of that component and of what
+        the second derivatives give it, which sets its rounding error. The component of a
+        curved constraint may be what is left of two much larger terms.
+    """
+    return np.asarray(
+        np.abs(expansion.jacobian) + np.abs(expansion.margins_hessian) @ expansion.magnitude
+    )
+
+
+def _slope_terms(expansion: _Expansion, solution: _Solution) -> NDArray[np.float64]:
+    """Add up the magnitudes of the terms of the gradient of a Lagrangian.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    solution : _Solution
+        The model minimized on a working set.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        For each variable, the sum that sets the rounding error of that component.
+    """
+    of_the_cost = np.abs(expansion.gradient) + np.abs(expansion.hessian) @ expansion.magnitude
+    return np.asarray(of_the_cost + np.abs(solution.multipliers) @ _gradient_terms(expansion))
+
+
 def _has_slope(expansion: _Expansion, is_free: NDArray[np.bool_], solution: _Solution) -> bool:
-    """Tell whether the Lagrangian has a slope at a point along what a working set leaves open.
+    """Tell whether a point is off the stationary point of the Lagrangian on a working set.
 
     Parameters
     ----------
@@ -2239,23 +2404,19 @@ def _has_slope(expansion: _Expansion, is_free: NDArray[np.bool_], solution: _Sol
 
     Notes
     -----
-    It is asked of the gradient itself. `_tangent_moves` counts a slope as none where a
-    move of the point within tolerance could cancel it, and makes a move of a larger one,
-    and where a scaled direction has components of very unequal size it can tell neither
-    the slope nor the curvature of the others.
+    It is asked of the gradient itself, along orthonormal directions that span all that the
+    working set leaves open, so that no component of it goes untested. `_tangent_moves`
+    counts a slope as none where a move of the point within tolerance could cancel it, and
+    makes a move of a larger one. What the rounding error allows may still be a fall that
+    counts, beside a variable with a large curvature: that is for `_may_fall` to say.
     """
     free = np.flatnonzero(is_free)
-    tangent = _unchanging_directions(expansion, np.flatnonzero(solution.is_followed), free)
+    _, tangent = _unchanging_directions(expansion, np.flatnonzero(solution.is_followed), free)
     curvatures, vectors = np.linalg.eigh(tangent.T @ solution.hessian[np.ix_(free, free)] @ tangent)
     directions = tangent @ vectors
-    terms = (
-        np.abs(solution.hessian) @ expansion.magnitude
-        + np.abs(expansion.gradient)
-        + np.abs(solution.multipliers) @ np.abs(expansion.jacobian)
-    )
     # `_solve` leaves a slope below `_SLOPE_NOISE` along each of its own directions. Several
     # of those add up along another one, for which the wider of the two noises is taken.
-    noise = _CURVATURE_NOISE * (np.abs(directions).T @ terms[free])
+    noise = _CURVATURE_NOISE * (np.abs(directions).T @ _slope_terms(expansion, solution)[free])
     slopes = np.abs(directions.T @ solution.slope[free])
     return bool(np.any(slopes > noise + ACTIVE_TOLERANCE * np.maximum(curvatures, 0.0)))
 

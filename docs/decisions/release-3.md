@@ -2485,12 +2485,25 @@ every release.
   of the variance is positive, and not because of its size: with it at zero 41 curvatures
   are below zero, and 0.30% of it is enough for none to be. Section 19.2 has what says that
   it is positive without the refinement.
-- Added 2026-12-16, with issue 84: the review of the pull request found a point with a slope
-  that the rule of section 13.7 of `docs/validation.md` verified, and the search for its like
-  three more gaps, one of which let it verify a saddle with a curvature of -1. The proof is as
-  it was. How its conditions are asked is corrected, each correction makes the rule refuse
-  more, and each has a test. The bar had been met because none of its families draws such a
-  problem. Two families were added that do, and the whole bar and the case of section 19.2 are
-  run again. The library verifies saddles in the same way where it does not need this rule: a
-  coupling of 1e-8 can hide a curvature of any size from `_tangent_moves`. It is added to
-  issue 101 and not changed here.
+- Added 2026-12-16, with issue 84: the reviews of the pull request, and the searches that they
+  led to, found six ways in which the rule of section 13.7 of `docs/validation.md` verified a
+  point that its proof does not cover, one of them a saddle with a curvature of -1. The proof
+  is as it was. How its conditions are asked is corrected, and every counterexample is a test.
+  The bar had been met in its first run because none of its families is drawn to give such a
+  problem. Two families were added that are.
+- Decided 2026-12-16, by the maintainer, with issue 84: the slope and the curvature are
+  measured along directions that cover everything that the release of the weakly held bounds
+  opens, each measurement with a bound on its error, in the place of tests with blind spots.
+  Where the bounds cannot decide, the point is not verified, and no further special case is
+  added. Section 13.7 has why no direction goes untested.
+- Decided 2026-12-16, by the maintainer, with issue 84: the bar of section 13.7 is amended
+  after a failure. Its second run ended in its first case, with one result of 1,461, seed
+  16300 of `weak`, at which the random search of the judge fails. The result is right, as a
+  proof in rational arithmetic shows. Where a search fails and none has found a lower point,
+  the script now tries that proof: what it proves passes and is listed apart with its count,
+  and the rest fails as before. The proof is tested on cases with lower ground, which it
+  refuses. The whole bar is then run again from its first case, and the case of section 19.2
+  after it.
+- Added 2026-12-16, with issue 84: the library verifies saddles in the same way where it does
+  not need this rule: a coupling of 1e-8 can hide a curvature of -1 from `_tangent_moves`. It
+  is added to issue 101 and not changed here.

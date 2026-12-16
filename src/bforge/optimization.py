@@ -360,9 +360,9 @@ def optimize(
       the point by that 1e-7 could cancel it, is not taken to hold the point: the ways
       that open without it are tried as well. Where one was tried and does not lead
       lower, the result is converged only if a point within that 1e-7 meets every such
-      bound with equality and has no slope along what they leave open, and the
-      Lagrangian, with the multipliers there as they are, curves downward along none of
-      the directions that open;
+      bound with equality and is stationary there, and the Lagrangian, with the
+      multipliers at that point as they are, cannot fall along any of the directions that
+      open. Where rounding errors leave that undecided, the result is not converged;
     - a limit or a constraint counts as holding the point from within that 1e-7,
       but several of them only if they are all met within it of the point: beside
       the place where two constraints touch, the point is not taken for a corner of
