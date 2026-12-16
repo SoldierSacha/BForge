@@ -108,10 +108,10 @@ FAMILIES = (*KNOWN_FAMILIES, "shared", "curved", "mixed")
 # sum of, below what fraction of the largest a gradient counts as dependent on the others,
 # and how far a multiplier may be from the one drawn, as a fraction of it.
 CURVATURE_ROUNDING = 1.0e-12
-# How far the refinement may be from the point of its proof when it stops looking for it.
-SETTLED = 1.0e-9
 DEPENDENCE = 1.0e-8
 MULTIPLIER_TOLERANCE = 1.0e-4
+# How far the refinement may be from the point of its proof when it stops looking for it.
+SETTLED = 1.0e-9
 # The kinds of a result that meet the bar, and those that do not, which begin with FAILS.
 FAILS = "FAILS"
 UNCHANGED = "the same in every number, converged or not"

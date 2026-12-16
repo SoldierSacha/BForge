@@ -794,8 +794,8 @@ def curvatures_of_a_hold(
         return None
     model, solution = held
     free, tangent = _active_set._open_directions(model, limit_sign, candidate, solution)
-    is_weak = _active_set._is_weakly_held(model, limit_sign, solution)[1]
-    is_weak = is_weak & (solution.multipliers != 0.0)
+    _, is_weak_constraint = _active_set._is_weakly_held(model, limit_sign, solution)
+    is_weak = is_weak_constraint & (solution.multipliers != 0.0)
 
     def curvatures(share: float) -> FloatArray:
         """Give the curvatures with a share of the multipliers of the weakly held bounds."""
