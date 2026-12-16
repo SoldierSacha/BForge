@@ -4,21 +4,23 @@ Section 8.5 of ``docs/validation.md`` has the case and its tolerance. The right 
 of ``.reference/papers/hazelton_2011_mt22_slides.pdf`` is an image, which ``pdfimages`` writes
 to ``output/audits/rebco_gade/``. Its markers are found with the keys of the legend as
 templates. Each is moved over the colour of its series, and where nearly all of what can be
-seen of it is there, it is shifted by fractions of a pixel to the place where it fits best.
-The place of a marker is where the line of its key runs through it. It takes nothing from
+seen of it is there, it is shifted by fractions of a pixel to the place where it fits best,
+from the last marker drawn to the first. The place of a marker is the centre of the line that
+runs through its key. It takes nothing from
 ``bforge``: the fit is that of ``gade_figures.py``, with 90 K, and the slide of 2009 and the
 markers of the thesis are those of ``xie_series.py``. Run it from the repository root::
 
     uv run python validation/audits/rebco_gade_checks/hazelton_series.py
 
 For each tape in a field perpendicular to the wire it prints the field in T, the critical
-current of 4 mm of width in A, what is missing of each marker and the share of it that can be
+current of 4 mm of width in A, the misfit of each marker and the share of it that can be
 seen. Then it prints, for the undoped tape, the fit over each point beyond the measurements of
 the thesis, with the two thicknesses of the layer, and the current over the ratio of the slide
 of 2009 with the factors that follow from it. It ends with the thickness by which the current
 of each tape would be the current density of the thesis.
 """
 
+import itertools
 import subprocess
 import sys
 
@@ -58,6 +60,9 @@ SERIES_KEYS = {
     "FY'10 Zr-doped": ((0, 0, 255), 293),
 }
 KEY_COLUMN = 463
+# The line of a key is two pixels high and an even number of pixels long, so that its centre
+# is half a pixel before the pixel given above, in the row and in the column.
+KEY_LINE_OFFSET = 0.5
 # Pixels from the place of a marker to the edge of its template.
 TEMPLATE_REACH = 8
 MARKER_REACH = 6
@@ -66,11 +71,14 @@ PLOT = np.s_[22:330, 435:855]
 LEGEND = np.s_[208:322, 440:500]
 # A marker is taken where less than this is missing of what can be seen of it. Ink beyond the
 # marker, of its line or of a neighbour, counts with a small weight.
-LARGEST_LACK = 0.25
+LARGEST_LACK = 0.3
 EXCESS_WEIGHT = 0.1
 # The series in a field parallel to the wire have a paler or another colour, which covers half
 # of a pixel or two thirds by the measure of `coverage`.
 SMALLEST_SOLID_COVERAGE = 0.8
+# Another series lies over a pixel of which it covers this share. The colours of the three
+# series cover up to 0.29 of one another by the measure of `coverage`.
+HIDING_COVERAGE = 0.35
 SMALLEST_DISTANCE = 5  # px
 TAPE_WIDTH = 4.0e-3  # m
 LAYER_THICKNESSES = (1.0e-6, 1.1e-6)  # m
@@ -84,7 +92,7 @@ SLIDE_FACTORS = {
     "the other series": 2.471e10,
     "the first branch": 1.989e10,
 }
-SHIFTS = np.arange(-1.0, 1.01, 0.05)  # px
+SHIFTS = np.arange(-1.5, 1.51, 0.1)  # px
 
 FloatArray = NDArray[np.float64]
 
@@ -150,8 +158,96 @@ def key_template(image: FloatArray, name: str) -> FloatArray:
     return template
 
 
-def find_markers(image: FloatArray, name: str) -> FloatArray:
-    """Return the markers of a series.
+def window_at(row: int, column: int) -> tuple[slice, slice]:
+    """Return the pixels that the template of a marker covers.
+
+    Parameters
+    ----------
+    row : int
+        Row of the place of the marker.
+    column : int
+        Column of the place of the marker.
+
+    Returns
+    -------
+    tuple[slice, slice]
+        The rows and the columns.
+    """
+    return np.s_[
+        row - TEMPLATE_REACH : row + TEMPLATE_REACH + 1,
+        column - TEMPLATE_REACH : column + TEMPLATE_REACH + 1,
+    ]
+
+
+def series_pixels(image: FloatArray, name: str) -> tuple[FloatArray, NDArray[np.bool_]]:
+    """Return what the plot shows of a series, and where another series hides it.
+
+    Parameters
+    ----------
+    image : FloatArray
+        The image of the page.
+    name : str
+        Name of the series, one of ``SERIES_KEYS``.
+
+    Returns
+    -------
+    tuple[FloatArray, NDArray[np.bool_]]
+        The coverage of each pixel by the colour of the series, 0 outside the plot and in the
+        legend, and whether no other series lies over the pixel.
+    """
+    inside = np.zeros(image.shape[:2])
+    inside[PLOT] = coverage(image, SERIES_KEYS[name][0])[PLOT]
+    inside[LEGEND] = 0.0
+    is_free = np.ones(image.shape[:2], dtype=bool)
+    for other, (colour, _) in SERIES_KEYS.items():
+        if other != name:
+            is_free &= coverage(image, colour) < HIDING_COVERAGE
+    return inside, is_free
+
+
+def find_markers(image: FloatArray, name: str) -> list[tuple[int, int]]:
+    """Return the pixels at which the markers of a series lie.
+
+    Parameters
+    ----------
+    image : FloatArray
+        The image of the page.
+    name : str
+        Name of the series, one of ``SERIES_KEYS``.
+
+    Returns
+    -------
+    list[tuple[int, int]]
+        The row and the column of each marker, to a pixel or two, in the order of the columns.
+    """
+    template = key_template(image, name)
+    inside, is_free = series_pixels(image, name)
+    lack = np.full(image.shape[:2], np.inf)
+    misfit = np.full(image.shape[:2], np.inf)
+    for row in range(PLOT[0].start, PLOT[0].stop - TEMPLATE_REACH + 2):
+        for column in range(PLOT[1].start, PLOT[1].stop - TEMPLATE_REACH):
+            window = window_at(row, column)
+            difference = is_free[window] * (template - inside[window])
+            size = max(float(np.sum(is_free[window] * template**2)), 1e-9)
+            lack[row, column] = np.sum(np.maximum(difference, 0.0) ** 2) / size
+            excess = np.sum(np.minimum(difference, 0.0) ** 2) / size
+            misfit[row, column] = lack[row, column] + EXCESS_WEIGHT * excess
+    is_lowest = misfit == ndimage.minimum_filter(misfit, size=SMALLEST_DISTANCE)
+    places = []
+    for row, column in np.argwhere(is_lowest & (lack < LARGEST_LACK)):
+        window = window_at(row, column)
+        solid = inside[window][(template > 0.95) & is_free[window]]
+        if np.median(solid) > SMALLEST_SOLID_COVERAGE:
+            places.append((int(row), int(column)))
+    return sorted(places, key=lambda place: place[1])
+
+
+def fit_markers(image: FloatArray, name: str) -> FloatArray:
+    """Return the places of the markers of a series to a fraction of a pixel.
+
+    A marker is opaque, its white inside included, and lies over those drawn before it, which
+    are those at lower fields. So the markers are fitted from the last to the first, each on
+    the pixels that neither a later one nor another series covers.
 
     Parameters
     ----------
@@ -163,55 +259,32 @@ def find_markers(image: FloatArray, name: str) -> FloatArray:
     Returns
     -------
     FloatArray
-        The row, the column, the lack and the visible share of each marker, one row for each,
-        in the order of the columns. The visible share is the part of the marker that no
-        marker of another series covers. The lack is what is missing of that part, from 0 for
-        a marker like its key to 1 for a blank.
+        The row, the column, the misfit and the visible share of each marker, one row for
+        each, in the order of the columns. The misfit is the sum of the squared differences
+        from the key over that of the key, on the visible pixels: 0 for a marker like its key.
     """
     template = key_template(image, name)
-    inside = np.zeros(image.shape[:2])
-    inside[PLOT] = coverage(image, SERIES_KEYS[name][0])[PLOT]
-    inside[LEGEND] = 0.0
-    is_solid = template > 0.95
-    # A pixel of the pure colour of another series may hide a marker of this one.
-    is_free = np.ones(image.shape[:2])
-    for other, (colour, _) in SERIES_KEYS.items():
-        if other != name:
-            is_free[coverage(image, colour) > 0.9] = 0.0
-
-    def window_at(row: int, column: int) -> tuple[slice, slice]:
-        return np.s_[
-            row - TEMPLATE_REACH : row + TEMPLATE_REACH + 1,
-            column - TEMPLATE_REACH : column + TEMPLATE_REACH + 1,
-        ]
-
-    def misfit(row: int, column: int, down: float, right: float) -> tuple[float, float, float]:
-        window = window_at(row, column)
-        marker = ndimage.shift(template, (down, right), order=1)
-        difference = is_free[window] * (marker - inside[window])
-        size = float(np.sum(is_free[window] * marker**2))
-        lack = float(np.sum(np.maximum(difference, 0.0) ** 2)) / max(size, 1e-9)
-        excess = float(np.sum(np.minimum(difference, 0.0) ** 2)) / max(size, 1e-9)
-        return lack + EXCESS_WEIGHT * excess, lack, size / float(np.sum(marker**2))
-
-    rows = range(PLOT[0].start, PLOT[0].stop - TEMPLATE_REACH + 2)
-    columns = range(PLOT[1].start, PLOT[1].stop - TEMPLATE_REACH)
-    total = np.full(image.shape[:2], np.inf)
-    for row in rows:
-        for column in columns:
-            total[row, column] = misfit(row, column, 0.0, 0.0)[0]
-    is_lowest = total == ndimage.minimum_filter(total, size=SMALLEST_DISTANCE)
+    footprint = ndimage.binary_fill_holes(template > 0.1).astype(np.float64)
+    inside, is_free = series_pixels(image, name)
     markers = []
-    for row, column in np.argwhere(is_lowest & (total < 2.0 * LARGEST_LACK)):
-        best = min(
-            (*misfit(row, column, down, right), down, right) for down in SHIFTS for right in SHIFTS
-        )
-        _, lack, visible, down, right = best
+    for row, column in reversed(find_markers(image, name)):
         window = window_at(row, column)
-        solid = inside[window][is_solid & (is_free[window] > 0.0)]
-        if lack < LARGEST_LACK and np.median(solid) > SMALLEST_SOLID_COVERAGE:
-            markers.append((row + down, column + right, lack, visible))
-    return np.array(sorted(markers, key=lambda marker: marker[1])).reshape(-1, 4)
+        fits = []
+        for shift in itertools.product(SHIFTS, SHIFTS):
+            marker = ndimage.shift(template, shift, order=1)
+            covered = ndimage.shift(footprint, shift, order=1)
+            difference = marker - inside[window]
+            # Ink beyond the marker may be that of its line or of an earlier marker.
+            weight = np.where(
+                difference > 0.0, 1.0, EXCESS_WEIGHT + (1.0 - EXCESS_WEIGHT) * covered
+            )
+            size = float(np.sum(is_free[window] * marker**2))
+            misfit = float(np.sum(is_free[window] * weight * difference**2)) / max(size, 1e-9)
+            fits.append((misfit, *shift, size / float(np.sum(marker**2))))
+        misfit, down, right, visible = min(fits)
+        markers.append((row + down, column + right, misfit, visible))
+        is_free[window] &= ndimage.shift(footprint, (down, right), order=1) < 0.5
+    return np.array(markers[::-1]) - [KEY_LINE_OFFSET, KEY_LINE_OFFSET, 0.0, 0.0]
 
 
 def calibrate() -> tuple[FloatArray, FloatArray]:
@@ -299,7 +372,7 @@ def thickness_of_the_thesis(points: FloatArray) -> FloatArray:
         that the series spans, one row for each.
     """
     field, current = points.T
-    measured = thesis_measurements(CONDUCTOR_TEMPERATURE)
+    measured = thesis_measurements(CONDUCTOR_TEMPERATURE, 0.0)
     spanned = (measured[:, 0] > (1.0 - FIELD_READING) * field[0]) & (
         measured[:, 0] < (1.0 + FIELD_READING) * field[-1]
     )
@@ -345,12 +418,14 @@ def print_points(image: FloatArray) -> dict[str, FloatArray]:
     field_axis, current_axis = calibrate()
     series = {}
     for name in SERIES_KEYS:
-        rows, columns, lack, visible = find_markers(image, name).T
+        rows, columns, misfits, visible = fit_markers(image, name).T
         field, current = 10 ** np.polyval(field_axis, columns), 10 ** np.polyval(current_axis, rows)
         series[name] = np.stack([field, current], axis=1)
         sys.stdout.write(f"{name}, in a field perpendicular to the wire\n")
-        for point in zip(field, current, lack, visible, strict=True):
-            sys.stdout.write("    {:.2f} T  {:.1f} A  lack {:.2f}  visible {:.2f}\n".format(*point))
+        for point in zip(field, current, misfits, visible, strict=True):
+            sys.stdout.write(
+                "    {:.2f} T  {:.1f} A  misfit {:.2f}  visible {:.2f}\n".format(*point)
+            )
     return series
 
 

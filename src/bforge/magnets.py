@@ -681,8 +681,8 @@ def rebco_critical_current_density(
     33 T. At 4.2 K, up to 31 T, it is within 4% of the series scaled to those
     measurements, and from 15% below it to 12% above it by the other scales that the
     slide allows. It is from 4% below to 22% above the critical currents of a second
-    slide [4]_, which states no thickness of the layer, with one of 1.0 to 1.1 um. At
-    other temperatures it is unverified above 20 T.
+    slide [4]_ with a layer of 1.0 to 1.1 um, whose thickness the slide does not state
+    for the tape that was measured. At other temperatures it is unverified above 20 T.
 
     Parameters
     ----------
@@ -795,7 +795,7 @@ def rebco_temperature_margin(
     margin there too large by 0.7 K to 1.4 K at the critical current. At 4.2 K, up to
     31 T, the error of the margin is between -1.0 K and 0.8 K by one scale of a measured
     series, between -4.8 K and 3.5 K by the three scales that the slide with that series
-    allows, and between -1.1 K and 6.1 K against a second slide. At other temperatures
+    allows, and between -1.1 K and 6.0 K against a second slide. At other temperatures
     the margin is unverified above 20 T (section 8.5 of ``docs/validation.md``).
 
     Parameters
