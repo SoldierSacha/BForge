@@ -6940,7 +6940,7 @@ from them. At 1.8 times the width, 0.32 m, the winding packs would also overlap:
 lines of two neighbouring coils are 0.28 m apart at the closest.
 
 **The range of one calibration**, from more widths of the same script, reported only. At the
-ratio of 1.2, over the width that the numbers were taken at:
+ratio of 1.2, over the width that the numbers were taken at, and with the points of this case:
 
 | | Holds | Beyond |
 |---|---|---|
@@ -6964,6 +6964,26 @@ review of pull request 10 and reported only:
 Below the ratio of the calibration the cause is that of a larger width. At 0.6 and 0.5 the
 largest force is on the first coil. At 1.0 and below the largest field is at another place of
 the same coil, as it is at 1.8 and above, where the plant is hardly off for it.
+
+**What the sampling changes.** The peak field is the largest at the places that are sampled,
+and the numbers of the plant are derivatives at one of them. The mode `grids` of the script
+makes the comparison again with more points on a coil and more places on a side, added in the
+review and reported only. The peak field and, after the comma, the force per length:
+
+| Points, places | 0.5 times the width | 0.7 times | 1.4 times | 1.8 times | Half the ratio |
+|---|---|---|---|---|---|
+| 128, 9, this case | −0.20%, −0.33% | −0.03%, −0.10% | −1.52%, −0.64% | −2.90%, −4.33% | −3.47%, −1.23% |
+| 128, 17 | −0.64%, −0.33% | −0.24%, −0.10% | −1.40%, −0.64% | −2.59%, −4.33% | −3.24%, −1.23% |
+| 256, 17 | −0.46%, −0.37% | −0.13%, −0.10% | −1.27%, −0.64% | −2.50%, −4.32% | −3.17%, −1.23% |
+| 256, 33 | −0.46%, −0.37% | −0.13%, −0.10% | −1.27%, −0.64% | −2.51%, −4.32% | −3.21%, −1.23% |
+| 512, 17 | −0.46%, −0.43% | −0.14%, −0.10% | −1.27%, −0.71% | −2.57%, −4.32% | −3.20%, −1.28% |
+
+The grids of 256 points and more agree within 0.1% on the peak field. This case is off from them
+by up to 0.4% of the field, so that its 0.20% is no property of the coils. At twice the ratio
+the difference in the peak field is between −0.16% and +0.05% from grid to grid. The differences
+of the inductance move by 0.001% at the most. The docstrings of the three forms have what the
+finer grids give: within 0.5% for the peak field and for the force, over the widths of the
+table of the range. None of the three rows that are not met is met on another of these grids.
 
 These are the ranges of these coils. On others the largest load moves at other widths: on the
 eighteen coils of section 20.2 it does not move between 0.5 and 2 times the width of the
@@ -7033,8 +7053,8 @@ plant does not have affects none of these results.
 ### 20.6 Which coil bears the most at every optimum, and the loop where that changes
 
 The maintainer asked for this section on 2026-12-15, after the results of section 20.4 were
-known. It is reported only, and no tolerance was fixed for it. The modes `optima`, `loop` and
-`switch` of `validation/w7x_plant.py` print it.
+known. It is reported only, and no tolerance was fixed for it. The modes `optima`, `loop`,
+`grids` and `switch` of `validation/w7x_plant.py` print it.
 
 **At the optima of the loop.** The next coil is the one among those of half a field period
 whose largest load comes closest, and the images of a coil bear what it bears. The last column
@@ -7055,7 +7075,10 @@ the one in the last row, 0.32% below in the peak field, and it does not take ove
 tried. One optimum is near a change of place: at 0.98 times the width of the W7-X optimum the
 largest field goes to another place of the same coil. The loop settled there, in three passes.
 That says little, because the peak field does not hold that optimum: the stress does, through
-the force.
+the force. On the grids of section 20.4 with 256 points and more the same coils lead at the
+optimum of W7-X, with the next coil 1.32% lower in the force and 0.30% to 0.32% in the field.
+From 0.5 to 1.95 times the width no other coil leads at any of the widths tried, and the
+largest field goes to the other place between 0.90 and 0.98 times the width.
 
 **At a change of coil.** Since none of those optima tests the loop at such a width, two
 problems were made whose optimum is at one. On the coils of W7-X, at their own size and with

@@ -5,6 +5,7 @@ of the repository::
 
     uv run python -W ignore validation/w7x_plant.py numbers
     uv run python -W ignore validation/w7x_plant.py forms
+    uv run python -W ignore validation/w7x_plant.py grids
     uv run python -W ignore validation/w7x_plant.py loop
     uv run python -W ignore validation/w7x_plant.py direct
     uv run python -W ignore validation/w7x_plant.py optima
@@ -14,8 +15,11 @@ of the repository::
 input of VMEC, the stored energy and the current at 3 T, and the sizes, the loads and the
 distances of the coils beside those of PROCESS's preset ``W7X50``. ``forms`` takes the
 numbers of the plant at one winding pack and compares the plant's peak field, force and
-inductance with those of the coils at other widths, and says where on the coils the largest
-force is at each width and what the plant misses at the place that it follows. ``loop`` finds
+inductance with those of the coils at other widths and at other ratios of its sides, and says
+where on the coils the largest force is at each width and what the plant misses at the place
+that it follows. ``grids`` makes that comparison again with more points on a coil and more
+places on a side, and says which coil bears the most at the optimum of the loop and about it
+on each of those grids. It takes about 25 minutes, and needs ``loop`` first. ``loop`` finds
 the cheapest plant around the coils with ``optimize_with_corrections``, prints the gap between
 neighbouring winding packs at that optimum (section 20.5) and keeps the design in
 ``output/w7x_plant/``.
@@ -72,6 +76,8 @@ MODULAR_COIL_COUNT = 5
 POINT_COUNT = 128
 SIDE_POINT_COUNT = 9
 BOUNDARY_GRID = (32, 16)
+# Points on a coil and places on a side: the grid of section 20.4, and finer ones.
+COIL_GRIDS = ((POINT_COUNT, SIDE_POINT_COUNT), (128, 17), (256, 17), (256, 33), (512, 17))
 # Finer grids, for how the distance to the plasma and its slope depend on the points.
 FINER_GRIDS = ((64, 33), (128, 65))
 COIL_CURRENT = 1.62e6
@@ -103,6 +109,13 @@ COMPARED = ("peak_coil_field", "peak_force_per_length", "coil_set_inductance")
 MORE_WIDTH_FACTORS = (0.6, 0.8, 0.9, 1.1, 1.2, 1.3, 1.35, 1.5, 1.6)
 # Ratios of the sides about that of the calibration, reported only.
 OTHER_RATIOS = (0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 1.8, 2.4)
+# Widths over that of the calibration and ratios of the sides that ``grids`` compares.
+SAMPLED_PACKS = (
+    *((factor, PACK_RATIO) for factor in (0.5, 0.7, 1.35, 1.4, 1.8)),
+    *((1.0, ratio) for ratio in (0.6, 2.4)),
+)
+# Widths over that of the optimum of the loop at which ``grids`` says which coil leads.
+SAMPLED_FACTORS = (0.5, 0.75, 0.9, 0.94, 0.96, 0.98, 1.0, 1.25, 1.5, 1.6, 1.95, 2.0)
 # Where another coil or place leads is looked for in steps of this factor of the width, from
 # the width of an optimum to a half and to twice of it.
 WIDTH_STEP = 0.01
@@ -250,22 +263,24 @@ def axis_of_vmec(toroidal_angle: FloatArray) -> FloatArray:
     return np.stack([np.cos(phase[0]) @ lists[0], -np.sin(phase[1]) @ lists[1]], axis=1)
 
 
-def coil_assembly(boundary_grid: tuple[int, int] = BOUNDARY_GRID) -> bforge.Assembly:
+def coil_assembly(
+    boundary_grid: tuple[int, int] = BOUNDARY_GRID, coil_grid: tuple[int, int] = COIL_GRIDS[0]
+) -> bforge.Assembly:
     """Assemble the coils about the boundary.
 
     Parameters
     ----------
     boundary_grid : tuple[int, int]
         Numbers of poloidal and of toroidal angles of the points of the boundary.
+    coil_grid : tuple[int, int]
+        Number of points on each coil and of places on each side of a cross-section.
 
     Returns
     -------
     bforge.Assembly
-        `stellarator_coils` on the grids of section 20.4.
+        `stellarator_coils` on those grids, without them on those of section 20.4.
     """
-    return bforge.stellarator_coils(
-        FIELD_PERIODS, POINT_COUNT, SIDE_POINT_COUNT, boundary(), *boundary_grid
-    )
+    return bforge.stellarator_coils(FIELD_PERIODS, *coil_grid, boundary(), *boundary_grid)
 
 
 def coil_values() -> dict[str, ArrayLike]:
@@ -361,16 +376,31 @@ def print_numbers() -> None:
         )
 
 
-def print_forms() -> None:
-    """Print how far the plant is from the coils at other widths of the winding pack."""
-    coils, values = coil_assembly(), coil_values()
+def calibrated_plant(
+    coil_grid: tuple[int, int],
+) -> tuple[dict[str, jax.Array], Callable[[float, float], list[float]]]:
+    """Take the numbers of the plant at one winding pack, to compare it with the coils.
+
+    Parameters
+    ----------
+    coil_grid : tuple[int, int]
+        Number of points on each coil and of places on each side of a cross-section.
+
+    Returns
+    -------
+    reference : dict[str, jax.Array]
+        The inputs of the plant that `coil_set_reference` gives, in SI units.
+    differences : Callable[[float, float], list[float]]
+        A function of the width of a winding pack over that of the calibration and of the
+        ratio of its sides. It gives the plant over the coils less 1, for each quantity of
+        ``COMPARED``.
+    """
+    coils, values = coil_assembly(coil_grid=coil_grid), coil_values()
     tests = fidelity_tests()
     size = bforge.coil_set_reference(coils, values, 1.0, PACK_WIDTH, PACK_RATIO)[
         "reference_major_radius"
     ]
     reference = bforge.coil_set_reference(coils, values, size, PACK_WIDTH, PACK_RATIO)
-    for name, value in reference.items():
-        write(f"  {name:36s} {float(value):.8g}")
     results = jax.jit(
         lambda width, ratio: [
             coils.evaluate({**values, "winding_pack_width": width, "winding_pack_ratio": ratio})[
@@ -380,7 +410,7 @@ def print_forms() -> None:
         ]
     )
 
-    def differences(factor: float, ratio: float) -> str:
+    def differences(factor: float, ratio: float) -> list[float]:
         """Compare the plant with the coils at one winding pack.
 
         Parameters
@@ -392,7 +422,7 @@ def print_forms() -> None:
 
         Returns
         -------
-        str
+        list[float]
             The plant over the coils less 1, for each quantity compared.
         """
         width = factor * PACK_WIDTH
@@ -406,27 +436,67 @@ def print_forms() -> None:
             ]
         )
         of_the_plant = tests.plant_magnets(design, reference)[1:4]
-        return " ".join(
-            f"{float(plant / coil) - 1.0:+.3e}"
+        return [
+            float(plant / coil) - 1.0
             for plant, coil in zip(of_the_plant, results(width, ratio), strict=True)
-        )
+        ]
 
+    return reference, differences
+
+
+def print_forms() -> None:
+    """Print how far the plant is from the coils at other winding packs."""
+    reference, differences = calibrated_plant(COIL_GRIDS[0])
+    for name, value in reference.items():
+        write(f"  {name:36s} {float(value):.8g}")
     write(f"width over {PACK_WIDTH} m, and the plant over the coils less 1: " + ", ".join(COMPARED))
     for factor in (*WIDTH_FACTORS, 1.0, *MORE_WIDTH_FACTORS):
-        write(f"  {factor:4.2f} {differences(factor, PACK_RATIO)}")
+        of_each = " ".join(f"{difference:+.3e}" for difference in differences(factor, PACK_RATIO))
+        write(f"  {factor:4.2f} {of_each}")
     write("ratio of the sides at that width, the same three, and where the largest loads are")
     for ratio in OTHER_RATIOS:
+        of_each = " ".join(f"{difference:+.3e}" for difference in differences(1.0, ratio))
         places = [
-            f"{name} on coil {coil}, point {point}"
+            f"{name} on coil {coil + 1}, point {point}"
             for name, load in loads_on_each_coil(w7x_case(), ratio).items()
             for coil, point in [leader(load(PACK_WIDTH))]
         ]
-        write(f"  {ratio:4.2f} {differences(1.0, ratio)}  " + "; ".join(places))
+        write(f"  {ratio:4.2f} {of_each}  " + "; ".join(places))
     print_places()
 
 
-def w7x_case() -> CoilCase:
+def print_grids() -> None:
+    """Print what more points on a coil and more places on a side change."""
+    size = float(coil_assembly().evaluate(coil_values())["major_radius"])
+    with np.load(DESIGN_FILE) as of_the_loop:
+        optimum = float(of_the_loop["winding_pack_width"] / of_the_loop["major_radius"]) * size
+    for coil_grid in COIL_GRIDS:
+        write(f"{coil_grid[0]} points on a coil and {coil_grid[1]} places on a side")
+        write("  width, ratio, and the plant over the coils less 1: " + ", ".join(COMPARED))
+        _, differences = calibrated_plant(coil_grid)
+        for factor, ratio in SAMPLED_PACKS:
+            of_each = " ".join(f"{difference:+.3%}" for difference in differences(factor, ratio))
+            write(f"  {factor:4.2f} {ratio:4.2f} {of_each}")
+        write("  who leads, as coil@place along it, at factors of the width of the optimum")
+        for name, load in loads_on_each_coil(w7x_case(coil_grid), PACK_RATIO).items():
+            second, first = np.sort(np.max(load(optimum), axis=1))[-2:]
+            places = [(factor, *leader(load(factor * optimum))) for factor in SAMPLED_FACTORS]
+            write(
+                f"  {name}: the next coil at the optimum {1.0 - second / first:.2%} lower; "
+                + " ".join(
+                    f"{factor:.2f}:{coil + 1}@{point / coil_grid[0]:.3f}"
+                    for factor, coil, point in places
+                )
+            )
+
+
+def w7x_case(coil_grid: tuple[int, int] = COIL_GRIDS[0]) -> CoilCase:
     """Give the coils of W7-X with their grids.
+
+    Parameters
+    ----------
+    coil_grid : tuple[int, int]
+        Number of points on each coil and of places on each side of a cross-section.
 
     Returns
     -------
@@ -435,11 +505,10 @@ def w7x_case() -> CoilCase:
     """
     return CoilCase(
         "the coils of W7-X",
-        coil_assembly(),
+        coil_assembly(coil_grid=coil_grid),
         coil_values(),
         FIELD_PERIODS,
-        POINT_COUNT,
-        SIDE_POINT_COUNT,
+        *coil_grid,
     )
 
 
@@ -600,8 +669,8 @@ def print_places() -> None:
     size = float(np.linalg.norm(force))
     cosine = float(force @ change) / size / float(np.linalg.norm(change))
     write(
-        f"largest force at the design on coil {place[0]}, point {place[1]}: {size:.6g} N/m; its "
-        f"change with the width is at {np.degrees(np.arccos(cosine)):.1f} degrees from it"
+        f"largest force at the design on coil {place[0] + 1}, point {place[1]}: {size:.6g} N/m; "
+        f"its change with the width is at {np.degrees(np.arccos(cosine)):.1f} degrees from it"
     )
     write("width, the place of the largest force, and at the place of the design the line of the")
     write("plant, and a line for each component of the force, over the force of the coils less 1:")
@@ -611,7 +680,7 @@ def print_places() -> None:
         vector = float(np.linalg.norm(force + change * np.log(factor)))
         coil, point = largest(factor * PACK_WIDTH)
         write(
-            f"  {factor:4.1f}  coil {coil}, point {point:3d}  {line / there - 1.0:+.2e}  "
+            f"  {factor:4.1f}  coil {coil + 1}, point {point:3d}  {line / there - 1.0:+.2e}  "
             f"{vector / there - 1.0:+.2e}"
         )
 
@@ -861,6 +930,7 @@ def run_direct() -> None:
 MODES = {
     "numbers": print_numbers,
     "forms": print_forms,
+    "grids": print_grids,
     "loop": run_loop,
     "direct": run_direct,
     "optima": run_optima,

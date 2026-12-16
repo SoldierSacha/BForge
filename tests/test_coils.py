@@ -1268,6 +1268,18 @@ def test_no_coils_give_no_field() -> None:
         assert np.isnan(quantities[name]), name
 
 
+def test_coils_without_a_current_have_a_shape_and_no_field() -> None:
+    no_current = {**LOOP_INPUTS, "coil_currents": np.zeros(1)}
+    quantities = stellarator_coils(1, 16, 2, TORUS, 4, 2).evaluate(no_current)
+
+    # Each of the three divides by the field or by the current.
+    for name in ("relative_squared_flux", "magnetic_field_strength", "coil_set_inductance"):
+        assert np.isnan(quantities[name]), name
+    for name in ("squared_flux", "stored_magnetic_energy", "coil_current", "speed_variance"):
+        assert_allclose(quantities[name], 0.0, atol=1e-15, err_msg=name)
+    assert_allclose(quantities["coil_minor_radius"], LOOP_RADIUS, rtol=1e-12)
+
+
 def test_a_boundary_without_coefficients_is_the_origin() -> None:
     quantities = stellarator_coils(1, 16, 2, np.zeros((0, 1, 2)), 4, 2).evaluate(LOOP_INPUTS)
 

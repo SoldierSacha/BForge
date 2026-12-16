@@ -81,8 +81,8 @@ beside that of the plant, at the point whose printed numbers the tests of the pl
 `w7x_plant.py` evaluates the coils of Wendelstein 7-X, which it reads from
 `.reference/papers/`, against numbers of VMEC, of a paper and of PROCESS, and runs the
 correction loop on a plant around them. It takes the plant and the loop from
-`tests/test_fidelity.py`. Each of its modes takes a minute or two, but for `direct`, which takes
-about 20 minutes and 10 GB.
+`tests/test_fidelity.py`. Each of its modes takes a few minutes at the most, but for `direct`,
+which takes about 20 minutes and 10 GB, and `grids`, which takes about 25 minutes and 5 GB.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|

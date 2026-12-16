@@ -195,10 +195,10 @@ def peak_coil_field(
     `coil_set_reference` gives the three parameters of a coil set, with which the
     result has the value and the derivatives of the peak field of those coils at one
     winding pack. On the coils of Wendelstein 7-X, at the ratio of that winding pack, it
-    then holds within 0.2% from 0.5 times its width up to it. Where the largest field is at
-    another place the result is too low: by 1.5% at 1.4 times the width, by 2.9% at 1.8
-    times, and by 3.5% at half the ratio (section 20.4 of ``docs/validation.md``). Section
-    9.4 compares the form with Eq. (39) of [1]_.
+    then holds within 0.5% from 0.5 times its width up to it. Where the largest field is at
+    another place the result can be too low: by 1.3% at 1.4 times the width, by about 2.5%
+    at 1.8 times, and by 3.2% at half the ratio (section 20.4 of ``docs/validation.md``).
+    Section 9.4 compares the form with Eq. (39) of [1]_.
 
     References
     ----------
@@ -354,8 +354,9 @@ def coil_set_inductance(
     reference_coil_set_inductance : ArrayLike
         Inductance of the coil set at the reference point, in H: the energy that the
         set stores is half of it times the square of the current of one coil, summed
-        over its turns. It is the sum of all entries of the inductance matrix of the
-        coils, such as `winding_pack_inductance_matrix` gives.
+        over its turns. Where the currents of all the coils have the same magnitude, it is
+        the sum of the inductance matrix, such as `winding_pack_inductance_matrix` gives,
+        with the signs of both currents on each entry.
     inductance_slope : ArrayLike
         Derivative of the inductance with respect to the logarithm of the geometric mean
         distance of the winding pack, over the inductance, at the reference point,
@@ -577,9 +578,9 @@ def peak_force_per_length(
     `coil_set_reference` gives the force and the slope of a coil set. The force does not
     follow the peak field, as Eq. (42) of [1]_ and the PROCESS code have it: sections 7.3
     and 7.4 of ``docs/validation.md`` compare the two. With the two numbers taken at one
-    winding pack the expression holds within 0.4% on the coils of Wendelstein 7-X from 0.5
+    winding pack the expression holds within 0.5% on the coils of Wendelstein 7-X from 0.5
     to 1.35 times the width of that winding pack, at its ratio. Where the largest force is
-    on another coil the result is too low: by 4.3% at 1.8 times the width, and by 1.2% at
+    on another coil the result is too low: by 4.3% at 1.8 times the width, and by 1.3% at
     half the ratio (section 20.4).
 
     References

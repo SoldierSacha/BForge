@@ -2550,8 +2550,10 @@ every release.
   next one is (section 20.6 of `docs/validation.md`), and the range of widths over which one
   calibration holds, in the docstrings of the three corrected forms. Corrected 2026-12-16, in
   the review: those ranges hold at the ratio of the sides that the numbers were taken at, and
-  the docstrings say so now. At that width and half that ratio the peak field is 3.5% too low
-  and the force 1.2% (section 20.4). No optimum is near a
+  the docstrings say so now. At that width and half that ratio the peak field is 3.2% too low
+  and the force 1.3%. The percentages of the peak field also depend on the places at which a
+  conductor is sampled, and the docstrings have those of finer grids than the one of the case,
+  0.5% where that one gives 0.2% (section 20.4). No optimum is near a
   width at which another coil takes over. Two problems made to have their optimum at such a
   width show that the loop settles where a constraint holds the design there, and goes back
   and forth, not converged, where the change of coil itself makes the least value.
