@@ -92,9 +92,9 @@ def twist_field(offsets: FloatArray, sides: tuple[float, float]) -> FloatArray:
         offsets[:, 0],
         offsets[:, 1],
     )
-    offset_vector = offsets[:, :1] * np.asarray(
-        bforge.winding_pack_normal(circle, place_count, 0.0)
-    ) + offsets[:, 1:] * np.asarray(bforge.winding_pack_binormal(circle, place_count, 0.0))
+    normal = np.asarray(bforge.winding_pack_normal(circle, place_count, 0.0))
+    binormal = np.asarray(bforge.winding_pack_binormal(circle, place_count, 0.0))
+    offset_vector = offsets[:, :1] * normal + offsets[:, 1:] * binormal
     tangent = np.asarray(bforge.curve_tangent(circle, place_count))
     moment = np.sum(tangent * np.cross(offset_vector, np.asarray(straight_field)), axis=1)
     fraction: FloatArray = 1.0 / (2.0 * np.pi) - moment / bforge.MU_0
@@ -139,12 +139,12 @@ def bundle_twist_field(side_count: int, half_length: float, segment_count: int) 
 def main() -> None:
     """Print the field of the twist from the closed form and from bundles of filaments."""
     write("field along the axis that the twist adds, over mu_0 I times the rate of the twist")
-    fraction = np.linspace(-0.5, 0.5, SIDE_PLACE_COUNT)
+    along_side = np.linspace(-0.5, 0.5, SIDE_PLACE_COUNT)
     ends = np.full(SIDE_PLACE_COUNT, 0.5)
     for sides in (PACK_SIDES, *OTHER_SIDES):
         # The cross-section has two axes of symmetry, so two of its four sides are enough.
         surface = np.concatenate(
-            [np.column_stack([ends, fraction]), np.column_stack([fraction, ends])]
+            [np.column_stack([ends, along_side]), np.column_stack([along_side, ends])]
         ) * np.array(sides)
         on_surface = twist_field(surface, sides)
         axis = twist_field(PLACES[:1], sides)[0]
