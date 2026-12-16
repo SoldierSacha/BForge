@@ -6485,6 +6485,41 @@ beyond its mean is taken off along the whole coil, 1.10 to 1.29 times, so that n
 left at the cross-section, where the frame is as it was. This is one of many frames that
 do not twist there, and the share of the twist is reported only.
 
+**The field of the twist over the cross-section.** Added 2026-12-15, with issue 94. The
+docstring of `winding_pack_magnetic_field` gave the field that the twist adds along the
+tangent the order of `mu_0 I` times the rate of the twist. That is its size on the axis,
+and not at the places of the table. Take a straight bar along `t` with a uniform current,
+whose cross-section turns about the axis at the rate `tau`. At the offset `r` from the
+axis its current density is `(I / A) (t + tau t x r)`, with `A` the area. The law of Biot
+and Savart gives the second part a field along `t` which is, to first order in `tau`,
+`mu_0 I tau / (2 pi A)` times the integral over the cross-section of
+`r' . (r' - r) / |r' - r|²`. With `r' . (r' - r) = |r' - r|² + r . (r' - r)` that is
+
+    tau [mu_0 I / (2 pi) - t . (r x B_0)],
+
+with `B_0` the field at `r` of the bar without the twist. `validation/twisted_bar.py`
+evaluates it, with `B_0` from `winding_pack_magnetic_field`. Over `mu_0 I tau`:
+
+| Cross-section, along the normal by along the binormal | On the axis | Least on the surface | Largest on the surface |
+|---|---|---|---|
+| 0.06 m by 0.04 m, the winding pack of the four coils | 0.15915 | -0.02720 | 0.05023 |
+| 0.04 m by 0.04 m | 0.15915 | -0.02158 | 0.02133 |
+| 0.12 m by 0.04 m | 0.15915 | -0.06337 | 0.09238 |
+| 0.4 m by 0.04 m | 0.15915 | -0.15885 | 0.13574 |
+
+On the axis it is `1 / (2 pi)` for every cross-section. On the surface of the winding
+pack of the four coils it is at most a third of that, with either sign, and on that of
+the flattest of the table it is as large as on the axis. At -0.03 m along the normal and
+0.005 m along the binormal, where the field of each of the four coils peaks, it is
+-0.01115: 14 times smaller than on the axis, and of the other sign. With the current and
+the rate of the first coil that is -2.30e-3 T, against 3.28e-2 T on the axis. The bundle
+of the first coil and that with no twist at the cross-section differ there by -3.5e-3 T,
+which has the same sign: the coil is no straight bar, and its rate of twist is not
+uniform. Bundles of 16 by 16, 32 by 32 and 64 by 64 filaments, twisted in the same way,
+have 0.15915 on the axis, and -0.01065, -0.01090 and -0.01102 at that place, and so
+approach the closed form. These are consistency checks: the review of pull request 92
+had the two fields of the first coil, with 16 by 16 filaments, from a scratch script.
+
 **Decided 2026-12-11, by the maintainer** (`docs/decisions/release-3.md`). The
 expectation stays recorded as not met, with no tolerance in its place. The docstring of
 `winding_pack_set_peak_field` was corrected with issue 83, with nothing of what the
