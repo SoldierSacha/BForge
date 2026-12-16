@@ -147,7 +147,7 @@ def key_template(image: FloatArray, name: str) -> FloatArray:
     -------
     FloatArray
         The coverage of each pixel of the marker, without the line of the key on its two
-        sides, with the place of the marker in the middle.
+        sides, with the pixel of ``SERIES_KEYS`` and ``KEY_COLUMN`` in the middle.
     """
     colour, row = SERIES_KEYS[name]
     reach = TEMPLATE_REACH

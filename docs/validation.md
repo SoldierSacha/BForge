@@ -1445,7 +1445,7 @@ the finder does not know.
 - *The error of the margin.* At the six points `rebco_temperature_margin` gives a tape
   with the current of the page between −1.1 K and +3.2 K with 1.0 µm, and between +1.6 K
   and +6.0 K with 1.1 µm, where it has none left. A pixel in the current moves these by
-  0.3 K. At the 25 T of the coils of Stellaris, at 4.2 K, the fit is 8% or 18% above the
+  0.3 K. At the 25 T of the coils of Stellaris, at 4.2 K, the fit is 7% or 18% above the
   page.
 
 ## 9. Where the sources of the models come from, and how they compare
