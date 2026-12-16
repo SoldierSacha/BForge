@@ -7,8 +7,8 @@ of the repository with the SIMSOPT of ``tools/setup_reference.sh``::
 
 It prints ``Surface.minor_radius`` and ``Surface.major_radius``, in m, of the boundary in
 ``validation/data/input.LandremanPaul2021_QA``, with two numbers of points, so that the two
-lines show whether the sums have converged. ``tests/test_coils.py`` holds the printed
-values.
+lines show whether the sums have converged. ``tests/test_stage_two_validation.py`` holds the
+printed values.
 """
 
 import sys

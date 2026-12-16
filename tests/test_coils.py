@@ -34,6 +34,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 from numpy.typing import ArrayLike, NDArray
+from scipy.integrate import quad
 from scipy.special import ellipe, ellipk, logsumexp
 
 from bforge import (
@@ -106,7 +107,25 @@ QUANTITIES = (
     "coil_plasma_clearance",
     "bend_radius",
     "turn_bend_radius",
+    "magnetic_field_strength",
+    "coil_current",
+    "coil_count",
+    "coil_set_inductance",
+    "major_radius",
+    "minor_radius",
+    "plasma_surface_area",
+    "coil_major_radius",
+    "coil_minor_radius",
+    "coil_plasma_distance_slope",
 )
+# Those that the shape of a coil does not enter.
+SHAPELESS_QUANTITIES = {
+    "coil_current",
+    "coil_count",
+    "major_radius",
+    "minor_radius",
+    "plasma_surface_area",
+}
 # The inputs that it asks for.
 INPUTS = {
     "coil_set_coefficients",
@@ -665,6 +684,8 @@ def test_quantities_follow_the_powers_of_the_currents(broad_two_coils: TwoCoils)
         "peak_winding_pack_stress": 2,
         "stored_magnetic_energy": 2,
         "peak_coil_field": 1,
+        "magnetic_field_strength": 1,
+        "coil_current": 1,
     }
 
     for name in QUANTITIES:
@@ -896,6 +917,197 @@ def test_tape_on_its_side_on_the_loop_has_the_strain_of_its_bend() -> None:
 
 
 # ----------------------------------------------------------------------------------
+# What the plant needs of a coil set: section 20.1.
+# ----------------------------------------------------------------------------------
+
+
+def poloidal_coils(
+    coil_count: int, field_period_count: int, radius: float, centre: float
+) -> FloatArray:
+    """Circles in planes through the z axis, evenly spaced over half a field period, in m.
+
+    Each has its centre at the height zero and the given distance from that axis.
+    """
+    angle = (np.arange(coil_count) + 0.5) * np.pi / (field_period_count * coil_count)
+    radial = np.stack([np.cos(angle), np.sin(angle), np.zeros(coil_count)], axis=1)
+    vertical = np.tile([0.0, 0.0, 1.0], (coil_count, 1))
+    return np.stack([centre * radial, -radius * vertical, radius * radial], axis=1)
+
+
+# R = 3 + 0.4 cos(theta) and Z = 0.1 sin(theta), in m: an ellipse with its longer axis
+# along R at every toroidal angle. And a circle of the same area.
+FLAT_TORUS: FloatArray = np.array([[[3.0, 0.0]], [[0.4, 0.1]]])
+ROUND_TORUS: FloatArray = np.array([[[3.0, 0.0]], [[0.2, 0.2]]])
+FLAT_GRID = (16, 9)
+
+
+def coils_about_a_torus(torus: FloatArray) -> dict[str, jax.Array]:
+    """Every quantity of four circles of radius 1 m about a torus of major radius 3 m."""
+    return stellarator_coils(2, POINT_COUNT, 2, torus, *FLAT_GRID).evaluate(
+        {
+            **LOOP_INPUTS,
+            "coil_set_coefficients": poloidal_coils(1, 2, 1.0, 3.0),
+            "smoothing_length": 1.0e-5,
+        }
+    )
+
+
+def test_sizes_of_a_torus_and_of_the_circles_about_it_are_closed_forms() -> None:
+    flat, round_one = coils_about_a_torus(FLAT_TORUS), coils_about_a_torus(ROUND_TORUS)
+
+    for quantities in (flat, round_one):
+        # The area of the ellipse is pi 0.4 m 0.1 m, and the volume that times 2 pi 3 m.
+        assert_allclose(quantities["minor_radius"], 0.2, rtol=1e-12)
+        assert_allclose(quantities["major_radius"], 3.0, rtol=1e-12)
+        assert_allclose(quantities["coil_major_radius"], 3.0, rtol=1e-12)
+        assert_allclose(quantities["coil_minor_radius"], 1.0, rtol=1e-12)
+        assert_allclose(quantities["coil_count"], 4.0, rtol=1e-12)
+        assert_allclose(quantities["coil_current"], LOOP_CURRENT, rtol=1e-12)
+    # The poloidal angle may run either way around the cross-section.
+    backward = coils_about_a_torus(ROUND_TORUS * np.array([[[1.0, 1.0]], [[1.0, -1.0]]]))
+    assert_allclose(backward["minor_radius"], 0.2, rtol=1e-12)
+    assert_allclose(backward["major_radius"], 3.0, rtol=1e-12)
+    # Pappus: the circumference 2 pi 0.2 m times 2 pi 3 m.
+    assert_allclose(round_one["plasma_surface_area"], 4.0 * np.pi**2 * 3.0 * 0.2, rtol=1e-12)
+
+
+def test_distance_falls_with_the_half_axis_that_points_at_the_coil() -> None:
+    # The nearest point of the ellipse is at the end of its longer half-axis, 0.4 m, which
+    # is twice its minor radius of 0.2 m and grows twice as fast. That of the circle grows
+    # as its radius does.
+    flat, round_one = coils_about_a_torus(FLAT_TORUS), coils_about_a_torus(ROUND_TORUS)
+
+    assert_allclose(flat["coil_plasma_distance_slope"], -2.0, rtol=1e-8)
+    assert_allclose(round_one["coil_plasma_distance_slope"], -1.0, rtol=1e-8)
+
+
+def test_slope_of_the_distance_is_its_change_with_the_size_of_the_cross_sections() -> None:
+    # The rotating ellipse about a centre line that is no circle, with every cross-section
+    # enlarged about that line by a factor: the terms of the poloidal order 1 times it.
+    boundary = ROTATING_ELLIPSE + np.array(
+        [[[0.0, 0.0], [0.0, 0.0], [0.05, 0.04]], np.zeros((3, 2))]
+    )
+
+    def quantities(factor: float) -> dict[str, jax.Array]:
+        enlarged = boundary * np.array([1.0, factor])[:, None, None]
+        return stellarator_coils(FIELD_PERIODS, 32, 2, enlarged, *ELLIPSE_GRID).evaluate(
+            BROAD_INPUTS | {"winding_pack_rotation": 0.0}
+        )
+
+    small, middle, large = quantities(1.0 - 1e-5), quantities(1.0), quantities(1.0 + 1e-5)
+    # The centre line leaves the area of the cross-sections as that of section 14.1.
+    assert_allclose(middle["minor_radius"], np.sqrt(0.22**2 - 0.07**2), rtol=1e-12)
+    assert_allclose(
+        middle["coil_plasma_distance_slope"],
+        (large["coil_plasma_distance"] - small["coil_plasma_distance"])
+        / (large["minor_radius"] - small["minor_radius"]),
+        rtol=1e-7,
+    )
+
+
+def test_radii_of_the_coils_have_the_length_along_them_as_the_weight() -> None:
+    # A circle of radius 1 m whose parameter runs unevenly along it, about a point 3 m from
+    # the z axis: the mean over the parameter of its points is not its centre.
+    parameter = CURVE_PARAMETER
+    angle = parameter + 0.3 * np.sin(parameter)
+    place = np.stack([3.0 + np.cos(angle), np.zeros(POINT_COUNT), np.sin(angle)], axis=1)
+    orders = np.arange(1, POINT_COUNT // 2)
+    sine = 2.0 / POINT_COUNT * np.sin(np.outer(orders, parameter)) @ place
+    cosine = 2.0 / POINT_COUNT * np.cos(np.outer(orders, parameter)) @ place
+    rows = np.concatenate(
+        [np.mean(place, axis=0)[None], np.stack([sine, cosine], axis=1).reshape(-1, 3)]
+    )
+    quantities = stellarator_coils(2, POINT_COUNT, 2, ROUND_TORUS, 4, 2).evaluate(
+        {**LOOP_INPUTS, "coil_set_coefficients": rows[None]}
+    )
+
+    assert abs(rows[0, 0] - 3.0) > 0.1
+    assert_allclose(quantities["coil_major_radius"], 3.0, rtol=1e-12)
+    assert_allclose(quantities["coil_minor_radius"], 1.0, rtol=1e-12)
+
+
+def test_minor_radius_of_the_coils_is_the_mean_distance_along_them() -> None:
+    # An ellipse with the half-axes 1 m and 0.6 m: the integral along it of the distance
+    # from its centre over its length, by the quadrature of SciPy.
+    def speed(angle: float) -> float:
+        return float(np.hypot(np.sin(angle), 0.6 * np.cos(angle)))
+
+    def distance(angle: float) -> float:
+        return float(np.hypot(np.cos(angle), 0.6 * np.sin(angle)))
+
+    length = quad(speed, 0.0, 0.5 * np.pi, epsabs=0.0, epsrel=1e-13)[0]
+    moment = quad(lambda angle: distance(angle) * speed(angle), 0.0, 0.5 * np.pi, epsrel=1e-13)[0]
+    ellipse = np.array([[3.0, 0.0, 0.8], [0.0, 0.0, 0.6], [1.0, 0.0, 0.0]])
+    quantities = stellarator_coils(2, POINT_COUNT, 2, ROUND_TORUS, 4, 2).evaluate(
+        {**LOOP_INPUTS, "coil_set_coefficients": ellipse[None]}
+    )
+
+    assert_allclose(quantities["coil_minor_radius"], moment / length, rtol=1e-10)
+    # The height of the centre, 0.8 m, is no part of its distance from the z axis.
+    assert_allclose(quantities["coil_major_radius"], 3.0, rtol=1e-10)
+
+
+def test_field_strength_along_the_axis_follows_the_law_of_ampere(two_coils: TwoCoils) -> None:
+    # The length of the closed line of the field of the eight coils that SciPy follows,
+    # which the test of the axis in ``tests/test_axis.py`` has: 6.0605400208933 m. The line
+    # passes through every coil in the same sense.
+    _, quantities = two_coils
+    current = 4.0 * float(np.sum(BASE_CURRENTS))
+
+    assert_allclose(
+        quantities["magnetic_field_strength"], MU_0 * current / 6.0605400208933, rtol=1e-8
+    )
+
+
+def test_field_strength_of_even_circles_is_that_of_a_toroidal_solenoid() -> None:
+    quantities = stellarator_coils(3, POINT_COUNT, 2, np.array([[[1.0, 0.0]], [[0.2, 0.2]]]), 4, 2)
+    values = quantities.evaluate(
+        {
+            **LOOP_INPUTS,
+            "coil_set_coefficients": poloidal_coils(6, 3, 0.4, 1.0),
+            "coil_currents": np.full(6, 1.0e5),
+        }
+    )
+
+    assert_allclose(values["coil_count"], 36.0, rtol=1e-12)
+    assert_allclose(
+        values["magnetic_field_strength"], MU_0 * 36.0 * 1.0e5 / (2.0 * np.pi), rtol=1e-8
+    )
+
+
+def test_inductance_is_the_sum_of_the_matrix_and_takes_the_largest_current(
+    two_coils: TwoCoils, two_loops: dict[str, jax.Array]
+) -> None:
+    # With the same current in every coil the energy is half the sum of the matrix times
+    # its square, each entry with the sign of the two currents.
+    equal = {**TWO_COIL_INPUTS, "coil_currents": np.array([-2.0e5, -2.0e5])}
+    sign = np.sign(ALL_CURRENTS)
+    matrix = winding_pack_inductance_matrix(ALL_COILS, POINT_COUNT, PACK_WIDTH, PACK_RATIO)
+    assert_allclose(
+        two_coil_assembly().evaluate(equal)["coil_set_inductance"], sign @ matrix @ sign, rtol=1e-12
+    )
+
+    # With unequal currents the largest one is the one that the energy is taken at.
+    _, quantities = two_coils
+    assert_allclose(quantities["coil_current"], 1.3e5, rtol=1e-14)
+    assert_allclose(
+        quantities["coil_set_inductance"],
+        2.0 * quantities["stored_magnetic_energy"] / 1.3e5**2,
+        rtol=1e-12,
+    )
+
+    # Two coaxial loops in closed form, 2 (L + M) with L = mu_0 R (ln(8 R / lambda) - 2)
+    # and lambda the geometric mean distance of the winding pack from itself.
+    assert_allclose(two_loops["coil_set_inductance"], 1.01992e-5, rtol=1e-3)
+
+
+def test_coils_without_a_toroidal_field_have_no_field_strength_on_an_axis(
+    two_loops: dict[str, jax.Array],
+) -> None:
+    assert np.isnan(two_loops["magnetic_field_strength"])
+
+
+# ----------------------------------------------------------------------------------
 # Extra models, derivatives, compilation and what the assembly refuses.
 # ----------------------------------------------------------------------------------
 
@@ -913,7 +1125,6 @@ def test_functions_of_the_plant_take_the_field_and_the_energy_of_the_coils(
     plant_inputs = {
         "conductor_temperature": 20.0,
         "superconductor_current_density": 4.0e9,
-        "coil_count": 2.0,
         "conductor_current": 2.0e4,
         "dump_voltage": 1.0e3,
         "quench_detection_time": 0.5,
@@ -979,9 +1190,11 @@ def test_derivative_of_every_quantity_along_a_change_of_the_coils_matches_a_diff
         quantities(jnp.asarray(step_size)) - quantities(jnp.asarray(-step_size))
     ) / (2.0 * step_size)
 
-    # No quantity is level along a direction drawn at random.
-    assert np.all(np.abs(difference) > 0.0)
-    assert_allclose(slope, difference, rtol=1e-5)
+    # No quantity that the shape of a coil enters is level along a direction drawn at random.
+    is_level = np.array([name in SHAPELESS_QUANTITIES for name in QUANTITIES])
+    assert np.all((np.abs(difference) > 0.0) == ~is_level)
+    assert_allclose(slope[~is_level], difference[~is_level], rtol=1e-5)
+    assert_allclose(slope[is_level], 0.0, atol=0.0)
 
 
 def test_assembly_compiles() -> None:
@@ -1014,7 +1227,7 @@ def test_coils_without_points_have_no_field_and_no_finite_quantity() -> None:
     quantities = stellarator_coils(1, 0, 3, TORUS, 4, 2).evaluate(LOOP_INPUTS)
 
     assert_allclose(quantities["squared_flux"], 0.0, atol=0.0)
-    for name in QUANTITIES[1:]:
+    for name in set(QUANTITIES) - SHAPELESS_QUANTITIES - {"squared_flux"}:
         assert not np.isfinite(quantities[name]), name
 
 
@@ -1028,6 +1241,9 @@ def test_no_field_periods_give_no_squared_flux() -> None:
     assert quantities["coil_coil_distance"] == np.inf
     assert quantities["coil_plasma_distance"] == np.inf
     assert_allclose(quantities["stored_magnetic_energy"], 0.0, atol=0.0)
+    assert_allclose(quantities["coil_count"], 0.0, atol=0.0)
+    for name in ("magnetic_field_strength", "major_radius", "minor_radius", "plasma_surface_area"):
+        assert np.isnan(quantities[name]), name
 
 
 def test_no_coils_give_no_field() -> None:
@@ -1041,8 +1257,15 @@ def test_no_coils_give_no_field() -> None:
     assert_allclose(quantities["squared_flux"], 0.0, atol=0.0)
     assert np.isnan(quantities["relative_squared_flux"])
     assert np.isnan(quantities["speed_variance"])
-    assert_allclose(quantities["coil_set_length"], 0.0, atol=0.0)
-    assert_allclose(quantities["stored_magnetic_energy"], 0.0, atol=0.0)
+    for name in ("coil_set_length", "stored_magnetic_energy", "coil_current", "coil_count"):
+        assert_allclose(quantities[name], 0.0, atol=0.0, err_msg=name)
+    for name in (
+        "magnetic_field_strength",
+        "coil_set_inductance",
+        "coil_major_radius",
+        "coil_minor_radius",
+    ):
+        assert np.isnan(quantities[name]), name
 
 
 def test_derivative_of_the_largest_force_is_nan_where_a_coil_bears_no_force() -> None:

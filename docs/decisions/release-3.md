@@ -2463,3 +2463,27 @@ every release.
   of PROCESS as before, with an `inductance_slope` of zero and at the ratio of the preset.
   The slope of the force, which PROCESS does not have, is that of a circular coil of the
   preset's average minor radius, -0.062. Without it the stress would be 128.0 MPa.
+- Added 2026-12-15, with the ten quantities of `stellarator_coils` that pull request 10 adds:
+  - The magnetic axis is solved for in a private module, `bforge._axis`, and is no public
+    function: `stellarator_coils` gives the mean field strength along it. Newton's method is
+    damped by 1e-7 of the size of its matrix. Without rotational transform every line near the
+    axis closes and the matrix is singular, and the damping then keeps the line whose mean
+    distance from the `z` axis is that of the centre line of the boundary.
+  - `coil_current` is the largest current of any coil. The plant has one current for all its
+    coils, and the largest is the one whose field and force it limits. Where the currents
+    differ, the inductance is defined so that the plant stores the energy of the coil set.
+  - `coil_count` is a quantity of the coils now, so that an assembly of coils with a model of
+    the plant that takes it, such as `dump_time`, no longer asks for it.
+- Added 2026-12-15, with the comparison of pull request 10 with Wendelstein 7-X (section 20.4
+  of `docs/validation.md`): the axis, the stored energy, the current and the optimum of the
+  loop are within their tolerances. Three rows are not: the plant with one calibration, at
+  widths of the winding pack from 0.5 to 1.8 times the one it was calibrated at. Its force is
+  up to 4.3% too low, its peak field up to 2.9% and its inductance up to 0.104%, against
+  tolerances of 0.05%, 2% and 0.1% taken from coils that are nearly circular. The largest force and
+  the largest field are then at another place of another coil. The tolerances are left as they
+  were committed, and the forms too: the loop calibrates again at each design. A plant that
+  is used without the loop, far from the winding pack of its reference point, is that far off.
+- Added 2026-12-15, with the same: the gap between neighbouring winding packs at every optimum
+  of the loop, which the maintainer asked for at the approval of the plan. It is 1.57, 1.55, 1.70
+  and 0.65 m, where the insulation and the case of two coils take 0.156 m at the most. The
+  spacing limit of issue 104 would change none of these results.
