@@ -62,6 +62,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `stellopt_coils_reader.py` | The statements with which STELLOPT reads a coils file, in `stellopt_coils_reader.f90` | 15.2 |
 | `simsopt_makegrid.py` | SIMSOPT | 15.3 |
 | `cfspopcon_reactivity.py` | cfspopcon | 16 |
+| `simsopt_surface_radii.py` | SIMSOPT | 20.1 |
 | `simsopt_published_coils.py` | SIMSOPT, on the published coils of Wechsung et al., which it reads from `.reference/wechsung_2022_coils/`. Those coils are not committed, and no test holds what it prints | 19.1 |
 
 ## Scripts that evaluate published numbers or `bforge`

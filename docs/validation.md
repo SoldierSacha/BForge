@@ -6454,3 +6454,335 @@ the bundle of one coil alone. The docstrings of `winding_pack_magnetic_field`,
 `winding_pack_peak_field` and `winding_pack_set_peak_field` now say what a field left out
 along the tangent changes, and where the model has a field along the tangent of its own.
 Nothing of what a function computes was changed.
+
+## 20. The fidelity loop: the plant corrected from a coil set, and an optimum on which both agree
+
+`coil_set_reference` takes from the coils of a stellarator the numbers that the plant's models
+of its magnets scale from, at the winding pack of a design. `optimize_with_corrections`
+optimizes an assembly, takes such numbers again at the optimum, and repeats this until the
+design stays where it is. The largest force per length, the inductance and the peak field of
+the plant have another form for it, and `stellarator_coils` gains ten quantities that the plant
+needs of a coil set. Section 20.1 compares the three forms and the quantities that are computed
+anew with closed forms, and the average radii of a boundary with SIMSOPT. Section 20.2 compares
+the plant with the coil set, at the design and at other winding packs. Section 20.3 has the
+loop find optima that are known otherwise. Section 20.4 is about a machine that exists,
+Wendelstein 7-X. Section 20.5 gives the gap between neighbouring winding packs at every optimum
+of the loop, which the plant does not limit (issue 104,
+<https://github.com/SoldierSacha/BForge/issues/104>).
+
+The cases and the tolerances are those of the plan of pull request 10, which the maintainer
+approved on 2026-12-15 (the entries of that day in `docs/decisions/release-3.md`). What the
+plan left open is fixed here. It was written before the functions and their tests, and
+committed after those had been run on the cases of sections 20.1 to 20.3 in a copy of the
+repository. No tolerance was changed by that, and one case was: the shield of the plant of
+section 20.3, which says why. Of section 20.4 nothing had been run.
+
+**What was known beforehand.** While the plan was made, prototypes of the functions were run
+from scratch scripts that are not in the repository, on coil sets made up for them of 18 and of
+50 coils, on the coils that pull request 9e found and on those of section 18.1. They are why
+the plan has these forms and this loop. What they gave:
+
+- With the corrected forms and one calibration, the plant was off at the optimum by at most
+  0.7% in the peak field, 0.006% in the force and 0.03% in the inductance, and by 2.2%, 0.02%
+  and 0.08% in one problem that had no feasible design. From 0.5 to 1.8 times the width of the
+  winding pack, the field was within 0.14% of the 18 coils and within 1.0% of the 50, the force
+  within 0.011% and the energy within 0.06%. At ratios from 0.5 to 3 the field was within 1.4%
+  and 2.5%, the force within 0.008% and the energy within 0.04%.
+- With the forms that the plant had until then, scaled once from the 18 coils, the stress at
+  the optimum was up to 18% too high and the stored energy up to 7% too low.
+- The loop ended after three or four passes at the cost of the direct optimum, to ten digits.
+  With 50 coils it took 42 s where the direct optimum took 27 minutes.
+- On the coils of pull request 9e the magnetic axis is 2.0% longer than the centre line of the
+  boundary, and the field on the centre line is 2.0% higher than that on the axis.
+- On the coils of section 18.1 the mean field along the axis agreed with Ampère's law to
+  rounding, and the length of the axis with that of a field line followed by SciPy to 1e-13.
+- The closed forms of the two coaxial loops were evaluated, and the force and the energy that
+  `stellarator_coils` gives for them are within 8e-7 and 1.9e-4 of theirs.
+
+Two reviewers read this section before it was committed, the one for what was known and the
+other to derive its formulas and its numbers again. They evaluated the closed forms of section
+20.1 and the cases of section 20.2 with the library as it was, on coils that are made up, and
+what they found is said where it stands. The comparisons of sections 20.1 to 20.3 are therefore
+consistency checks, but for the two average radii against SIMSOPT, which had been evaluated by
+neither code: they are a validation, although the paper gives the boundary an aspect ratio of
+6.0. Section 20.4 says of each of its rows what it is.
+
+### 20.1 The ten quantities of a coil set and the three forms: closed forms, and SIMSOPT on two radii
+
+**The forms.** `R` is the major radius of the plasma, `w` the width of the winding pack and `r`
+its ratio to the other side. A hat marks the reference point. `λ(w, r)` is the geometric mean
+distance of the winding pack from itself, `√(δ w² / r)` with `δ` of Eqs. (12) and (13) of
+arXiv:2310.12087, and `x = ln((λ / R) / (λ̂ / R̂))`.
+
+- *The largest force per length* is `f̂ (I / Î)² (R̂ / R) (1 + σ_f x)`. The current over the
+  size gives every field of a coil set that is resized as a whole, so the force goes as the
+  squared current over the size. Where the winding pack alone is resized, the force of a coil
+  on itself changes as `-μ0 I² κ ln(λ) / (4π)`, outward from the centre of its curvature `κ`:
+  that is how the cross-section enters the first term of Eq. (23) of that paper. The force of
+  the other coils does not change.
+- *The inductance* is `L̂ (a_c / â_c)² (R̂ / R) (1 + σ_L x)`, the form of Eq. (51) of Lion et
+  al. (2021) times a factor for the winding pack: by the first term of Eq. (22) of the same
+  paper the self-inductance of a coil of the length `ℓ` changes by `-μ0 ℓ ln(λ) / (2π)`.
+- *The peak field* is `μ0 N I / (2π (R_c - a_c)) (a₁ + a₂ (R_c / w) (h(r) / h(r̂))^q)`: the
+  form that the plant had, with a factor for the ratio. `μ0 I h(r) / w` is the field of a
+  straight bar with the current `I` at the middle of a side that its width ends on, with `h(r)
+  = (r atan(1 / (2r)) + ln(1 + 4r²) / 4) / π`, from Eqs. (17) and (18) of that paper. A bar
+  alone has `q = 1`.
+
+**The numbers of a coil set.** `coil_set_reference` takes the largest force, the inductance and
+the peak field of the coil set with the winding pack `ŵ = w R̂ / R` and `r̂ = r`, and their
+derivatives with respect to `ŵ` and `r̂`. With `P` the factor `μ0 N Î / (2π (R̂_c - â_c))`,
+
+    a₂ = -ŵ² ∂B/∂ŵ / (P R̂_c),    a₁ = (B + ŵ ∂B/∂ŵ) / P,    q = -(∂B/∂r̂) h / (ŵ ∂B/∂ŵ h'),
+    σ_f = ŵ ∂f/∂ŵ / f,           σ_L = ŵ ∂L/∂ŵ / L,
+
+so that the plant has the value and the two derivatives of the coil set at that winding pack.
+The force and the inductance depend on the two sides through `λ` alone, so one slope gives both
+of their derivatives.
+
+**The ten quantities** of `stellarator_coils`, each a scalar under the plant's name for it:
+
+- `magnetic_field_strength`: the mean over the length of the magnetic axis of the strength of
+  the field of all the coils there. Eq. (35) of Lion et al. (2021) is this mean for the
+  toroidal field, which their text calls its norm. The strength is taken here because the field
+  is along the axis, so that Ampère's law gives the mean of it. On the two coils of section
+  18.1 the mean of the toroidal component is 0.07% lower. The axis is the closed line of the
+  field, `dR/dφ = R B_R / B_φ` and `dZ/dφ = R B_Z / B_φ` (Frerichs, arXiv:2402.05225, Eq.
+  (13)), with the symmetry of a stellarator: `R` is a series of cosines and `Z` one of sines of
+  the toroidal angle times the number of field periods, to the order 24. It is found by
+  Newton's method from the centre line of the boundary, the terms of the poloidal order 0.
+- `coil_current`, the largest current in any coil, and `coil_count`, the number of coils of the
+  torus, `2 Np C`.
+- `coil_set_inductance`: twice `stored_magnetic_energy` over the square of `coil_current`. For
+  coils with the same current it is the sum of all entries of the inductance matrix, each with
+  the sign that the sense of the two currents gives it.
+- `minor_radius`, `√(A / π)`, and `major_radius`, `V / (2π² a²)`, of the boundary, with `A` the
+  mean over the toroidal angle of the area of its cross-section, `V` the volume in it and `a`
+  its minor radius, as SIMSOPT has them and says that VMEC does; and `plasma_surface_area`, the
+  area of the whole boundary summed over its points.
+- `coil_major_radius`, the mean over the coils of the distance of their centroids from the `z`
+  axis, and `coil_minor_radius`, the mean over the coils of the mean distance of a coil from
+  its centroid, both with the length along a coil as the weight. Lion et al. call their minor
+  radius of the coils an average, without saying which: this is a choice.
+- `coil_plasma_distance_slope`: the derivative of `coil_plasma_distance` with respect to
+  `minor_radius`, with the coils held and each cross-section of the boundary enlarged about the
+  centre line without changing its shape. This is a choice too: Lion et al. say for which
+  quantity the slope stands, below their Eq. (58), and not how the surface changes.
+
+**Cases.**
+
+- *A straight bar.* The field at the middle of the side of a bar, by quadrature of the field of
+  its current over the cross-section, at ratios from 0.1 to 10, and the two limits `h → r / 2`
+  of a wide sheet and `h → (1 + ln(2r)) / (2π)` of a blade.
+- *Two coaxial loops.* Those of section 18.1, of radius 1 m, 1.6 m apart, with 100 kA in the
+  same sense and winding packs of 0.06 m by 0.04 m, with a scale of 1e-3 N/m for the force. In
+  closed form the force on a loop is the vector sum of the hoop force `μ0 I² (ln(8 / λ) - 1) /
+  (4π)`, in which `λ` is in units of the radius, and of the current times the field of the
+  other loop in complete elliptic integrals: 5401.07 N/m along the radius and 428.67 N/m along
+  the axis. The set has the inductance `2 (L + M)` with `L = μ0 (ln(8 / λ) - 2)`, 1.01992e-5 H.
+- *A boundary with an elliptical cross-section*, `R = 3 + 0.4 cos θ` and `Z = 0.1 sin θ` in m,
+  on 16 by 9 points, with two field periods and one coil of 64 points in each half of one: a
+  circle of radius 1 m about the centre of the cross-section at the toroidal angle π/4. The
+  longer half-axis points at the coil, 0.6 m away, so the distance changes by `-0.4 / √(0.4 ·
+  0.1)` per unit of minor radius. And the same with both half-axes 0.2 m. The grids matter.
+  Only an odd number of toroidal angles has π/4 among them, and with 12 poloidal angles the
+  distances to the circle have their least between two points of the coil. The smoothing length
+  is 1e-5 m: with 1e-3 m the points of the coil beside the nearest one have a weight, and the
+  slope is 1e-3 off.
+- *The axis of the two coils of section 18.1*, whose image is a set of eight coils with unequal
+  currents, against a field line that SciPy follows through a Biot-Savart sum of the test's
+  own, and against Ampère's law.
+- *Thirty-six circular coils* of radius 0.4 m about the circle `R = 1 m`, with 100 kA and 64
+  points each and three field periods, about a torus of minor radius 0.2 m. Their field has no
+  rotational transform: every line near the axis closes, and the axis is to be the one with the
+  mean distance of the centre line from the `z` axis, 1 m.
+- *The boundary of Landreman and Paul* of section 14.2, on which SIMSOPT 1.11.1 gives its two
+  radii, `Surface.minor_radius` and `Surface.major_radius`.
+
+**Tolerances.**
+
+| Quantity | Expected | Tolerance | What is left |
+|---|---|---|---|
+| `h(r)`, as the ratio of two peak fields with `a₁ = 0` | The quadrature | 1e-9 | The quadrature |
+| The same at a ratio of 1e-6 and of 1e6 | The two limits | 1e-5 | The next term of the first, `2 r / π` of it |
+| `reference_peak_force_per_length`, loops | 5418.06 N/m | 1e-5 | `s ln N = 4.2e-3 N/m` of the smooth maximum |
+| `peak_force_slope`, loops | -0.183989 | 1e-5 | The same |
+| `reference_coil_set_inductance`, loops | 1.01992e-5 H | 1e-3 | The next term of the self-inductance in the squared ratio of `λ` to the radius, 5e-4, which the library has and the closed form has not: 1.9e-4 |
+| `inductance_slope`, loops | -0.246419 | 1e-3 | The same term, whose derivative is 9.7e-4 of it: this row was seen to pass by little |
+| `minor_radius`, `major_radius`, ellipse | 0.2 m, 3 m | 1e-12 | Rounding |
+| `plasma_surface_area`, the circle of 0.2 m | `4π² · 3 · 0.2 m²` | 1e-12 | Rounding |
+| `coil_plasma_distance_slope`, ellipse and circle | -2 and -1 | 1e-8 | The other places of the smooth minimum, with no weight |
+| `coil_major_radius`, `coil_minor_radius`, `coil_count` | 3 m, 1 m, 4 | 1e-12 | Rounding |
+| The points of the axis, two coils | SciPy's line | 1e-8 m | The orders above 24. To the order 16 they are 5e-9 m, and at the 33 angles that would hold it 1.1e-8 m |
+| `magnetic_field_strength`, two coils | `μ0 Σ I / ℓ`, with `ℓ` the length of SciPy's line | 1e-8 | The tolerance of SciPy's steps |
+| `magnetic_field_strength`, 36 coils | `μ0 Σ I / (2π · 1 m)` | 1e-8 | The ripple of the coils, squared |
+| Both radii, Landreman and Paul | SIMSOPT 1.11.1 | 1e-10 | Both sum polynomials of the same cosines |
+
+A force that follows the peak field, as the plant had it, has a slope of -0.93 on the two loops
+and fails the row of `peak_force_slope`. The centre line of the boundary, taken for the axis,
+is 3.7% longer than it on the two coils and fails both rows of the axis.
+
+### 20.2 The plant against the coil set, at the design and at other winding packs
+
+**Case.** Eighteen coils: three in half of one of three field periods, at the toroidal angles
+`(i + 1/2) π / 9`. Along the radial, the vertical and the toroidal direction at its angle, the
+coil `i` is, in m,
+
+    R = 1.02 + 0.36 cos t + c_i cos 2t,   Z = 0.396 sin t,   T = p_i sin 2t + q_i cos 2t,
+
+with `c = (0.010, -0.005, 0)`, `p = (0.03, -0.02, 0.01)` and `q = (-0.01, 0.02, -0.03)`. Each
+carries 100 kA, has 64 points and 5 places on a side, and its winding pack is not turned. The
+boundary is a rotating ellipse about an axis that is no circle: `R_00 = 1 m`, `R_01 = Z_01 =
+0.06 m`, `R_10 = Z_10 = 0.16 m`, `R_11 = 0.03 m` and `Z_11 = -0.03 m`, on 24 by 12 points. The
+scales are 1e-4 m, 1 N/m and 1e-4 T.
+
+The design has a major radius of 16 m, the minor radius of the boundary at that size, 5 T, and
+a winding pack 0.8 m wide with a ratio of 1.3. It is compared with the same coils written out
+at the size of the design. With `s` the ratio of the major radii and `c` that of the currents,
+the coefficients of the coils and of the boundary and the smoothing length are multiplied by
+`s`, the currents by `c`, the scale of the force by `c² / s` and that of the field by `c / s`,
+and `stellarator_coils` is evaluated on them. A minor radius that does not follow the major
+radius enlarges the terms of the poloidal orders from 1 on alone.
+
+| Quantity | Tolerance | Why |
+|---|---|---|
+| `magnetic_field_strength`, `peak_coil_field`, `peak_force_per_length`, `coil_set_inductance` and `coil_plasma_distance` of the plant at the design | 1e-10 | Exact but for rounding: the scaling of Biot and Savart, and one calibration at the winding pack itself |
+| Their derivatives with respect to the field strength, the major and the minor radius, the width and the ratio, over the value over the variable | 1e-10 | The same |
+| `peak_coil_field` at 0.5, 0.7, 1.4 and 1.8 times the width, and at ratios of 0.5, 0.8, 2 and 3 | 1.5% | About twice what one of the reviewers found, 0.81% |
+| `peak_force_per_length` there | 0.01% | The same, 0.0016% |
+| `coil_set_inductance` there | 0.1% | The same, 0.051% |
+
+The first two rows say what the loop rests on. The last three say how far one calibration
+carries. The reference is the library itself, so that what they test is the plant.
+
+### 20.3 The loop against optima that are known otherwise
+
+**What an unchanged design means.** Where the loop leaves a design where it was, the plant has
+the values and the first derivatives of the results of the coil set there (section 20.2). Every
+constraint and the minimized quantity then have the same value and the same gradient as in the
+plant with those results in the place of its models, so that the multipliers which balance the
+one balance the other, and the first-order conditions of the two are met together. N. M.
+Alexandrov et al. (AIAA 2000-4886, Eqs. (2) and (3), p. 2) call the equality of the values and
+of the gradients the first-order consistency conditions, for a minimized quantity with limits
+alone, and say that methods which impose them at each step of a trust region can be shown to
+converge. The step to constraints is made here, and this loop has no trust region: it may fail
+to settle, and then says so. It counts as settled where a pass has moved no variable by more
+than 1e-7 of the distance between its limits. The second-order conditions are tested for the
+corrected plant alone.
+
+**Cases.**
+
+- *The least width* of the winding packs of the two loops of section 20.1 for which the stress
+  on their insulation is at most 0.2 MPa. The assembly has the plant's `peak_force_per_length`
+  and `peak_winding_pack_stress`, the width varies between 0.01 m and 0.3 m from a start of 0.2
+  m, and the major radius of 1 m, the current of 100 kA and the ratio of 1.5 are held. With the
+  closed form of the force, the width is the root of `f(w) r / w = 2e5 Pa`.
+- *An optimum that no constraint holds*, of the same loops, with the same limits and start: the
+  least of `w / 0.1 m + σ(w) / 0.2 MPa`, where its derivative vanishes in closed form. A loop
+  that took the force of each pass for a constant, its value corrected and its slope zero,
+  would end at 0.0634 m.
+- *A plant around the eighteen coils.* The plasma, the power conversion and the cost are those
+  of the mapping `design` of `examples/net_electric_power_sensitivities.ipynb`, with the
+  densities of the ions and their temperature in fixed ratios to those of the electrons as that
+  notebook has them, a minor radius that follows the major radius in the ratio of the boundary,
+  and a shield of 0.65 m, a blanket of 0.45 m, a vessel of 0.2 m, a superconductor fraction of
+  0.25 and a strain of -0.25% in the place of the notebook's. The cost of electricity is
+  minimized over the electron density (1e20 to 5e20 m⁻³), the electron temperature (8 to 25
+  keV), the field strength (3 to 9 T), the width of the winding pack (0.3 to 1.8 m), its ratio
+  (0.2 to 6) and the major radius (10 to 25 m), from the values of the notebook, which has a
+  ratio of 1.2, with a width of 0.8 m and a major radius of 16 m. The plasma beta is at most
+  5%, the heating that the plasma needs at most zero, the room between the plasma and the coils
+  at least what the build needs, the current density at most 70% of the critical one, the
+  stress at most 150 MPa, the wall load at most 4 MW/m², the fluence at most 1e22 m⁻², the
+  toroidal width of the winding pack at most 0.75 m and the net electric power at least 1 GW.
+  The other optimum is that of `optimize` on the same plant with the peak field, the force and
+  the inductance of the coils themselves in the place of its models, scaled to the size of the
+  design. The case had a shield of 0.3 m at first, by a slip: the prototypes varied it. The
+  fluence is then 45 times its limit, and neither the loop nor `optimize` found a feasible
+  design. The cost does not depend on the shield, which can be anything from 0.60 m, where the
+  fluence is at its limit, to 0.71 m, where the room ends. It is held between the two, so that
+  the optimum is one point.
+
+| Quantity | Expected | Tolerance |
+|---|---|---|
+| The least width, loops | 0.0431079 m | 1e-5 |
+| The width at the free optimum, loops | 0.0686336 m | 1e-5 |
+| Each of the six variables, plant | The direct optimum | 1e-6 of the distance between its limits |
+| The cost of electricity, plant | The direct optimum | 1e-9 |
+| Each multiplier that is not zero, plant | The direct optimum | 1e-5 |
+
+The closed forms leave out 8e-7 of the force (section 20.1). The direct optimum and the loop
+both end where `optimize` verifies a minimum, within 1e-7 of those distances.
+
+### 20.4 Wendelstein 7-X
+
+**What is read.** The five modular coils of one half of a field period of W7-X, to the order
+48, from `W7-X.dat` of SIMSOPT 1.11.1, whose documentation says that they reproduce IPP's
+filaments `coils.w7x_v001` to 1e-13 m; and `input.W7-X_standard_configuration`, the input of
+VMEC that the repository of SIMSOPT has among its tests. Its header says that its boundary is
+that of a free-boundary equilibrium of IPP's database of W7-X in the standard configuration,
+without pressure and without current. It also holds the coefficients of a magnetic axis,
+`RAXIS_CC` and `ZAXIS_CS`, to as many digits. That they are those of the same equilibrium, and
+not a first guess, is taken from that and not said in the file. `validation/papers.md` lists
+both files. Neither is committed, so no test holds this section, as in section 19.
+
+The place in each list of the axis is the order `n`, and the axis has the signs that the series
+of the boundary has in VMEC for the poloidal order 0,
+
+    R = Σ RAXIS_CC(n) cos(n Np φ),    Z = -Σ ZAXIS_CS(n) sin(n Np φ).
+
+The first harmonics of the axis and of the centre line of the boundary have the same sign in
+the file, -0.308 m and -0.233 m, and the centres of the five coils, at toroidal angles of the
+first half of a field period, are above the plane `Z = 0`, as that minus has the axis there.
+SIMSOPT has the same numbers in its function for W7-X. It gives the first entry of the second
+list, which is zero, to the order 1, and has the sines with a plus: the height of its axis has
+no first harmonic. This was read in its source and checked on an artificial curve. Its axis is
+not used.
+
+**Case.** The five coils carry the same current, with the images that five field periods give
+them, and the planar coils of the machine none, as in the standard configuration. Each has 128
+points, with 9 places on a side. The winding pack is 0.18 m wide and 0.15 m across, the sides
+for which PROCESS has its preset for 50 coils about W7-X, and is not turned. The boundary has
+32 by 16 points. The scales are 1e-4 m, 100 N/m and 1e-4 T, and the currents 1.62 MA, as the
+file of SIMSOPT's function has them.
+
+Nothing of `bforge` or of SIMSOPT had been evaluated on these files when this was committed.
+
+| Quantity | Reference | Tolerance | Standing |
+|---|---|---|---|
+| The magnetic axis: the largest distance of its points from those of the reference at the same 49 toroidal angles of a field period | The axis in the input of VMEC | 5 mm, a thousandth of the major radius | Validation. The two centres of the boundary and of the axis in the file are 41 mm apart, so that the centre line would fail |
+| The stored energy at 3 T on the axis | 600 MJ, P. Védrine, CERN-2014-005, pp. 559-583, p. 580 (arXiv:1501.07169) | 50 MJ: the number is read as one digit | Validation |
+| The current of a coil at 3 T on the axis | 1.745 MA of PROCESS's preset `W7X50` | 1% | Consistency check: Ampère's law gives it from the length of the axis and the number of coils |
+| The plant's peak field, with one calibration, at 0.5, 0.7, 1.4 and 1.8 times the width | The coil set | 2% | Validation: the coils of the prototypes had 0.14% and 1.0% |
+| Its force per length there | The coil set | 0.05% | Validation: they had 0.011% |
+| Its inductance there | The coil set | 0.1% | Validation: they had 0.06% |
+| The optimum of the loop for a plant around these coils: each variable | `optimize` with the results of the coils in the plant | 1e-6 of the distance between its limits | Consistency check: section 20.3 says why they agree where the loop settles |
+
+*The 3 T.* `bforge` takes the mean of the strength along the axis (section 20.1), Lion et al.
+print the mean of the toroidal field, and Védrine says "on the axis" alone. The two means are
+reported side by side. The energy goes as the square of the field, so that 50 MJ are 4% of the
+field: a miss of that size would say as much of the definition as of the inductance.
+
+*The preset* is of a coil set that Lion et al. made with FOCUS for an equilibrium like that of
+W7-X (their section 4.3), and not of the coils of the machine. Only the current, which the axis
+alone decides, is compared with it. The peak field, the force per length, the inductance, the
+two radii of the coils and the least distances are set beside those of the preset, reported
+only. By its inductance and its current the preset stores 628 MJ at 3 T, which was worked out
+before the tolerance of the stored energy was written.
+
+*The plant of the last row* is that of section 20.3 with the ratio held at 1.2, a major radius
+of 15 to 40 m that starts at 25 m, a width of the winding pack of 0.3 to 1.5 m that starts at
+0.6 m, and no limit on the toroidal width. Whether it has a feasible design was not known. The
+loop is run first. If it finds none, the limits are changed until it does, this section says
+how, and the direct optimum is run after that alone.
+
+### 20.5 The gap between neighbouring winding packs at every optimum of the loop
+
+Nothing in the plant keeps the winding packs of two coils apart. The maintainer asked, at the
+approval of the plan, that this pull request report the gap that `stellarator_coils` gives,
+`coil_coil_clearance`, at every optimum of the loop, so as to know whether the missing limit
+affects a result here. It is that of the coil set with the winding pack of the design, at the
+size of the design. The insulation and the case of two coils take up twice the sum of
+`winding_pack_insulation_thickness` and `coil_case_thickness` of it, 0.156 m for the two
+plants. The missing limit affects a result where the gap is below that, and in section 20.1's
+loops, which have neither, where it is below zero.

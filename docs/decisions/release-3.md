@@ -2381,3 +2381,77 @@ every release.
   the thesis prints, and the docstrings of that function and of
   `rebco_temperature_margin` say how far the fit is off. The opening of issue 97, on the
   maintainer's behalf, is confirmed with it.
+- Decided 2026-12-15, by the maintainer, at the approval of the plan of pull request 10:
+  the plant keeps models of its own, three of them get another form, and a coil set gives
+  them the numbers that they scale from. `optimize_with_corrections` takes those numbers
+  again at each optimum until the design stays where it is. The plan asked two questions,
+  and its recommended answers were approved, each with an addition.
+  1. The corrected force holds for every plant, also for one without a coil set. On
+     `helias_5b` the stress is then about 131 MPa where PROCESS prints 145.9 MPa. The
+     addition: a script of section 7.3 of `docs/validation.md` keeps evaluating the form of
+     PROCESS, so that the section shows it still giving the 145.9 MPa beside the corrected
+     value.
+  2. A limit on the spacing of neighbouring coils, Eq. (57) of Lion et al. (2021), is a
+     model that the plant lacks and not a correction of one it has. It is issue 104
+     (<https://github.com/SoldierSacha/BForge/issues/104>), for a pull request of its own,
+     and issue 39 links it. The addition: this pull request reports the gap between
+     neighbouring winding packs that `stellarator_coils` gives at every optimum of the
+     loop, so as to know whether the missing limit affects a result here.
+- Added 2026-12-15, the plan of pull request 10 as approved. The forms, the ten quantities
+  and the cases are in section 20 of `docs/validation.md`. The names:
+
+  ```python
+  # changed
+  peak_force_per_length(coil_current, major_radius, winding_pack_width, winding_pack_ratio,
+                        reference_coil_current, reference_major_radius,
+                        reference_winding_pack_width, reference_winding_pack_ratio,
+                        reference_peak_force_per_length, peak_force_slope) -> Array   # N/m
+  coil_set_inductance(major_radius, coil_minor_radius, winding_pack_width,
+                      winding_pack_ratio, reference_major_radius,
+                      reference_coil_minor_radius, reference_winding_pack_width,
+                      reference_winding_pack_ratio, reference_coil_set_inductance,
+                      inductance_slope) -> Array   # H
+  peak_coil_field(coil_current, coil_count, major_radius, winding_pack_width,
+                  winding_pack_ratio, reference_major_radius, reference_coil_major_radius,
+                  reference_coil_minor_radius, reference_winding_pack_ratio,
+                  peak_field_offset, peak_field_slope, peak_field_ratio_exponent) -> Array   # T
+  # new
+  coil_set_reference(coils, coil_values, major_radius, winding_pack_width,
+                     winding_pack_ratio) -> dict[str, Array]   # 19 inputs of the plant
+  optimize_with_corrections(assembly, minimize, variables, *, corrections, fixed=None,
+                            constraints=(), start=None, iteration_limit=500,
+                            pass_limit=10) -> OptimizationResult
+  ```
+
+  `stellarator_coils` gains ten quantities under the names of the plant. The plant loses
+  the input `reference_peak_coil_field` and gains `reference_winding_pack_width`,
+  `reference_winding_pack_ratio`, `peak_force_slope`, `inductance_slope` and
+  `peak_field_ratio_exponent`. `coil_count` becomes a quantity of `stellarator_coils`, so
+  that an assembly of coils no longer takes it as an input.
+- Added 2026-12-15, with the plan of pull request 10: what was tried before it, reported
+  only, from scratch scripts that are not in the repository.
+  - *The forms.* A local power law of each result of a coil set, with its value and its
+    derivatives at the design, settles too, and was dropped: from 0.5 to 1.8 times the width
+    of the winding pack it was off by up to 6% in the peak field, where the forms taken are
+    off by up to 1%.
+  - *The axis.* The centre line of the plasma boundary in the place of the magnetic axis
+    would put the field 2.0% too high on the coils of pull request 9e, so the axis is solved
+    for.
+  - *The results of the coil set inside the plant.* `optimize` finds the same optimum with
+    them in the place of the models, without any loop. With 50 coils that took 27 minutes
+    where the loop took 42 s.
+- Added 2026-12-15, with the plan of pull request 10: Eq. (46) of Lion et al. (2021), which
+  the entry of pull request 8 left to this one to check, is not used. It multiplies the
+  largest curvature of the coils by the major radius over its reference value, and a
+  curvature falls as a device grows. The plant still has no bend radius.
+- Added 2026-12-15, with the plan of pull request 10: what it leaves out. The distance from
+  the plasma to the coils stays linear in the minor radius, about the boundary that the coil
+  set is given. The axis is that of the field of the coils alone, without currents of the
+  plasma. The factor 1.6 of `coil_volume` for the length of a modular coil is kept, although
+  a coil set gives its own. And there is no notebook on the loop.
+- Added 2026-12-15, before the code: two choices of the plan of pull request 10 changed while
+  its cases were reviewed. The series of the magnetic axis go to the order 24 and not 16: on
+  the two coils of section 18.1 of `docs/validation.md` the harmonics of order 17 are 5e-9 m,
+  half of the tolerance of the axis. And the field of a bar at the middle of its side is
+  written in closed form, and not with the sum over corners that `winding_pack_peak_field`
+  has, because that sum loses digits where the bar is much wider on one side.
