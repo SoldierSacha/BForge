@@ -801,6 +801,42 @@ def test_rebco_critical_current_is_too_high_at_50_kelvin_above_20_tesla() -> Non
     assert_allclose([np.min(margin), np.max(margin)], [0.7, 1.4], atol=0.05, rtol=0.0)
 
 
+# Section 8.5 of docs/validation.md: the points above 20 T of the undoped tape in a field
+# perpendicular to it, at 4.2 K, of page 7 of D. W. Hazelton, MT-22, Marseille (September
+# 2011), as validation/audits/rebco_gade_checks/hazelton_series.py prints them. Each row is the
+# field in T and the critical current of 4 mm of width in A.
+HAZELTON_AT_4_KELVIN: FloatArray = np.array(
+    [[20.97, 104.8], [22.96, 99.0], [24.89, 94.1], [26.96, 92.8], [28.94, 88.9], [30.90, 86.2]]
+)
+
+
+@pytest.mark.parametrize(
+    ("layer_thickness", "is_within", "quotient_range", "margin_range"),
+    [
+        (1.0e-6, [True] * 6, (0.96, 1.11), (-1.1, 3.2)),
+        (1.1e-6, [False] * 3 + [True] * 3, (1.06, 1.22), (1.6, 6.0)),
+    ],
+)
+def test_rebco_fit_against_a_second_slide_depends_on_the_thickness_of_the_layer(
+    layer_thickness: float,
+    is_within: list[bool],
+    quotient_range: tuple[float, float],
+    margin_range: tuple[float, float],
+) -> None:
+    # The tolerance, a factor of 1.16 either way, and the two thicknesses, which the slides of
+    # the maker print for other pieces of its wire, were committed before the points were
+    # read. The ranges are those of the two docstrings and of section 8.5, and were written
+    # after them.
+    field, current = HAZELTON_AT_4_KELVIN.T
+    measured = current / (4.0e-3 * layer_thickness)
+    quotient = np.asarray(rebco_critical_current_density(field, 4.2)) / measured
+    margin = np.asarray(rebco_temperature_margin(field, 4.2, measured))
+
+    assert list((quotient > 1.0 / 1.16) & (quotient < 1.16)) == is_within
+    assert_allclose([np.min(quotient), np.max(quotient)], quotient_range, atol=5e-3, rtol=0.0)
+    assert_allclose([np.min(margin), np.max(margin)], margin_range, atol=0.05, rtol=0.0)
+
+
 def test_rebco_temperature_margin_inverts_the_fit_over_its_range() -> None:
     # The margin is the rise of the temperature that brings the tape to its critical
     # current. Each point of the grid is taken as the temperature at which that happens:

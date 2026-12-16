@@ -17,8 +17,9 @@ not of the fit, the comparison with the conductor of the thesis that the fit com
 from, in section 8.3, is a consistency check. That section also reports that the
 thesis plots its fit with another critical temperature than it prints. Section 8.4
 says what the fit does not show: it cannot validate the coils of Stellaris. Section 8.5
-compares it above 20 T with a slide of the maker of the tape: it is within the tolerance at
-4.2 K, and too high at 50 K. Section 9
+compares it above 20 T with two slides of the maker of the tape. At 4.2 K it is within the
+tolerance of the first by the scale that was fixed, and the verdict against the second is
+open. At 50 K it is too high. Section 9
 holds what the docstrings point to and sections 1 to 8 do not say: where a source takes
 its numbers from, how it compares with other sources and codes, the size of an error
 that a docstring used to state, and what the gradient of a function is where the function
@@ -1217,10 +1218,11 @@ asserts the numbers of the fit with either temperature.
   (Figure 5.9 of the thesis). PROCESS takes the fit to hold from 4.2 to 72 K, up
   to 15 T below 65 K and up to 11.5 T from there on. Beyond the measurements
   `rebco_critical_current_density` and `rebco_temperature_margin` extrapolate it. Section
-  8.5 compares them above 20 T with a slide of the maker of the tape: at 4.2 K, up to
-  31 T, the fit is within the tolerance, with a level that depends on the scale of the
-  slide, at 50 K it is 17% to 45% too high, and between the two temperatures there is
-  nothing to compare with.
+  8.5 compares them above 20 T with two slides of the maker of the tape. At 4.2 K, up to
+  31 T, the fit is within the tolerance of the first by the scale that was fixed, and by
+  the scale of the slide's other series its points at 30 T and 31 T are outside it.
+  Against the second the verdict is open by the thickness of the layer. At 50 K the fit is
+  17% to 45% too high, and between the two temperatures there is nothing to compare with.
 - *Its critical temperature is in doubt by 2 K.* Section 8.3 has the evidence and
   what it changes.
 - *It cannot validate the coils of Stellaris.* They are at 24.9 T (section 2.2), where
@@ -1349,7 +1351,7 @@ its scaled points.
   (reported only). With the factor of the first branch it is 6% to 12% above the slide.
   Which of the three is right cannot be told, since the slide does not say whether its
   series at 4.2 K shares the sample and the denominator of the others, so that the side
-  of the error is open: issue 97 has a second source.
+  of the error is open. The second source, below, does not decide it.
 - *At 50 K the fit is too high above 20 T*, by 17% at 22 T, 26% at 24 T and 45% at 33 T.
   The review of pull request 6 had read 24% to 42% between 24 and 33 T. A tape with the current
   density of the slide has no margin left, and `rebco_temperature_margin` gives it 1.1 K at
@@ -1360,8 +1362,130 @@ its scaled points.
 - *At 65 K the fit is too low* beyond the measurements, by about 0.5 K to 1.0 K of margin,
   with the cause of section 8.3.
 - *Between 4.2 K and 50 K nothing is known above 20 T.* The coils of Stellaris, at 20 K and
-  24.9 T, are there: at 4.2 K the fit is within the tolerance, and at 50 K it is 26% too
-  high at 24 T and 35% at 26 T.
+  24.9 T, are there. At 4.2 K the fit is within the tolerance by the scale that was fixed,
+  and by that of the slide's other series its points at 30 T and 31 T are outside it. At
+  50 K it is 26% too high at 24 T and 35% at 26 T.
+
+**A second source at 4.2 K: the case.** Added 2026-12-15 for issue 97, and committed,
+with its tolerance, before any point of the plot was read by a script. It is a
+consistency check by `validation/README.md`, because the result is roughly known: see
+"What was known".
+
+*Reference.* Page 7 of D. W. Hazelton, "Application of SuperPower 2G HTS wire to high
+field devices", MT-22, Marseille, September 2011 (`hazelton_2011_mt22_slides.pdf` of
+`validation/papers.md`), the talk to which the thesis credits its measurements. Its
+right plot, at 4.2 K, has the critical current of 4 mm of width in A against the field
+in T, on two logarithmic axes, for three tapes: undoped, and doped with zirconium in the
+fiscal years 2009 and 2010, each in a field perpendicular to the wire and parallel to
+it. The page credits measurements at the NHMFL. It is a slide of the manufacturer, as
+that of 2009 is. It gives a current and not a ratio, so it is brought to a level without
+the thesis. It needs the thickness of the layer of REBCO instead, which the plot does
+not state.
+
+*Case.* The undoped tape in a perpendicular field. That it is the tape of the fit is an
+inference: the measurements of the thesis are those of a slide of October 2009 from 14 K
+to 72 K (above), and the two other tapes are named after their zirconium. The last check
+below can confirm or refute it. The quotient is the function times 4 mm times the
+thickness, over the current of the point. It is formed with the two thicknesses that the
+two talks print for a wire the maker sells or produces: 1.0 µm, of the drawing of the
+layers of its tape SCS4050 on slide 2 of the talk of 2009, and 1.1 µm, which the left
+plot of page 7 states for a "production wire" with 310 A per cm of width at 77 K without
+a field. Neither is stated for the tape of the right plot, so the 10% between them is an
+uncertainty of the level. The plot is an image, so the points are the centres of the
+markers in its raster, told apart by colour and shape, on axes fitted to the ticks. A
+marker that another one hides is left out, and is named in the result.
+
+*Tolerance.* Between 1/1.16 and 1.16, as above, at every point beyond 20.25 T. The
+verdict is "within the tolerance" if that holds with both thicknesses, "not within the
+tolerance" if it holds with neither, and "open by the thickness" otherwise.
+
+*Which scale of the slide of 2009 it supports.* At each point of page 7 that the second
+branch at 4.2 K of the slide of 2009 spans, the current over the ratio of that branch,
+interpolated as above, is the critical current at 77 K without a field by which the two
+would be one measurement. If it scatters by no more than 5% about its median, they are
+taken to have one shape. The median over the points beyond 20.25 T, over 4 mm and the
+thickness, is a factor in A/m², to be set beside the three above: 2.175e10 (the median
+of the thesis), 2.471e10 (the other series) and 1.989e10 (the first branch). A scale is
+supported if it is the nearest of the three, by their ratio, with both thicknesses. If
+the nearest is another with the other thickness, this source does not decide.
+
+*Whether the thesis has these measurements.* At each measurement of the thesis at 4.2 K
+that a series of page 7 spans, the current of the series, interpolated linearly in the
+logarithms of the field and of the current, over 4 mm and over the current density of
+the thesis is a thickness. If it scatters by no more than 5% about its median, the two
+are taken to be the same measurements, and the median to be the thickness by which the
+thesis divided. The quotient beyond 20.25 T is then given with that thickness too,
+beside the verdict and not in its place. This is done for each of the three tapes in a
+perpendicular field.
+
+*What was known.* The physics review of issue 34 read the page by eye: about 110 A, 93 A
+and 85 A at 19 T, 25 T and 31 T for the undoped tape, where the function with 1.0 µm
+gives 125 A, 101 A and 83 A. By that reading the quotient is about 1.08 at 25 T and 0.97
+at 31 T with 1.0 µm, within the tolerance, and 1.19 and 1.07 with 1.1 µm, of which the
+first is outside it: the verdict is expected to be "open by the thickness". For this
+case the page was looked at for its axes, its legend and its text. The first and the
+last marker of the undoped tape, at about 0.5 T and 31 T, lie beside the axes and were
+seen with them, the last at a little under 90 A, as the review had it. The script was
+written before this was committed and had been run only on an artificial plot, made of
+the markers of the legend at random places, all of which it found within 0.1 px. The two
+checks that follow the tolerance have not been evaluated.
+
+*What follows.* No number of the function is changed by it.
+
+**A second source at 4.2 K: the result.**
+`validation/audits/rebco_gade_checks/hazelton_series.py`, first run after the commit
+that fixed the case (`9b4290b`). A pixel of the plot is 1.1% of the field and of the
+current, and the ticks lie on the two axes within half a pixel. The finder of the
+markers was corrected with the plot in view, and the case and its tolerance were not:
+after the first run, in which it took the paler markers of the parallel field for those
+of the perpendicular one and missed undoped markers that overlap, and in the review of
+the pull request, for the place of a key and for markers that a later one covers in
+part. It finds all 19 markers of the undoped tape. None is hidden, so that none is left
+out: the one at 27 T shows a third of its line, the least of them. Their fields lie
+within 0.4 px of round ones, 0.5, 1, 2, 3, 4, 5 and 7 T and every 2 T up to 31 T, which
+the finder does not know.
+
+| Field | Current of 4 mm | Function over it, 1.0 µm | Function over it, 1.1 µm |
+|---|---|---|---|
+| 20.97 T | 104.8 A | 1.106 | 1.217 |
+| 22.96 T | 99.0 A | 1.092 | 1.201 |
+| 24.89 T | 94.1 A | 1.075 | 1.182 |
+| 26.96 T | 92.8 A | 1.017 | 1.118 |
+| 28.94 T | 88.9 A | 0.995 | 1.094 |
+| 30.90 T | 86.2 A | 0.964 | 1.060 |
+
+- *The verdict is "open by the thickness"*, as expected. With 1.0 µm the function is
+  within the tolerance at all six points, and with 1.1 µm it is above it at 21 T, 23 T
+  and 25 T. It is within it at all six with any thickness from 0.90 µm to 1.04 µm. The
+  quotient falls by 13% from 21 T to 31 T, whatever the thickness.
+- *It does not decide between the scales of the slide of 2009.* The two have no one
+  shape: the current over the ratio rises from 67 A at 5 T to 87 A at 31 T, 15% below to
+  11% above its median. Beyond 20.25 T the median is 83.5 A, which is a factor of
+  2.09e10 A/m² with 1.0 µm and of 1.90e10 A/m² with 1.1 µm. The nearest scale is the
+  median of the thesis with the first, by a ratio of 1.042 against 1.050 for the first
+  branch, which differ by less than a pixel of the plot, and the first branch with the
+  second. Without the point at 31 T, the last of both, the first branch would be the
+  nearest with both. The scale of the slide's other series, 2.471e10 A/m², by which the
+  fit is 10% to 15% below the slide, is the farthest in each case, 1.18 to 1.33 times
+  the factor. It would need a layer of 0.84 µm, thinner than the two that are printed.
+- *What the slide of 2009 says of its own level.* Added 2026-12-16, at the maintainer's
+  request. The note of slide 5 also says that its Je is calculated from a critical
+  current of 100 A for 4 mm of tape at 77 K without a field. This Je is over the whole
+  tape: its axis has 25 kA/cm² at a ratio of one, which is that current over 4 mm by 100
+  µm. Slide 5 states no thickness of the layer, and slide 2 draws 1 µm. Over 4 mm by 1.0
+  µm the 100 A are 2.5e10 A/m², within 2% of the factors of the seven series other than
+  that at 4.2 K. This suggests, and does not prove, that the thesis divided by a layer
+  of 1.0 µm.
+- *The thesis does not have these measurements*, by the 5% that were fixed. The
+  thickness scatters from 4% below to 13% above its median for the undoped tape, from
+  16% below to 43% above for that of 2009, and from 12% below to 15% above for that of
+  2010. That the undoped tape is that of the fit is therefore not confirmed. It is the
+  nearest in shape: from 6 T to 20 T its thickness is 0.85 µm to 0.90 µm.
+- *The error of the margin.* At the six points `rebco_temperature_margin` gives a tape
+  with the current of the page between −1.1 K and +3.2 K with 1.0 µm, and between +1.6 K
+  and +6.0 K with 1.1 µm, where it has none left. A pixel in the current moves these by
+  0.3 K. At the 25 T of the coils of Stellaris, at 4.2 K, the fit is 7% or 18% above the
+  page.
 
 ## 9. Where the sources of the models come from, and how they compare
 
