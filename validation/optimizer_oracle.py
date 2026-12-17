@@ -41,6 +41,8 @@ class Verdict:
     """How much lower still the lowest exactly feasible point within each judged radius is."""
     noise: float
     """Eight rounding errors of the terms of the cost."""
+    cost: float = float("nan")
+    """The cost of the point that the falls are measured from."""
 
     @property
     def is_feasible(self) -> bool:
@@ -261,12 +263,14 @@ def judge(
     start_count: int = 16,
     sample_count: int = 800,
     radii: tuple[float, ...] = JUDGED_RADII,
+    known: NDArray[np.float64] | None = None,
 ) -> Verdict:
     """Judge whether a point is within 1e-7 of a minimum over the exactly feasible points.
 
     The point is brought onto the constraints within 1e-6, then to the lowest exactly
     feasible point within 1e-7 of that, which allows for a constraint that holds it
-    from within the tolerance on a step. The falls are measured from there.
+    from within the tolerance on a step. The falls are measured from there, or from an
+    exactly feasible point that is ``known`` within 1e-7 of the point, if that is lower.
 
     A point with a fall at the first radius is not thereby shown to be no minimum: one
     whose basin is narrower than that radius and wider than 1e-7 has one too.
@@ -274,12 +278,16 @@ def judge(
     lowest, highest = np.maximum(point - 1.0e-6, 0.0), np.minimum(point + 1.0e-6, 1.0)
     reference = onto_constraints(problem, point, lowest, highest)
     if reference is None:
+        reference = known
+    if reference is None:
         return Verdict(float("nan"), float("nan"), (), float("nan"))
     cost, polished = lowest_exactly_feasible(
         problem, reference, TOLERANCE_ON_A_STEP, generator, start_count, sample_count
     )
     if polished is None or cost > problem.cost(reference):
         cost, polished = problem.cost(reference), reference
+    if known is not None and problem.cost(known) < cost:
+        cost, polished = problem.cost(known), known
     lowest_costs = [
         lowest_exactly_feasible(problem, polished, radius, generator, start_count, sample_count)[0]
         for radius in radii
@@ -290,4 +298,5 @@ def judge(
         polish=problem.cost(reference) - cost,
         falls=falls,
         noise=cost_noise(problem, polished),
+        cost=cost,
     )

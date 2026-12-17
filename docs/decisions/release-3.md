@@ -2506,6 +2506,27 @@ every release.
   results of one problem, with a limit that held the point the wrong way. The condition that no
   pull on a limit is negative had been replaced that morning by how far the cost can fall for
   it. It is back as approved, and the bar is unchanged.
+- Added 2026-12-16, with issue 84: the fifth run of the bar met its first case and ended in the
+  second, on a right result that the judge took for infeasible by a rounding error. The script
+  had not moved the constraint to it, as the bar says, and does so now.
+- Added 2026-12-16, with issue 84: the maintainer amended line 3 of the bar, after a scan of
+  24,977 verified results outside it had given 13 false alarms. The script measures what holds a
+  point clearly by the proof's own definition: at the point of the proof, where a limit that
+  pulls with nothing holds nothing. The maintainer asked that the script be shown to flag every
+  result known to be wrong, as a permanent test. It did not flag them all before the amendment
+  either, so that line 3 has one more condition: that the Lagrangian falls by no more than
+  rounding along what is open, in rational arithmetic. The bar is run only after every case has
+  been rehearsed at its full size on other seeds.
+- Added 2026-12-16, with issue 84: the maintainer amended lines 4 to 6 of the bar, after two
+  rehearsals at the full size of the cases had given 6 failures among 9,033 results, all of them
+  right. Line 4 compares the multipliers at the point of the proof, as line 3 does. Lines 5 and 6
+  ask whether lower ground exists, and an exact proof that none exists beyond rounding within
+  the radius of the line settles a result that the search cannot, so that the bar is not amended
+  seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
+  stands in for them. A lower point that the search found is not explained away, and a saddle
+  still fails line 6.
+- Decided 2026-12-16, by the maintainer, for issue 84: an approved condition of the rule is kept
+  exactly as approved. If one seems wrong, the maintainer is asked before it is changed.
 - Added 2026-12-16, with issue 84: where the second derivatives mix level directions with the
   others, the bounds are too wide to tell many minima from about 20 variables on with one such
   direction, and from fewer with more of them. The rule refuses them, and the library did not

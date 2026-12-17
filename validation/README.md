@@ -166,6 +166,7 @@ functions of `src/bforge/_active_set.py`. A run takes about half a minute.
 | `optimizer_degenerate_starts.py` | The refinement from beside degenerate stationary points | 13.3 |
 | `optimizer_differential.py` | The refinement against itself with one rule changed, or as at a revision | 13.4, 13.5 |
 | `optimizer_oracle.py` | The judges of a result, with and without feasibility slack | 13.1 |
+| `optimizer_exact_bound.py` | The proof in rational arithmetic that nothing feasible near a point is much lower than it | 13.7 |
 | `optimizer_problems.py` | The random quadratic problems of the last three | 13.1 |
 
 ## Sampling of the deviations of the coils
