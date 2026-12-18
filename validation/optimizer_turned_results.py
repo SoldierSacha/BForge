@@ -40,9 +40,16 @@ which a multiplier of any size balances nothing.
 By the judge without slack, from 40 starts of SLSQP and 3000 points within each of
 `RADII`. It looks at the problem, and at the same problem *kept* on every limit and
 constraint that clearly holds the point. It measures from the lowest exactly feasible
-point that it finds within 1e-7 of the result, once that is on the constraints:
+point that it finds within 1e-7 of the result, once that is on the constraints.
 
-- nothing is lower within the first radius, 3e-7, in either;
+What a converged result says of lower ground is in the notes of ``bforge.optimize``: a point
+within 1e-7 of it meets every constraint, and no point that meets them within `GUARANTEED`,
+2e-7, of that one is lower beyond rounding. The first radius of the judge, 3e-7, is wider:
+
+- nothing is lower within it in either problem. Or the whole problem alone has a lower point
+  there, which is then past something that clearly holds the result, and it is proven in
+  rational arithmetic that none is within 2e-7 of the point of the proof
+  (`is_proven_within_the_guarantee`). Such a result is listed apart;
 - where the kept problem has a lower point further out, a curved constraint is among
   those kept, and the point is no saddle: the Lagrangian curves upward along every
   direction that is open, or the fall is steeper than the square of the distance, so that
@@ -120,6 +127,10 @@ from scipy.linalg import null_space
 from bforge import _active_set
 
 RADII = (3.0e-7, 1.0e-6, 3.0e-6, 1.0e-5, 3.0e-5, 1.0e-4)
+# Within how far of the point at which its conditions hold a converged result says that
+# nothing feasible is lower: twice the tolerance on a step, over which a bound that holds the
+# point has to keep its multiplier positive.
+GUARANTEED = 2.0 * TOLERANCE_ON_A_STEP
 START_COUNT = 40
 SAMPLE_COUNT = 3000
 EFFORTS = (1, 4, 16)
@@ -156,6 +167,7 @@ CHANGED = "FAILS: not turned, and not the same in every number"
 MOVED = "FAILS: turned at another point or after other steps"
 MOVED_TO_IT = ", with the constraints moved to it"
 BY_PROOF = ", by exact arithmetic where the search could not tell"
+NOT_NEAR = ", from within 3e-7 on, and by exact arithmetic not within 2e-7"
 BESIDE_A_SADDLE = ", beside a saddle of the numbers drawn"
 NOT_TURNED = (UNCHANGED, CHANGED)
 
@@ -716,6 +728,41 @@ def settled_by_proof(
     return replace(verdict, falls=tuple(falls))
 
 
+def is_only_past_a_hold(whole: Verdict, kept: Verdict) -> bool:
+    """Tell whether the first radius has a lower point in the whole problem alone."""
+    return (
+        whole.is_feasible
+        and has_searched(whole)
+        and first_fall(whole) == 0
+        and has_searched(kept)
+        and first_fall(kept) != 0
+    )
+
+
+def is_proven_within_the_guarantee(
+    problem: QuadraticProblem, point: NDArray[np.float64], proof: Proof, noise: float
+) -> bool:
+    """Tell whether what a converged result says of lower ground is proven of a result.
+
+    That is: no feasible point within `GUARANTEED` of the feasible point beside the result is
+    lower than it by as much as counts as a fall, without rounding. The bound is worked out
+    from the point of the proof, which may be a little off that one.
+    """
+    beside = feasible_beside(problem, point, proof)
+    if beside is None:
+        return False
+    above = max(problem.cost(beside) - problem.cost(proof.point), 0.0)
+    return is_proven_within(
+        problem,
+        proof.point,
+        proof.multipliers,
+        proof.clear,
+        GUARANTEED + float(np.max(np.abs(beside - proof.point))),
+        8.0 * noise - above,
+        is_kept=False,
+    )
+
+
 def is_proven_no_saddle(problem: QuadraticProblem, proof: Proof, kept: Verdict) -> bool:
     """Tell whether the first fall along the kept constraints is proven to be of no saddle.
 
@@ -760,8 +807,19 @@ def found_by_judge(
         kept = settled_by_proof(problem, point, proof, kept, is_kept=True)
         kind = standing(whole, kept, is_curved, proof.least_curvature > CURVATURE_ROUNDING)
         by_proof = "" if kind == NOT_SEARCHED else BY_PROOF
+    if (
+        kind == LOWER
+        and is_only_past_a_hold(whole, kept)
+        and is_proven_within_the_guarantee(problem, point, proof, whole.noise)
+    ):
+        # What is left to ask is where the lower point is, as for one that is further away.
+        further = replace(whole, falls=(0.0, *whole.falls[1:]))
+        kind = standing(further, kept, is_curved, proof.least_curvature > CURVATURE_ROUNDING)
+        by_proof = NOT_NEAR
+        if kind == CLEAN:
+            kind = PAST_A_HOLD
     if kind == SHALLOW and is_proven_no_saddle(problem, proof, kept):
-        kind, by_proof = HIGHER_ORDER, BY_PROOF
+        kind, by_proof = HIGHER_ORDER, by_proof + BY_PROOF
     return kind + by_proof, found
 
 

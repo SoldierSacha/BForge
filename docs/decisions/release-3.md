@@ -2525,6 +2525,16 @@ every release.
   seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
   stands in for them. A lower point that the search found is not explained away, and a saddle
   still fails line 6.
+- Decided 2026-12-17, by the maintainer, for issue 84: what `converged` says of lower ground is
+  stated once, in the notes of `optimize` and in section 13.7 of `docs/validation.md`. A point
+  within 1e-7 of the result meets every constraint, and no point that meets them within 2e-7 of
+  it is lower beyond rounding. Line 5 of the bar tests exactly that. It was amended after seed
+  38 of `tangled`, whose lower ground begins 2.1e-7 away past a bound that clearly holds it: the
+  distance of the rule, 2e-7, and that of line 5, 3e-7, were never the same. The rule is kept as
+  approved.
+- Decided 2026-12-17, by the maintainer, for issue 84: a run of the bar makes every case to its
+  end and reports all failures together, after a rehearsal at full size on other seeds, and
+  nothing goes forward unless every case passes.
 - Decided 2026-12-16, by the maintainer, for issue 84: an approved condition of the rule is kept
   exactly as approved. If one seems wrong, the maintainer is asked before it is changed.
 - Added 2026-12-16, with issue 84: where the second derivatives mix level directions with the

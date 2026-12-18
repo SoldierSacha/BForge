@@ -1525,6 +1525,99 @@ def test_the_exact_bound_within_a_radius_tells_where_lower_ground_begins(
     assert found == is_proven
 
 
+def held_with_a_coupling(turned_results: ModuleType, ratio: float) -> tuple[Any, Any]:
+    """Return a problem whose lower ground begins a given distance past a bound, and a proof.
+
+    With ``a`` and ``v`` the variables less 1/2, the cost ``m v - a v`` over ``v >= 0``. A move
+    of 1e-7 changes the multiplier ``m`` by 1e-7, and ``m`` is ``ratio`` times that. With
+    ``a = v = t`` the cost is ``t (m - t)``, which is lower than at zero from ``t = m`` on.
+    """
+    multiplier = ratio * 1.0e-7
+    half = np.full(2, 0.5)
+    curvature = np.array([[0.0, -1.0], [-1.0, 0.0]])
+    problem = turned_results.QuadraticProblem(
+        curvature=curvature,
+        slope=np.array([0.0, multiplier]) - curvature @ half,
+        rates=np.array([[0.0, 1.0]]),
+        bounds=np.array([0.5]),
+        bends=np.zeros((1, 2, 2)),
+        is_equality=np.array([False]),
+    )
+    return problem, turned_results.proof_of(problem, np.array([multiplier]), half)
+
+
+@pytest.mark.parametrize("further", [1.0e-12, 0.0])
+@pytest.mark.parametrize(("ratio", "is_met"), [(2.5, True), (2.05, True), (1.9, False)])
+def test_a_converged_result_says_that_nothing_is_lower_within_twice_the_tolerance(
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    ratio: float,
+    is_met: bool,
+    further: float,
+) -> None:
+    # A bound holds a point clearly where its multiplier is more than twice what a move of 1e-7
+    # changes it by, so that lower ground past it begins further than 2e-7 away. The judge finds
+    # the lower point within 3e-7 of the first two, in the whole problem alone, and exact
+    # arithmetic shows that none is within 2e-7. For the third, which the script is made to take
+    # for clearly held, it is 1.9e-7 away, and nothing is proven. A lower point within 3e-7 is
+    # one past the bound also where the wider searches of the judge did not come back to it.
+    problem, proof = held_with_a_coupling(turned_results, ratio)
+    held = turned_results.Hold(np.array([True]), np.zeros(2, dtype=bool))
+    proof = proof._replace(clear=held)
+    lower = 3.0e-7 * (3.0e-7 - ratio * 1.0e-7)
+    found = turned_results.Verdict(0.0, 0.0, (lower, *(further,) * 5), 1.0e-16)
+    nothing = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-16)
+    verdicts = iter([found, nothing])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+
+    kind, _ = turned_results.found_by_judge(problem, proof.point, proof, 0)
+
+    assert lower > 8.0e-16
+    assert (kind == turned_results.PAST_A_HOLD + turned_results.NOT_NEAR) == is_met
+    assert (kind == turned_results.LOWER) != is_met
+
+
+def test_a_lower_point_along_what_holds_the_result_is_none_past_it(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The same with the lower point in the kept problem too: it is not past a bound, and no
+    # proof is asked.
+    problem, proof = held_with_a_coupling(turned_results, 2.5)
+    found = turned_results.Verdict(0.0, 0.0, (1.5e-14,) * 6, 1.0e-16)
+    monkeypatch.setattr(turned_results, "searched", lambda *_: found)
+    monkeypatch.setattr(turned_results, "is_proven_within", lambda *_, **__: True)
+
+    assert turned_results.found_by_judge(problem, proof.point, proof, 0)[0] == turned_results.LOWER
+
+
+def test_the_result_at_which_the_sixth_run_ended_meets_what_converged_says(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Seed 38, start 2, of `tangled`: the multiplier is 2.11 times what a move of 1e-7 changes
+    # it by, and the cost is lower from 2.1e-7 on past the constraint. The falls are those that
+    # the judge found. Along the kept constraint the fall is of third order, which line 6 passes.
+    problem, point, proof = result_of(turned_results, "tangled", 38, 2)
+    whole = turned_results.Verdict(
+        0.0, 0.0, (4.3e-15, 1.7e-13, 1.8e-12, 1.3e-11, 6.7e-11, 4.1e-10), 3.0e-16
+    )
+    kept = turned_results.Verdict(
+        0.0, 0.0, (1.2e-16, 4.4e-14, 1.5e-12, 1.3e-11, 6.7e-11, 4.1e-10), 3.0e-16
+    )
+    verdicts = iter([whole, kept])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+    changes, _ = turned_results.changes_by_a_move(
+        problem, proof.point, proof.multipliers, proof.holding
+    )
+
+    kind, _ = turned_results.found_by_judge(problem, point, proof, 0)
+
+    assert_allclose(proof.multipliers / changes, [2.11], rtol=2e-3)
+    assert kind == turned_results.HIGHER_ORDER + turned_results.NOT_NEAR
+    assert not turned_results.is_proven_within(
+        problem, proof.point, proof.multipliers, proof.clear, 3.0e-7, 2.4e-15, is_kept=False
+    )
+
+
 def test_nothing_is_proven_on_the_word_of_the_search_for_the_multipliers(
     turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
