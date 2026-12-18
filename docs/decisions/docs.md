@@ -49,3 +49,39 @@ its release. `docs/investigation.md` has the direction of the project and, in it
 - Decided 2026-12-18, by the maintainer: every example of the site runs, as a doctest or
   in a notebook that the tests run, and the site is built locally with warnings as
   errors before each commit.
+- Added 2026-12-18, with the pull request that sets up the site: the reference is
+  generated when the site is built and is not committed. `docs/reference/topics.toml`
+  gives every module of the package to one topic, `tools/reference_topics.py` writes one
+  page for each topic from it, and Sphinx writes one page for each name from the
+  docstring. A public name is therefore on the page of the topic of its module, and a
+  test fails when a module has no topic or two. The reference holds every public name,
+  `optimize` and what goes with it included: only the pages written by hand leave out
+  what release 3 is still changing. A class is shown without the arguments of its
+  constructor, since each is made by a function of the library that its docstring names.
+- Added 2026-12-18, with the pull request that sets up the site: an example on a page is
+  a fenced block of the language `pycon`, which pytest runs as a doctest because
+  `docs` is among its test paths and `*.md` is its pattern for doctest files. A block
+  ends with an empty line before the closing fence, which doctest needs to tell the
+  expected output from the fence.
+- Added 2026-12-18, with the pull request that sets up the site: the site shows a
+  notebook with the outputs that are committed with it and does not run it, since
+  `tests/test_examples.py` runs every notebook of `examples/`. The build copies the
+  notebooks that the site shows into `docs/`, and the copies are not committed. The
+  quickstart is such a notebook. A notebook names a file of the repository by its path
+  and has no link into the site, so that it reads the same where it is opened alone.
+  `examples/net_electric_power_sensitivities.ipynb` is not on the site yet, because half
+  of it is about `optimize`.
+- Added 2026-12-18, with the pull request that sets up the site: the theme is
+  `pydata-sphinx-theme`, that of NumPy, SciPy and JAX. The site is built into
+  `output/docs` by `uv run --group docs sphinx-build --fail-on-warning docs output/docs`.
+- Added 2026-12-18, with the pull request that sets up the site: the records of the
+  project that are already in `docs/`, which are the validation record, the decision
+  records, the investigation and the proposal, are on the site as they stand, each under
+  a note that says it is a record and not a guide. Until the validation record has its
+  labels, a page written for the site cites the record by its subject and never by a
+  section number, so that no new citation waits to be converted.
+- Added 2026-12-18, with the pull request that sets up the site: the site does not link
+  to the documentation of Python, NumPy or JAX yet, and the signatures show no types,
+  which the docstrings give. Those links need the build to fetch the inventories of the
+  other sites, which the machine that set the site up could not reach. They are to be
+  added with the hosting, where the build can.

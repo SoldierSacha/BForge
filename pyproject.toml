@@ -88,8 +88,15 @@ mypy_path = "src"
 explicit_package_bases = true
 
 [tool.pytest]
-testpaths = ["tests", "src"]
-addopts = ["--import-mode=importlib", "--cov", "--doctest-modules"]
+testpaths = ["tests", "src", "docs"]
+addopts = [
+    "--import-mode=importlib",
+    "--cov",
+    "--doctest-modules",
+    # The examples of the pages of the site, which are Markdown files of docs/.
+    "--doctest-glob=*.md",
+    "--ignore=docs/conf.py",
+]
 doctest_optionflags = ["NUMBER"]
 strict = true
 filterwarnings = ["error"]
