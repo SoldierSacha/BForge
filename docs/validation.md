@@ -4866,8 +4866,44 @@ of the cases. The first read the bar of the first rule, the second found its
 counterexample, and the third found the second gap above and what in the bar would have let
 it pass: an allowance for what a result leaves open within its tolerance, which is gone.
 
+**What the seventh run gave: the bar is met.** It was made on 2026-12-18 at `c4acd42`, from
+03:01 to 06:57, with the rule and the bar as they are, after a rehearsal of every seeded case at
+its full size on seeds from 7,000,000 on in which none of 4,437 results that turned failed.
+Every case was made to its end, and none failed.
+
+| Cases | Results that turned | What the script found |
+|---|---|---|
+| `weak 12000 24000` | 1,461 of 72,000 | Nothing lower within 1e-4 of 1,460, for 10 of them on the problem with the constraints moved to the result. For seed 16300, start 0, the search fails and exact arithmetic proves that nothing is lower at any distance. |
+| `sloped 0 300` | 967 of 1,800 | Nothing lower within 1e-4 of any, for 2 of them on the problem with the constraints moved to the result. |
+| `tangled 0 1500` | 605 of 9,000 | Nothing lower within 1e-4 of 588. For 13 a lower point only past a bound that clearly holds the result, and for 4 one along a curved constraint that is no saddle. One of those 4 is seed 38, start 2, listed apart. |
+| `coupled 2000 4000` | 1,491 of 12,000 | Nothing lower within 1e-4 of 1,479. For 6 a lower point only past a bound that clearly holds the result, and for 6 one along a curved constraint that is no saddle. |
+| `shared 8000 40000` | 3 of 192,000 | Nothing lower within 1e-4. |
+| `shared 0 8000`, `curved 0 3000`, `mixed 0 3000` | 0 of 84,000 | |
+| `optimizer_before_after.py all` | 1 of 16,830 | Nothing lower within 1e-4. Every count of the table is that of the first run. |
+| The recoveries and the case of order 16 | 0 of 5 | Every digit but the times as before. |
+| The problem of section 19.2 | 1 of 1 | All that its section asks of it holds, and is at its end. |
+
+Every other result is the same in every number, and the recovery of order 2 stays unverified
+with the bound of the variance and without it. Two results are listed apart, as settled by exact
+arithmetic:
+
+- *Seed 16300, start 0, of `weak`*, at which the second run ended. The search does not come back
+  to the point that it starts from, and it is proven that no feasible point is lower at any
+  distance.
+- *Seed 38, start 2, of `tangled`*, at which the sixth run ended. The whole problem has a lower
+  point within 3e-7, past the constraint that holds the result, and it is proven that none is
+  within 2e-7 of `x`, which is what a converged result says. Along that constraint the fall is
+  of third order.
+
+The lower points past a bound that clearly holds the result are first seen within 1e-6 to 3e-5,
+where they are lower by 6.7e-15 to 7.1e-12, and those along a curved constraint within 1e-6 to
+1e-5, by 1.1e-15 to 1.2e-12. No result needed the exact proof of line 6 in this run. The call of
+the battery that turns, `curved` 5893, was given to the functions of the script as it is now, as
+in the first run: every condition of line 3 holds, and nothing is lower within 1e-4.
+
 **What the first run gave.** It was made on 2026-12-15 at `38d7703`, with the rule as it was
-before the review, each case once. No result failed a line of the bar.
+before the review, each case once. No result failed a line of the bar as it then was. It is kept
+as the record of that rule, which the review then broke.
 
 | Cases | Results that turned | What the judge found |
 |---|---|---|
@@ -7077,18 +7113,23 @@ It is a consistency check, whose result is expected, and most of its numbers are
   of the variance after its 300 iterations, and each ended with a flux lower by 0.96 to
   1.0003 times what its violations are worth at those two multipliers.
 
-The run is made twice, as the bar of section 13.7 is: the rule was corrected after the
-first, and the same is asked of the second.
+The run was made twice: on 2026-12-15, with the rule as it was before its review, and again
+as the last case of the run of the bar of section 13.7 that the rule met, after it had been
+corrected. The same was asked of both, and what follows is the second.
 
 **The result of the case again.** All four are met: `optimize` verifies the minimum and
-returns its multipliers. The run was made on 2026-12-15, from 21:20 to 22:05, with the
-library and the script of `38d7703`.
+returns its multipliers. The run was made on 2026-12-18, from 06:27 to 06:57, with the
+library and the script of `c4acd42`, as the last case of the seventh run of the bar of
+section 13.7. It took 1,756 s, and its largest memory footprint was 8.40 GB. A run of
+2026-12-15, with the rule as it was before its review, at `38d7703`, gave the same in every
+number but the two multipliers, which differ by 1.9e-13 and 1.1e-11 of themselves: they are
+taken at the point of the proof now.
 
 | Quantity | Found | Asked |
 |---|---|---|
 | `converged` and the message | True, "the second-order conditions for a local minimum hold" | The same |
-| Multiplier of `coil_set_length`, and both ends of its range | -4.727798286e-06 m² per m | -4.727798e-06, by `balance` |
-| Multiplier of `speed_variance`, and both ends of its range | -6.737177121e-04 m² | -6.737178e-04, by `balance` |
+| Multiplier of `coil_set_length`, and both ends of its range | -4.727798286425e-06 m² per m | -4.727798e-06, by `balance` |
+| Multiplier of `speed_variance`, and both ends of its range | -6.737177121217e-04 m² | -6.737178e-04, by `balance` |
 | Multipliers of `bend_radius` and `coil_coil_distance`, with their ranges | 0 | 0 |
 | End point of the first stage | That of 2026-12-11 in all 395 numbers | The same |
 | `relative_squared_flux`, the lengths and the currents | Those of 2026-12-11 in every number | The tolerances of the table above |
@@ -7127,11 +7168,11 @@ the point would not be a minimum by this test.
 The point of the proof is 3.5e-12 from the result, in the scaled variables, where 1e-7 is
 allowed.
 
-*The time.* 2,667 s, on a machine that other work loaded to an average of 25 to 29
-processes, so that the times do not compare with those above: 2,032 s of SLSQP and 605 s
-of the refinement, of which 241 s are the two evaluations of the second derivatives of the
-flux and 47 s those of the constraints. The largest footprint is the 7.91 GB that the
-process has reached by the end of the first stage.
+*The time.* 1,756 s, on a machine that other work loaded to an average of 23 to 26
+processes, so that the times do not compare with those above: 1,383 s of SLSQP and 354 s
+of the refinement, of which 87 s are the two evaluations of the second derivatives of the
+flux and 35 s those of the constraints. The largest footprint is 7.77 GB to the end of the
+first stage and 8.40 GB to the end of the refinement.
 
 ### 19.3 The field of the other coils as bundles of filaments: a consistency check
 

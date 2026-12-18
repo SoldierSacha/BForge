@@ -2525,6 +2525,14 @@ every release.
   seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
   stands in for them. A lower point that the search found is not explained away, and a saddle
   still fails line 6.
+- Added 2026-12-18, with issue 84: the bar of section 13.7 is met. Its seventh run, at `c4acd42`
+  and after a clean rehearsal of every seeded case at full size on other seeds, made every case
+  to its end, and none failed: 4,527 results turn on 370,800 starts, one call of 16,830 of the
+  batteries, and the case of section 19.2, which `optimize` verifies with the multipliers
+  -4.727798e-06 m² per m and -6.737177e-04 m². Two results are settled by exact arithmetic and
+  listed apart. Six runs before it ended early: two on results that are right and that the bar
+  could not tell, three on faults of the script or of the rule that were corrected, and one on a
+  distance that the rule and the bar did not share. Section 13.7 has each.
 - Decided 2026-12-17, by the maintainer, for issue 84: what `converged` says of lower ground is
   stated once, in the notes of `optimize` and in section 13.7 of `docs/validation.md`. A point
   within 1e-7 of the result meets every constraint, and no point that meets them within 2e-7 of
