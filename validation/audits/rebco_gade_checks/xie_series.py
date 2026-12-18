@@ -161,13 +161,15 @@ def slide_series() -> dict[str, FloatArray]:
     return {name: np.array(sorted(points)) for name, points in series.items()}
 
 
-def thesis_measurements(conductor_temperature: float) -> FloatArray:
-    """Return the single markers of Fig. 5.9 from 1 T on.
+def thesis_measurements(conductor_temperature: float, smallest_field: float = 1.0) -> FloatArray:
+    """Return the single markers of Fig. 5.9 from a field on.
 
     Parameters
     ----------
     conductor_temperature : float
         Temperature in K, one of ``FIG_5_9_SERIES``.
+    smallest_field : float
+        Field in T below which a marker is left out.
 
     Returns
     -------
@@ -177,7 +179,7 @@ def thesis_measurements(conductor_temperature: float) -> FloatArray:
     markers = []
     for box in fig_5_9_marker_boxes(read_figure("5.9"), FIG_5_9_SERIES[conductor_temperature]):
         row, column = box_centre(box)
-        if max(box_size(box)) <= LARGEST_MARKER_SIZE and fig_5_9_field(column) >= 1.0:
+        if max(box_size(box)) <= LARGEST_MARKER_SIZE and fig_5_9_field(column) >= smallest_field:
             markers.append((fig_5_9_field(column), 10 ** fig_5_9_log_density(row)))
     return np.array(sorted(markers), dtype=np.float64)
 
