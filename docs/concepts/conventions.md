@@ -1,6 +1,6 @@
 # Conventions
 
-Every function of BForge follows the same few conventions. They are stated once here, and
+The functions of BForge follow the same few conventions. They are stated once here, and
 the page of a function in the [reference](../reference/index.md) says only what is its
 own.
 
@@ -154,9 +154,8 @@ units, in the [names of quantities](../quantities.md), and
 
 ## What a docstring states
 
-The page of a function is its docstring. It gives the equation that the function
-computes and its source, each argument and result with its unit, what a value outside
-the domain gives, and in one sentence the range in which the source holds. Where a
-source states no range, the docstring says so. How a source came by its numbers and how
-the function compares with other codes is said once, in the
+The page of a function is its docstring. It gives each argument and result with its
+unit and what a value outside the domain gives, and that of a physics function cites the
+equation that it computes and its source. How a source came by its numbers and how the
+function compares with other codes is said once, in the
 [validation record](../validation.md).

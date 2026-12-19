@@ -45,9 +45,9 @@ the record states.
 ## What stands beside the comparisons
 
 **Each function is tested on its own.** Apart from the record, every public function has
-tests against its source: analytic results where there are any, and the invariants that
-apply to it, such as zero divergence of a field, linearity in the current, symmetry and
-the limit far from a coil. An expected value comes from the cited source or from an
+tests of its own: against analytic results where there are any, and of the invariants
+that apply to it, such as zero divergence of a field, linearity in the current, symmetry
+and the limit far from a coil. An expected value comes from the cited source or from an
 independent derivation, which the test states. It is never copied from the output of
 the function under test.
 
@@ -57,8 +57,11 @@ with what the source prints, and the printed equation was evaluated against a nu
 a curve of the same source. The record gives the verdict for each source, and says where
 a source does not agree with itself.
 
-**A docstring states where its source holds.** The page of a function says in one
-sentence the range in which its source holds, or that the source states none.
+**A docstring states where its source holds.** The rule of the project, in `CLAUDE.md`,
+is that the docstring of a function says in one sentence the range in which its source
+holds, or that a fit or a scaling has a source that states none. A definition or a
+balance needs no such sentence, and a docstring older than the rule is brought in line
+when it is next changed.
 [Scope and limits](scope-and-limits.md) gathers what each family of models leaves out.
 
 ## Reference codes are not dependencies
