@@ -1,0 +1,65 @@
+# The rules of the workflow after its audit
+
+Decided 2026-12-19, by the maintainer, who had named the proposals on 2026-12-15: the
+process files take eight rules from an audit of the workflow, in one pull request,
+because the files have to change together. The audit covered the 25 pull requests merged
+from 59 to 102, between 2026-12-06 and 2026-12-15, and proposed nine changes. Each rule
+is written as a principle and not as a list of cases, so that a case nobody foresaw falls
+under a rule that exists. `CLAUDE.md`, the three skills and the agent files hold the
+rules. This file holds what was decided and why.
+
+1. **A decision has a file of its own.** A branch records a decision only in a file
+   that it creates, so that two branches cannot conflict over a record. Every branch
+   added its entries at the end of `docs/decisions/release-3.md`, and nine of the ten
+   conflicts of those ten days fell in that file. The records that exist stay as they
+   are.
+2. **A new section of the validation record is cited by a label.** A number moved
+   whenever another branch added a section first, and three branches had to renumber
+   theirs, two of them down to a docstring and the tests. The label has the form that
+   the decisions on the documentation fixed on 2026-12-15, which are on the branch
+   `docs-site`: one line above the heading, `(validation-words-about-the-subject)=`.
+   The sections that the record had before this rule keep their citations by number.
+   The documentation converts them all at once, as those decisions say.
+3. **A branch takes in `main` by a merge, and the merge is checked.** A rebase gives
+   reviewed commits new hashes. A session resolves a conflict itself only where the
+   resolution decides nothing, and every other conflict is the maintainer's. No file
+   said any of this, and eight of the ten resolutions merged with no review.
+4. **A session merges only when nothing waits for the maintainer.** How it merges
+   follows from the state of the pull request at that moment, because GitHub refuses
+   auto-merge once the checks have passed. The required check decides in every case.
+   A pull request that the maintainer has put on hold is a draft and does not merge.
+5. **Work that can follow does not stop a merge.** It has a part of its own in the
+   report. Whatever says that a result of the library is wrong, or would change a
+   number, still needs the maintainer, wherever it was found.
+6. **An answer of the maintainer is recorded in the pull request that asked.** A record
+   is new text and is checked as such, and no pull request is opened only to record or
+   to confirm an answer. A session answers in the maintainer's place only where the
+   maintainer has allowed it, and only an item that bears on no result. Anything that
+   would change a number waits for the maintainer.
+7. **A check runs when the commit can change its result, and once.** The tests are the
+   one check that takes long, so they are the one that /verify leaves out, for a commit
+   of prose that nothing runs and no test opens. A commit no longer runs them a second
+   time, and the code reviewer does not run them a third. CI is unchanged: it runs every
+   check on each push, and nothing merges before it has passed.
+8. **The limit of three rounds counts a session's own fixes.** Each thing that the
+   maintainer asks for has a review of its own with its own count, as the maintainer
+   ruled at pull request 71. A merge of `main` and a record of an answer are checked
+   and use no round.
+
+Four statements of the process files were wrong and are corrected with these rules. The
+review skill said that a CI run takes about ten minutes: the 21 runs that GitHub records
+on pull requests from 2026-12-15 to 2026-12-19 took 21 to 40 minutes. It asked for the
+state of CI in a report that had no place for it. Its limit of three rounds contradicted
+the ruling at pull request 71. And `CLAUDE.md` described the project by its first
+release, magnetic field calculations, while release 3 is under way. That sentence is
+removed, and the paragraph points to the roadmap of `docs/investigation.md`, which says
+what each release delivers.
+
+One proposal of the audit is not decided: to run the tests in parallel with
+`pytest-xdist`. It would add a dependency, and the maintainer asked first for one run of
+the tests with `--durations` and a report of where the time goes.
+
+Two changes of the workflow are planned and are not part of this pull request. The
+labels of the validation record get a check when the documentation site lands: its build
+for the files that the site shows, and a script for the others. A contributing guide is
+written once there are contributors from outside.
