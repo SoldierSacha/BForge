@@ -451,9 +451,9 @@ them is users of releases 1 to 3.
 
 ## 13. Decisions
 
-The decisions that hold for every release are here. Those of one release are in a
-file of `docs/decisions/`, to which each pull request of the release adds what it
-decided.
+The decisions that hold for every release are here. Those of one release, and those
+on a subject that belongs to no release, are in `docs/decisions/`, where a pull
+request records what it decided. `CLAUDE.md` says how, under "Decisions".
 
 1. **Differentiation backbone.** Decided 2026-11-24: JAX is a core dependency. See
    section 8.

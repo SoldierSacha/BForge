@@ -5,8 +5,8 @@ starting with stellarators. The first release is magnetic field calculations. Th
 is a public repository: every commit must be clean, documented, tested, and
 consistent. The long-term vision is in `docs/proposal.md`; the chosen direction,
 the roadmap and the decisions that hold for every release are in
-`docs/investigation.md`. What each release decided is in a file of
-`docs/decisions/`.
+`docs/investigation.md`. What a release decided is in `docs/decisions/`, and
+"Decisions" below says how it is recorded there.
 
 # Commands
 
@@ -144,6 +144,28 @@ opens or updates the PR with its report as the description.
   `docs/validation.md` names it. Write the tolerance of a comparison into
   `docs/validation.md` before the script is run: `validation/README.md` has the
   steps.
+
+# Decisions
+
+- A decision is recorded in a file of its own, which the branch that records it
+  creates. No two branches then write the same file, so a record cannot put them in
+  conflict.
+- The file is `docs/decisions/<folder>/<date>-<subject>.md`. The folder is the
+  release that the decision belongs to, as `release-3`, or its subject when it
+  belongs to no release, as `workflow`. The date is the day of the decision, as
+  `2026-12-19`. The subject is a few lowercase words, after `issue-<number>-` or
+  `pull-request-<number>-` when the decision came with one.
+- The file has a title. Its text opens as an entry of the earlier records does, with
+  who decided and when: "Decided `<date>`, by the maintainer", or "Added `<date>`,
+  with pull request `<number>`" for what a pull request settled itself. Then it says
+  what was decided and why.
+- What comes later about the same decision is added to its file, dated: my answer to
+  a question that it records, a confirmation, a correction.
+- A file keeps its name and its folder once it is on `main`, because other files cite
+  a decision by its path.
+- `docs/decisions/release-1.md` and `docs/decisions/release-3.md` hold what was
+  decided before decisions had a file each, as dated entries. No entry is added to
+  them. An entry of theirs is still corrected where it stands.
 
 # Git
 

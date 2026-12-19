@@ -1,9 +1,10 @@
 # Decisions of release 3: magnet depth
 
 Decided 2026-11-27: release 3 is ten pull requests, each with its own approved plan.
-Below the list, each pull request adds what it decided, dated. `docs/investigation.md`
-has the direction of the project and, in its section 13, the decisions that hold for
-every release.
+Below the list, each pull request added what it decided, dated, until decisions got a
+file each. A later decision of release 3 is a file of its own, as `CLAUDE.md` says under
+"Decisions". `docs/investigation.md` has the direction of the project and, in its
+section 13, the decisions that hold for every release.
 
 1. Coil centre lines as Fourier curves: position, tangent, curvature, torsion,
    length and the closed polyline for the filament functions. Validated against
