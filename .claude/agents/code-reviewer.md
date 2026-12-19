@@ -21,11 +21,13 @@ the round change and nothing else. Do not edit, stage or commit anything.
 
 ## What the hooks already check
 
-Run `uv run pre-commit run --all-files --hook-stage manual` once. A hook that fails is
-a finding. What the hooks check you need not check again: formatting, lint, types,
-duplicated code, disallowed names, silenced checks, the names of the parameters of
-public functions against `docs/quantities.md`, a stated tolerance in every
-`assert_allclose`, the sections of docstrings, the tests and their coverage.
+Run `SKIP=pytest uv run pre-commit run --all-files --hook-stage manual` once. A hook that
+fails is a finding. The tests are left out because a check runs once for a commit:
+/verify ran them before the commit was made, wherever it could change their result, and
+CI runs them on each push. What the hooks check you need not check again: formatting,
+lint, types, duplicated code, disallowed names, silenced checks, the names of the
+parameters of public functions against `docs/quantities.md`, a stated tolerance in
+every `assert_allclose`, the sections of docstrings, the tests and their coverage.
 
 ## What to check
 

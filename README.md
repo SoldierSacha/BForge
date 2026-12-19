@@ -42,11 +42,11 @@ uv sync
 ## Development
 
 ```bash
-uv run pre-commit install  # run all checks on every commit
+uv run pre-commit install  # run every check but the tests on each commit
 uv run pytest              # tests only
 
 # Every check, as CI runs them: ruff, mypy, pylint, pytest, numpydoc, gitleaks.
-# The manual stage adds the gitleaks scan of the git history.
+# The manual stage adds the tests and the gitleaks scan of the git history.
 uv run pre-commit run --all-files --hook-stage manual
 ```
 

@@ -16,13 +16,17 @@ the roadmap and the decisions that hold for every release are in
 - All checks (ruff format, ruff check, mypy, pylint duplicate-code and
   disallowed-name, silenced-check ban, pytest, numpydoc validation, gitleaks):
   `uv run pre-commit run --all-files --hook-stage manual`. The manual stage adds
-  the gitleaks scan of the git history; without it gitleaks sees only staged
-  changes. `.pre-commit-config.yaml` is the single source of truth for these; CI
-  runs the same hooks.
+  the tests and the gitleaks scan of the git history; without it the tests do not
+  run and gitleaks sees only staged changes. A `git commit` runs the hooks without
+  that stage, because /verify has just run it on the same tree.
+  `.pre-commit-config.yaml` is the single source of truth for these; CI runs the
+  same hooks.
 
 # Before every commit
 
-1. Run /verify.
+1. Run /verify. It runs every check on the tree as it will be committed. The tests
+   are the one check that it leaves out, and only for a commit that cannot change
+   their result: the skill says how to tell. CI runs every check on each push.
 2. Never silence a failing check (`# noqa`, `# type: ignore`, `# pragma: no cover`,
    skipped tests, config changes) without asking me first. Fix the root cause.
    The `no-silenced-checks` hook rejects these; once I approve an exception, add
