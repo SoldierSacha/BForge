@@ -194,11 +194,10 @@ def peak_coil_field(
 
     `coil_set_reference` gives the three parameters of a coil set, with which the
     result has the value and the derivatives of the peak field of those coils at one
-    winding pack. On the coils of Wendelstein 7-X, at the ratio of that winding pack, it
-    then holds within 0.5% from 0.5 times its width up to it. Where the largest field is at
-    another place the result can be too low: by 1.3% at 1.4 times the width, by about 2.5%
-    at 1.8 times, and by 3.2% at half the ratio (section 20.4 of ``docs/validation.md``).
-    Section 9.4 compares the form with Eq. (39) of [1]_.
+    winding pack. It then holds near the width and the ratio of that winding pack, and can
+    be too low where the largest field moves to another place of the coils. Section 20.4 of
+    ``docs/validation.md`` gives how far it is off at other winding packs on the coils of
+    Wendelstein 7-X. Section 9.4 compares the form with Eq. (39) of [1]_.
 
     References
     ----------
@@ -396,8 +395,8 @@ def coil_set_inductance(
     `coil_set_reference` gives the inductance and the slope of a coil set. Section 1 of
     ``docs/validation.md`` compares the expression with the one the PROCESS code
     evaluates, which has no slope. With the two numbers taken at one winding pack it holds
-    within 0.11% on the coils of Wendelstein 7-X from 0.5 to 1.8 times the width of that
-    winding pack at its ratio, and from half to twice its ratio at its width (section 20.4).
+    near the width and the ratio of that winding pack. Section 20.4 gives how far it is off
+    at other winding packs on the coils of Wendelstein 7-X.
 
     References
     ----------
@@ -578,10 +577,9 @@ def peak_force_per_length(
     `coil_set_reference` gives the force and the slope of a coil set. The force does not
     follow the peak field, as Eq. (42) of [1]_ and the PROCESS code have it: sections 7.3
     and 7.4 of ``docs/validation.md`` compare the two. With the two numbers taken at one
-    winding pack the expression holds within 0.5% on the coils of Wendelstein 7-X from 0.5
-    to 1.35 times the width of that winding pack, at its ratio. Where the largest force is
-    on another coil the result is too low: by 4.3% at 1.8 times the width, and by 1.3% at
-    half the ratio (section 20.4).
+    winding pack the expression holds near the width and the ratio of that winding pack,
+    and can be too low where the largest force moves to another place of the coils. Section
+    20.4 gives how far it is off at other winding packs on the coils of Wendelstein 7-X.
 
     References
     ----------

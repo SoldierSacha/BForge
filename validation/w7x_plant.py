@@ -6,6 +6,7 @@ of the repository::
     uv run python -W ignore validation/w7x_plant.py numbers
     uv run python -W ignore validation/w7x_plant.py forms
     uv run python -W ignore validation/w7x_plant.py grids
+    uv run python -W ignore validation/w7x_plant.py limit
     uv run python -W ignore validation/w7x_plant.py loop
     uv run python -W ignore validation/w7x_plant.py direct
     uv run python -W ignore validation/w7x_plant.py optima
@@ -19,7 +20,12 @@ inductance with those of the coils at other widths and at other ratios of its si
 where on the coils the largest force is at each width and what the plant misses at the place
 that it follows. ``grids`` makes that comparison again with more points on a coil and more
 places on a side, and says which coil bears the most at the optimum of the loop and about it
-on each of those grids. It takes about 25 minutes, and needs ``loop`` first. ``loop`` finds
+on each of those grids. It takes about 25 minutes, and needs ``loop`` first. ``limit`` makes
+the comparison of the peak field with the largest field itself, which no grid samples: from the
+largest values of a grid it moves the place along the coil and along the side to where the field
+is largest, at the winding pack of the calibration and at the others, with two numbers of points
+for the integrals along the coils. It first checks on the grid of this case that the form of the
+plant that it writes out gives the plant. It takes about three minutes. ``loop`` finds
 the cheapest plant around the coils with ``optimize_with_corrections``, prints the gap between
 neighbouring winding packs at that optimum (section 20.5) and keeps the design in
 ``output/w7x_plant/``.
@@ -45,6 +51,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 
@@ -52,12 +59,22 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.optimize import brentq
+from scipy.optimize import brentq, minimize
 
 import bforge
 from bforge._axis import magnetic_axis
-from bforge.coil_set import _first_coils_field_strength, _first_coils_force_per_length
-from bforge.winding_pack import _regularization_length
+from bforge._smooth import smooth_maximum
+from bforge.coil_set import (
+    _first_coils_field_strength,
+    _first_coils_force_per_length,
+    _other_coils_magnetic_field,
+)
+from bforge.magnets import _bar_field_factor
+from bforge.winding_pack import (
+    _conductor_magnetic_field,
+    _regularization_length,
+    _surface_places,
+)
 
 FloatArray = NDArray[np.float64]
 
@@ -78,6 +95,12 @@ SIDE_POINT_COUNT = 9
 BOUNDARY_GRID = (32, 16)
 # Points on a coil and places on a side: the grid of section 20.4, and finer ones.
 COIL_GRIDS = ((POINT_COUNT, SIDE_POINT_COUNT), (128, 17), (256, 17), (256, 33), (512, 17))
+# Points on a coil for the integrals along it in ``limit``, which samples no place.
+LIMIT_POINT_COUNTS = (256, 512)
+# The grid on which ``limit`` looks for the places to start from.
+SCAN_GRID = (256, 17)
+# A local largest field of that grid within this fraction of the largest is a start.
+START_SPREAD = 0.02
 # Finer grids, for how the distance to the plasma and its slope depend on the points.
 FINER_GRIDS = ((64, 33), (128, 65))
 COIL_CURRENT = 1.62e6
@@ -488,6 +511,369 @@ def print_grids() -> None:
                     for factor, coil, point in places
                 )
             )
+
+
+def moved_along(coefficients: jax.Array, coil: jax.Array, turn: jax.Array) -> jax.Array:
+    """Move the points of one coil along its curve.
+
+    Parameters
+    ----------
+    coefficients : jax.Array
+        Fourier coefficients of the centre line of every coil, in m, of shape ``(C, M, 3)``:
+        the constant, then the sine and the cosine of each order in turn.
+    coil : jax.Array
+        The index of the coil to move, an integer.
+    turn : jax.Array
+        How far to move its points, in turns of its curve parameter.
+
+    Returns
+    -------
+    jax.Array
+        The coefficients, with the first point of that coil where its curve parameter was
+        ``turn`` turns. The curve is the same.
+    """
+    order = jnp.arange(1, (coefficients.shape[1] - 1) // 2 + 1)[:, None]
+    angle = 2.0 * jnp.pi * turn * order
+    sine, cosine = coefficients[coil, 1::2], coefficients[coil, 2::2]
+    curve = (
+        coefficients[coil]
+        .at[1::2]
+        .set(sine * jnp.cos(angle) - cosine * jnp.sin(angle))
+        .at[2::2]
+        .set(sine * jnp.sin(angle) + cosine * jnp.cos(angle))
+    )
+    return coefficients.at[coil].set(curve)
+
+
+def unsampled_field(point_count: int) -> Callable[..., tuple[jax.Array, tuple[jax.Array, ...]]]:
+    """Make the field strength at any place on the conductor of a coil of W7-X.
+
+    Parameters
+    ----------
+    point_count : int
+        Number of points on each coil for the integrals along it.
+
+    Returns
+    -------
+    Callable[..., tuple[jax.Array, tuple[jax.Array, ...]]]
+        A function of the coil, counted from zero, of the side, 0 to 3 in the order of the
+        places of `_first_coils_field_strength`, of the place on that side, and of the width of
+        the winding pack in m and its ratio. The place is the curve parameter in turns and the
+        offset along the side over half its length, from -1 to 1. It gives the strength of the
+        field of all the coils there in T, and its derivatives with respect to the place, the
+        width and the ratio.
+    """
+    values = coil_values()
+    coefficients = bforge.symmetric_coil_set(values["coil_set_coefficients"], FIELD_PERIODS)
+    currents = bforge.symmetric_coil_currents(values["coil_currents"], FIELD_PERIODS)
+    rotation = jnp.zeros(point_count)
+
+    def strength(
+        coil: jax.Array, side: jax.Array, place: jax.Array, width: jax.Array, ratio: jax.Array
+    ) -> jax.Array:
+        """Field strength at one place, in T."""
+        moved = moved_along(coefficients, coil, place[0])
+        edge = 1.0 - 2.0 * (side % 2)
+        normal_fraction = jnp.where(side < 2, place[1], edge).reshape(1, 1)
+        binormal_fraction = jnp.where(side < 2, edge, place[1]).reshape(1, 1)
+        pack = (width, ratio, rotation)
+        own_field = _conductor_magnetic_field(
+            moved[coil], point_count, currents[coil], pack, normal_fraction, binormal_fraction
+        )
+        position = _surface_places(
+            moved[coil], point_count, pack, normal_fraction, binormal_fraction
+        )
+        other_field = _other_coils_magnetic_field(
+            moved, point_count, currents, coil[None], position[:, :1]
+        )
+        return jnp.linalg.norm(own_field[0, 0] + other_field[0, 0])
+
+    return jax.jit(jax.value_and_grad(strength, argnums=(2, 3, 4)))
+
+
+def sampled_field(coil_grid: tuple[int, int], width: float, ratio: float) -> FloatArray:
+    """Give the field strength at the sampled places of the coils of W7-X.
+
+    Parameters
+    ----------
+    coil_grid : tuple[int, int]
+        Number of points on each coil and of places on each side of a cross-section.
+    width : float
+        The width of the winding pack, in m.
+    ratio : float
+        Its width over its other side, dimensionless.
+
+    Returns
+    -------
+    FloatArray
+        The strength in T at each place of each cross-section of the five coils given, of shape
+        ``(5, 4 S, N)``, as `_first_coils_field_strength` gives it.
+    """
+    values = coil_values()
+    point_count, side_point_count = coil_grid
+    strength = _first_coils_field_strength(
+        bforge.symmetric_coil_set(values["coil_set_coefficients"], FIELD_PERIODS),
+        point_count,
+        bforge.symmetric_coil_currents(values["coil_currents"], FIELD_PERIODS),
+        (jnp.asarray(width), jnp.asarray(ratio), jnp.zeros((MODULAR_COIL_COUNT, point_count))),
+        side_point_count,
+    )
+    return np.asarray(strength)
+
+
+def search_starts(strength: FloatArray) -> list[tuple[int, int, float, float]]:
+    """Find the sampled places from which to look for the largest field.
+
+    Parameters
+    ----------
+    strength : FloatArray
+        The field strength at the sampled places of each coil, in T, of shape ``(C, 4 S, N)``.
+
+    Returns
+    -------
+    list[tuple[int, int, float, float]]
+        The coil, the side, the curve parameter in turns and the offset along the side of each
+        value that none of its neighbours on its side exceeds and that is within
+        ``START_SPREAD`` of the largest of all.
+    """
+    coil_count, place_count, point_count = strength.shape
+    side_point_count = place_count // 4
+    on_sides = strength.reshape(coil_count, 4, side_point_count, point_count)
+    padded = np.pad(on_sides, ((0, 0), (0, 0), (1, 1), (0, 0)), constant_values=-np.inf)
+    is_start = (
+        (on_sides >= padded[:, :, :-2])
+        & (on_sides >= padded[:, :, 2:])
+        & (on_sides >= np.roll(on_sides, 1, axis=3))
+        & (on_sides >= np.roll(on_sides, -1, axis=3))
+        & (on_sides >= (1.0 - START_SPREAD) * strength.max())
+    )
+    offsets = np.linspace(-1.0, 1.0, side_point_count)
+    return [
+        (int(coil), int(side), point / point_count, float(offsets[place]))
+        for coil, side, place, point in zip(*np.nonzero(is_start), strict=True)
+    ]
+
+
+def climb(
+    field: Callable[..., tuple[jax.Array, tuple[jax.Array, ...]]],
+    start: tuple[int, int, float, float],
+    pack: tuple[float, float],
+) -> tuple[float, FloatArray, FloatArray]:
+    """Move from one place to where the field is largest about it, by L-BFGS-B.
+
+    Parameters
+    ----------
+    field : Callable[..., tuple[jax.Array, tuple[jax.Array, ...]]]
+        The field strength and its derivatives, as `unsampled_field` makes them.
+    start : tuple[int, int, float, float]
+        The coil, the side, the curve parameter in turns and the offset along the side.
+    pack : tuple[float, float]
+        The width of the winding pack in m and its ratio, dimensionless.
+
+    Returns
+    -------
+    strength : float
+        The largest field strength found, in T.
+    place : FloatArray
+        Where: the curve parameter in turns and the offset along the side.
+    slope : FloatArray
+        The derivatives of the field there with respect to the place, in T per turn and in T,
+        set to zero for an offset at the end of the side where the field rises beyond it.
+    """
+    coil, side, turn, offset = start
+    # The curve parameter is moved in steps of the scan, to scale it as the offset.
+    step = 1.0 / SCAN_GRID[0]
+
+    def negative(scaled: FloatArray) -> tuple[float, FloatArray]:
+        """Give the field strength less than zero, and its derivatives, to the optimizer."""
+        place = jnp.asarray([scaled[0] * step, scaled[1]])
+        strength, (slope, _, _) = field(coil, side, place, *pack)
+        return -float(strength), -np.asarray(slope) * np.array([step, 1.0])
+
+    found = minimize(
+        negative,
+        np.array([turn / step, offset]),
+        jac=True,
+        method="L-BFGS-B",
+        bounds=((None, None), (-1.0, 1.0)),
+        options={"ftol": 1.0e-15, "gtol": 1.0e-12, "maxiter": 1000},
+    )
+    place = np.array([found.x[0] * step, found.x[1]])
+    slope = -np.asarray(found.jac) / np.array([step, 1.0])
+    rises_beyond = (place[1] >= 1.0 and slope[1] > 0.0) or (place[1] <= -1.0 and slope[1] < 0.0)
+    if rises_beyond:
+        slope[1] = 0.0
+    return -float(found.fun), place, slope
+
+
+def largest_field(
+    field: Callable[..., tuple[jax.Array, tuple[jax.Array, ...]]],
+    starts: list[tuple[int, int, float, float]],
+    pack: tuple[float, float],
+) -> tuple[float, FloatArray, str]:
+    """Find the largest field strength on the conductors, which no grid samples.
+
+    Parameters
+    ----------
+    field : Callable[..., tuple[jax.Array, tuple[jax.Array, ...]]]
+        The field strength and its derivatives, as `unsampled_field` makes them.
+    starts : list[tuple[int, int, float, float]]
+        The places to start from, as `search_starts` gives them.
+    pack : tuple[float, float]
+        The width of the winding pack in m and its ratio, dimensionless.
+
+    Returns
+    -------
+    strength : float
+        The largest field strength, in T.
+    derivatives : FloatArray
+        Its derivatives with respect to the width, in T/m, and to the ratio, in T.
+    where : str
+        The coil and the side, counted from one, the place and what is left of the slope.
+    """
+    climbs = [(*climb(field, start, pack), start) for start in starts]
+    strength, place, slope, (coil, side, _, _) = max(climbs, key=lambda found: found[0])
+    _, (_, width_slope, ratio_slope) = field(coil, side, jnp.asarray(place), *pack)
+    where = (
+        f"on coil {coil + 1}, side {side + 1}, at {place[0] % 1.0:.6f} of its turn and "
+        f"{place[1]:+.5f} along the side, slopes left {abs(slope[0]):.0e} T per turn and "
+        f"{abs(slope[1]):.0e} T, from {len(starts)} starts"
+    )
+    return strength, np.array([float(width_slope), float(ratio_slope)]), where
+
+
+def sampled_peak(
+    coil_grid: tuple[int, int], maximum: Callable[[jax.Array], jax.Array]
+) -> Callable[[float, float], tuple[jax.Array, tuple[jax.Array, jax.Array]]]:
+    """Make the peak field of the sampled places of the coils of W7-X, and its derivatives.
+
+    Parameters
+    ----------
+    coil_grid : tuple[int, int]
+        Number of points on each coil and of places on each side of a cross-section.
+    maximum : Callable[[jax.Array], jax.Array]
+        The maximum to take over the field strength at those places, in T.
+
+    Returns
+    -------
+    Callable[[float, float], tuple[jax.Array, tuple[jax.Array, jax.Array]]]
+        A function of the width of the winding pack in m and its ratio. It gives that maximum
+        over the sampled places of the five coils given in T, and its derivatives with respect
+        to the width, in T/m, and to the ratio, in T.
+    """
+    values = coil_values()
+    point_count, side_point_count = coil_grid
+    whole = (
+        bforge.symmetric_coil_set(values["coil_set_coefficients"], FIELD_PERIODS),
+        point_count,
+        bforge.symmetric_coil_currents(values["coil_currents"], FIELD_PERIODS),
+    )
+    rotation = jnp.zeros((MODULAR_COIL_COUNT, point_count))
+
+    def peak(width: jax.Array, ratio: jax.Array) -> jax.Array:
+        """Peak field of the sampled places, in T."""
+        return maximum(
+            _first_coils_field_strength(*whole, (width, ratio, rotation), side_point_count)
+        )
+
+    return jax.jit(jax.value_and_grad(peak, argnums=(0, 1)))
+
+
+def plant_peak_field(peak: float, slopes: FloatArray, factor: float, ratio: float) -> float:
+    r"""Give the peak field of the plant at the size and the current of the coils.
+
+    With the value :math:`\hat B` and the derivatives :math:`B_w` and :math:`B_r` of the peak
+    field at the width :math:`\hat w` and the ratio :math:`\hat r` of the calibration, the
+    form of `peak_coil_field` at the size and the current of the coils is
+
+    .. math::
+
+        B = \hat B + \hat w B_w \left[ 1 - \frac{\hat w}{w}
+            \left( \frac{h(r)}{h(\hat r)} \right)^q \right], \qquad
+        q = -\frac{B_r\, h(\hat r)}{\hat w B_w\, h'(\hat r)}.
+
+    Parameters
+    ----------
+    peak : float
+        The peak field at the calibration, in T.
+    slopes : FloatArray
+        Its derivatives with respect to the width, in T/m, and to the ratio, in T.
+    factor : float
+        The width of the winding pack over that of the calibration.
+    ratio : float
+        The ratio of its sides, dimensionless.
+
+    Returns
+    -------
+    float
+        The peak field of the plant, in T.
+    """
+    width_slope, ratio_slope = slopes
+    bar = _bar_field_factor(ratio) / _bar_field_factor(PACK_RATIO)
+    bar_slope = jax.grad(_bar_field_factor)(PACK_RATIO) / _bar_field_factor(PACK_RATIO)
+    exponent = -ratio_slope / (PACK_WIDTH * width_slope * bar_slope)
+    return float(peak + PACK_WIDTH * width_slope * (1.0 - bar**exponent / factor))
+
+
+def print_limit() -> None:
+    """Print how far the plant is from the largest field of the coils, which no grid samples."""
+    _, differences = calibrated_plant(COIL_GRIDS[0])
+    scale = coil_values()["smoothing_field_strength"]
+    written = []
+    for maximum in (partial(smooth_maximum, smoothing_scale=scale), jnp.max):
+        case_peak = sampled_peak(COIL_GRIDS[0], maximum)
+        peak, slopes = case_peak(PACK_WIDTH, PACK_RATIO)
+        plant = plant_peak_field(float(peak), np.array(slopes, dtype=float), 0.5, PACK_RATIO)
+        written.append(plant / float(case_peak(0.5 * PACK_WIDTH, PACK_RATIO)[0]) - 1.0)
+    on_the_grid = sampled_field(COIL_GRIDS[0], PACK_WIDTH, PACK_RATIO)
+    largest = np.argsort(on_the_grid, axis=None)[::-1][:2]
+    offsets = np.linspace(-1.0, 1.0, SIDE_POINT_COUNT)
+    places = [
+        f"coil {coil + 1}, side {place // SIDE_POINT_COUNT + 1}, offset "
+        f"{offsets[place % SIDE_POINT_COUNT]:+.2f}, point {point}"
+        for coil, place, point in zip(*np.unravel_index(largest, on_the_grid.shape), strict=True)
+    ]
+    apart = float(np.diff(on_the_grid.flat[largest])[0])
+    of_the_plant = differences(0.5, PACK_RATIO)[0]
+    write(
+        f"the grid of this case at 0.5 times the width: the plant {of_the_plant:+.4%}, "
+        f"the form written here with the smooth maximum {written[0]:+.4%} and with the largest "
+        f"place alone {written[1]:+.4%}"
+    )
+    write(f"  the two largest places at the calibration, {' and '.join(places)}: {apart:+.3e} T")
+    packs = [(factor, PACK_RATIO) for factor in (*WIDTH_FACTORS, *MORE_WIDTH_FACTORS)]
+    packs += [(1.0, ratio) for ratio in OTHER_RATIOS]
+    scans = {
+        pack: sampled_field(SCAN_GRID, pack[0] * PACK_WIDTH, pack[1])
+        for pack in [(1.0, PACK_RATIO), *packs]
+    }
+    for point_count in LIMIT_POINT_COUNTS:
+        field = unsampled_field(point_count)
+        starts = search_starts(scans[1.0, PACK_RATIO])
+        if point_count == SCAN_GRID[0]:
+            sampled = scans[1.0, PACK_RATIO].reshape(MODULAR_COIL_COUNT, 4, SCAN_GRID[1], -1)
+            offsets = list(np.linspace(-1.0, 1.0, SCAN_GRID[1]))
+            difference = max(
+                abs(
+                    float(field(coil, side, jnp.asarray([turn, offset]), PACK_WIDTH, PACK_RATIO)[0])
+                    / sampled[coil, side, offsets.index(offset), round(turn * point_count)]
+                    - 1.0
+                )
+                for coil, side, turn, offset in starts
+            )
+            write(
+                f"at the sampled places of the starts, against the sampled field: {difference:.1e}"
+            )
+        peak, slopes, where = largest_field(field, starts, (PACK_WIDTH, PACK_RATIO))
+        write(f"{point_count} points for the integrals: at the calibration {peak:.6f} T {where}")
+        write("  width, ratio, the plant over the coils less 1, and the largest field")
+        for factor, ratio in packs:
+            strength, _, where = largest_field(
+                field, search_starts(scans[factor, ratio]), (factor * PACK_WIDTH, ratio)
+            )
+            plant = plant_peak_field(peak, slopes, factor, ratio)
+            difference = plant / strength - 1.0
+            write(f"  {factor:4.2f} {ratio:4.2f} {difference:+.3%}  {strength:.6f} T {where}")
 
 
 def w7x_case(coil_grid: tuple[int, int] = COIL_GRIDS[0]) -> CoilCase:
@@ -931,6 +1317,7 @@ MODES = {
     "numbers": print_numbers,
     "forms": print_forms,
     "grids": print_grids,
+    "limit": print_limit,
     "loop": run_loop,
     "direct": run_direct,
     "optima": run_optima,

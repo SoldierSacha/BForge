@@ -7089,10 +7089,13 @@ Below the ratio of the calibration the cause is that of a larger width. At 0.6 a
 largest force is on the first coil. At 1.0 and below the largest field is at another place of
 the same coil, as it is at 1.8 and above, where the plant is hardly off for it.
 
-**What the sampling changes.** The peak field is the largest at the places that are sampled,
-and the numbers of the plant are derivatives at one of them. The mode `grids` of the script
-makes the comparison again with more points on a coil and more places on a side, added in the
-review and reported only. The peak field and, after the comma, the force per length:
+**What the sampling changes.** The peak field is the smooth maximum of the field at the places
+that are sampled, with the scale of 1e-4 T, and the numbers of the plant are its derivatives:
+those of the largest place, and of any other within a few times that scale of it. The mode
+`grids` of the script makes the comparison again with more points on a coil and more places on a
+side, and the mode `limit` with the largest field itself, which no grid samples. Both were added
+in the review and are reported only. The peak field and, after the comma, the force per length,
+and in the last row the peak field alone:
 
 | Points, places | 0.5 times the width | 0.7 times | 1.4 times | 1.8 times | Half the ratio |
 |---|---|---|---|---|---|
@@ -7101,13 +7104,31 @@ review and reported only. The peak field and, after the comma, the force per len
 | 256, 17 | −0.46%, −0.37% | −0.13%, −0.10% | −1.27%, −0.64% | −2.50%, −4.32% | −3.17%, −1.23% |
 | 256, 33 | −0.46%, −0.37% | −0.13%, −0.10% | −1.27%, −0.64% | −2.51%, −4.32% | −3.21%, −1.23% |
 | 512, 17 | −0.46%, −0.43% | −0.14%, −0.10% | −1.27%, −0.71% | −2.57%, −4.32% | −3.20%, −1.28% |
+| None: the largest field, on 256 and on 512 points | −0.505% | −0.171% | −1.247% | −2.527% | −3.210% |
 
-The grids of 256 points and more agree within 0.1% on the peak field. This case is off from them
-by up to 0.4% of the field, so that its 0.20% is no property of the coils. At twice the ratio
-the difference in the peak field is between −0.16% and +0.05% from grid to grid. The differences
-of the inductance move by 0.001% at the most. The docstrings of the three forms have what the
-finer grids give: within 0.5% for the peak field and for the force, over the widths of the
-table of the range. None of the three rows that are not met is met on another of these grids.
+The grids of `grids` share places: those of 256 and 512 points hold the points of 128, and 17
+and 33 places hold the 9 of this case, so that two of them nearly agree wherever their largest
+field is at a place that both have. `limit` starts from each local largest value within 2% of
+the largest on 256 points with 17 places, and moves the place along the coil and along the side
+of the winding pack to where the field is largest, by L-BFGS-B. It does so at the winding pack
+of the calibration, whose value and two derivatives give the plant, and at each of the others.
+At the sampled places that it starts from its field is that of the grid to 5e-14, and it prints
+the same figures with 256 and with 512 points for the integrals along the coils. On the grid of
+this case the form of the plant that it writes out gives the −0.2000% of the plant with the
+smooth maximum, and −0.1319% with the largest place alone: there the two largest places at the
+calibration, a point apart on the second coil, are 2.37e-4 T apart, and the smooth maximum gives
+the lower one 9% of the weight.
+
+Without sampling, the plant is 0.505% too low at 0.5 times the width, and less at 0.6, 0.7, 0.8
+and 0.9 times. This case is off from the last row by up to 0.38% of the field, the grid of 128
+points with 17 places by up to 0.16%, and those of 256 and 512 points by up to 0.05%. On the
+grids the figure at 0.5 times the width is between 0.20% and 0.64%, so that the 0.20% of this
+case is no property of the coils. At twice the ratio the difference in the peak field is between
+−0.16% and +0.05% from grid to grid, and below 0.001% without sampling. The force per length is
+sampled at the points of a coil alone, and its figures in the table move by up to 0.11% of the
+force from 128 to 512 points. The differences of the inductance move by 0.001% at the most. None
+of the three rows that are not met is met on another of these grids, nor is the peak field
+without sampling.
 
 These are the ranges of these coils. On others the largest load moves at other widths: on the
 eighteen coils of section 20.2 it does not move between 0.5 and 2 times the width of the

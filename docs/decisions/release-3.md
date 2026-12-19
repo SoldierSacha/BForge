@@ -2570,8 +2570,12 @@ every release.
   the review: those ranges hold at the ratio of the sides that the numbers were taken at, and
   the docstrings say so now. At that width and half that ratio the peak field is 3.2% too low
   and the force 1.3%. The percentages of the peak field also depend on the places at which a
-  conductor is sampled, and the docstrings have those of finer grids than the one of the case,
-  0.5% where that one gives 0.2% (section 20.4). No optimum is near a
+  conductor is sampled: at 0.5 times the width the grid of the case gives 0.20%, and the largest
+  field itself, which no grid samples, 0.505% (section 20.4). Corrected 2026-12-18, at the
+  maintainer's request: these figures are of the coils of W7-X alone, so that the docstrings give
+  none. They say in words that one calibration holds near the width and the ratio of its winding
+  pack, and that the force and the peak field can be too low where the largest of them moves to
+  another place, and point to section 20.4, which gives the figures. No optimum is near a
   width at which another coil takes over. Two problems made to have their optimum at such a
   width show that the loop settles where a constraint holds the design there, and goes back
   and forth, not converged, where the change of coil itself makes the least value.
