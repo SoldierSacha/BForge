@@ -144,6 +144,18 @@ opens or updates the PR with its report as the description.
   `docs/validation.md` names it. Write the tolerance of a comparison into
   `docs/validation.md` before the script is run: `validation/README.md` has the
   steps.
+- A section of `docs/validation.md` is cited by a label and not by its number,
+  because a number moves when another branch adds a section first. A new section,
+  and every new numbered subsection, has one line above its heading:
+  `(validation-words-about-the-subject)=`. A label is lowercase words, begins with
+  `validation-`, holds no section number, and is never changed or given to another
+  section once it is in use. A docstring cites it with the `ref` role
+  (``:ref:`The validation record <validation-words-about-the-subject>` ``), a
+  Markdown file with a link to it
+  (``[`validation-words-about-the-subject`](#validation-words-about-the-subject)``),
+  and a file that the documentation does not show, such as a test or a script, with
+  the label as plain text. A section that has no label yet is still cited by its
+  number.
 
 # Decisions
 
