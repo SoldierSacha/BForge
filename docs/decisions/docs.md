@@ -51,12 +51,13 @@ its release. `docs/investigation.md` has the direction of the project and, in it
   errors before each commit.
 - Added 2026-12-18, with the pull request that sets up the site: the reference is
   generated when the site is built and is not committed. `docs/reference/topics.toml`
-  gives every module of the package to one topic, `tools/reference_topics.py` writes one
-  page for each topic from it, and Sphinx writes one page for each name from the
-  docstring. A public name is therefore on the page of the topic of its module, and a
-  test fails when a module has no topic or two. The reference holds every public name,
-  `optimize` and what goes with it included: only the pages written by hand leave out
-  what release 3 is still changing. A class is shown without the arguments of its
+  gives every module from which the package takes a public name to one topic,
+  `tools/reference_topics.py` writes one page for each topic from it, and Sphinx writes
+  one page for each function and class from its docstring. The constants are on the page
+  of their topic. A public name is therefore on the page of the topic of its module, and
+  a test fails when such a module has no topic or two. The reference holds every public
+  name, `optimize` and what goes with it included: only the pages written by hand leave
+  out what release 3 is still changing. A class is shown without the arguments of its
   constructor, since each is made by a function of the library that its docstring names.
 - Added 2026-12-18, with the pull request that sets up the site: an example on a page is
   a fenced block of the language `pycon`, which pytest runs as a doctest because

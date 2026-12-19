@@ -1,8 +1,8 @@
 # BForge
 
 BForge is an open-source Python library for designing and optimizing fusion reactors,
-starting with stellarators. It is built on [JAX](https://docs.jax.dev/), so every
-result can be differentiated: a field with respect to the shape of a coil, the net
+starting with stellarators. It is built on [JAX](https://docs.jax.dev/), so what it
+computes can be differentiated: a field with respect to the shape of a coil, the net
 electric power of a plant with respect to each of its inputs.
 
 ```pycon
@@ -20,9 +20,10 @@ electric power of a plant with respect to each of its inputs.
 
 ```
 
-The first number is the largest magnetic field, in T, on the conductor of a circular
-coil. The second is its exact derivative with respect to the width of the conductor, in
-T/m: the field falls as the same current is spread over a wider pack.
+The first number is the largest magnetic field, in T, that the model of the winding
+pack gives on the conductor of a circular coil. The second is the exact derivative of
+that value with respect to the width of the conductor, in T/m: the field falls as the
+same current is spread over a wider pack.
 
 ## What it holds
 

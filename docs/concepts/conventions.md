@@ -66,19 +66,21 @@ scalars. A function of them broadcasts over arrays of them.
 
 ## Arrays in, JAX arrays out, in `float64`
 
-A function accepts lists, NumPy arrays and JAX arrays, and returns a JAX array. Every
-result is computed and returned as `float64`, and an input of lower precision is
-converted first.
+A function that computes a quantity accepts lists, NumPy arrays and JAX arrays, and
+returns a JAX array. Every result is computed and returned as `float64`, and an input of
+lower precision is converted first.
 
 JAX computes in 32-bit unless its 64-bit mode is on. Importing `bforge` switches that
 mode on for the whole process, so other JAX code in the same process computes in 64-bit
 too.
 
-## Every function can be differentiated, vectorized and compiled
+## Differentiated, vectorized and compiled by JAX
 
 The library computes with `jax.numpy`, so `jax.grad`, `jax.jacfwd`, `jax.vmap` and
-`jax.jit` apply to every public function. The derivative below is that of the field at
-the centre of a loop with respect to the radius of the loop, which is
+`jax.jit` apply to every function that computes a quantity. {py:func}`bforge.optimize`
+is not one of them: its models run under JAX, but the optimizer does not, as its
+docstring says. The derivative below is that of the field at the centre of a loop with
+respect to the radius of the loop, which is
 `-MU_0 * coil_current / (2 * coil_radius**2)`.
 
 ```pycon
