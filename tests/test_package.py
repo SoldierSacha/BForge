@@ -65,10 +65,10 @@ CALLS_WITH_A_CURRENT: dict[str, Callable[[ArrayLike], jax.Array]] = {
         FIELD_POINT, 1.0, current
     ),
     "peak_coil_field": lambda current: bforge.peak_coil_field(
-        current, 50, 22.2, 0.8, 22.2, 22.2, 4.7, 0.0254, 0.0561
+        current, 50, 22.2, 0.8, 1.2, 22.2, 22.2, 4.7, 1.2, 0.0254, 0.0561, 1.0
     ),
     "peak_force_per_length": lambda current: bforge.peak_force_per_length(
-        current, 12.0, 13.0e6, 11.44, 5.76e7
+        current, 22.0, 0.6, 1.2, 13.0e6, 22.2, 0.75, 1.2, 5.76e7, -0.06
     ),
     "stored_magnetic_energy": lambda current: bforge.stored_magnetic_energy(current, 1.6e-3),
     "superconductor_current_density": lambda current: bforge.superconductor_current_density(
@@ -135,6 +135,7 @@ def test_public_names_are_exported() -> None:
         "coil_plasma_distance",
         "coil_set_inductance",
         "coil_set_magnetic_energy",
+        "coil_set_reference",
         "coil_thickness",
         "coil_volume",
         "coolant_pumping_power",
@@ -184,6 +185,7 @@ def test_public_names_are_exported() -> None:
         "neutron_wall_load",
         "operating_cost",
         "optimize",
+        "optimize_with_corrections",
         "peak_coil_field",
         "peak_force_per_length",
         "peak_winding_pack_stress",

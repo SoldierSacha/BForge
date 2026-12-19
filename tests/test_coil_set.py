@@ -613,18 +613,16 @@ def test_force_follows_the_size_of_the_winding_pack_through_a_logarithm_alone(
 
 
 def test_largest_force_on_a_coil_set_resized_as_a_whole_is_that_of_the_plant() -> None:
-    # The plant scales the largest force per length by the ratios of the coil currents
-    # and of the peak fields (Lion et al., Nucl. Fusion 61, 126021 (2021), Eq. (42)).
     # By the Biot-Savart law every field of a coil set that is resized as a whole, with
-    # its winding packs, follows the currents over the size, so there the scaling is
-    # exact: 1.7 times the size at 0.6 of the currents has 0.36 / 1.7 of the force.
+    # its winding packs, follows the currents over the size, so the plant's scaling of
+    # the largest force per length is exact there, whatever its slope: 1.7 times the size
+    # at 0.6 of the currents has 0.36 / 1.7 of the force.
     point_count = 16
     size_factor = 1.7
     current_factor = 0.6
     reference_force = np.max(
         np.linalg.norm(pack_set_force(THREE_COILS, point_count, THREE_CURRENTS), axis=2)
     )
-    reference_peak_field = np.max(peak_field(THREE_COILS, point_count, THREE_CURRENTS))
     resized_coils = size_factor * THREE_COILS
     resized_currents = current_factor * THREE_CURRENTS
     resized_force = np.max(
@@ -635,21 +633,19 @@ def test_largest_force_on_a_coil_set_resized_as_a_whole_is_that_of_the_plant() -
             axis=2,
         )
     )
-    resized_peak_field = np.max(
-        winding_pack_set_peak_field(
-            resized_coils,
-            point_count,
-            resized_currents,
-            size_factor * PACK_WIDTH,
-            PACK_RATIO,
-            PACK_ROTATION,
-            5,
-        )
-    )
     assert_allclose(resized_force, current_factor**2 / size_factor * reference_force, rtol=1e-10)
     assert_allclose(
         peak_force_per_length(
-            current_factor, resized_peak_field, 1.0, reference_peak_field, reference_force
+            current_factor,
+            size_factor,
+            size_factor * PACK_WIDTH,
+            PACK_RATIO,
+            1.0,
+            1.0,
+            PACK_WIDTH,
+            PACK_RATIO,
+            reference_force,
+            -0.06,
         ),
         resized_force,
         rtol=1e-10,

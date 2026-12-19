@@ -10,6 +10,10 @@ of the published optimization. The tolerances were committed in that section bef
 script was run and before the functions existed. The section says what of the reference
 side was known by then.
 
+The two average radii of the boundary are those that ``validation/simsopt_surface_radii.py``
+printed, with the same version, for section 20.1. Their tolerance was committed there before
+either code had evaluated them.
+
 These are comparisons of values. The invariants CLAUDE.md lists are tested for each
 function in the test file of its module.
 """
@@ -28,6 +32,7 @@ from bforge import (
     curve_set_magnetic_field,
     relative_squared_flux,
     squared_flux,
+    stellarator_coils,
     surface_element_area,
     surface_normal,
     surface_position,
@@ -138,6 +143,10 @@ SIMSOPT_NORMAL_MAGNITUDE: FloatArray = np.array(
 )
 SIMSOPT_AREA = 8.722515357730039
 SIMSOPT_VOLUME = 0.5647123630248445
+# Surface.minor_radius and Surface.major_radius, in m, on 128 by 128 points. On 64 by 64
+# the last differs by 6e-16 of it.
+SIMSOPT_MINOR_RADIUS = 0.16831206437162438
+SIMSOPT_MAJOR_RADIUS = 1.009873697984888
 # The constant, the first sine and the first cosine coefficient of each starting coil.
 SIMSOPT_STARTING_COILS: FloatArray = np.array(
     [
@@ -305,6 +314,32 @@ def test_area_and_volume_of_the_boundary_match_simsopt(
 
     assert_allclose(area, SIMSOPT_AREA, rtol=1e-12)
     assert_allclose(volume, SIMSOPT_VOLUME, rtol=1e-12)
+
+
+def test_average_radii_of_the_boundary_match_simsopt() -> None:
+    # The assembly of any coil about the boundary has its radii and its area: here a circle
+    # of radius 0.6 m in the plane y = x.
+    coils = stellarator_coils(
+        FIELD_PERIODS, 16, 2, boundary_coefficients(), ANGLE_POINT_COUNT, ANGLE_POINT_COUNT
+    )
+    quantities = coils.evaluate(
+        {
+            "coil_set_coefficients": np.array([[[0.7, 0.7, 0], [0, 0, 0.6], [0.4, 0.4, 0]]]),
+            "coil_currents": np.array([COIL_CURRENT]),
+            "winding_pack_width": 0.05,
+            "winding_pack_ratio": 1.0,
+            "winding_pack_rotation": 0.0,
+            "tape_width": 0.004,
+            "smoothing_length": 1.0e-3,
+            "smoothing_force_per_length": 1.0,
+            "smoothing_field_strength": 1.0e-3,
+            "smoothing_strain": 1.0e-5,
+        }
+    )
+
+    assert_allclose(quantities["minor_radius"], SIMSOPT_MINOR_RADIUS, rtol=1e-10)
+    assert_allclose(quantities["major_radius"], SIMSOPT_MAJOR_RADIUS, rtol=1e-10)
+    assert_allclose(quantities["plasma_surface_area"], SIMSOPT_AREA, rtol=1e-10)
 
 
 def test_starting_coils_are_those_of_simsopt() -> None:
