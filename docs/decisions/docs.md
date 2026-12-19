@@ -84,5 +84,10 @@ its release. `docs/investigation.md` has the direction of the project and, in it
 - Added 2026-12-18, with the pull request that sets up the site: the site does not link
   to the documentation of Python, NumPy or JAX yet, and the signatures show no types,
   which the docstrings give. Those links need the build to fetch the inventories of the
-  other sites, which the machine that set the site up could not reach. They are to be
-  added with the hosting, where the build can.
+  other sites, which the machine that set the site up could not reach. The next entry
+  says when they are added.
+- Decided 2026-12-18, by the maintainer: three things wait for release 3 and are done on
+  the maintainer's machine, where the papers and the sites can be reached. Every figure
+  that a page quotes is checked against its source in `.reference/papers/`. The site
+  links to the documentation of Python, NumPy and JAX. The external links of the pages
+  are checked.
