@@ -1,15 +1,16 @@
 # Scope and limits of each model
 
 A result is only as good as the model behind it, so this page says what each family of
-models computes and, more to the point, what it leaves out. The page of a function in
-the [reference](../reference/index.md) states the range in which its own source holds.
+models computes and, more to the point, what it leaves out. The pages of the functions
+in the [reference](../reference/index.md) say where a model or its source holds.
 How close a model comes to other codes is in the [validation record](../validation.md),
 and no number of it is repeated here.
 
 ## Magnetic fields and field lines
 
-These functions give the vacuum field of thin conductors, in closed form. The page of
-each says how its rounding error grows close to a conductor.
+These functions give the vacuum field of thin conductors, in closed form. The pages of
+{py:func}`bforge.loop_magnetic_field` and {py:func}`bforge.filament_magnetic_field` say
+how their rounding error grows close to a conductor.
 
 | What is computed | What is left out |
 |---|---|

@@ -50,8 +50,8 @@ shape `(1, 3)` too.
 ```
 
 A function checks the shape of its points and vectors and raises `ValueError` for a
-wrong one. It does not check its scalar arguments: the page of the function says what a
-value without physical meaning gives, such as a negative radius.
+wrong one. It does not check its scalar arguments. Most pages say what a value without
+physical meaning gives, such as a negative radius.
 
 ```pycon
 >>> bforge.loop_magnetic_field([0.0, 0.0, 0.0], 1.0, 1.0)
@@ -155,7 +155,7 @@ units, in the [names of quantities](../quantities.md), and
 ## What a docstring states
 
 The page of a function is its docstring. It gives each argument and result with its
-unit and what a value outside the domain gives, and that of a physics function cites the
-equation that it computes and its source. How a source came by its numbers and how the
-function compares with other codes is said once, in the
-[validation record](../validation.md).
+unit, and that of a physics function cites the equation that it computes and its source.
+Most pages also say what a value outside the domain gives, which `CLAUDE.md` asks of a
+docstring that is new or changed. How a source came by its numbers and how the function
+compares with other codes is said once, in the [validation record](../validation.md).
