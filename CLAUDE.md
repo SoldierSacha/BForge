@@ -39,7 +39,8 @@ before the PR is opened.
 
 Run /review-pr on the committed branch. It runs the code-simplifier agent once on
 the branch's Python files, reviews the branch, fixes the findings that must be fixed, and
-opens or updates the PR with its report as the description.
+opens or updates the PR with its report as the description. It also says how a branch
+takes in `main`, how my answers are recorded and when a session merges the PR.
 
 # Workflow
 
@@ -182,6 +183,8 @@ opens or updates the PR with its report as the description.
 # Git
 
 - Work on a branch and open a PR. Never commit to `main`.
+- A branch takes in `main` by a merge, never by a rebase once a review has read it.
+  /review-pr says how a conflict is resolved and when a session merges a PR.
 - One logical change per commit. Imperative-mood messages ("Add loop field solver").
 - Never commit secrets, `.env` files, or generated output (write it to `output/`).
   The one exception is the cell outputs of the notebooks in `examples/`, which are

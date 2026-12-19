@@ -81,4 +81,5 @@ then: no reviewer can.
 ## 5. Review and hand over
 
 Follow "Before every PR" in CLAUDE.md, which runs /review-pr and opens the PR.
-Finish with two lines for the maintainer: the verdict and the PR link.
+Finish with two lines for the maintainer: the verdict and the PR link, with what the
+PR waits for if it has not merged.
