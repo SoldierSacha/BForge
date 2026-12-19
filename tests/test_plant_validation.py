@@ -32,6 +32,7 @@ from bforge import (
     DT_ALPHA_ENERGY,
     DT_FUSION_ENERGY,
     KEV,
+    MU_0,
     YEAR,
     deuterium_tritium_reactivity,
     quench_current_density_limit,
@@ -111,10 +112,14 @@ STELLARIS_INPUTS = {
     "reference_coil_major_radius": 12.74,
     "reference_coil_minor_radius": 3.5,
     "reference_coil_set_inductance": 1.0e-3,
-    "reference_peak_coil_field": 20.0,
+    "reference_winding_pack_width": 0.5,
+    "reference_winding_pack_ratio": 1.2,
+    "inductance_slope": 0.0,
     "reference_peak_force_per_length": 1.0e8,
+    "peak_force_slope": 0.0,
     "peak_field_offset": 0.5,
     "peak_field_slope": 0.03,
+    "peak_field_ratio_exponent": 1.0,
     "winding_pack_width": 0.5,
     "winding_pack_ratio": 1.2,
     "superconductor_fraction": 0.1,
@@ -182,9 +187,17 @@ PROCESS_NEUTRON_POWER = 2530.491293685 * MEGAWATT
 PROCESS_NEUTRON_WALL_LOAD = 1.209148935656 * MEGAWATT
 # The preset "Helias 5b" stores the largest force per volume of winding pack, in a
 # winding pack of 0.8 m by 0.6 m. PROCESS uses the two only as their product, which is
-# the largest force per length that `peak_force_per_length` takes.
+# the largest force per length that `peak_force_per_length` takes. Their ratio of 1.2
+# makes the reference winding pack 0.759 m wide. PROCESS has no number for how the force
+# follows the winding pack: the slope is that of a circular coil of the average minor
+# radius of the coils, -mu_0 I^2 / (4 pi a f). And it scales the force by the peak field,
+# from the value that it stores for the reference point.
 PROCESS_REFERENCE_FORCE_DENSITY = 120.0e6
 PROCESS_REFERENCE_WINDING_PACK_AREA = 0.8 * 0.6
+PROCESS_REFERENCE_FORCE_PER_LENGTH = (
+    PROCESS_REFERENCE_FORCE_DENSITY * PROCESS_REFERENCE_WINDING_PACK_AREA
+)
+PROCESS_REFERENCE_PEAK_FIELD = 11.44
 PROCESS_WINDING_PACK_WIDTH = 0.5160829464692
 PROCESS_FORCE_DENSITY = 282.7631131875e6
 PROCESS_STRESS = 145.9292206066e6
@@ -238,11 +251,16 @@ PROCESS_INPUTS = {
     "reference_coil_major_radius": 22.44,
     "reference_coil_minor_radius": 4.76,
     "reference_coil_set_inductance": 1655.76e-6,
-    "reference_peak_coil_field": 11.44,
-    "reference_peak_force_per_length": PROCESS_REFERENCE_FORCE_DENSITY
-    * PROCESS_REFERENCE_WINDING_PACK_AREA,
+    "reference_winding_pack_width": float(np.sqrt(PROCESS_REFERENCE_WINDING_PACK_AREA * 1.2)),
+    "reference_winding_pack_ratio": 1.2,
+    "inductance_slope": 0.0,
+    "reference_peak_force_per_length": PROCESS_REFERENCE_FORCE_PER_LENGTH,
+    "peak_force_slope": -MU_0
+    * 13.06e6**2
+    / (4.0 * np.pi * 4.76 * PROCESS_REFERENCE_FORCE_PER_LENGTH),
     "peak_field_offset": 0.688,
     "peak_field_slope": 0.025,
+    "peak_field_ratio_exponent": 1.0,
     "coil_count": 50.0,
     "winding_pack_width": PROCESS_WINDING_PACK_WIDTH,
     "winding_pack_ratio": 1.2,
@@ -494,16 +512,41 @@ def test_plant_reproduces_process(
     assert_allclose(helias[name], process_value, rtol=tolerance)
 
 
-def test_stress_in_the_winding_pack_is_that_of_process(helias: dict[str, jax.Array]) -> None:
+def test_the_form_of_process_gives_its_stress_from_the_field_of_the_plant(
+    helias: dict[str, jax.Array],
+) -> None:
     # A consistency check and not a validation: the two numbers of PROCESS were read,
     # and reproduced by hand from its formula, before the tolerance of 0.1% was written
-    # in the plan of pull request 5 of release 3. PROCESS prints the stress and the
-    # force per volume of winding pack, whose area is its radial width squared over
-    # the ratio of its sides, 1.2.
+    # in the plan of pull request 5 of release 3. PROCESS scales the force per length by
+    # the ratios of the current and of the peak field (Lion et al. (2021), Eq. (42)), and
+    # prints the stress and the force per volume of winding pack, whose area is its radial
+    # width squared over the ratio of its sides, 1.2. The plant has not had that form since
+    # pull request 10: it is evaluated here, from the current and the peak field of the
+    # plant, and by validation/process_force_form.py.
     process_force_per_length = PROCESS_FORCE_DENSITY * PROCESS_WINDING_PACK_WIDTH**2 / 1.2
+    form_of_process = (
+        PROCESS_REFERENCE_FORCE_PER_LENGTH
+        * (helias["coil_current"] / 13.06e6)
+        * (helias["peak_coil_field"] / PROCESS_REFERENCE_PEAK_FIELD)
+    )
 
-    assert_allclose(helias["peak_force_per_length"], process_force_per_length, rtol=1e-3)
-    assert_allclose(helias["peak_winding_pack_stress"], PROCESS_STRESS, rtol=1e-3)
+    assert_allclose(form_of_process, process_force_per_length, rtol=1e-3)
+    assert_allclose(form_of_process * 1.2 / PROCESS_WINDING_PACK_WIDTH, PROCESS_STRESS, rtol=1e-3)
+
+
+def test_stress_of_the_plant_is_a_tenth_below_that_of_process(
+    helias: dict[str, jax.Array],
+) -> None:
+    # The corrected form, by hand. The current is 13.06e6 * (5.5 / 5.6) * (22.0 / 22.2) =
+    # 1.2711229e7 A, and the winding pack 0.5160829 m where that of the reference point is
+    # 0.7589466 * 22.0 / 22.2 = 0.7521093 m at this size, with the same ratio:
+    #   57.6e6 * (12.711229 / 13.06)^2 * (22.2 / 22.0) = 5.506067e7 N/m
+    #   1 + 0.0622095 * ln(0.7521093 / 0.5160829) = 1.0234290
+    #   5.506067e7 * 1.0234290 * 1.2 / 0.5160829 = 1.310271e8 Pa
+    # PROCESS has 145.9 MPa: its force has followed the peak field of a winding pack that
+    # is a third narrower.
+    assert_allclose(helias["peak_winding_pack_stress"], 1.310271e8, rtol=1e-6)
+    assert_allclose(helias["peak_winding_pack_stress"] / PROCESS_STRESS, 0.898, rtol=1e-3)
 
 
 def test_quench_limit_without_a_field_is_that_of_process(helias: dict[str, jax.Array]) -> None:
