@@ -73,3 +73,6 @@ written once there are contributors from outside.
   "about ten minutes" did. The review skill therefore gives no run time of CI, and says
   only that a run takes longer than a session should sit idle. This record keeps its
   dated figures.
+- Decided 2026-12-19, by the maintainer: `README.md` is corrected in the same pull
+  request, because it described the project by its first release as `CLAUDE.md` did.
+  Its sentence is removed, and it points to the roadmap too.

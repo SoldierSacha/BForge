@@ -9,9 +9,9 @@ An open-source platform for designing and optimizing fusion reactors, starting w
 stellarators.
 
 BForge is in early development: the public API is not yet stable, and most of the
-platform does not exist yet. The first release covers magnetic field calculations.
-[`docs/proposal.md`](docs/proposal.md) describes the vision and
-[`docs/investigation.md`](docs/investigation.md) the roadmap.
+platform does not exist yet. [`docs/proposal.md`](docs/proposal.md) describes the
+vision, and [`docs/investigation.md`](docs/investigation.md) has the roadmap, which
+says what each release delivers.
 
 [`docs/validation.md`](docs/validation.md) compares the model of a stellarator plant
 with the PROCESS systems code and with a published design, and
