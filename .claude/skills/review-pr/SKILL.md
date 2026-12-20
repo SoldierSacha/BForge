@@ -262,7 +262,10 @@ file by the pull request that is open at the time, or by the next one.
 
 A session merges a pull request only when nothing waits for the maintainer: the
 verdict is `Ready to merge`, or the maintainer has answered every item of "Needs
-your attention" and step 7 has recorded the answers.
+your attention" and step 7 has recorded the answers. After the answers the verdict
+can still be `Not ready`, where the maintainer accepted an item as it stands. The
+pull request is then a draft, and `gh pr ready` comes before the merge. A pull
+request on hold does not merge.
 
 Merging is one act, and how it is done follows from the state of the pull request
 at that moment. Read it with
