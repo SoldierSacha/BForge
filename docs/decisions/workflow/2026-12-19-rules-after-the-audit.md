@@ -76,3 +76,8 @@ written once there are contributors from outside.
 - Decided 2026-12-19, by the maintainer: `README.md` is corrected in the same pull
   request, because it described the project by its first release as `CLAUDE.md` did.
   Its sentence is removed, and it points to the roadmap too.
+- Decided 2026-12-19, by the maintainer: `CLAUDE.md` says which functions its rule on
+  JAX covers. It said that every public function can be differentiated, vectorized and
+  compiled by JAX, which is not true of `read_makegrid_coils`, `optimize`, `assemble`
+  or the constraint functions. The rule is for the public functions that compute a
+  quantity, and the README says the same of its functions.

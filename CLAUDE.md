@@ -83,9 +83,14 @@ takes in `main`, how my answers are recorded and when a session merges the PR.
   rate per year is given per s: write `0.078 / YEAR`.
 - Points and vectors are arrays of shape `(N, 3)` in Cartesian `(x, y, z)`.
   A single point is `(1, 3)`, not `(3,)`.
-- Library code computes with `jax.numpy`, so that every public function can be
-  differentiated, vectorized and compiled by JAX. Public functions accept NumPy or
-  JAX arrays and return JAX arrays.
+- Library code computes with `jax.numpy`, so that JAX can differentiate, vectorize
+  and compile every public function that computes a quantity. Such a function accepts
+  NumPy or JAX arrays and returns JAX arrays. The rule is for those functions alone.
+  It does not cover a function that reads a file, as `read_makegrid_coils` does, one
+  that makes an object for another function to take, as `assemble` and the constraint
+  functions `at_least`, `at_most` and `equal_to` do, or one that runs the optimizer,
+  as `optimize` does. An assembly computes its quantities under the rule, in its
+  `evaluate`.
 - The names of quantities are in `docs/quantities.md`. Read it before naming a
   quantity, use its names in every file, and add a row when introducing a new one. A
   model's parameter names are these names: `assemble` connects models through them.

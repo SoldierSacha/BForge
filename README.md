@@ -23,8 +23,9 @@ plant.
 - SI units everywhere: positions in m, currents in A, magnetic fields in T.
 - Points and vectors are arrays of shape `(N, 3)` in Cartesian `(x, y, z)`
   coordinates. A single point has shape `(1, 3)`.
-- BForge is built on [JAX](https://docs.jax.dev/), so its functions can be
-  differentiated. They accept NumPy or JAX arrays and return JAX arrays.
+- BForge is built on [JAX](https://docs.jax.dev/), so its functions that compute a
+  quantity can be differentiated. They accept NumPy or JAX arrays and return JAX
+  arrays.
 - Importing `bforge` switches JAX to 64-bit mode for the whole process, because every
   result is computed and returned as `float64`.
 
