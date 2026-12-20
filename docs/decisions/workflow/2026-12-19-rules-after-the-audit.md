@@ -104,3 +104,9 @@ written once there are contributors from outside.
   again unsigned, each with the tree, the message, the author and the dates that it
   had. The maintainer allowed that rewrite as an exception to the rule that a branch is
   not rebased once a review has read it.
+- Decided 2026-12-19, by the maintainer: the derivative that the second review found to
+  be `nan` is not corrected in this pull request, which changes no code. Issue 112
+  records it, in the maintainer's words. `jax.grad` of `curve_set_coil_distance` and of
+  `winding_pack_set_coil_clearance` with respect to `smoothing_length` returns `nan`.
+  The cause is in `smooth_minimum` and `smooth_maximum`, and the correction belongs in
+  those two functions, so that every caller is covered.
