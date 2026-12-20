@@ -10,9 +10,9 @@ rules. This file holds what was decided and why.
 
 1. **A decision has a file of its own.** A branch records a decision only in a file
    that it creates, so that two branches cannot conflict over a record. Every branch
-   added its entries at the end of `docs/decisions/release-3.md`, and nine of the ten
-   conflicts of those ten days fell in that file. The records that exist stay as they
-   are.
+   added its entries at the end of `docs/decisions/release-3.md`. The audit counted
+   ten conflicts in those ten days, on nine merges of `main` and one rebase, and nine
+   of the ten fell in that file. The records that exist stay as they are.
 2. **A new section of the validation record is cited by a label.** A number moved
    whenever another branch added a section first, and three branches had to renumber
    theirs, two of them down to a docstring and the tests. The label has the form that
@@ -23,7 +23,8 @@ rules. This file holds what was decided and why.
 3. **A branch takes in `main` by a merge, and the merge is checked.** A rebase gives
    reviewed commits new hashes. A session resolves a conflict itself only where the
    resolution decides nothing, and every other conflict is the maintainer's. No file
-   said any of this, and eight of the ten resolutions merged with no review.
+   said any of this, and by the audit's count eight of the ten resolutions merged
+   with no review.
 4. **A session merges only when nothing waits for the maintainer.** How it merges
    follows from the state of the pull request at that moment, because GitHub refuses
    auto-merge once the checks have passed. The required check decides in every case.
