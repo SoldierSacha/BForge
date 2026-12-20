@@ -143,3 +143,14 @@ its release. `docs/investigation.md` has the direction of the project and, in it
   comma, and a long expression is split into named steps. The title of the Poincaré plot
   is shorter for the same reason. `docs/assets/bforge.css` also keeps the text of a
   sidebar entry clear of the arrow that opens it.
+- Decided 2026-12-19, by the maintainer, once pull request 10 of release 3 was on
+  `main`: the branch takes `main` in by a merge, with no rebase, and the reference, the
+  quickstart and the page on the scope are brought up to date with it.
+- Added 2026-12-19, with that merge: the module of the fidelity loop, `fidelity`, is on
+  the page of the topic "Assemblies and optimization", beside `optimize`, which its loop
+  calls on the plant at each pass. The design of the quickstart is again, entry for
+  entry, that of `examples/net_electric_power_sensitivities.ipynb`, with the inputs that
+  the plant has now, and none of its outputs changes. The page on the scope says that the
+  fidelity loop is in the library and that the reference alone documents it. The pages
+  still say that release 3 is under way: that changes when the maintainer says that
+  release 3 has merged, with the steps that wait for it.

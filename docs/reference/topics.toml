@@ -38,7 +38,7 @@ modules = ["plasma", "fusion", "geometry", "build", "magnets", "neutronics", "po
 [[topic]]
 page = "assemblies"
 title = "Assemblies and optimization"
-modules = ["assembly", "optimization", "plant", "coils"]
+modules = ["assembly", "optimization", "fidelity", "plant", "coils"]
 
 [[topic]]
 page = "constants"

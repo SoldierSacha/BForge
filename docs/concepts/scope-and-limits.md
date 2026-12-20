@@ -101,11 +101,12 @@ coils file of MAKEGRID.
 
 ## Still changing
 
-Release 3 is not finished, and two things of it are documented by their pages in the
+Release 3 is not finished, and three things of it are documented by their pages in the
 reference alone until it is: {py:func}`bforge.optimize` and what it reports of its
-result, and the optimization of a coil set. The fidelity loop, in which the results for
-a coil set will correct the magnet models of the plant, is not in the library yet.
-Guides on all three follow the release.
+result, the optimization of a coil set, and the fidelity loop. In that loop,
+{py:func}`bforge.coil_set_reference` and {py:func}`bforge.optimize_with_corrections`
+correct the magnet models of the plant from the results for a coil set. Guides on all
+three follow the release.
 
 ## Not in BForge yet
 
