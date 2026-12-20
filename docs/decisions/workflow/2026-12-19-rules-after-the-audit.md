@@ -108,5 +108,5 @@ written once there are contributors from outside.
   be `nan` is not corrected in this pull request, which changes no code. Issue 112
   records it, in the maintainer's words. `jax.grad` of `curve_set_coil_distance` and of
   `winding_pack_set_coil_clearance` with respect to `smoothing_length` returns `nan`.
-  The cause is in `smooth_minimum` and `smooth_maximum`, and the correction belongs in
-  those two functions, so that every caller is covered.
+  The maintainer's answer: "The cause is in the smooth functions, not in clearance.py,
+  and a fix there covers every caller."
