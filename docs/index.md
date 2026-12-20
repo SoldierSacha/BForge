@@ -1,17 +1,129 @@
-# BForge
+---
+layout: landing
+---
 
-BForge is an open-source Python library for designing and optimizing fusion reactors,
-starting with stellarators. It is built on [JAX](https://docs.jax.dev/), so what it
-computes can be differentiated: a field with respect to the shape of a coil, the net
-electric power of a plant with respect to each of its inputs.
+# Design fusion reactors with BForge
+
+Design and optimize fusion reactors in Python, starting with stellarators, and
+differentiate what you compute with JAX.
+
+::::{grid} auto
+:gutter: 2
+
+:::{grid-item}
+```{button-ref} install
+:ref-type: doc
+:color: primary
+:class: sd-px-4
+
+Install
+```
+:::
+
+:::{grid-item}
+```{button-ref} quickstart
+:ref-type: doc
+:color: primary
+:outline:
+:class: sd-px-4
+
+Quickstart
+```
+:::
+::::
+
+::::{grid} 1 2 2 4
+:gutter: 3
+
+:::{grid-item-card} [Fields](reference/fields.rst)
+
+Compute the magnetic field of your coils and trace its field lines.
+:::
+
+:::{grid-item-card} [Coils](reference/coil-geometry.rst)
+
+Describe the shape of a coil and check that it can be built.
+:::
+
+:::{grid-item-card} [Plant](reference/plant.rst)
+
+Model a whole stellarator power plant, from the plasma to the cost of electricity.
+:::
+
+:::{grid-item-card} [Optimization](reference/assemblies.rst)
+
+Connect models into one design and optimize it under your constraints.
+:::
+::::
+
+## Start building
+
+::::{grid} 1 1 3 3
+:gutter: 3
+
+:::{grid-item-card} [Quickstart](quickstart.ipynb)
+
+Compute a field, evaluate a power plant and take a derivative of each.
+:::
+
+:::{grid-item-card} [Fields and field lines](tutorials/fields_and_field_lines.ipynb)
+
+Add the fields of two conductors and trace the field lines.
+:::
+
+:::{grid-item-card} [Check a coil for buildability](tutorials/coil_buildability.ipynb)
+
+Check the bends, the field, the forces and the conductor of one coil against their limits.
+:::
+::::
+
+## Resources
+
+::::{grid} 1 2 2 4
+:gutter: 3
+
+:::{grid-item-card} [Reference](reference/index.md)
+
+Look up any function, with its arguments, their units and what it returns.
+:::
+
+:::{grid-item-card} [Validation](concepts/validation-terms.md)
+
+See how BForge is checked against other codes and published numbers.
+:::
+
+:::{grid-item-card} [Roadmap](investigation.md#releases)
+
+See what each release adds and what comes next.
+:::
+
+:::{grid-item-card} [Citing](https://github.com/SoldierSacha/BForge/blob/main/CITATION.cff)
+
+Cite BForge in your work with its citation file.
+:::
+::::
+
+## Example
 
 ```pycon
 >>> import jax
 >>> import bforge
->>> circle = [[0.0, 0.0, 0.0], [0.0, 2.0, 0.0], [2.0, 0.0, 0.0]]
+>>> circle = [
+...     [0.0, 0.0, 0.0],  # the constant term: the centre of the coil
+...     [0.0, 2.0, 0.0],  # the sine term: y = 2 sin(phi)
+...     [2.0, 0.0, 0.0],  # the cosine term: x = 2 cos(phi)
+... ]
 >>> def peak_field(winding_pack_width):
-...     """Largest field on a coil of radius 2 m with 1 MA in a square pack, in T."""
-...     fields = bforge.winding_pack_peak_field(circle, 64, 1.0e6, winding_pack_width, 1.0, 0.0, 9)
+...     """Largest field on the conductor of the coil, in T."""
+...     fields = bforge.winding_pack_peak_field(
+...         curve_coefficients=circle,
+...         point_count=64,
+...         coil_current=1.0e6,
+...         winding_pack_width=winding_pack_width,
+...         winding_pack_ratio=1.0,
+...         winding_pack_rotation=0.0,
+...         side_point_count=9,
+...     )
 ...     return fields.max()
 >>> float(peak_field(0.1))
 3.7345
@@ -20,44 +132,26 @@ electric power of a plant with respect to each of its inputs.
 
 ```
 
-The first number is the largest magnetic field, in T, that the model of the winding
-pack gives on the conductor of a circular coil. The second is the exact derivative of
-that value with respect to the width of the conductor, in T/m: the field falls as the
-same current is spread over a wider pack.
+`circle` holds the Fourier coefficients of the centre line of a coil, in m. Each row is
+one term of a series in the curve parameter `phi`, which runs from 0 to 2π once around
+the coil, and each column is one of `x`, `y` and `z`. These three rows make a circle of
+radius 2 m in the plane `z = 0`.
 
-## What it holds
-
-| Area | What you can compute |
-|---|---|
-| [Magnetic fields](reference/fields.rst) | Fields of circular loops and of coils made of straight segments, field lines and Poincaré sections |
-| [Plant model](reference/plant.rst) | A model of a whole stellarator power plant at low fidelity, from the plasma power balance to the cost of electricity, evaluated and differentiated as one |
-| [Coil models](reference/coil-geometry.rst) | Coils as Fourier curves with a winding pack: their field on the conductor, forces, inductance, the margin and the strain of a superconductor, the protection against a quench, clearances and bend radius |
-| [Coil sets](reference/coil-sets.rst) | The same for the coils of a whole stellarator, with the flux that they leave through a plasma boundary |
-| [Assemblies](reference/assemblies.rst) | Models joined by the names of their quantities, and constrained optimization with exact derivatives |
-
-## Where to start
-
-- **You need a field, and nothing compiled.** [Install](install.md) BForge, then follow
-  [Fields and field lines](tutorials/fields_and_field_lines.ipynb).
-- **You want to see the whole in five minutes.** The [quickstart](quickstart.ipynb) computes
-  a field, evaluates a plant and takes a derivative.
-- **You design coils.** [One coil checked for buildability](tutorials/coil_buildability.ipynb)
-  goes from the shape of a coil to the limits of its conductor.
-- **You want to know why to trust the numbers.** Read
-  [what a validation promises](concepts/validation-terms.md), then
-  [the scope and limits of each model](concepts/scope-and-limits.md).
+`peak_field` gives the largest magnetic field on the conductor, in T. The coil carries
+1 MA in a square winding pack of the width that you pass. The first number is that
+field for a pack 0.1 m wide. The second is its exact derivative with respect to the
+width, in T/m. The field falls as you spread the same current over a wider pack.
 
 ## Status
 
-BForge is in early development. Its public interface is not yet stable, and most of the
-platform that it aims at does not exist yet. The magnetic fields and the plant model are
-released. The coil models are release 3, which is under way: the pages of its functions
-are in the reference, and guides on the optimizer, on the optimization of a coil set and
-on the feedback from the coils to the plant follow when it is done. The
-[roadmap](investigation.md) says what comes after.
+BForge is in early development, and its public interface is not yet stable. The
+magnetic fields and the plant model are released. The coil models are release 3, which
+is under way. BForge is released under the Apache License 2.0.
 
-BForge is released under the Apache License 2.0. To cite it, use the metadata of
-[`CITATION.cff`](https://github.com/SoldierSacha/BForge/blob/main/CITATION.cff).
+:::{card} [Next: Install](install.md)
+
+Install BForge with `pip` or `uv` and check that it works.
+:::
 
 ```{toctree}
 :hidden:

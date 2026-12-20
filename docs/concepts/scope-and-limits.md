@@ -1,6 +1,6 @@
-# Scope and limits of each model
+# Scope and limits
 
-A result is only as good as the model behind it, so this page says what each family of
+A result is only as good as the model behind it. This page tells you what each family of
 models computes and, more to the point, what it leaves out. The pages of the functions
 in the [reference](../reference/index.md) say where a model or its source holds.
 How close a model comes to other codes is in the [validation record](../validation.md),
@@ -22,7 +22,7 @@ Only currents in coils make a field here. There is no plasma current, no magneti
 material and no equilibrium: the field of a stellarator with a plasma in it is not
 computed.
 
-## The plant model
+## Plant model
 
 {py:func}`bforge.stellarator_plant` is a model of a whole power plant at low fidelity:
 every quantity is one number, and a profile is a peaking exponent. It is the kind of
@@ -99,7 +99,7 @@ coils file of MAKEGRID.
 - **Neither the conductor nor its protection is part of the set.** The margin against
   the critical current and the protection against a quench are added as extra models.
 
-## What is still changing
+## Still changing
 
 Release 3 is not finished, and two things of it are documented by their pages in the
 reference alone until it is: {py:func}`bforge.optimize` and what it reports of its
@@ -107,10 +107,15 @@ result, and the optimization of a coil set. The fidelity loop, in which the resu
 a coil set will correct the magnet models of the plant, is not in the library yet.
 Guides on all three follow the release.
 
-## What BForge does not have
+## Not in BForge yet
 
-The roadmap in [the investigation](../investigation.md) lists what comes later: an
-equilibrium solver, neutron transport and a blanket model, and after them transport,
-stability limits, exhaust, the fuel cycle and structures. Until a release adds one of
-them, a design takes it from an input or from another code. The editor, which is
-release 2, is a project of its own with documentation of its own.
+The [roadmap](../investigation.md#releases) lists what comes later: an equilibrium
+solver, neutron transport and a blanket model, and after them transport, stability
+limits, exhaust, the fuel cycle and structures. Until a release adds one of them, you
+take it from an input or from another code. The editor, which is release 2, is a project
+of its own with documentation of its own.
+
+:::{card} [Next: Reference](../reference/index.md)
+
+Look up any function, with its arguments, their units and what it returns.
+:::

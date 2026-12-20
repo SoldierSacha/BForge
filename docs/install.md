@@ -1,43 +1,52 @@
 # Install
 
-BForge requires Python 3.12 or newer. It depends on JAX, NumPy and SciPy and on nothing
-else, and the install brings them with it.
+::::{tab-set}
 
-BForge is not on PyPI yet, so it is installed from its repository.
-
-## To use it
-
-With `pip`, in an environment of your own:
-
+:::{tab-item} pip
 ```bash
 pip install git+https://github.com/SoldierSacha/BForge.git
 ```
+:::
 
-With [uv](https://docs.astral.sh/uv/), in a project of your own:
-
+:::{tab-item} uv
 ```bash
 uv add git+https://github.com/SoldierSacha/BForge.git
 ```
+:::
+::::
 
-Then check the install with the field at the centre of a loop of radius 1 m that carries
-1 A, which is half the vacuum permeability, in T:
+You need Python 3.12 or newer. BForge is not on PyPI yet, so you install it from its
+repository. The install brings JAX, NumPy and SciPy with it, and nothing else.
+
+## Check the installation
 
 ```pycon
 >>> import bforge
->>> float(bforge.loop_magnetic_field([[0.0, 0.0, 0.0]], 1.0, 1.0)[0, 2])
+>>> magnetic_field = bforge.loop_magnetic_field(
+...     position=[[0.0, 0.0, 0.0]],
+...     coil_radius=1.0,
+...     coil_current=1.0,
+... )
+>>> float(magnetic_field[0, 2])
 6.2832e-07
 
 ```
 
-Importing `bforge` switches JAX to 64-bit mode for the whole process.
-[Conventions](concepts/conventions.md) says why. JAX runs on the processor as installed
-here. To run it on a graphics card, follow
+This is the field at the centre of a loop of radius 1 m that carries 1 A, in T. It is
+half the vacuum permeability.
+
+`position` holds one point in each row, as `(x, y, z)` in m. The result has one row for
+each point, and `[0, 2]` takes the `z` component at the first one.
+
+Importing `bforge` switches JAX to 64-bit mode for your whole process.
+[Conventions](concepts/conventions.md) says why.
+
+## Run on a GPU
+
+BForge runs on your processor as installed here. To run it on a graphics card, follow
 [the installation guide of JAX](https://docs.jax.dev/en/latest/installation.html).
 
-## To work on it
-
-Clone the repository and let uv create the environment, with the tools of the tests and
-the checks:
+## Install for development
 
 ```bash
 git clone https://github.com/SoldierSacha/BForge.git
@@ -46,9 +55,19 @@ uv sync
 uv run pytest
 ```
 
-The tools that build this site are a dependency group of their own. To build the site
-into `output/docs`, with every warning an error:
+`uv sync` creates the environment, with the tools of the tests and the checks.
+`uv run pytest` runs the tests.
+
+## Build the documentation
 
 ```bash
 uv run --group docs sphinx-build --fail-on-warning docs output/docs
 ```
+
+The command builds this site into `output/docs` and treats every warning as an error.
+The tools of the site are a dependency group of their own, which `--group docs` adds.
+
+:::{card} [Next: Quickstart](quickstart.ipynb)
+
+Compute a field, evaluate a power plant and take a derivative of each.
+:::
