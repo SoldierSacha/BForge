@@ -85,3 +85,13 @@ written once there are contributors from outside.
   and nothing else, with no line that says what generated it. `.claude/settings.json`
   turns that line off, and the review skill now says so too, where every session reads
   it.
+- Decided 2026-12-19, by the maintainer: step 8 of the review skill stands as written.
+  A session merges on `Ready to merge` with no further word from the maintainer, and on
+  the maintainer's answers otherwise.
+- Decided 2026-12-19, by the maintainer: the two rules that go beyond the audit stand.
+  A pull request that the maintainer put on hold is a draft, and its hold is an item of
+  the report. An answer that a session gives in the maintainer's place stands for the
+  merge step until the maintainer confirms or changes it.
+- Decided 2026-12-19, by the maintainer: pull request 111 stays on hold until the pull
+  request of issue 84 has merged, so that the reviews under way finish under the process
+  that they started with.
