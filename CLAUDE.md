@@ -192,9 +192,8 @@ takes in `main`, how my answers are recorded and when a session merges the PR.
   /review-pr says how a conflict is resolved and when a session merges a PR.
 - One logical change per commit. Imperative-mood messages ("Add loop field solver").
 - Sign a commit only with a key that is on my GitHub account, and leave it unsigned
-  otherwise. GitHub marks a commit signed with any other key as Unverified. Where a
-  machine signs by default with a key of its own, as a cloud workspace does, turn that
-  off in the clone: `git config commit.gpgsign false`.
+  otherwise. Where a machine signs by default with a key of its own, as a cloud
+  workspace does, turn that off in the clone: `git config commit.gpgsign false`.
 - Never commit secrets, `.env` files, or generated output (write it to `output/`).
   The one exception is the cell outputs of the notebooks in `examples/`, which are
   committed so that the notebooks can be read without running them.
