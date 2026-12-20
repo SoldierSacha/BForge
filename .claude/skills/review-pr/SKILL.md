@@ -200,10 +200,9 @@ whatever its verdict, until what it waits for has happened: a draft cannot be
 merged by mistake.
 
 Do not wait for CI, and do not make the draft status depend on it: a run takes
-longer than a session should sit idle (21 to 40 minutes from 2026-12-15 to
-2026-12-19), and the checks of the pull request decide whether it can merge. Read
-the state of CI once after the push and write it into "Checks" as it is: passed,
-failed or still running.
+longer than a session should sit idle, and the checks of the pull request decide
+whether it can merge. Read the state of CI once after the push and write it into
+"Checks" as it is: passed, failed or still running.
 
 ## 6. Take in `main` when the branch needs it
 

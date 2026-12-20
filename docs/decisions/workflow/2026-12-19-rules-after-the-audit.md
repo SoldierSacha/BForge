@@ -66,3 +66,10 @@ Two changes of the workflow are planned and are not part of this pull request. T
 labels of the validation record get a check when the documentation site lands: its build
 for the files that the site shows, and a script for the others. A contributing guide is
 written once there are contributors from outside.
+
+## What the maintainer answered at pull request 111
+
+- Decided 2026-12-19, by the maintainer: a figure in a process file goes stale, as
+  "about ten minutes" did. The review skill therefore gives no run time of CI, and says
+  only that a run takes longer than a session should sit idle. This record keeps its
+  dated figures.
