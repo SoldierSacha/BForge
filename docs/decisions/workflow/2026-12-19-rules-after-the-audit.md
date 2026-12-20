@@ -93,5 +93,6 @@ written once there are contributors from outside.
   the report. An answer that a session gives in the maintainer's place stands for the
   merge step until the maintainer confirms or changes it.
 - Decided 2026-12-19, by the maintainer: pull request 111 stays on hold until the pull
-  request of issue 84 has merged, so that the reviews under way finish under the process
+  request of issue 84 has merged. The maintainer set the hold earlier that day, with the
+  request for the pull request, so that the reviews under way finish under the process
   that they started with.
