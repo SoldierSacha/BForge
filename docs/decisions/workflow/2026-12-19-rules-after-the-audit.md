@@ -81,3 +81,7 @@ written once there are contributors from outside.
   compiled by JAX, which is not true of `read_makegrid_coils`, `optimize`, `assemble`
   or the constraint functions. The rule is for the public functions that compute a
   quantity, and the README says the same of its functions.
+- Decided 2026-12-19, by the maintainer: the description of a pull request is the report
+  and nothing else, with no line that says what generated it. `.claude/settings.json`
+  turns that line off, and the review skill now says so too, where every session reads
+  it.

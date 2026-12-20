@@ -189,9 +189,14 @@ Minor findings and work to follow do not change the verdict.
 ## 5. Open or update the PR
 
 Push the branch. If the branch has no PR, open one with `gh pr create`, using the
-report as the description, followed only by the attribution line if your
-instructions require one. If it has one, replace the description with
+report as the description. If it has one, replace the description with
 `gh pr edit`.
+
+The description is the report and nothing else. No line follows it that says who or
+what wrote it: `.claude/settings.json` turns that line off, and a session that does
+not read the settings leaves it out all the same. Read the description back after
+writing it. If the tool that wrote it added such a line and the session cannot take
+it out, say so in the last lines of the session, so that the maintainer removes it.
 
 Draft status follows the verdict. A `Not ready` PR is a draft (`--draft` on create,
 `gh pr ready --undo` on an open PR); with any other verdict it is not
