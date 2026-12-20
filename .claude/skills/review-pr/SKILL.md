@@ -120,9 +120,10 @@ The report has exactly these parts, in this order:
   approved plan did not make; whatever the report states and no reviewer could
   verify; and every departure from this process: a must-fix finding left unfixed
   after the third round, a commit no round reviewed, any check exclusion added, a
-  conflict the session did not resolve. A hold that the maintainer put on the pull
-  request is an item until what it waits for has happened. A citation the
-  maintainer accepted with the plan is not an item. Write "Nothing." if none.
+  conflict the session did not resolve, a pushed merge commit that fails a check. A
+  hold that the maintainer put on the pull request is an item until what it waits for
+  has happened. A citation the maintainer accepted with the plan is not an item. Write
+  "Nothing." if none.
 - For your decision: one sub-bullet per finding of a source audit that would change
   a number of the code (a constant, a unit, a range, an input or a model choice),
   with how much it changes the result. A source sheet lists them under "Would
@@ -232,6 +233,11 @@ committed (`git merge --no-commit origin/main`), or amend the merge commit while
 has not been pushed. The adaptation is unreviewed. Have it read as step 3 has a fix
 read, by what it changes: the reviewers read what the merge commit changes beyond its
 two parents, which `git show --remerge-diff` prints for it.
+
+A merge commit that has been pushed is made again only at the maintainer's word.
+Until then, what the branch needs in order to pass is a commit of its own, and the
+report names the merge commit and the check that it fails, as an item of "Needs your
+attention".
 
 The merge is a commit, and it is checked like one:
 

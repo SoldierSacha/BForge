@@ -115,3 +115,8 @@ written once there are contributors from outside.
   adaptation goes into the merge commit, so that every commit passes, and the reviewers
   read what the merge commit changes beyond its two parents. Step 6 of the review skill
   says so.
+- Decided 2026-12-20, by the maintainer: a merge commit that has been pushed is made
+  again only at the maintainer's word. Until then the fix is a commit of its own, and
+  the report names the merge commit and the check that it fails, as an item for the
+  maintainer. Step 6 of the review skill says so, and the form of the report lists
+  such a merge commit among its items.
