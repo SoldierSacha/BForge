@@ -36,6 +36,7 @@ extensions = [
     "sphinx.ext.mathjax",
     "numpydoc",
     "myst_nb",
+    "sphinx_design",
 ]
 
 # A name in single backticks is a name of Python, as the docstrings write the names of
@@ -51,21 +52,36 @@ templates_path = ["_templates"]
 
 # Notebooks are shown with their committed outputs. The tests run them, not the build.
 nb_execution_mode = "off"
-myst_enable_extensions = ["dollarmath"]
+# The colon fence writes the cards, buttons and tabs of sphinx-design in Markdown.
+myst_enable_extensions = ["colon_fence", "dollarmath"]
+# A link can then open a page at one of its headings, down to the third level.
+myst_heading_anchors = 3
 
-html_theme = "pydata_sphinx_theme"
+# The style guide is for the writers of the pages and is not a page of the site.
+exclude_patterns = ["style-guide.md"]
+
+html_theme = "shibuya"
 html_title = "BForge"
 html_favicon = "assets/bforge-icon.svg"
+html_static_path = ["assets"]
+# Two corrections of the theme: the title of a card is its link and covers the whole
+# card, and the text of a sidebar entry stops short of the arrow that opens it.
+html_css_files = ["bforge.css"]
 html_theme_options = {
-    "logo": {
-        "image_light": "assets/bforge-logo-light.svg",
-        "image_dark": "assets/bforge-logo-dark.svg",
-        "alt_text": "BForge",
-    },
+    "accent_color": "orange",
+    "light_logo": "_static/bforge-logo-light.svg",
+    "dark_logo": "_static/bforge-logo-dark.svg",
     "github_url": "https://github.com/SoldierSacha/BForge",
-    "header_links_before_dropdown": 6,
-    "show_toc_level": 2,
-    "navigation_with_keys": False,
+    "nav_links": [
+        {"title": "Install", "url": "install"},
+        {"title": "Quickstart", "url": "quickstart"},
+        {"title": "Tutorials", "url": "tutorials/index"},
+        {"title": "Concepts", "url": "concepts/index"},
+        {"title": "Reference", "url": "reference/index"},
+    ],
+    # These links hand the address of a page to an assistant, and the site has none yet.
+    "open_in_chatgpt": False,
+    "open_in_claude": False,
 }
 
 # The notebooks of `examples/` that the site shows, and the page that each becomes.
