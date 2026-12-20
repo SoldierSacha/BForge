@@ -225,15 +225,24 @@ its label, so its headings take the next free numbers. Every other conflict is t
 maintainer's. Stop before committing the merge, and say where it fell and what each
 side holds.
 
+A merge without a conflict can still fail a check, because `main` changed something
+that the branch relies on. What the branch then needs in order to pass goes into the
+merge commit, so that every commit passes: make the adaptation before the merge is
+committed (`git merge --no-commit origin/main`), or amend the merge commit while it
+has not been pushed. The adaptation is unreviewed. Have it read as step 3 has a fix
+read, by what it changes: the reviewers read what the merge commit changes beyond its
+two parents, which `git show --remerge-diff` prints for it.
+
 The merge is a commit, and it is checked like one:
 
 - Run /verify before pushing it. What the merge commit changes on the branch is all
-  that `main` brought in, so the tests run unless every file of that is prose.
+  that `main` brought in, and the adaptation if it holds one, so the tests run unless
+  every file of that is prose.
 - Run `git diff -U0 origin/main...HEAD` again and compare its added and removed
   lines (those that begin with `+` or `-`) with the output saved before the merge.
-  If they are the same, the merge changed nothing of what the branch adds, and no
-  reviewer reads it. If they differ, the difference is unreviewed: have it read as
-  step 3 has a fix read, by what it changes.
+  If they are the same and the merge commit holds no adaptation, the merge changed
+  nothing of what the branch adds, and no reviewer reads it. If they differ, the
+  difference is unreviewed: have it read as step 3 has a fix read, by what it changes.
 - Write the report again from step 4, and update the PR as step 5 says: the range,
   the final commit and its checks have changed.
 

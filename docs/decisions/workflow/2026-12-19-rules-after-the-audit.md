@@ -110,3 +110,8 @@ written once there are contributors from outside.
   `winding_pack_set_coil_clearance` with respect to `smoothing_length` returns `nan`.
   The maintainer's answer: "The cause is in the smooth functions, not in clearance.py,
   and a fix there covers every caller."
+- Decided 2026-12-20, by the maintainer: where a merge of `main` has no conflict but
+  fails a check, because `main` changed something that the branch relies on, the
+  adaptation goes into the merge commit, so that every commit passes, and the reviewers
+  read what the merge commit changes beyond its two parents. Step 6 of the review skill
+  says so.
