@@ -96,3 +96,11 @@ written once there are contributors from outside.
   request of issue 84 has merged. The maintainer set the hold earlier that day, with the
   request for the pull request, so that the reviews under way finish under the process
   that they started with.
+- Decided 2026-12-19, by the maintainer: a commit is signed only with a key that is on
+  the maintainer's GitHub account, and is otherwise left unsigned. `CLAUDE.md` says so
+  in its rules on Git. The 16 commits that this pull request had were signed with a key
+  of the cloud workspace that made them, which is not on that account, so GitHub marked
+  them Unverified, while the maintainer's own commits are unsigned. They were made
+  again unsigned, each with the tree, the message, the author and the dates that it
+  had. The maintainer allowed that rewrite as an exception to the rule that a branch is
+  not rebased once a review has read it.
