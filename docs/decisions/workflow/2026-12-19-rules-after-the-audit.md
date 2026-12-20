@@ -8,13 +8,14 @@ is written as a principle and not as a list of cases, so that a case nobody fore
 under a rule that exists. `CLAUDE.md`, the three skills and the agent files hold the
 rules. This file holds what was decided and why.
 
-1. **A decision has a file of its own.** A branch records a decision only in a file
-   that it creates, so that two branches cannot conflict over a record. Every branch
-   added its entries at the end of `docs/decisions/release-3.md`. The audit counted
-   ten conflicts in those ten days, on nine merges of `main` and one rebase, and nine
-   of the ten fell in that file. The records that exist stay as they are.
+1. **A decision has a file of its own.** A branch records a new decision in a file
+   that it creates, so that two branches that each record one cannot conflict there.
+   Of the 25 pull requests, 23 added to `docs/decisions/release-3.md`, and 21 of those
+   at its end. The audit counted ten conflicts in those ten days, on nine merges of
+   `main` and one rebase, and nine of the ten fell in that file. The records that
+   exist stay as they are.
 2. **A new section of the validation record is cited by a label.** A number moved
-   whenever another branch added a section first, and three branches had to renumber
+   when another branch added a section first, and three branches had to renumber
    theirs, two of them down to a docstring and the tests. The label has the form that
    the decisions on the documentation fixed on 2026-12-15, which are on the branch
    `docs-site`: one line above the heading, `(validation-words-about-the-subject)=`.
@@ -27,7 +28,8 @@ rules. This file holds what was decided and why.
    with no review.
 4. **A session merges only when nothing waits for the maintainer.** How it merges
    follows from the state of the pull request at that moment, because GitHub refuses
-   auto-merge once the checks have passed. The required check decides in every case.
+   auto-merge on a pull request that has nothing left to wait for. The required check
+   decides in every case.
    A pull request that the maintainer has put on hold is a draft and does not merge.
 5. **Work that can follow does not stop a merge.** It has a part of its own in the
    report. Whatever says that a result of the library is wrong, or would change a

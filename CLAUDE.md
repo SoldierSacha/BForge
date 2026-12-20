@@ -161,8 +161,8 @@ takes in `main`, how my answers are recorded and when a session merges the PR.
 # Decisions
 
 - A decision is recorded in a file of its own, which the branch that records it
-  creates. No two branches then write the same file, so a record cannot put them in
-  conflict.
+  creates. Two branches that each record a decision then write two files, and
+  cannot conflict there.
 - The file is `docs/decisions/<folder>/<date>-<subject>.md`. The folder is the
   release that the decision belongs to, as `release-3`, or its subject when it
   belongs to no release, as `workflow`. The date is the day of the decision, as
