@@ -275,7 +275,9 @@ library is wrong, or whose answer would change a number, waits for the maintaine
 and the pull request stays open with its verdict. An answer given in the
 maintainer's place is recorded as one, and stands as the maintainer's, for step 8
 too, until the maintainer confirms or changes it. That is then added to the same
-file by the pull request that is open at the time, or by the next one.
+file by the pull request that is open at the time, or by the next one. Such an answer
+is never the word that step 6 asks for before a pushed merge commit is made again:
+that word is the maintainer's own.
 
 ## 8. Merge
 
@@ -306,3 +308,9 @@ and never merge in a way that passes over that check.
 A pull request with auto-merge armed stays open when `main` moves into conflict
 with it, and nothing reports that. Read the state again whenever the session is
 back on the task, and end by saying what the pull request waits for.
+
+Auto-merge stays armed only while nothing waits for the maintainer. When an item of
+"Needs your attention" arises after it was armed, such as a pushed merge commit that
+fails a check, disarm it with `gh pr merge --disable-auto` before pushing anything
+else, so that GitHub cannot merge the pull request before the maintainer has seen the
+item.

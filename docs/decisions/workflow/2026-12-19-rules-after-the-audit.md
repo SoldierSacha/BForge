@@ -120,3 +120,9 @@ written once there are contributors from outside.
   the report names the merge commit and the check that it fails, as an item for the
   maintainer. Step 6 of the review skill says so, and the form of the report lists
   such a merge commit among its items.
+- Decided 2026-12-20, by the maintainer: two rules beside the one above, which a
+  reviewer found missing and the session put to the maintainer. Auto-merge stays armed
+  only while nothing waits for the maintainer, and a session disarms it when an item
+  arises after it was armed. An answer that a session gives in the maintainer's place
+  is not the maintainer's word to make a pushed merge commit again. Steps 8 and 7 of
+  the review skill say so.
