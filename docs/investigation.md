@@ -295,9 +295,9 @@ disciplines.
 
 What the choice means in practice:
 
-- Library code computes with `jax.numpy`. Public functions accept NumPy or JAX arrays
-  and return JAX arrays. Returning NumPy arrays would cut the gradient between one
-  model and the next.
+- Library code computes with `jax.numpy`. The public functions that compute a quantity
+  accept NumPy or JAX arrays and return JAX arrays. Returning NumPy arrays would cut
+  the gradient between one model and the next.
 - JAX computes in 32-bit unless 64-bit mode is switched on, and the switch is
   process-wide. `bforge` switches it on at import, as the project's `float64` rule
   requires. Other JAX code in the same process is affected.
