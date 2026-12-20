@@ -154,3 +154,11 @@ its release. `docs/investigation.md` has the direction of the project and, in it
   fidelity loop is in the library and that the reference alone documents it. The pages
   still say that release 3 is under way: that changes when the maintainer says that
   release 3 has merged, with the steps that wait for it.
+- Decided 2026-12-20, by the maintainer: the corrections are folded into the merge
+  commit, so that every commit of the branch passes, and the review reads what the merge
+  commit changes beyond its two parents. The merge and the four commits that followed it
+  are one merge commit since, with the same tree: a rewrite of the branch, which the
+  maintainer allowed.
+- Decided 2026-12-20, by the maintainer, after the review of that merge commit: the page
+  on the scope names the distance from the coils to the plasma beside the magnet models
+  of the plant, since the fidelity loop corrects the plant's model of that distance too.

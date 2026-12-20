@@ -105,8 +105,8 @@ Release 3 is not finished, and three things of it are documented by their pages 
 reference alone until it is: {py:func}`bforge.optimize` and what it reports of its
 result, the optimization of a coil set, and the fidelity loop. In that loop,
 {py:func}`bforge.coil_set_reference` and {py:func}`bforge.optimize_with_corrections`
-correct the magnet models of the plant from the results for a coil set. Guides on all
-three follow the release.
+correct the magnet models of the plant, and its model of the distance from the coils to
+the plasma, from the results for a coil set. Guides on all three follow the release.
 
 ## Not in BForge yet
 
