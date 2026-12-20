@@ -91,3 +91,55 @@ its release. `docs/investigation.md` has the direction of the project and, in it
   that a page quotes is checked against its source in `.reference/papers/`. The site
   links to the documentation of Python, NumPy and JAX. The external links of the pages
   are checked.
+- Decided 2026-12-19, by the maintainer: the look and the voice of the site change, with
+  the documentation of Fireworks AI, at docs.fireworks.ai, as the model. The theme is
+  Shibuya, which replaces `pydata-sphinx-theme`, and `sphinx-design` joins the tools of
+  the documentation, for cards, buttons and tabs. The home page is a hero, with a
+  one-line pitch and buttons to the installation and the quickstart, over rows of cards:
+  the main areas, which are fields, coils, plant and optimization, then "Start building"
+  for the tutorials, then "Resources" for the reference, the validation, the roadmap and
+  citing. A card is a bold title and one sentence. The pages for users follow
+  `docs/style-guide.md`: the second person, short direct sentences, conventional
+  headings, code first and explanation after, tabs where there are alternatives, and a
+  "Next" link that ends each page. Every number stays exact and sourced as before: only
+  the voice and the layout change. The home page and the installation page are rebuilt
+  first, and the other pages follow on the maintainer's word.
+- Added 2026-12-19, with the change of theme: the style guide is for the writers of the
+  pages and is not a page of the site. The accent colour is the orange of the theme,
+  the nearest to that of the logo. The theme loads its font, Inter, from Google Fonts.
+  Its links that hand a page to an assistant are off until the site has an address. On
+  the home page, the card of the validation leads to the page on what a validation
+  promises, and the card on citing leads to `CITATION.cff` in the repository until the
+  site has a page on citing.
+- Decided 2026-12-19, by the maintainer, on seeing the first two pages: a card is a bold
+  title and one sentence, with no second line under it, and the whole card is the link.
+  The card of the roadmap leads to the table of releases in the investigation, not to
+  the whole study. Every example calls a function with keyword arguments instead of a
+  long list of numbers, and says what an array such as the coefficients of a circle
+  holds. The sentences of the cards are in plain words. The other pages are then
+  restyled the same way.
+- Added 2026-12-19, with those changes: the title of a card is written as a Markdown
+  link, and `docs/assets/bforge.css` makes that link cover the whole card. The link option
+  of `sphinx-design` is not used, because it writes the title of the linked page into
+  the card as hidden text, which shows wherever the style sheets do not apply.
+  `myst_heading_anchors` is on, so that a link can open a page at one of its headings,
+  as the card of the roadmap does. A page that is itself rows of cards ends without a
+  "Next" card, since the theme puts its own link to the next page under every page but
+  the home page. A notebook ends with a "Next" section in words, for the reason given
+  above: it has no link into the site. The examples of the reference are the docstrings
+  of `src/`, which release 3 is changing, so they keep their positional arguments until
+  release 3 has merged. The tutorial on one coil is titled "Check a coil for
+  buildability" and the page on the three standings is titled "Validation". Their files
+  keep their names.
+- Decided 2026-12-19, by the maintainer, on seeing the whole site: the entry of the
+  records in the sidebar is "Records". No line of code on a page needs sideways
+  scrolling. The cell that opens a tutorial with the setup of its plots is collapsed, so
+  that the first code a reader sees is BForge's.
+- Added 2026-12-19, with those fixes: a line of an example ends at 72 characters. By the
+  style sheet of the theme, its code box holds about 80 characters at its widest. This
+  was read from the style sheet and not measured in a browser. The formatter of the
+  repository works to 100 characters, and no setting narrows it for some files of
+  `examples/` alone, so the width is kept by hand: a call ends its arguments with a
+  comma, and a long expression is split into named steps. The title of the Poincaré plot
+  is shorter for the same reason. `docs/assets/bforge.css` also keeps the text of a
+  sidebar entry clear of the arrow that opens it.
