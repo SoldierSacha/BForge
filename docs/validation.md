@@ -7245,3 +7245,52 @@ is of the first kind. In the second case the result is to be read as not converg
 width of the change, and the two designs of the loop are 0.23% and 0.19% above it. Making the
 loop find it is issue 105 (<https://github.com/SoldierSacha/BForge/issues/105>), with these two
 problems as its test cases.
+
+### 20.7 The axis on coil sets drawn at random
+
+The plan of issue 114 (<https://github.com/SoldierSacha/BForge/issues/114>), approved by the
+maintainer on 2026-12-22, gives `stellarator_coils` a field strength of `nan` where the closed
+line that its solver finds is no magnetic axis. Is every line that the strength is then taken
+along an axis, and how often is an axis missed? This section draws coil sets, asks the solver,
+and has SciPy follow the field lines of each set. It was written and committed before
+`validation/axis_scan.py` was run on them, and before the solver was in the library.
+
+**Case.** 800 sets, those of the seeds 114000 to 114799, with a major radius of 1 m. The seed
+takes one of eight pairs in turn: 3 or 5 coils in half of one field period, 2 or 3 in half of one
+of two, and 1 or 2 in half of one of three and of five. The coils are circles of one radius,
+drawn between 0.25 and 0.5 m. Their centres wind about the circle `R = 1 m` once in each field
+period, by up to 0.05 m, and the centre line of the boundary winds with them. With `ψ` the
+toroidal angle times the number of field periods, the harmonics `L cos ψ sin 2t + L sin ψ cos 2t`
+along the toroidal direction, with `L` between -0.12 and 0.12 m, give the coils of the tests their
+transform. Every second harmonic is changed by a normal deviate of 0.01 m in each direction, and
+each current is between 80 and 120 kA. The minor radius of the boundary is 0.4 times the radius
+of the coils. All draws are uniform but the normal ones.
+
+The script follows 41 lines of each set through half a field period, by 200 Runge-Kutta steps,
+from places evenly spaced over one minor radius to each side of the centre line. Where the
+height at the end changes sign from one line to the next, SciPy finds the closed line between
+them, its largest distance from the centre line and its residue, from the map of a whole field
+period. For a set with a finite strength SciPy also looks for a closed line within 0.1 mm of the
+solver's. The field is a sum of Biot and Savart that takes nothing from `bforge`. A line that
+comes within 0.03 m of a coil is given up, and two closed lines between the same two starts are
+not seen.
+
+| What | Expected | Tolerance |
+|---|---|---|
+| Sets with a finite strength whose closed line is no axis by SciPy, or is further from the centre line than the minor radius | None | None |
+| The residue of the sets with a finite strength | SciPy's | 1e-6 |
+| Their strength | The mean of the strength along SciPy's line | 1e-6 of it |
+| The derivative of the strength along one change of the coils, drawn at random | The difference of the strength over 1e-5 m to each side | 1% |
+
+Reported only: how many sets have an axis that the solver does not find, with the closed line
+that is nearest to the centre line in each; how many finite strengths a minor radius of 1 m in the
+place of the drawn one gives, and how far away their axes are; and how many of the axes are
+found from a centre line that is moved by 0.01, 0.02 and 0.05 m.
+
+**What was known beforehand.** While the plan of issue 114 was made, scans of about 3,200 other
+sets, of other families, judged three prototypes in turn. The rules of that plan on the
+distance and on the points came from them. The last prototype gave no finite strength without an
+axis on those sets, and missed about one in twelve of the axes that were the nearest closed line.
+Those scans are not in the repository. The script of this section was tried on the seeds 0 to 47
+while the ranges above were chosen: it found 12 axes, all that SciPy found, and none that was
+wrong. No set of the seeds above had been drawn.
