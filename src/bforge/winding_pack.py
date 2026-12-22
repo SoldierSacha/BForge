@@ -499,9 +499,9 @@ def winding_pack_magnetic_field(
     of the conductor, cancels in the sums and is left out. The field is finite at
     the corners of the cross-section, where its derivatives with respect to the
     offsets are not. Where :math:`a` is much shorter than :math:`b` the terms of
-    :math:`\mathbf{B}_0` nearly cancel, and rounding leaves an error of a few
-    :math:`\epsilon b / a` of the field at the middle of the wide face, where
-    :math:`\epsilon` is the machine epsilon: 5e-10 at a ratio of 1e-6.
+    :math:`\mathbf{B}_0` nearly cancel, and rounding leaves an error of the order of
+    :math:`\epsilon b / a` times the field at the middle of the wide face, with
+    :math:`\epsilon` the machine epsilon.
 
     The current of the model flows along the tangent :math:`\mathbf{t}` of the centre
     line everywhere in the cross-section, Eq. (10) of [1]_. The turns of a wound

@@ -469,9 +469,9 @@ def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLi
         W = \frac{1}{2} L I^2, \qquad L = \sum_i \sum_j s_i s_j L_{ij}.
 
     In a set of `symmetric_coil_set` half of the coils carry a current of the opposite
-    sign, and the plain sum of the matrix is not its inductance. For currents whose
-    magnitudes differ from coil to coil the energy is `coil_set_magnetic_energy`. Section
-    1 of ``docs/validation.md`` compares the expression with Eq. (50) of [2]_.
+    sign, so the plain sum of the matrix is not the inductance of the set. For currents
+    whose magnitudes differ from coil to coil the energy is `coil_set_magnetic_energy`.
+    Section 1 of ``docs/validation.md`` compares the expression with Eq. (50) of [2]_.
 
     The energy has to be removed from the coils when one of them quenches, which is
     what limits the current density of a large coil: `dump_time` is the time that

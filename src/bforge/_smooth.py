@@ -38,8 +38,9 @@ def smooth_minimum(values: ArrayLike, smoothing_length: ArrayLike) -> Array:
         = g_\mathrm{min} - \ell \ln \sum_{k=1}^{K} e^{-(g_k - g_\mathrm{min}) / \ell}.
 
     The second form, which is the one evaluated, takes no exponential of a large
-    number. Eq. (4) of [1]_, which by [1]_ gives the same results as Eq. (3), prints that
-    form without the multiplier on the largest value in the exponent. By Eq. (6) of [1]_,
+    number. [1]_ prints that form as its Eq. (4), without the multiplier on the
+    largest value in the exponent, and says that it gives the same results as Eq. (3).
+    By Eq. (6) of [1]_,
 
     .. math::
 
