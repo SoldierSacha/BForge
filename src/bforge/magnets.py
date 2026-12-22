@@ -152,8 +152,9 @@ def peak_coil_field(
         Average major radius of the coils at the reference point, in m.
     reference_coil_minor_radius : ArrayLike
         Average minor radius of the coils at the reference point, in m. A value equal
-        to the major radius of the coils gives ``inf`` or ``nan``, or an immense field
-        where the function is compiled and rounding keeps the two scaled radii apart.
+        to the major radius of the coils gives ``inf`` or ``nan``, or an immense field of
+        either sign where the function is compiled and rounding keeps the two scaled radii
+        apart.
     reference_winding_pack_ratio : ArrayLike
         Ratio of the sides of the winding pack for which the three parameters below
         hold, dimensionless. Zero gives ``inf`` or ``nan``.
