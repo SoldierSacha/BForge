@@ -85,7 +85,7 @@ correction loop on a plant around them. It takes the plant and the loop from
 which takes about 20 minutes and 10 GB, and `grids`, which takes about 25 minutes and 5 GB.
 `axis_scan.py` compares the magnetic axis of `bforge` on coil sets drawn at random with closed
 field lines that SciPy finds through a field of its own, and `axis_from_circles.py` goes from
-circles, which have no axis, to coils with one by `optimize`. Each takes a few minutes.
+circles, which have no axis, to coils with one by `optimize`. They take nine minutes and two.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|

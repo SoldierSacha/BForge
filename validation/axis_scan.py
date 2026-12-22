@@ -16,8 +16,8 @@ far the centre line may be from an axis for the solver to find it.
 
 The field of the closed lines is a sum of Biot and Savart that takes nothing from ``bforge``:
 that of ``tests/test_axis.py``, which this script loads by its path, and one of its own for
-many lines at once. It runs in as many processes as there are pairs of a number of field
-periods and of coils, up to ``PROCESS_COUNT`` at a time, for about five minutes.
+many lines at once. It runs in ``PROCESS_COUNT`` processes, one for each pair of a number of
+field periods and of coils in turn, and takes about nine minutes.
 """
 
 import importlib.util

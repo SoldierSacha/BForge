@@ -438,8 +438,10 @@ def test_circles_in_poloidal_planes_have_no_axis() -> None:
     ripple = abs(strength[0] - strength[1]) / abs(strength[0] + strength[1])
     assert_allclose(ripple, 1.5e-5, rtol=0.02)
 
-    for distance in (1.0, 1.05):
-        axis = axis_of_case(case, np.array([[distance, 0.0]]))
+    # Between 120 of them the ripple is lost in rounding, and so is every slope.
+    many = CoilCase(even_circles(60, 1, 0.4), np.full(60, 1.0e5), 1)
+    for circles, distance in ((case, 1.0), (case, 1.05), (many, 1.0)):
+        axis = axis_of_case(circles, np.array([[distance, 0.0]]))
         assert_allclose(axis[2], 0.0, atol=1e-12)
         assert not is_axis(axis)
 

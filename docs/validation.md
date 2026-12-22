@@ -6872,9 +6872,11 @@ none.
   margin of 1e-6 on the trace, and gives up an axis with a transform below `1.6e-4 Np`. The line
   counts as closed where the last pass moved it by no more than those 1e-6, and left it no
   further from the height zero at its end; where it is nowhere further from the centre line than
-  the minor radius; and where its points resolve the field. That is tested on the derivative of
-  the slope along the line: no term in the last quarter of its Legendre series may be above
-  1e-3 of the largest term. Where one of the three fails the residue is `nan` as well.
+  the minor radius; and where its points resolve the field. That is tested on the derivatives of
+  the slope along the line: no term in the last quarter of their Legendre series may be above
+  1e-3 of the largest term, or above 1e-6 where that is more, as between many circular coils,
+  whose slopes are ripple and rounding alone. Where one of the three fails the residue is `nan`
+  as well.
 
 **Cases.**
 
@@ -6918,7 +6920,8 @@ none.
   points each and three field periods, about a torus of minor radius 0.2 m. Each is its own
   mirror image in its plane, and so is the set, so that every line that starts in the plane of a
   coil closes. Until issue 114 the line of the mean distance of the centre line from the `z` axis
-  was taken for the axis here.
+  was taken for the axis here. And 120 such circles with one field period, between which the
+  ripple is lost in rounding.
 - *No closed line.* Sixty circles of radius 0.25 m about `R = 0.6 m` between the two loops, with
   50 kA in these: their vertical field has one sign there, so that every line climbs. And two
   coils in half of one of two field periods between which every line within 0.3 m of the circle
@@ -6958,7 +6961,7 @@ none.
 | Strength and residue of the coils moved by 0.5 m | Those of the two coils, and `4 ρ (1 - ρ)` | 1e-8, 2e-8 | Rounding |
 | `closed_line_residue`, circles and two loops | `-sinh²(π k)` = -0.0491740987, strength `nan` | 1e-8 | The ripple of 60 circles |
 | `closed_line_residue`, circles that wind by 0.02 m and by 0.03 m | SciPy's map: 1.4156e-7 with a strength of `nan`, and 7.1655e-7 with a finite one | 1e-4 | The residue is 1e-7 of the entries of the map |
-| `closed_line_residue`, 36 coils, and its derivative along a change of them drawn at random | 0, and a strength of `nan` with a derivative of `nan` | 1e-12, absolute | Rounding |
+| `closed_line_residue`, 36 and 120 coils, and its derivative along a change of the 36 drawn at random | 0, and a strength of `nan` with a derivative of `nan` | 1e-12, absolute | Rounding |
 | Both, where no line closes | `nan` | | |
 | Both, two coils with a minor radius of 0.04 m and of 0.045 m | `nan`, and finite | | |
 | Both, the line close to a coil | `nan` | | |
@@ -7063,10 +7066,10 @@ corrected plant alone.
   that took the force of each pass for a constant, its value corrected and its slope zero,
   would end at 0.0634 m.
 - *A plant around the eighteen coils* of section 20.2 that have an axis. The plasma, the power
-  conversion and the cost are those
-  of the mapping `design` of `examples/net_electric_power_sensitivities.ipynb`, with the
-  densities of the ions and their temperature in fixed ratios to those of the electrons as that
-  notebook has them, a minor radius that follows the major radius in the ratio of the boundary,
+  conversion and the cost are those of the mapping `design` of
+  `examples/net_electric_power_sensitivities.ipynb`, with the densities of the ions and their
+  temperature in fixed ratios to those of the electrons as that notebook has them, a minor
+  radius that follows the major radius in the ratio of the boundary,
   and a shield of 0.65 m, a blanket of 0.45 m, a vessel of 0.2 m, a superconductor fraction of
   0.25 and a strain of -0.25% in the place of the notebook's. The cost of electricity is
   minimized over the electron density (1e20 to 5e20 m⁻³), the electron temperature (8 to 25
@@ -7081,9 +7084,10 @@ corrected plant alone.
   the inductance of the coils themselves in the place of its models, scaled to the size of the
   design. The case had a shield of 0.3 m at first, by a slip: the prototypes varied it. The
   fluence is then 45 times its limit, and neither the loop nor `optimize` found a feasible
-  design. The cost does not depend on the shield, which can be anything from 0.60 m, where the
-  fluence is at its limit, to 0.71 m, where the room ends. It is held between the two, so that
-  the optimum is one point.
+  design. Around the coils without an axis, for which the case was written, the cost did not
+  depend on the shield between 0.60 m, where the fluence is at its limit, and 0.71 m, where the
+  room ends. It is held between the two, so that the optimum is one point. Around the coils with
+  an axis the room holds the optimum there, and a thicker shield costs more.
 
 | Quantity | Expected | Tolerance |
 |---|---|---|

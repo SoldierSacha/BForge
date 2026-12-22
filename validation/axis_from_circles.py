@@ -10,7 +10,7 @@ Circles in planes through the ``z`` axis have no magnetic axis, so that their fi
 it minimizes the relative squared flux through the boundary of the published stage-two case
 alone, for ten iterations, and once more with the field strength held at 1.1 times what the
 coils have by then. It prints what each call returned, with the residue and the rotational
-transform on the axis. It takes about three minutes, with a footprint of 4 GB.
+transform on the axis. It takes about two minutes, with a footprint of 3 GB.
 
 The boundary and the circles are those of ``validation/stage_two_optimization.py``, which this
 script loads by its path. It is no test: it imports ``bforge``.
