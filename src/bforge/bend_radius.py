@@ -156,8 +156,9 @@ def winding_pack_bend_radius(
     winding_pack_width : ArrayLike
         Length of the side of the cross-section along `winding_pack_normal`, in m, a
         scalar. Zero gives `curve_bend_radius` less :math:`\ell \ln 4`. A side that
-        reaches the centre of curvature of the centre line gives ``nan``, and one that
-        reaches past it, or a negative value, has no meaning.
+        reaches the centre of curvature of the centre line gives ``nan`` or, by
+        rounding, the smooth minimum of radii of about zero, and one that reaches past
+        it, or a negative value, has no meaning.
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side

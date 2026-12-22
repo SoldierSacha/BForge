@@ -360,6 +360,9 @@ def optimize_with_corrections(
     Section 20.3 of ``docs/validation.md`` compares the loop with optima that are known
     otherwise.
 
+    The models run under JAX, but the optimizer does not: this function cannot itself be
+    differentiated or compiled, as `optimize` cannot.
+
     References
     ----------
     .. [1] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer

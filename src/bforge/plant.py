@@ -107,8 +107,10 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     ``wall_load_peaking``, and both the fluence at the coils and the replacement of
     the blanket in `operating_cost` use it: with a peaking above 1 the whole blanket
     is replaced as often as its most loaded part. Each layer between the plasma and
-    the coils has one thickness, which gives both its volume and the room it takes
-    where the coils are closest.
+    the coils has one thickness, which gives the room it takes where the coils are
+    closest. That of the first wall and that of the blanket give their volume too. That
+    of the shield and that of the vessel change no volume and no cost: `shield_volume`
+    counts everything between the blanket and the coils.
 
     The inputs whose names begin with ``reference_``, the fit parameters of the peak field
     and the three slopes ``coil_plasma_distance_slope``, ``peak_force_slope`` and

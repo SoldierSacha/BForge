@@ -7,8 +7,10 @@ from jax import Array
 from bforge.coil_set import curve_set_magnetic_field
 
 # Highest order of the two Fourier series of the axis, in the toroidal angle times the
-# number of field periods. The ripple of the coils sets how fast the series fall: with
-# four coils in a field period the terms left out are below 1e-11 of the radius.
+# number of field periods. That number and the radius of the coils over their major radius
+# set how fast the series fall. With two field periods and a ratio of 0.5 the terms left
+# out are below 1e-11 of the major radius, as a test checks. With a ratio of 0.3 they are
+# about 1e-9 of it for two field periods and 3e-5 for one.
 _AXIS_ORDER = 24
 # Newton steps that bring the line to rounding, from a centre line some hundredths of the
 # radius away. Five do, as a test checks.
