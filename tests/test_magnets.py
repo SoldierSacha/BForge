@@ -337,12 +337,51 @@ def test_critical_current_vanishes_on_the_critical_surface() -> None:
     assert_allclose(nb3sn_critical_current_density(40.0, 20.0, 0.0), 0.0, atol=0.0)
 
 
+def test_critical_current_at_one_reduced_field_falls_up_to_the_critical_temperature() -> None:
+    # Eq. (2) of Bottura and Bordini without strain, as written out above: at one reduced
+    # field b the field B = b 32.97 (1 - t**1.52) takes the factor 1 - t**1.52 out, and the
+    # strand current is 16500 / (32.97 b) (1 - t**2) b**0.63 (1 - b)**2.1, up to t = 1.
+    reduced_temperature = np.array([0.5, 0.9, 0.99, 0.999, 0.99999])
+    reduced_field = 0.2
+    field_strength = reduced_field * UPPER_CRITICAL_FIELD * (1.0 - reduced_temperature**1.52)
+    expected_current = (
+        16500.0
+        / (UPPER_CRITICAL_FIELD * reduced_field)
+        * (1.0 - reduced_temperature**2)
+        * reduced_field**0.63
+        * (1.0 - reduced_field) ** 2.1
+    )
+
+    critical_current_density = nb3sn_critical_current_density(
+        field_strength, CRITICAL_TEMPERATURE * reduced_temperature, 0.0
+    )
+
+    assert_allclose(
+        critical_current_density * STRAND_SUPERCONDUCTOR_AREA, expected_current, rtol=1e-9
+    )
+
+
 def test_critical_current_has_a_zero_gradient_beyond_the_critical_surface() -> None:
     gradient = jax.grad(nb3sn_critical_current_density, argnums=(0, 1, 2))(
         jnp.asarray(35.0), jnp.asarray(4.2), jnp.asarray(-0.002)
     )
 
     assert_allclose(np.asarray(gradient), 0.0, atol=0.0)
+
+
+def test_critical_currents_of_a_warm_conductor_have_a_zero_gradient_in_a_weak_field() -> None:
+    # 20 K and 95 K are above the critical temperatures, 16.06 K and 90 K, at any field.
+    weak_fields = jnp.asarray([1.0e-6, 0.05, 0.3, 0.5, 0.7, 0.95])
+
+    nb3sn_gradient = jax.jit(
+        jax.vmap(jax.grad(nb3sn_critical_current_density, argnums=(0, 1, 2)), (0, None, None))
+    )(weak_fields, 20.0, 0.0)
+    rebco_gradient = jax.jit(
+        jax.vmap(jax.grad(rebco_critical_current_density, argnums=(0, 1)), (0, None))
+    )(weak_fields, 95.0)
+
+    assert_allclose(np.asarray(nb3sn_gradient), 0.0, atol=0.0)
+    assert_allclose(np.asarray(rebco_gradient), 0.0, atol=0.0)
 
 
 def test_critical_current_outside_the_domain_of_the_fit() -> None:
@@ -668,6 +707,19 @@ def test_rebco_critical_current_at_one_reduced_field_follows_the_field_of_the_fi
 
     assert_allclose(
         cold / warm, (cold_field / warm_field) ** (REBCO_FIELD_EXPONENT - 1.0), rtol=1e-12
+    )
+
+
+def test_rebco_critical_current_is_the_fit_up_to_the_critical_temperature() -> None:
+    # Within a kelvin of 90 K the tape still carries a current in a weak field. The fields
+    # here are 0.2 of the one at which the fit vanishes, which is 0.11 T at 89.1 K.
+    conductor_temperature = np.array([85.0, 89.0, 89.2, 89.9, 89.999])
+    peak_coil_field = 0.2 * rebco_irreversibility_field(conductor_temperature)
+
+    assert_allclose(
+        rebco_critical_current_density(peak_coil_field, conductor_temperature),
+        rebco_fit(peak_coil_field, conductor_temperature),
+        rtol=1e-9,
     )
 
 

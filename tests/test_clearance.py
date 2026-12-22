@@ -321,6 +321,25 @@ def test_distance_of_two_circles_side_by_side() -> None:
     assert_allclose(distance, 1.5, rtol=1.3e-3)
 
 
+def test_distance_from_a_coil_where_its_points_are_farthest_apart() -> None:
+    # Derived by hand. The 32 points of the ellipse (2 cos(phi), 0.5 sin(phi)) m are 1.46
+    # times as far apart at the end of its short axis as on average. The plasma point stands
+    # 0.02 m above the ellipse, midway in the parameter between the point at that end and the
+    # next. It is 2 sin(pi / 32) m along the tangent segment of the former, within the
+    # half-length 2 pi / 32 m, so its distance is its height above that segment: 0.02 m less
+    # the 0.5 (1 - cos(pi / 32)) m by which the ellipse has fallen away. Segments of the mean
+    # length would leave a gap there, and the distance would be 0.064 m.
+    ellipse = np.array([[[0.0, 0.0, 0.0], [0.0, 0.5, 0.0], [2.0, 0.0, 0.0]]])
+    half_step = math.pi / 32
+    plasma_point = np.array([[2.0 * math.sin(half_step), 0.5 * math.cos(half_step) + 0.02, 0.0]])
+
+    distance = jax.jit(curve_set_plasma_distance, static_argnums=1)(
+        ellipse, 32, plasma_point, 1.0e-9
+    )
+
+    assert_allclose(distance, 0.02 - 0.5 * (1.0 - math.cos(half_step)), rtol=1e-10)
+
+
 @pytest.mark.parametrize(
     ("rotation", "tolerance"), [(0.0, 8.5e-3), (0.5 * math.pi, 6.4e-3), (0.3, 9.1e-3)]
 )
