@@ -30,7 +30,7 @@ def smooth_minimum(values: ArrayLike, smoothing_length: ArrayLike) -> Array:
     -----
     With :math:`g_k` the values and :math:`g_\mathrm{min}` the smallest of them, the
     result is the Kreisselmeier-Steinhauser function of the values :math:`-g_k` with
-    the multiplier :math:`1 / \ell`, Eqs. (3) and (4) of [1]_, with its sign reversed:
+    the multiplier :math:`1 / \ell`, Eq. (3) of [1]_, with its sign reversed:
 
     .. math::
 
@@ -38,7 +38,8 @@ def smooth_minimum(values: ArrayLike, smoothing_length: ArrayLike) -> Array:
         = g_\mathrm{min} - \ell \ln \sum_{k=1}^{K} e^{-(g_k - g_\mathrm{min}) / \ell}.
 
     The second form, which is the one evaluated, takes no exponential of a large
-    number. By Eq. (6) of [1]_,
+    number. Eq. (4) of [1]_, which by [1]_ gives the same results as Eq. (3), prints that
+    form without the multiplier on the largest value in the exponent. By Eq. (6) of [1]_,
 
     .. math::
 
@@ -87,7 +88,7 @@ def smooth_maximum(values: ArrayLike, smoothing_scale: ArrayLike) -> Array:
     -----
     With :math:`g_k` the values and :math:`g_\mathrm{max}` the largest of them, the
     result is the Kreisselmeier-Steinhauser function of the values with the
-    multiplier :math:`1 / s`, Eqs. (3) and (4) of [1]_:
+    multiplier :math:`1 / s`, Eq. (3) of [1]_:
 
     .. math::
 
@@ -108,6 +109,6 @@ def smooth_maximum(values: ArrayLike, smoothing_scale: ArrayLike) -> Array:
     ----------
     .. [1] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
-       Eqs. (3) to (6), https://ntrs.nasa.gov/citations/19890007408.
+       Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
     """
     return -smooth_minimum(-jnp.asarray(values, dtype=jnp.float64), smoothing_scale)

@@ -205,11 +205,14 @@ def quench_current_density_limit(
         q_i = \int_{T_0}^{T_\mathrm{max}} \frac{C_i}{\eta_\mathrm{Cu}}\, dT,
 
     and this function returns :math:`J_\mathrm{WP} / f_\mathrm{sc}`, to compare with
-    `superconductor_current_density`. The heat capacity of the superconductor, which
-    [1]_ and [2]_ add, is left out, as are those of the steel and the insulation: the
-    limit is lower without them. The integrals are sums of eight Gauss-Legendre points
-    on each interval between two temperatures at which a property changes its
-    polynomial.
+    `superconductor_current_density`. Eqs. (53) and (B.14) of [1]_ print a further factor
+    :math:`\eta` beside the time. Eq. (B.13), which (B.14) rewrites, does not have it, and
+    neither has this function. Eq. (53) also leaves out :math:`t_d`.
+
+    The heat capacity of the superconductor, which [1]_ and [2]_ add, is left out, as
+    are those of the steel and the insulation: the limit is lower without them. The
+    integrals are sums of eight Gauss-Legendre points on each interval between two
+    temperatures at which a property changes its polynomial.
 
     The properties are taken from 3.6 K to 300 K, the rows of the table of helium that
     `helium_heat_capacity` holds, at the accuracy that each states. Section 11 of

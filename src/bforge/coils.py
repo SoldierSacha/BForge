@@ -225,8 +225,8 @@ def stellarator_coils(
     given on half a field period and is taken to be so elsewhere.
 
     **Smooth maxima and minima.** A largest value is the Kreisselmeier-Steinhauser
-    function of the sampled values :math:`g_k` with the scale :math:`s`, Eqs. (3) and
-    (4) of [3]_ with :math:`1 / s` for its multiplier,
+    function of the sampled values :math:`g_k` with the scale :math:`s`, Eq. (3) of
+    [3]_ with :math:`1 / s` for its multiplier,
 
     .. math::
 
@@ -311,7 +311,7 @@ def stellarator_coils(
        (2018), DOI 10.1088/1741-4326/aa8e0a, arXiv:1705.02333, Eq. (4).
     .. [3] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
-       Eqs. (3), (4) and (6), https://ntrs.nasa.gov/citations/19890007408.
+       Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
     .. [4] H. Frerichs, "FLARE: field line analysis and reconstruction for 3D plasma
        boundary modeling", Nucl. Fusion 64, 106034 (2024), arXiv:2402.05225, Eq. (13).
     .. [5] J. Lion et al., "A general stellarator version of the systems code PROCESS",

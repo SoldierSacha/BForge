@@ -169,9 +169,10 @@ def copper_resistivity(
     there.
 
     The source states the first fit from 2 to 900 K, within 15% of measurements on
-    coppers of a residual resistivity ratio of 19 to 1530; the measurements of the
-    magnetoresistance stop at 10 T and 130 K, the second fit is drawn for
-    :math:`B \rho(273\ \mathrm{K}) / \rho(T)` from 10 T to 2.3e4 T, and both are
+    coppers of a residual resistivity ratio of 19 to 1530. It gives the measurements of
+    the magnetoresistance as up to 10 T and from 4 to 130 K, with a small amount at room
+    temperature, and draws the second fit for
+    :math:`B \rho(273\ \mathrm{K}) / \rho(T)` from 10 T to 2.3e4 T. Both are
     extrapolated outside. Section 11.1 of ``docs/validation.md`` compares the equations
     with the figures of the sources and with the PROCESS code.
 
