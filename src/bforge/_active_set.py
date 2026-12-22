@@ -2083,7 +2083,7 @@ def _multipliers_once_held(
         return None
     if _has_slope(model, candidate.is_free, solution):
         return None
-    lagrangian = _open_lagrangian(model, limit_sign, candidate, solution)
+    lagrangian = _open_lagrangian(model, limit_sign, candidate, solution, expansion)
     unmet = float(np.abs(multipliers) @ np.abs(model.margins))
     negligible = _CURVATURE_NOISE * (abs(model.value) + model.value_terms) - unmet
     return None if _may_fall(lagrangian, negligible) else multipliers
@@ -2116,6 +2116,7 @@ def _open_lagrangian(
     limit_sign: NDArray[np.float64],
     candidate: _Candidate,
     solution: _Solution,
+    origin: _Expansion,
 ) -> _OpenLagrangian:
     """Take the derivatives of the Lagrangian of a point along what clearly holds it leaves open.
 
@@ -2129,6 +2130,9 @@ def _open_lagrangian(
         The working set that holds the point, with no negative pull on a limit.
     solution : _Solution
         The model minimized on it.
+    origin : _Expansion
+        The problem at the point from which `_moved_model` took the model to this one in one
+        move, or ``expansion`` itself where it was not moved.
 
     Returns
     -------
@@ -2136,15 +2140,17 @@ def _open_lagrangian(
         Its gradient and its second derivatives for the variables that may move once the
         limits that hold weakly are released, with their errors. The gradient along a
         variable on such a limit is zero: it pulls the variable against the limit, or not at
-        all. Its error is what rounding can leave of it the other way.
+        all. Its error is what rounding can leave of it the other way. The errors of the
+        first derivatives are those of their terms before the move: the derivatives at the
+        origin, and the second derivatives times the magnitudes of the variables there and
+        times the move. The move may cancel them, and leaves their rounding errors.
     """
     free, closing, tangent = _open_directions(expansion, limit_sign, candidate, solution)
     constraint_count = expansion.margins.size
     sizes = np.abs(solution.multiplier_map @ expansion.gradient)
-    gradient_terms = np.abs(expansion.jacobian) + (
-        np.abs(expansion.margins_hessian) @ expansion.magnitude
-    )
-    slope_terms = np.abs(expansion.gradient) + np.abs(expansion.hessian) @ expansion.magnitude
+    reach = origin.magnitude + np.abs(expansion.point - origin.point)
+    gradient_terms = np.abs(origin.jacobian) + np.abs(expansion.margins_hessian) @ reach
+    slope_terms = np.abs(origin.gradient) + np.abs(expansion.hessian) @ reach
     # A row of the variables, one term of each constraint, and the move to the point.
     of_one_gradient = _rounding_of(expansion.point.size + constraint_count + 1)
     slope_errors = of_one_gradient * (slope_terms + sizes @ gradient_terms)

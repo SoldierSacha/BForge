@@ -5780,14 +5780,111 @@ def test_the_errors_of_the_derivatives_count_terms_before_they_cancel() -> None:
     solution = _solve(expansion, working.is_free, np.ones(1, dtype=bool))
     candidate = _Candidate(0, 1, solution.multipliers, working.is_free, working.is_active)
 
-    lagrangian = _open_lagrangian(expansion, working.limit_sign, candidate, solution)
+    lagrangian = _open_lagrangian(expansion, working.limit_sign, candidate, solution, expansion)
 
     rounding = np.finfo(np.float64).eps
     expected = 3.5 * rounding * np.array([0.5 * multiplier * bend, 0.5 + 2.0 * multiplier])
-    assert_allclose(lagrangian.slope_errors[:2], expected, rtol=1e-13)
-    assert_allclose(lagrangian.slope_errors[2:], 0.0, rtol=0.0, atol=0.0)
+    # Only u and v may move: w is held clearly, and is not among them.
+    assert lagrangian.slope_errors.shape == (2,)
+    assert_allclose(lagrangian.slope_errors, expected, rtol=1e-13)
     second_errors = 1.5 * rounding * np.diag([multiplier * bend, 1.0])
-    assert_allclose(lagrangian.second_errors[:2, :2], second_errors, rtol=1e-13)
+    assert_allclose(lagrangian.second_errors, second_errors, rtol=1e-13)
+
+
+def test_the_errors_of_a_slope_count_the_terms_that_the_move_to_the_point_cancels() -> None:
+    # With u, v, a and q the variables less 1/2, from which the problem counts them, the cost
+    # is K + m v + v**2 / 2 + u v / 10 + (q - c) + a (q - c) + r a over v >= k u**2 / 2, which
+    # holds the middle weakly, and q >= c, which holds it with the multiplier 1, for
+    # c = -2**-31. At the middle the gradient along a is -c + r, in which r = 4e-26 is lost:
+    # a rounding error of 2**-31 is 1e-25. The point of the proof has q = c. The move to it
+    # takes -c off the gradient along a again, which is then zero, and every variable still
+    # has the magnitude zero there. That zero is the sum of two terms of 2**-31 and may be off
+    # by the rounding of a sum over 4 variables, 2 constraints and the move, (7 + 2) / 2
+    # rounding errors of 2**-30. In rational numbers the Lagrangian has the slope r along a
+    # and falls by r / 2 = 2e-26 as far as the limit of a, which is 14 times the 64 rounding
+    # errors of the value K = 1e-13 that count as none.
+    constant, multiplier, bend, slope, bound = 1.0e-13, 1.0e-7, 2.0e5, 4.0e-26, -(2.0**-31)
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v, a, q = point - 0.5
+        held = multiplier * v + 0.5 * v**2 + 0.1 * u * v
+        return constant + held + (q - bound) + a * (q - bound) + slope * a
+
+    def margins(point: jax.Array) -> jax.Array:
+        u, v, _, q = point - 0.5
+        return jnp.stack([v - 0.5 * bend * u**2, q - bound])
+
+    problem = ScaledProblem(
+        objective_and_gradient=jax.value_and_grad(cost),
+        objective_hessian=jax.hessian(cost),
+        margins=margins,
+        margins_jacobian=jax.jacfwd(margins),
+        margins_hessian=jax.jacfwd(jax.jacfwd(margins)),
+        is_equality=np.array([False, False]),
+        offsets=np.full(4, -0.5),
+    )
+    start = np.full(4, 0.5)
+    expansion = _expand(problem, start, 1.0)
+    working = _working_set(expansion)
+    (candidate,) = _release(expansion, working, 0).candidates
+    held_point = _held_point(expansion, candidate)
+    assert held_point is not None
+    model, solution = held_point
+
+    lagrangian = _open_lagrangian(model, working.limit_sign, candidate, solution, expansion)
+
+    assert_allclose(model.point - start, [0.0, 0.0, 0.0, bound], rtol=1e-12)
+    assert_allclose(model.gradient[2], 0.0, rtol=0.0, atol=0.0)
+    counted = 4.5 * np.finfo(np.float64).eps * 2.0**-30
+    assert_allclose(lagrangian.slope_errors[2], counted, rtol=1e-12)
+    assert counted > slope
+    assert _multipliers_once_held(expansion, working.limit_sign, candidate) is None
+    assert not refine(problem, start, 1.0, 50).converged
+
+
+def test_the_errors_of_a_gradient_count_the_terms_that_a_move_cancels() -> None:
+    # With u and v the variables less 1/2, from which the problem counts them, the cost
+    # v + u**2 / 2 over v + a u - k u**2 / 2 >= 0, for a = 2**-10 and k = 2**10. At the middle
+    # the constraint has the gradient (a, 1) and the cost (0, 1). A move of a / k = 2**-20
+    # along u takes the first to (0, 1) and the second to (2**-20, 1): the gradient of the
+    # constraint along u is then a zero made of two terms of 2**-10, and that of the cost one
+    # term of 2**-20, the second derivative 1 times the move. The magnitudes of the variables
+    # are zero at the middle. A sum over 2 variables, 1 constraint and the move may be off by
+    # (4 + 2) / 2 rounding errors of its terms, and the slope of the Lagrangian has those of
+    # the cost and, with the multiplier 1, those of the constraint.
+    rate, bend = 2.0**-10, 2.0**10
+
+    def cost(point: jax.Array) -> jax.Array:
+        u, v = point - 0.5
+        return v + 0.5 * u**2
+
+    def margins(point: jax.Array) -> jax.Array:
+        u, v = point - 0.5
+        return jnp.stack([v + rate * u - 0.5 * bend * u**2])
+
+    problem = ScaledProblem(
+        objective_and_gradient=jax.value_and_grad(cost),
+        objective_hessian=jax.hessian(cost),
+        margins=margins,
+        margins_jacobian=jax.jacfwd(margins),
+        margins_hessian=jax.jacfwd(jax.jacfwd(margins)),
+        is_equality=np.array([False]),
+        offsets=np.full(2, -0.5),
+    )
+    expansion = _expand(problem, np.full(2, 0.5), 1.0)
+    working = _working_set(expansion)
+    model = _moved_model(expansion, np.array([rate / bend, 0.0]))
+    solution = _solve(model, working.is_free, np.ones(1, dtype=bool))
+    candidate = _Candidate(0, 1, solution.multipliers, working.is_free, working.is_active)
+
+    lagrangian = _open_lagrangian(model, working.limit_sign, candidate, solution, expansion)
+
+    rounding = np.finfo(np.float64).eps
+    assert_allclose(model.jacobian, [[0.0, 1.0]], rtol=0.0, atol=0.0)
+    gradient_errors = 3.0 * rounding * np.array([[2.0 * rate, 1.0]])
+    assert_allclose(lagrangian.gradient_errors, gradient_errors, rtol=1e-13)
+    slope_errors = 3.0 * rounding * np.array([2.0**-20 + 2.0 * rate, 2.0])
+    assert_allclose(lagrangian.slope_errors, slope_errors, rtol=1e-13)
 
 
 def test_the_pull_on_a_limit_counts_for_what_rounding_can_leave_of_it() -> None:
@@ -5805,7 +5902,7 @@ def test_the_pull_on_a_limit_counts_for_what_rounding_can_leave_of_it() -> None:
         nothing = np.zeros(0, dtype=bool)
         solution = _solve(expansion, working.is_free, nothing)
         candidate = _Candidate(0, 1, np.zeros(0), working.is_free, nothing)
-        return _open_lagrangian(expansion, working.limit_sign, candidate, solution)
+        return _open_lagrangian(expansion, working.limit_sign, candidate, solution, expansion)
 
     weak, clear = lagrangian_of(0.0), lagrangian_of(1.0e-6)
 

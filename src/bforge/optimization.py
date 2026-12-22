@@ -121,12 +121,12 @@ class OptimizationResult:
         Every quantity of the assembly at the final point, by name, each in the units
         of its model.
     converged : bool
-        Whether the final point was verified as a constrained local minimum: every
-        constraint holds to 1e-7 of its scale, and the first- and second-order
-        conditions that a minimum must satisfy hold to within a move of 1e-7 of the
-        distance between the limits of a variable. The notes of `optimize` say what
-        that means for lower points nearby, how the conditions are tested and what the
-        test cannot tell. If false, ``values`` is the last point tried and has not been
+        Whether the conditions for a constrained local minimum were verified: every
+        constraint holds to 1e-7 of its scale, and at a point within 1e-7 of the final
+        one, in every variable and as a fraction of the distance between its limits,
+        the first- and second-order conditions for a local minimum hold, within the
+        tolerances that the notes of `optimize` list. They do not say how near a lower
+        point can be. If false, ``values`` is the last point tried and has not been
         verified.
     multipliers : tuple of float
         For each constraint, in the order given, the derivative of the minimized
@@ -333,20 +333,16 @@ def optimize(
     there, and the result is not converged. Hold one entry that the direction changes,
     with equal limits, to take it away.
 
-    What ``converged`` says of lower points is this. There is a point within 1e-7 of
-    the final one, in every variable and as a fraction of the distance between its
-    limits, that meets every limit and constraint, and no point that meets them
-    within 2e-7 of it is lower by more than the rounding error of the minimized
-    quantity. That point is the one at which the conditions for a minimum hold. The
-    final point is not it: it may be those 1e-7 away, and may violate a constraint by
-    its tolerance. The 2e-7 are twice the 1e-7, the distance over which a limit or a
-    constraint that holds the point has to keep its multiplier positive. Further away
-    a point may be lower, past such a limit or constraint from 2e-7 on, or along a
-    constraint that curves. Section 13.7 of ``docs/validation.md`` has how this is
-    tested.
+    What ``converged`` says is this. At a point within 1e-7 of the final one, in
+    every variable and as a fraction of the distance between its limits, the first-
+    and second-order conditions for a local minimum hold, within the tolerances that
+    the list below gives. They do not say how near a lower point can be: past a limit
+    or a constraint that holds the point, or along a constraint that curves, a point
+    that meets every limit and constraint may be lower close by. Section 13.7 of
+    ``docs/validation.md`` has three results with such a point within 2e-7.
 
-    The test of it relies on second derivatives, on tolerances and on double
-    precision, so that:
+    The test relies on second derivatives, on tolerances and on double precision, so
+    that:
 
     - along a direction with neither slope nor curvature the minimized quantity is
       level to second order, and the point passes although it may be a point of
@@ -359,8 +355,8 @@ def optimize(
       order into one of first order, at a rate as small as its margin, which then
       passes too;
     - a minimum is kept however small the region around it in which nothing is
-      lower, down to the 2e-7 above. A variable closer to a limit than 1e-9 of the
-      distance between its limits is put on the limit,
+      lower. A variable closer to a limit than 1e-9 of the distance between its
+      limits is put on the limit,
       which changes the minimized quantity and the constraints by up to 1e-9 of
       what they change across the limits. Where a constraint that holds with
       equality needs a variable to be that close to a limit without being on it,
@@ -375,7 +371,9 @@ def optimize(
       lower, the result is converged only if a point within that 1e-7 meets every such
       bound with equality and is stationary there, and the Lagrangian, with the
       multipliers at that point as they are, cannot fall along any of the directions that
-      open. Where rounding errors leave that undecided, the result is not converged;
+      open. That point may be past a limit of a variable that is off its limits, by less
+      than that 1e-7. Where rounding errors leave that undecided, the result is not
+      converged;
     - a limit or a constraint counts as holding the point from within that 1e-7,
       but several of them only if they are all met within it of the point: beside
       the place where two constraints touch, the point is not taken for a corner of

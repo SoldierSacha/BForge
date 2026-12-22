@@ -2682,6 +2682,31 @@ every release.
   seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
   stands in for them. A lower point that the search found is not explained away, and a saddle
   still fails line 6.
+- Decided 2026-12-22, by the maintainer, for issue 84: `converged` says that at a point within
+  1e-7 of the result the first- and second-order conditions for a local minimum hold, within
+  the tolerances that the notes of `optimize` list, and it says nothing of how near a lower
+  point can be. This replaces the decision of 2026-12-17 below. The statement of that day, that
+  nothing is lower within 2e-7, is false, and so is the "down to 1e-7" that the docstring had
+  before it: the third review of the pull request and the maintainer found three strict local
+  minima that `optimize` reports as converged, with the library of `main` too, with a lower
+  point that meets every limit and constraint 6.3e-8 to 1.5e-7 away. Every such distance is
+  removed from `optimize`, from `OptimizationResult` and from section 13 of
+  `docs/validation.md`, and three tests of `optimize` hold the three results.
+- Decided 2026-12-22, by the maintainer, for issue 84: line 5 of the bar of section 13.7 judges
+  the first radius of the judge as every other. A lower point within 3e-7 passes only past a
+  bound that clearly holds the result, or along a curved constraint that does where the result
+  is shown to be no saddle. Each such result is listed apart with the largest radius, from 2e-7
+  down to 1e-8, within which it is proven in rational arithmetic that nothing is lower by as
+  much as counts as a fall, and fails if there is none. It is the fifth amendment of the bar,
+  made because no distance follows from the conditions of the rule. The rule is not changed by
+  it. The bar is run again from its first case, every case to its end, after a rehearsal on
+  other seeds, and the review is finished before either.
+- Changed 2026-12-22, with issue 84, after the third review: the errors of the first derivatives
+  of the Lagrangian at the point `x` of a proof are those of their terms before the move to `x`,
+  which the move may cancel. They were counted from the terms after it, and the rule verified a
+  point whose Lagrangian falls, in rational arithmetic, by 14 times what counts as none. No
+  error is smaller than it was, so that the rule only refuses more. On the second derivatives
+  of the problem of section 19.2 that were kept on 2026-12-12 it verifies the point as before.
 - Added 2026-12-18, with issue 84: the bar of section 13.7 is met. Its seventh run, at `c4acd42`
   and after a clean rehearsal of every seeded case at full size on other seeds, made every case
   to its end, and none failed: 4,527 results turn on 370,800 starts, one call of 16,830 of the

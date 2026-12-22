@@ -800,11 +800,17 @@ FAILED = [0.0, 0.0, -np.inf, 0.0, 0.0, 0.0]
     [
         # Nothing beyond 8 roundings of 1e-15 at any radius.
         (CLEAR, CLEAR, False, False, "CLEAN"),
-        # A fall within the first radius is no minimum, whichever problem has it.
-        (NEAR, CLEAR, True, False, "LOWER"),
-        (CLEAR, NEAR, True, False, "LOWER"),
-        # Further out, what keeps everything that clearly holds the point is told from
-        # what does not.
+        # A fall within the first radius is judged as one within any other. No radius is
+        # before it at which the fall beside a saddle would have been seen, so that along a
+        # curved constraint only an upward curvature shows that the point is none.
+        (NEAR, CLEAR, True, False, "PAST_A_HOLD"),
+        (NEAR, CLEAR, False, False, "PAST_A_HOLD"),
+        (NEAR, NEAR, False, False, "UNHELD"),
+        (NEAR, NEAR, False, True, "UNHELD"),
+        (CLEAR, NEAR, True, False, "SHALLOW"),
+        (NEAR, NEAR, True, False, "SHALLOW"),
+        (NEAR, NEAR, True, True, "HIGHER_ORDER"),
+        # What keeps everything that clearly holds the point is told from what does not.
         (FAR, CLEAR, False, False, "PAST_A_HOLD"),
         (FAR, FAR, False, False, "UNHELD"),
         (CLEAR, FAR, False, False, "UNHELD"),
@@ -1547,20 +1553,29 @@ def held_with_a_coupling(turned_results: ModuleType, ratio: float) -> tuple[Any,
 
 
 @pytest.mark.parametrize("further", [1.0e-12, 0.0])
-@pytest.mark.parametrize(("ratio", "is_met"), [(2.5, True), (2.05, True), (1.9, False)])
-def test_a_converged_result_says_that_nothing_is_lower_within_twice_the_tolerance(
+@pytest.mark.parametrize(
+    ("ratio", "radius", "near"),
+    [
+        (2.5, 2.0e-7, "NOT_NEAR"),
+        (2.05, 2.0e-7, "NOT_NEAR"),
+        (1.9, 1.0e-7, "NEARER"),
+        (0.63, 5.0e-8, "NEARER"),
+    ],
+)
+def test_a_lower_point_within_the_first_radius_past_a_hold_is_listed_with_a_proven_radius(
     turned_results: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     ratio: float,
-    is_met: bool,
+    radius: float,
+    near: str,
     further: float,
 ) -> None:
-    # A bound holds a point clearly where its multiplier is more than twice what a move of 1e-7
-    # changes it by, so that lower ground past it begins further than 2e-7 away. The judge finds
-    # the lower point within 3e-7 of the first two, in the whole problem alone, and exact
-    # arithmetic shows that none is within 2e-7. For the third, which the script is made to take
-    # for clearly held, it is 1.9e-7 away, and nothing is proven. A lower point within 3e-7 is
-    # one past the bound also where the wider searches of the judge did not come back to it.
+    # Past the bound the cost is lower from ``ratio`` times 1e-7 on, and within r by
+    # r (r - ratio 1e-7), which counts from 8e-16 on. The judge finds the lower point within
+    # 3e-7, in the whole problem alone, and exact arithmetic shows that none is within 2e-7
+    # of the first two, within 1e-7 of the third and within 5e-8 of the last, which the
+    # script is made to take for clearly held. A lower point within 3e-7 is one past the bound
+    # also where the wider searches of the judge did not come back to it.
     problem, proof = held_with_a_coupling(turned_results, ratio)
     held = turned_results.Hold(np.array([True]), np.zeros(2, dtype=bool))
     proof = proof._replace(clear=held)
@@ -1570,27 +1585,121 @@ def test_a_converged_result_says_that_nothing_is_lower_within_twice_the_toleranc
     verdicts = iter([found, nothing])
     monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
 
-    kind, _ = turned_results.found_by_judge(problem, proof.point, proof, 0)
+    kind, detail = turned_results.found_by_judge(problem, proof.point, proof, 0)
 
     assert lower > 8.0e-16
-    assert (kind == turned_results.PAST_A_HOLD + turned_results.NOT_NEAR) == is_met
-    assert (kind == turned_results.LOWER) != is_met
+    assert kind == turned_results.PAST_A_HOLD + getattr(turned_results, near)
+    assert detail.endswith(f"by exact arithmetic nothing is lower within {radius:.0e}")
+
+
+def test_a_proven_radius_is_about_the_feasible_point_beside_the_result(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The point of a proof may be off the feasible point beside the result, from which a fall
+    # is counted. Here it is 2e-9 past the bound, and so lower than the result by
+    # 1.97e-7 * 2e-9 = 3.9e-16. Within 2e-7 of the result, which is 2.02e-7 of that point along
+    # a, the cost falls by 2e-7 * (2.02e-7 - 1.97e-7) = 1e-15 from the result, which counts, so
+    # that the radius is 1e-7. From the point of the proof the fall is 6.1e-16, which would not
+    # count, and within 2e-7 of that point it is less.
+    problem, proof = held_with_a_coupling(turned_results, 1.97)
+    result = proof.point
+    held = turned_results.Hold(np.array([True]), np.zeros(2, dtype=bool))
+    moved = turned_results.proof_of(problem, proof.multipliers, result + np.array([0.0, -2.0e-9]))
+    found = turned_results.Verdict(0.0, 0.0, (2.0e-14, *(0.0,) * 5), 1.0e-16)
+    nothing = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-16)
+    verdicts = iter([found, nothing])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+
+    kind, detail = turned_results.found_by_judge(problem, result, moved._replace(clear=held), 0)
+
+    assert kind == turned_results.PAST_A_HOLD + turned_results.NEARER
+    assert detail.endswith("by exact arithmetic nothing is lower within 1e-07")
+
+
+def test_a_lower_point_within_the_first_radius_fails_where_no_radius_is_proven(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # With the multiplier 5e-10 the cost is lower from 5e-10 on, and within 1e-8 by 9.5e-17,
+    # which counts where the judge has the noise 1e-18: no radius is left.
+    problem, proof = held_with_a_coupling(turned_results, 5.0e-3)
+    held = turned_results.Hold(np.array([True]), np.zeros(2, dtype=bool))
+    proof = proof._replace(clear=held)
+    found = turned_results.Verdict(0.0, 0.0, (8.0e-14, *(0.0,) * 5), 1.0e-18)
+    nothing = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-18)
+    verdicts = iter([found, nothing])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+
+    kind, _ = turned_results.found_by_judge(problem, proof.point, proof, 0)
+
+    assert kind == turned_results.NO_RADIUS
 
 
 def test_a_lower_point_along_what_holds_the_result_is_none_past_it(
     turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The same with the lower point in the kept problem too: it is not past a bound, and no
-    # proof is asked.
+    # The same with the lower point in the kept problem too. It is not past a bound, and no
+    # constraint is curved: the result fails, and no proof is asked.
     problem, proof = held_with_a_coupling(turned_results, 2.5)
     found = turned_results.Verdict(0.0, 0.0, (1.5e-14,) * 6, 1.0e-16)
     monkeypatch.setattr(turned_results, "searched", lambda *_: found)
     monkeypatch.setattr(turned_results, "is_proven_within", lambda *_, **__: True)
 
-    assert turned_results.found_by_judge(problem, proof.point, proof, 0)[0] == turned_results.LOWER
+    assert turned_results.found_by_judge(problem, proof.point, proof, 0)[0] == turned_results.UNHELD
 
 
-def test_the_result_at_which_the_sixth_run_ended_meets_what_converged_says(
+@pytest.mark.parametrize("first", [9.0e-15, 0.0])
+def test_a_minimum_with_lower_ground_along_the_curved_constraint_that_holds_it_passes(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch, first: float
+) -> None:
+    # A result that passes line 5 only since the first radius is judged as every other, from
+    # the review of 2026-12-22. With u, v the first two variables less 0.02 and s, w the others
+    # less 0.05, the cost is m1 v + v**2 / 2 + u v / 10 + m w + (e - m k) s**2 / 2 + s w, over
+    # v >= k1 u**2 / 2, which holds the point weakly, so that the result turns, and
+    # w >= k s**2 / 2, which holds it clearly: m = 1e-6 is five times what a move of 1e-7 of s
+    # and of w changes it by. Along that constraint the cost is e s**2 / 2 + k s**3 / 2, a
+    # strict minimum at s = 0 that is lower again from s = -e / k = -1e-7 on, by 5.6e-16 at
+    # -1.5e-7 and 2e-15 at -2e-7, where 1.7e-16 counts. The falls are those that the judge
+    # found. The Lagrangian curves upward along what is open, and it is proven that nothing is
+    # lower within 1e-7. That is asked as well where only the search of the kept problem came
+    # to the lower point within the first radius.
+    weak, weak_bend, multiplier, bend, level = 1.0e-7, 2.0e5, 1.0e-6, 1.0e6, 0.1
+    minimum = np.array([0.02, 0.02, 0.05, 0.05])
+    curvature = np.zeros((4, 4))
+    curvature[0, 1] = curvature[1, 0] = 0.1
+    curvature[1, 1] = 1.0
+    curvature[2, 2] = level - multiplier * bend
+    curvature[2, 3] = curvature[3, 2] = 1.0
+    bends = np.zeros((2, 4, 4))
+    bends[0, 0, 0], bends[1, 2, 2] = -weak_bend, -bend
+    rates = np.array([[0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]) - bends @ minimum
+    problem = turned_results.QuadraticProblem(
+        curvature=curvature,
+        slope=np.array([0.0, weak, 0.0, multiplier]) - curvature @ minimum,
+        rates=rates,
+        bounds=rates @ minimum + 0.5 * np.einsum("i,kij,j->k", minimum, bends, minimum),
+        bends=bends,
+        is_equality=np.array([False, False]),
+    )
+    proof = turned_results.proof_of(problem, np.array([weak, multiplier]), minimum)
+    whole = turned_results.Verdict(
+        0.0, 0.0, (first, 4.5e-13, 7.0e-12, 4.4e-11, 2.3e-10, 1.4e-9), 2.15e-17
+    )
+    kept = turned_results.Verdict(
+        0.0, 0.0, (2.4e-14, 6.0e-13, 7.1e-12, 4.4e-11, 2.3e-10, 1.4e-9), 2.15e-17
+    )
+    verdicts = iter([whole, kept])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+
+    kind, detail = turned_results.found_by_judge(problem, minimum, proof, 0)
+
+    assert turned_results.failing_condition(problem, minimum, proof) is None
+    assert proof.clear.constraints.tolist() == [False, True]
+    assert proof.least_curvature > 1.0e-3
+    assert kind == turned_results.HIGHER_ORDER + turned_results.NEARER
+    assert detail.endswith("by exact arithmetic nothing is lower within 1e-07")
+
+
+def test_the_result_at_which_the_sixth_run_ended_is_listed_with_its_radius(
     turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Seed 38, start 2, of `tangled`: the multiplier is 2.11 times what a move of 1e-7 changes
@@ -1609,10 +1718,11 @@ def test_the_result_at_which_the_sixth_run_ended_meets_what_converged_says(
         problem, proof.point, proof.multipliers, proof.holding
     )
 
-    kind, _ = turned_results.found_by_judge(problem, point, proof, 0)
+    kind, detail = turned_results.found_by_judge(problem, point, proof, 0)
 
     assert_allclose(proof.multipliers / changes, [2.11], rtol=2e-3)
     assert kind == turned_results.HIGHER_ORDER + turned_results.NOT_NEAR
+    assert detail.endswith("by exact arithmetic nothing is lower within 2e-07")
     assert not turned_results.is_proven_within(
         problem, proof.point, proof.multipliers, proof.clear, 3.0e-7, 2.4e-15, is_kept=False
     )

@@ -42,20 +42,22 @@ By the judge without slack, from 40 starts of SLSQP and 3000 points within each 
 constraint that clearly holds the point. It measures from the lowest exactly feasible
 point that it finds within 1e-7 of the result, once that is on the constraints.
 
-What a converged result says of lower ground is in the notes of ``bforge.optimize``: a point
-within 1e-7 of it meets every constraint, and no point that meets them within `GUARANTEED`,
-2e-7, of that one is lower beyond rounding. The first radius of the judge, 3e-7, is wider:
+A converged result says nothing of how near a lower point can be: the notes of
+``bforge.optimize`` and section 13.7. The judge asks where a lower point is, within the first
+radius as within every other:
 
-- nothing is lower within it in either problem. Or the whole problem alone has a lower point
-  there, which is then past something that clearly holds the result, and it is proven in
-  rational arithmetic that none is within 2e-7 of the point of the proof
-  (`is_proven_within_the_guarantee`). Such a result is listed apart;
-- where the kept problem has a lower point further out, a curved constraint is among
-  those kept, and the point is no saddle: the Lagrangian curves upward along every
-  direction that is open, or the fall is steeper than the square of the distance, so that
-  one that grows as that square would have been seen within the radius before;
+- nothing is lower within any radius, in either problem;
 - a lower point that only the whole problem has lies past a limit or a constraint that
-  clearly holds the result. It is listed.
+  clearly holds the result. It is listed;
+- where the kept problem has a lower point, a curved constraint is among those kept, and the
+  point is no saddle: the Lagrangian curves upward along every direction that is open, or the
+  fall is steeper than the square of the distance, so that one that grows as that square
+  would have been seen within the radius before. No radius is before the first.
+
+Where a lower point is within the first radius, 3e-7, the script looks for the largest of
+`PROVEN_RADII` within which it is proven in rational arithmetic that no feasible point is
+lower than the feasible point beside the result by as much as counts as a fall
+(`proven_radius`). The result is listed apart with that radius, and fails if there is none.
 
 A search that finds nothing as low as the point it starts from has failed, and says
 nothing. Where one has failed, and where a lower point is found, the judge is asked again
@@ -127,10 +129,9 @@ from scipy.linalg import null_space
 from bforge import _active_set
 
 RADII = (3.0e-7, 1.0e-6, 3.0e-6, 1.0e-5, 3.0e-5, 1.0e-4)
-# Within how far of the point at which its conditions hold a converged result says that
-# nothing feasible is lower: twice the tolerance on a step, over which a bound that holds the
-# point has to keep its multiplier positive.
-GUARANTEED = 2.0 * TOLERANCE_ON_A_STEP
+# Where the judge finds a lower point within its first radius, the radii within which a proof
+# is tried that none is nearer. The first is twice the tolerance on a step.
+PROVEN_RADII = (2.0e-7, 1.0e-7, 5.0e-8, 2.0e-8, 1.0e-8)
 START_COUNT = 40
 SAMPLE_COUNT = 3000
 EFFORTS = (1, 4, 16)
@@ -156,7 +157,7 @@ CLEAN = "turned, nothing lower within 1e-4"
 PROVEN = "turned, the search failed and exact arithmetic proves that nothing is lower"
 PAST_A_HOLD = "turned, a lower point past a limit or a constraint that clearly holds it"
 HIGHER_ORDER = "turned, a lower point along a curved constraint, and no saddle"
-LOWER = "FAILS: turned, a lower point within 3e-7"
+NO_RADIUS = "FAILS: turned, a lower point within 3e-7, and none is proven not to be within 1e-8"
 UNHELD = "FAILS: turned, a lower point with everything kept that clearly holds it"
 SHALLOW = "FAILS: turned, a lower point that a shallow saddle may explain"
 NOT_SEARCHED = "FAILS: turned, the judge found nothing as low as the point it started from"
@@ -168,6 +169,7 @@ MOVED = "FAILS: turned at another point or after other steps"
 MOVED_TO_IT = ", with the constraints moved to it"
 BY_PROOF = ", by exact arithmetic where the search could not tell"
 NOT_NEAR = ", from within 3e-7 on, and by exact arithmetic not within 2e-7"
+NEARER = ", from within 3e-7 on, and by exact arithmetic not within a smaller radius"
 BESIDE_A_SADDLE = ", beside a saddle of the numbers drawn"
 NOT_TURNED = (UNCHANGED, CHANGED)
 
@@ -431,8 +433,11 @@ def is_steeper(verdict: Verdict, index: int) -> bool:
 
     A fall ``F`` within a radius ``R`` would be ``F (r / R)**2`` within the radius ``r``
     before it if it grew as that square. Where that would have been seen and was not, the
-    fall is steeper: the cost rises first, or falls by a higher power of the distance.
+    fall is steeper: the cost rises first, or falls by a higher power of the distance. No
+    radius is before the first, and a fall within that one is never told to be steeper.
     """
+    if index == 0:
+        return False
     expected = verdict.falls[index] * (RADII[index - 1] / RADII[index]) ** 2
     return bool(expected > 8.0 * verdict.noise)
 
@@ -443,22 +448,19 @@ def standing(whole: Verdict, kept: Verdict, is_curved: bool, has_upward_curvatur
     ``whole`` is the verdict on the problem, ``kept`` that on the problem kept on
     everything that clearly holds the result, ``is_curved`` whether a constraint among
     that is curved, and ``has_upward_curvature`` whether the Lagrangian curves upward,
-    beyond rounding, along every direction that this leaves open.
+    beyond rounding, along every direction that this leaves open. The first radius is
+    judged as every other.
     """
     if not whole.is_feasible:
         return NOT_FEASIBLE
     if not has_searched(whole):
         return NOT_SEARCHED
     further = first_fall(whole)
-    if further == 0:
-        return LOWER
     if not has_searched(kept):
         return CLEAN if further is None else NOT_SEARCHED
     along = first_fall(kept)
     if along is None:
         return CLEAN if further is None else PAST_A_HOLD
-    if along == 0:
-        return LOWER
     if not is_curved:
         return UNHELD
     return HIGHER_ORDER if has_upward_curvature or is_steeper(kept, along) else SHALLOW
@@ -728,38 +730,35 @@ def settled_by_proof(
     return replace(verdict, falls=tuple(falls))
 
 
-def is_only_past_a_hold(whole: Verdict, kept: Verdict) -> bool:
-    """Tell whether the first radius has a lower point in the whole problem alone."""
-    return (
-        whole.is_feasible
-        and has_searched(whole)
-        and first_fall(whole) == 0
-        and has_searched(kept)
-        and first_fall(kept) != 0
-    )
-
-
-def is_proven_within_the_guarantee(
+def proven_radius(
     problem: QuadraticProblem, point: NDArray[np.float64], proof: Proof, noise: float
-) -> bool:
-    """Tell whether what a converged result says of lower ground is proven of a result.
+) -> float | None:
+    """Return the largest of `PROVEN_RADII` within which nothing is proven to be lower, or None.
 
-    That is: no feasible point within `GUARANTEED` of the feasible point beside the result is
+    That is: no feasible point within that radius of the feasible point beside the result is
     lower than it by as much as counts as a fall, without rounding. The bound is worked out
     from the point of the proof, which may be a little off that one.
     """
     beside = feasible_beside(problem, point, proof)
     if beside is None:
-        return False
+        return None
     above = max(problem.cost(beside) - problem.cost(proof.point), 0.0)
-    return is_proven_within(
-        problem,
-        proof.point,
-        proof.multipliers,
-        proof.clear,
-        GUARANTEED + float(np.max(np.abs(beside - proof.point))),
-        8.0 * noise - above,
-        is_kept=False,
+    offset = float(np.max(np.abs(beside - proof.point)))
+    return next(
+        (
+            radius
+            for radius in PROVEN_RADII
+            if is_proven_within(
+                problem,
+                proof.point,
+                proof.multipliers,
+                proof.clear,
+                radius + offset,
+                8.0 * noise - above,
+                is_kept=False,
+            )
+        ),
+        None,
     )
 
 
@@ -807,19 +806,14 @@ def found_by_judge(
         kept = settled_by_proof(problem, point, proof, kept, is_kept=True)
         kind = standing(whole, kept, is_curved, proof.least_curvature > CURVATURE_ROUNDING)
         by_proof = "" if kind == NOT_SEARCHED else BY_PROOF
-    if (
-        kind == LOWER
-        and is_only_past_a_hold(whole, kept)
-        and is_proven_within_the_guarantee(problem, point, proof, whole.noise)
-    ):
-        # What is left to ask is where the lower point is, as for one that is further away.
-        further = replace(whole, falls=(0.0, *whole.falls[1:]))
-        kind = standing(further, kept, is_curved, proof.least_curvature > CURVATURE_ROUNDING)
-        by_proof = NOT_NEAR
-        if kind == CLEAN:
-            kind = PAST_A_HOLD
     if kind == SHALLOW and is_proven_no_saddle(problem, proof, kept):
         kind, by_proof = HIGHER_ORDER, by_proof + BY_PROOF
+    if not kind.startswith(FAILS) and 0 in (first_fall(whole), first_fall(kept)):
+        radius = proven_radius(problem, point, proof, whole.noise)
+        if radius is None:
+            return NO_RADIUS, found
+        by_proof += NOT_NEAR if radius == PROVEN_RADII[0] else NEARER
+        found += f"; by exact arithmetic nothing is lower within {radius:.0e}"
     return kind + by_proof, found
 
 
