@@ -76,7 +76,7 @@ them.
 | Temperature of a conductor, in kelvin and not as an energy | `conductor_temperature` | K |
 | Intrinsic strain of a superconductor | `conductor_strain` | 1 |
 | Rise of the conductor temperature that brings a superconductor to its critical current | `temperature_margin` | K |
-| Inductance of a coil set whose coils carry the same current: the sum of its inductance matrix | `coil_set_inductance` | H |
+| Inductance of a coil set whose coils carry currents of the same magnitude: the sum of its inductance matrix, with the signs of both currents on each entry | `coil_set_inductance` | H |
 | Magnetic energy stored in the coils | `stored_magnetic_energy` | J |
 | Current in the conductor of a coil: that of one turn | `conductor_current` | A |
 | Largest voltage across one coil while it is discharged after a quench | `dump_voltage` | V |

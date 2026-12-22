@@ -91,7 +91,8 @@ def plasma_surface_area(
     -------
     Array
         The area of the last closed flux surface, in m^2, with the broadcast shape of
-        the arguments. A negative radius gives a negative area.
+        the arguments. The arguments are not checked: the area has the sign of their
+        product.
 
     Notes
     -----
@@ -218,8 +219,9 @@ def blanket_volume(
     Array
         The volume of the first wall and the blanket together, in m^3, with the
         broadcast shape of the arguments. Openings for ports and divertors are not
-        subtracted. The arguments are not checked: a negative thickness gives a
-        negative volume.
+        subtracted. The arguments are not checked: the volume is negative where the two
+        thicknesses add up to less than zero, and positive again where they add up to
+        less than minus twice the minor radius of the first wall.
 
     Notes
     -----

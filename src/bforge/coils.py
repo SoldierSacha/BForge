@@ -225,8 +225,8 @@ def stellarator_coils(
     given on half a field period and is taken to be so elsewhere.
 
     **Smooth maxima and minima.** A largest value is the Kreisselmeier-Steinhauser
-    function of the sampled values :math:`g_k` with the scale :math:`s`, Eqs. (3) and
-    (4) of [3]_ with :math:`1 / s` for its multiplier,
+    function of the sampled values :math:`g_k` with the scale :math:`s`, Eq. (3) of
+    [3]_ with :math:`1 / s` for its multiplier,
 
     .. math::
 
@@ -248,9 +248,11 @@ def stellarator_coils(
     currents of the plasma, next to the centre line of the boundary, which is its series
     with the poloidal order 0 alone. A line follows Eq. (13) of [4]_, and the axis is found
     by Newton's method as a Fourier series with the symmetry of a stellarator, to the order
-    24 in the toroidal angle times :math:`N_p`. The strength is averaged over the length of
-    the axis, as Eq. (35) of [5]_ averages the toroidal field, so that by Ampère's law, Eq.
-    (5.57) of [6]_, it is
+    24 in the toroidal angle times :math:`N_p`. Where the field periods are few and the
+    coils slim, the orders left out show, by an amount that depends on the shape of the
+    coils: with one field period the relative error of the strength can be above 1e-5.
+    The strength is averaged over the length of the axis, as Eq. (35) of [5]_ averages the
+    toroidal field, so that by Ampère's law, Eq. (5.57) of [6]_, it is
 
     .. math::
 
@@ -311,7 +313,7 @@ def stellarator_coils(
        (2018), DOI 10.1088/1741-4326/aa8e0a, arXiv:1705.02333, Eq. (4).
     .. [3] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
-       Eqs. (3), (4) and (6), https://ntrs.nasa.gov/citations/19890007408.
+       Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
     .. [4] H. Frerichs, "FLARE: field line analysis and reconstruction for 3D plasma
        boundary modeling", Nucl. Fusion 64, 106034 (2024), arXiv:2402.05225, Eq. (13).
     .. [5] J. Lion et al., "A general stellarator version of the systems code PROCESS",

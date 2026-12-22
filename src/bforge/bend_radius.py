@@ -64,8 +64,8 @@ def curve_bend_radius(
 
         r = \frac{1}{\kappa} = \frac{|\mathbf{r}'|^3}{|\mathbf{r}' \times \mathbf{r}''|}.
 
-    The radii :math:`r_k` at the ``N`` points enter the smooth minimum of Eqs. (3) and
-    (4) of [2]_, which Eq. (6) of [2]_ bounds:
+    The radii :math:`r_k` at the ``N`` points enter the smooth minimum of Eq. (3) of
+    [2]_, which Eq. (6) of [2]_ bounds:
 
     .. math::
 
@@ -100,7 +100,7 @@ def curve_bend_radius(
        coils", arXiv:2310.09313 (2023), Eq. (3a).
     .. [2] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
-       Eqs. (3), (4) and (6), https://ntrs.nasa.gov/citations/19890007408.
+       Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
     .. [3] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eq. (47).
@@ -156,8 +156,9 @@ def winding_pack_bend_radius(
     winding_pack_width : ArrayLike
         Length of the side of the cross-section along `winding_pack_normal`, in m, a
         scalar. Zero gives `curve_bend_radius` less :math:`\ell \ln 4`. A side that
-        reaches the centre of curvature of the centre line gives ``nan``, and one that
-        reaches past it, or a negative value, has no meaning.
+        reaches the centre of curvature of the centre line gives ``nan`` or, by
+        rounding, the smooth minimum of radii of about zero. One that reaches past it,
+        or a negative value, has no meaning.
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
@@ -209,8 +210,8 @@ def winding_pack_bend_radius(
     The frame is differentiated twice along the coil by JAX, and a rotation given at
     each point as the trigonometric polynomial through its samples, as
     `tape_torsional_strain` does. The radii :math:`r_k` of the four turns at the ``N``
-    cross-sections enter the smooth minimum of Eqs. (3) and (4) of [3]_, which Eq. (6)
-    of [3]_ bounds:
+    cross-sections enter the smooth minimum of Eq. (3) of [3]_, which Eq. (6) of [3]_
+    bounds:
 
     .. math::
 
@@ -252,7 +253,7 @@ def winding_pack_bend_radius(
        coils", arXiv:2310.09313 (2023), Eq. (3a).
     .. [3] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
-       Eqs. (3), (4) and (6), https://ntrs.nasa.gov/citations/19890007408.
+       Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
     .. [4] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
        Eq. (46).

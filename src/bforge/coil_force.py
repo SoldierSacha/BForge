@@ -103,9 +103,10 @@ def curve_self_magnetic_field(
 
     The last term is the integral of the subtracted term in the limit of a small
     conductor, Eq. (25) of [1]_, so this result differs from the first integral by
-    the order of :math:`(a / |\mathbf{r}'|)^2`, which the model neglects in any
-    case. On a circle of radius :math:`R` the integrand vanishes and the field is
-    :math:`\mu_0 I / (4 \pi R) \, (\ln(8 R / a) - 3/4)` along the axis of the circle.
+    the order of :math:`(a / |\mathbf{r}'|)^2 \ln(|\mathbf{r}'| / a)`, which the model
+    neglects in any case. On a circle of radius :math:`R` the integrand vanishes and the
+    field is :math:`\mu_0 I / (4 \pi R) \, (\ln(8 R / a) - 3/4)` along the axis of the
+    circle.
 
     The current density of a superconducting coil is not uniform, which changes the
     constant beside the logarithm.
@@ -356,8 +357,8 @@ def curve_self_force_per_length(
     outward, Eq. (9) of [1]_.
 
     A coil exerts no net force on itself. The sum of this result along the coil is
-    zero only to the order of :math:`(a / |\mathbf{r}'|)^2`, for the reason given in
-    `curve_self_magnetic_field`.
+    zero only to the order of :math:`(a / |\mathbf{r}'|)^2 \ln(|\mathbf{r}'| / a)`, for
+    the reason given in `curve_self_magnetic_field`.
 
     References
     ----------
