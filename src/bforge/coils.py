@@ -250,9 +250,9 @@ def stellarator_coils(
     by Newton's method as a Fourier series with the symmetry of a stellarator, to the order
     24 in the toroidal angle times :math:`N_p`. Where the field periods are few and the
     coils slim, the orders left out show, by an amount that depends on the shape of the
-    coils: with one field period the relative error of the strength has been found as
-    large as 1e-2. The strength is averaged over the length of the axis, as Eq. (35) of
-    [5]_ averages the toroidal field, so that by Ampère's law, Eq. (5.57) of [6]_, it is
+    coils: with one field period the relative error of the strength can be above 1e-5.
+    The strength is averaged over the length of the axis, as Eq. (35) of [5]_ averages the
+    toroidal field, so that by Ampère's law, Eq. (5.57) of [6]_, it is
 
     .. math::
 

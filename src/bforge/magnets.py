@@ -171,7 +171,8 @@ def peak_coil_field(
     -------
     Array
         The peak field strength on the conductor, in T, with the broadcast shape of
-        the arguments. It has the sign of the current.
+        the arguments. It has the sign of the current where the minor radius of the
+        coils is below their major radius.
 
     Notes
     -----

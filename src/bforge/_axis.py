@@ -10,7 +10,7 @@ from bforge.coil_set import curve_set_magnetic_field
 # number of field periods. The series fall the faster the more field periods there are and
 # the wider the coils are for their major radius, and the terms left out depend on the shape
 # of the coils too. For the coils of the tests, with two field periods, they are below 1e-11
-# of the major radius. With one field period they have been found as large as 1e-2 of it.
+# of the major radius. With one field period they can be above 1e-5 of it.
 _AXIS_ORDER = 24
 # Newton steps that bring the line to rounding, from a centre line some hundredths of the
 # radius away. Five do, as a test checks.
