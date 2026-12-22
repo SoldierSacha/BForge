@@ -1078,13 +1078,12 @@ def test_field_strength_of_even_circles_is_that_of_a_toroidal_solenoid() -> None
 def test_field_strength_along_an_axis_that_is_no_circle_about_the_z_axis() -> None:
     # Circles about a torus of the major radius 1 m whose axis of symmetry is the line
     # x = 0.5 m, y = 0, beside the z axis, with one field period. By the mirror symmetry of
-    # the coils every line that starts in the plane of a coil closes, and those of 24 coils
-    # are circles about that axis to the ripple of the field, 1.4^-24 = 3e-4 of it, which
-    # changes a mean along them in its square alone. So the line on the centre line of the
-    # torus is 2 pi 1 m long, and the law of Ampere gives the field strength along it. The
-    # search starts from that centre line, whose distance from the z axis is
-    # 0.5 cos(phi) + sqrt(1 - 0.25 sin(phi)^2) and no constant.
-    shift, base_coil_count, highest_order = 0.5, 12, 12
+    # the coils every line that starts in the plane of a coil closes, and those of 60 coils
+    # are circles about that axis to the ripple of the field, 1.4^-60 = 2e-9 of it. The solve
+    # keeps the closed line nearest to the centre line that it starts from. That is the circle
+    # of 1 m, along which the law of Ampere gives the field strength, and its distance from
+    # the z axis is 0.5 cos(phi) + sqrt(1 - 0.25 sin(phi)^2) and no constant.
+    shift, base_coil_count, highest_order = 0.5, 30, 16
     coils = poloidal_coils(base_coil_count, 1, 0.4, 1.0)
     coils[:, 0, 0] += shift
     angle = 2.0 * np.pi * np.arange(64) / 64
@@ -1109,7 +1108,7 @@ def test_field_strength_along_an_axis_that_is_no_circle_about_the_z_axis() -> No
     assert_allclose(
         field_strength(jnp.asarray(coils), jnp.full(base_coil_count, 1.0e5)),
         MU_0 * 2 * base_coil_count * 1.0e5 / (2.0 * np.pi),
-        rtol=1e-6,
+        rtol=1e-8,
     )
 
 

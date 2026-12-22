@@ -370,7 +370,9 @@ def test_point_exactly_on_a_slanted_segment_is_nan(shift: float, fraction: float
 def test_points_computed_along_two_hundred_segments_are_nan() -> None:
     # The place of a point along a segment is itself rounded, and by how much depends on the
     # coordinates of both ends. The segments have random ends in a cube of 8 m, and each is
-    # joined to the next, so that one polyline holds them all.
+    # joined to the next, so that one polyline holds them all. In exact arithmetic each point
+    # is within 5e-16 m of its segment, a fifth at most of the distance that the functions
+    # allow for the rounding of these coordinates, so it cannot be told from a point on it.
     generator = np.random.default_rng(0)
     ends = generator.uniform(-4.0, 4.0, (200, 2, 3))
     fraction = generator.uniform(0.0, 1.0, (200, 1))

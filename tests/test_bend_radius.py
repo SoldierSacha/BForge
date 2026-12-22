@@ -446,8 +446,8 @@ def test_straight_point_has_no_weight_and_a_finite_gradient() -> None:
 
 def test_point_that_is_straight_without_rounding_has_no_weight() -> None:
     # The figure of eight (cos(phi), sin(2 phi), 0) has r'' = 0 at its crossing, phi = pi / 2
-    # and 3 pi / 2, in floating point too, where rounding leaves the curve above a curvature
-    # of 6e-17 1/m. Its radius of curvature is (sin(phi)^2 + 4 cos(2 phi)^2)^(3/2) over
+    # and 3 pi / 2, in floating point too. The curve of the test above keeps a curvature of
+    # 6e-17 1/m from rounding. The radius of curvature is (sin(phi)^2 + 4 cos(2 phi)^2)^(3/2) over
     # |4 sin(phi) sin(2 phi) + 2 cos(phi) cos(2 phi)|. Of a grid of 64 it is smallest at
     # phi = pi / 4 and its three images, where it is 0.5^(3/2) / (4 sqrt(0.5)) = 1/8 m, and
     # the next points have 0.148 m, 230 smoothing lengths more. Four equal values carry the

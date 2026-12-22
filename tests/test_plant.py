@@ -136,12 +136,14 @@ QUANTITIES_NAMED_AFTER_THEIR_MODEL = (
     "cost_of_electricity",
 )
 
-# What each of those models takes, in the order of its arguments: the quantities in the
-# equation that its docstring cites, by their names in ``docs/quantities.md``. `assemble`
+# What the model of each quantity of the plant takes, in the order of its arguments: the
+# quantities in its equation, by their names in ``docs/quantities.md``. The equation is in the
+# docstring of the model, or in that of `stellarator_plant` for a model of its own. `assemble`
 # gives a parameter the quantity of its name, so a model whose parameter has the name of
 # another quantity of the same unit takes that one. The table is therefore written by hand
 # from the equations, and not read from the models.
 QUANTITIES_IN_THE_EQUATION_OF_A_MODEL = {
+    "plasma_volume": ("major_radius", "minor_radius"),
     "fusion_power": (
         "plasma_volume",
         "core_deuterium_density",
@@ -158,6 +160,24 @@ QUANTITIES_IN_THE_EQUATION_OF_A_MODEL = {
         "core_ion_temperature",
         "density_peaking",
         "temperature_peaking",
+    ),
+    "line_averaged_density": ("core_electron_density", "density_peaking"),
+    # The power lost by transport, for the confinement time of ISS04.
+    "heating_power": (
+        "thermal_energy",
+        "minor_radius",
+        "major_radius",
+        "line_averaged_density",
+        "magnetic_field_strength",
+        "rotational_transform",
+        "confinement_enhancement",
+    ),
+    "absorbed_power": ("heating_power", "bremsstrahlung_power"),
+    "required_heating_power": (
+        "heating_power",
+        "bremsstrahlung_power",
+        "fusion_power",
+        "alpha_heating_fraction",
     ),
     "sudo_density_limit": (
         "absorbed_power",
@@ -205,6 +225,8 @@ QUANTITIES_IN_THE_EQUATION_OF_A_MODEL = {
         "vessel_coil_gap",
         "coil_thickness",
     ),
+    "coil_major_radius": ("major_radius", "reference_major_radius", "reference_coil_major_radius"),
+    "coil_minor_radius": ("major_radius", "reference_major_radius", "reference_coil_minor_radius"),
     "coil_current": (
         "magnetic_field_strength",
         "major_radius",
@@ -232,6 +254,7 @@ QUANTITIES_IN_THE_EQUATION_OF_A_MODEL = {
         "winding_pack_ratio",
         "superconductor_fraction",
     ),
+    "critical_current_density": ("peak_coil_field", "conductor_temperature", "conductor_strain"),
     "coil_set_inductance": (
         "major_radius",
         "coil_minor_radius",
@@ -390,12 +413,14 @@ def test_quantity_is_the_value_of_the_model_of_its_name(
     assert_allclose(plant_values[name], expected, rtol=1e-14)
 
 
-@pytest.mark.parametrize("name", QUANTITIES_NAMED_AFTER_THEIR_MODEL)
+@pytest.mark.parametrize("name", stellarator_plant().outputs)
 def test_model_takes_the_quantities_of_its_equation(name: str) -> None:
-    # The test above reads the names from the model, and passes where one of them is wrong.
-    parameters = inspect.signature(getattr(bforge, name)).parameters
+    # The test above reads the names from the model, and passes where one of them is wrong. A
+    # comparison of values passes where the two quantities are equal in the plant of these
+    # tests, as the minor radius and its reference value are.
+    taken = stellarator_plant()._arguments[name]
 
-    assert tuple(parameters) == QUANTITIES_IN_THE_EQUATION_OF_A_MODEL[name]
+    assert taken == QUANTITIES_IN_THE_EQUATION_OF_A_MODEL[name]
 
 
 def test_plasma_volume_is_that_of_a_torus(plant_values: dict[str, jax.Array]) -> None:

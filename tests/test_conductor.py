@@ -325,8 +325,11 @@ def test_heat_capacity_of_copper_is_that_of_the_table_of_the_reference_values(
 @pytest.mark.parametrize(
     ("conductor_temperature", "molar_heat_capacity"),
     [
+        (450.0, 25.61),
         (500.0, 25.91),
+        (550.0, 26.21),
         (600.0, 26.48),
+        (650.0, 26.73),
         (700.0, 26.99),
         (800.0, 27.48),
         (900.0, 28.04),
