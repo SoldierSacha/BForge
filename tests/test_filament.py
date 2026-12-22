@@ -367,6 +367,22 @@ def test_point_exactly_on_a_slanted_segment_is_nan(shift: float, fraction: float
     assert np.all(np.isnan(magnetic_field))
 
 
+def test_points_computed_along_two_hundred_segments_are_nan() -> None:
+    # The place of a point along a segment is itself rounded, and by how much depends on the
+    # coordinates of both ends. The segments have random ends in a cube of 8 m, and each is
+    # joined to the next, so that one polyline holds them all. In exact arithmetic each point
+    # is within 5e-16 m of its segment, a fifth at most of the distance that the functions
+    # allow for the rounding of these coordinates, so it cannot be told from a point on it.
+    generator = np.random.default_rng(0)
+    ends = generator.uniform(-4.0, 4.0, (200, 2, 3))
+    fraction = generator.uniform(0.0, 1.0, (200, 1))
+    on_a_segment = ends[:, 0] + fraction * (ends[:, 1] - ends[:, 0])
+    polyline = ends.reshape(-1, 3)
+
+    for function in (filament_magnetic_field, filament_vector_potential):
+        assert np.all(np.isnan(jax.jit(function)(on_a_segment, polyline, 40.0)))
+
+
 def test_point_a_hundred_rounding_errors_from_a_segment_is_finite() -> None:
     # The allowance for rounding must not swallow points that are off the conductor.
     # At s = 3e-14 m beside the middle of a 2 m segment the field is that of an
@@ -765,6 +781,24 @@ def test_potential_ignores_a_repeated_vertex_and_is_zero_for_a_single_vertex() -
     single_vertex = filament_vector_potential(OFF_CONDUCTOR_POINTS, OPEN_POLYLINE[:1], 40.0)
     assert single_vertex.shape == OFF_CONDUCTOR_POINTS.shape
     assert not np.any(single_vertex)
+
+
+def test_derivative_of_the_potential_with_respect_to_a_repeated_vertex() -> None:
+    # A segment dl that is short against its distance r from the field point has the
+    # potential MU_0 I dl / (4 pi r), by the integral that `segment_potential` states. So the
+    # potential of a vertex that is repeated changes with the second of the two by
+    # MU_0 I / (4 pi r) times the unit matrix, and with the first by minus that.
+    coil_current = 40.0
+    vertex, point = OPEN_POLYLINE[2], OFF_CONDUCTOR_POINTS[0]
+
+    def potential(filament_vertices: jax.Array) -> jax.Array:
+        return filament_vector_potential(point[None, :], filament_vertices, coil_current)[0]
+
+    derivative = jax.jit(jax.jacrev(potential))(jnp.asarray([vertex, vertex]))
+
+    expected = MU_0 * coil_current / (4.0 * np.pi * np.linalg.norm(point - vertex)) * np.eye(3)
+    assert_allclose(derivative[:, 1], expected, rtol=1e-13, atol=1e-13 * np.max(expected))
+    assert_allclose(derivative[:, 0], -expected, rtol=1e-13, atol=1e-13 * np.max(expected))
 
 
 def test_potential_is_a_float64_jax_array_and_validates_its_arguments() -> None:

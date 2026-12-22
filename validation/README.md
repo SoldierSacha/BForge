@@ -62,12 +62,13 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `stellopt_coils_reader.py` | The statements with which STELLOPT reads a coils file, in `stellopt_coils_reader.f90` | 15.2 |
 | `simsopt_makegrid.py` | SIMSOPT | 15.3 |
 | `cfspopcon_reactivity.py` | cfspopcon | 16 |
+| `simsopt_surface_radii.py` | SIMSOPT | 20.1 |
 | `simsopt_published_coils.py` | SIMSOPT, on the published coils of Wechsung et al., which it reads from `.reference/wechsung_2022_coils/`. Those coils are not committed, and no test holds what it prints | 19.1 |
 
 ## Scripts that evaluate published numbers or `bforge`
 
-Four scripts run with the project's interpreter, from the root of the repository, and
-compare with no reference code. `stellaris_sudo_ratios.py` evaluates the limit of Sudo
+Six scripts run with the project's interpreter, from the root of the repository, and
+run no reference code. `stellaris_sudo_ratios.py` evaluates the limit of Sudo
 et al. with the numbers of a published table, and takes from `bforge` only the
 reactivity, for the profile of the helium ash, and does not evaluate the plant.
 `other_coil_sum_error.py` measures the error of a sum of `bforge` against a closed form.
@@ -75,6 +76,13 @@ reactivity, for the profile of the helium ash, and does not evaluate the plant.
 which it takes from `stage_two_coils.py`, below. `twisted_bar.py` evaluates a closed form
 for a field that `bforge` leaves out, with a field of `bforge` in it, against bundles of
 filaments of its own.
+`process_force_form.py` evaluates the form with which PROCESS scales the force on a coil
+beside that of the plant, at the point whose printed numbers the tests of the plant hold.
+`w7x_plant.py` evaluates the coils of Wendelstein 7-X, which it reads from
+`.reference/papers/`, against numbers of VMEC, of a paper and of PROCESS, and runs the
+correction loop on a plant around them. It takes the plant and the loop from
+`tests/test_fidelity.py`. Each of its modes takes a few minutes at the most, but for `direct`,
+which takes about 20 minutes and 10 GB, and `grids`, which takes about 25 minutes and 5 GB.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|
@@ -82,6 +90,8 @@ filaments of its own.
 | `other_coil_sum_error.py` | The sum for the field of another coil, against the closed form of a circular loop | 9.7 |
 | `winding_pack_tangential.py` | The field along the tangent of one coil in its own conductor, where the field of each cross-section peaks, against that of a bundle of filaments that fills the conductor | 5.2 |
 | `twisted_bar.py` | The field along its axis that a straight bar has because it twists, over its surface | 19.4 |
+| `process_force_form.py` | The largest force and the stress of `helias_5b` by the form of PROCESS and by the plant, against what PROCESS prints | 7.3 |
+| `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, and the loop where that changes | 20.4 to 20.6 |
 
 ## Batteries of the optimizer
 

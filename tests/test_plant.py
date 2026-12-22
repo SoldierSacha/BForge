@@ -3,9 +3,9 @@
 The plant adds no physics, so the field invariants CLAUDE.md lists do not apply: it
 has no divergence, no symmetry and no far-field limit. What must hold is that every
 quantity is the value its model gives for the quantities it is computed from, that
-the plant asks for the inputs it should and no others, and that derivatives pass
-through it. Its values are compared with a published design and with the PROCESS
-code in ``tests/test_plant_validation.py``.
+these are the quantities of the model's equation, that the plant asks for the inputs it
+should and no others, and that derivatives pass through it. Its values are compared
+with a published design and with the PROCESS code in ``tests/test_plant_validation.py``.
 """
 
 import inspect
@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
@@ -49,8 +50,12 @@ PLANT_INPUTS = {
     "reference_coil_major_radius": 22.2,
     "reference_coil_minor_radius": 4.7,
     "reference_coil_set_inductance": 1.6e-3,
-    "reference_peak_coil_field": 11.5,
+    "reference_winding_pack_width": 0.7,
+    "reference_winding_pack_ratio": 1.2,
+    "inductance_slope": -0.2,
     "reference_peak_force_per_length": 6.0e7,
+    "peak_force_slope": -0.06,
+    "peak_field_ratio_exponent": 1.1,
     "peak_field_offset": 0.025,
     "peak_field_slope": 0.056,
     "coil_count": 50.0,
@@ -131,6 +136,260 @@ QUANTITIES_NAMED_AFTER_THEIR_MODEL = (
     "cost_of_electricity",
 )
 
+# What the model of each quantity of the plant takes, in the order of its arguments: the
+# quantities in its equation, by their names in ``docs/quantities.md``. `assemble` gives a
+# parameter the quantity of its name, so a model whose parameter has the name of another
+# quantity of the same unit takes that one. The table is therefore written by hand from the
+# equations, and not read from the models.
+QUANTITIES_IN_THE_EQUATION_OF_A_MODEL = {
+    "plasma_volume": ("major_radius", "minor_radius"),
+    "fusion_power": (
+        "plasma_volume",
+        "core_deuterium_density",
+        "core_tritium_density",
+        "core_ion_temperature",
+        "density_peaking",
+        "temperature_peaking",
+    ),
+    "thermal_energy": (
+        "plasma_volume",
+        "core_electron_density",
+        "core_ion_density",
+        "core_electron_temperature",
+        "core_ion_temperature",
+        "density_peaking",
+        "temperature_peaking",
+    ),
+    "line_averaged_density": ("core_electron_density", "density_peaking"),
+    # The power lost by transport, for the confinement time of ISS04.
+    "heating_power": (
+        "thermal_energy",
+        "minor_radius",
+        "major_radius",
+        "line_averaged_density",
+        "magnetic_field_strength",
+        "rotational_transform",
+        "confinement_enhancement",
+    ),
+    "absorbed_power": ("heating_power", "bremsstrahlung_power"),
+    "required_heating_power": (
+        "heating_power",
+        "bremsstrahlung_power",
+        "fusion_power",
+        "alpha_heating_fraction",
+    ),
+    "sudo_density_limit": (
+        "absorbed_power",
+        "magnetic_field_strength",
+        "major_radius",
+        "minor_radius",
+    ),
+    "plasma_beta": ("thermal_energy", "plasma_volume", "magnetic_field_strength"),
+    # The electrons radiate, at their own temperature.
+    "bremsstrahlung_power": (
+        "plasma_volume",
+        "core_electron_density",
+        "core_electron_temperature",
+        "effective_charge",
+        "density_peaking",
+        "temperature_peaking",
+    ),
+    "plasma_surface_area": (
+        "major_radius",
+        "minor_radius",
+        "reference_major_radius",
+        "reference_minor_radius",
+        "reference_plasma_surface_area",
+    ),
+    "first_wall_area": ("plasma_surface_area", "minor_radius", "scrape_off_thickness"),
+    "coil_plasma_distance": (
+        "major_radius",
+        "minor_radius",
+        "reference_major_radius",
+        "reference_minor_radius",
+        "reference_coil_plasma_distance",
+        "coil_plasma_distance_slope",
+    ),
+    "coil_thickness": (
+        "winding_pack_width",
+        "coil_case_thickness",
+        "winding_pack_insulation_thickness",
+    ),
+    "required_coil_distance": (
+        "scrape_off_thickness",
+        "first_wall_thickness",
+        "blanket_thickness",
+        "shield_thickness",
+        "vessel_thickness",
+        "vessel_coil_gap",
+        "coil_thickness",
+    ),
+    "coil_major_radius": ("major_radius", "reference_major_radius", "reference_coil_major_radius"),
+    "coil_minor_radius": ("major_radius", "reference_major_radius", "reference_coil_minor_radius"),
+    "coil_current": (
+        "magnetic_field_strength",
+        "major_radius",
+        "reference_coil_current",
+        "reference_magnetic_field_strength",
+        "reference_major_radius",
+    ),
+    "peak_coil_field": (
+        "coil_current",
+        "coil_count",
+        "major_radius",
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "reference_major_radius",
+        "reference_coil_major_radius",
+        "reference_coil_minor_radius",
+        "reference_winding_pack_ratio",
+        "peak_field_offset",
+        "peak_field_slope",
+        "peak_field_ratio_exponent",
+    ),
+    "superconductor_current_density": (
+        "coil_current",
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "superconductor_fraction",
+    ),
+    "critical_current_density": ("peak_coil_field", "conductor_temperature", "conductor_strain"),
+    "coil_set_inductance": (
+        "major_radius",
+        "coil_minor_radius",
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "reference_major_radius",
+        "reference_coil_minor_radius",
+        "reference_winding_pack_width",
+        "reference_winding_pack_ratio",
+        "reference_coil_set_inductance",
+        "inductance_slope",
+    ),
+    "stored_magnetic_energy": ("coil_current", "coil_set_inductance"),
+    # The current is that of one turn.
+    "dump_time": ("stored_magnetic_energy", "coil_count", "conductor_current", "dump_voltage"),
+    "quench_current_density_limit": (
+        "dump_time",
+        "quench_detection_time",
+        "conductor_temperature",
+        "hot_spot_temperature_limit",
+        "copper_fraction",
+        "helium_fraction",
+        "superconductor_fraction",
+        "residual_resistivity_ratio",
+        "peak_coil_field",
+    ),
+    "peak_force_per_length": (
+        "coil_current",
+        "major_radius",
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "reference_coil_current",
+        "reference_major_radius",
+        "reference_winding_pack_width",
+        "reference_winding_pack_ratio",
+        "reference_peak_force_per_length",
+        "peak_force_slope",
+    ),
+    "peak_winding_pack_stress": (
+        "peak_force_per_length",
+        "winding_pack_width",
+        "winding_pack_ratio",
+    ),
+    "neutron_wall_load": ("fusion_power", "first_wall_area", "wall_load_peaking"),
+    "coil_neutron_fluence": (
+        "neutron_wall_load",
+        "first_wall_thickness",
+        "blanket_thickness",
+        "shield_thickness",
+        "coil_case_thickness",
+        "full_power_time",
+    ),
+    "thermal_power": ("fusion_power", "auxiliary_heating_power", "blanket_energy_multiplication"),
+    # The heat deposited in the coolant, which is more than the fusion power.
+    "coolant_pumping_power": ("thermal_power", "coolant_pumping_fraction"),
+    "gross_electric_power": ("thermal_power", "coolant_pumping_power", "thermal_efficiency"),
+    # The power delivered to the plasma, and not that of the systems installed.
+    "heating_electric_power": ("auxiliary_heating_power", "heating_efficiency"),
+    "cryogenic_electric_power": (
+        "cryogenic_heat_load",
+        "conductor_temperature",
+        "cryogenic_efficiency",
+    ),
+    "net_electric_power": (
+        "gross_electric_power",
+        "heating_electric_power",
+        "coolant_pumping_power",
+        "cryogenic_electric_power",
+        "base_electric_power",
+    ),
+    "blanket_volume": (
+        "major_radius",
+        "minor_radius",
+        "scrape_off_thickness",
+        "first_wall_thickness",
+        "blanket_thickness",
+    ),
+    "shield_volume": (
+        "major_radius",
+        "minor_radius",
+        "scrape_off_thickness",
+        "coil_major_radius",
+        "coil_minor_radius",
+        "winding_pack_width",
+        "blanket_volume",
+    ),
+    "coil_volume": (
+        "coil_count",
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "coil_minor_radius",
+        "peak_coil_field",
+    ),
+    "structure_volume": (
+        "coil_major_radius",
+        "coil_minor_radius",
+        "winding_pack_width",
+        "coil_volume",
+    ),
+    "fusion_island_volume": ("coil_major_radius", "coil_minor_radius", "winding_pack_width"),
+    # The heating systems are bought at the power installed.
+    "fusion_island_cost": (
+        "thermal_power",
+        "coil_volume",
+        "shield_volume",
+        "structure_volume",
+        "blanket_volume",
+        "installed_heating_power",
+    ),
+    "direct_capital_cost": (
+        "fusion_island_cost",
+        "fusion_island_volume",
+        "thermal_power",
+        "net_electric_power",
+    ),
+    "capital_cost": ("direct_capital_cost", "capitalization_factor", "construction_time"),
+    "operating_cost": (
+        "blanket_volume",
+        "neutron_wall_load",
+        "installed_heating_power",
+        "net_electric_power",
+        "plant_availability",
+        "blanket_fluence_limit",
+        "fixed_charge_rate",
+        "capitalization_factor",
+        "construction_time",
+    ),
+    "cost_of_electricity": (
+        "capital_cost",
+        "operating_cost",
+        "net_electric_power",
+        "fixed_charge_rate",
+        "plant_availability",
+    ),
+}
+
 
 @pytest.fixture(scope="module")
 def plant_values() -> dict[str, jax.Array]:
@@ -151,6 +410,16 @@ def test_quantity_is_the_value_of_the_model_of_its_name(
     expected = model(*(plant_values[parameter] for parameter in parameters))
 
     assert_allclose(plant_values[name], expected, rtol=1e-14)
+
+
+@pytest.mark.parametrize("name", stellarator_plant().outputs)
+def test_model_takes_the_quantities_of_its_equation(name: str) -> None:
+    # The test above reads the names from the model, and passes where one of them is wrong. A
+    # comparison of values passes where the two quantities are equal in the plant of these
+    # tests, as the minor radius and its reference value are.
+    taken = stellarator_plant()._arguments[name]
+
+    assert taken == QUANTITIES_IN_THE_EQUATION_OF_A_MODEL[name]
 
 
 def test_plasma_volume_is_that_of_a_torus(plant_values: dict[str, jax.Array]) -> None:
@@ -229,12 +498,17 @@ def test_stored_energy_is_that_of_the_resized_coil_set(plant_values: dict[str, j
     # The plant is 22.0 / 22.2 of its reference size and has 5.5 / 5.6 of its
     # reference field. The coils keep their shape, so the inductance of Lion et al.,
     # Nucl. Fusion 61, 126021 (2021), Eq. (51), grows as the size, and the current of
-    # each coil as the field times the size, Eq. (36). The energy is L I^2 / 2:
-    #   L = 1.6e-3 * 22.0 / 22.2 = 1.585586e-3 H
+    # each coil as the field times the size, Eq. (36). The winding pack is 0.8 m wide
+    # where that of the reference point, at this size, would be 0.7 * 22.0 / 22.2 m, and
+    # its ratio is the same, so its geometric mean distance has grown as its width, and
+    # the inductance has fallen by 0.2 for each unit of the logarithm. The energy is
+    # L I^2 / 2:
+    #   ln(0.8 / 0.7 * 22.2 / 22.0) = 0.1425812
+    #   L = 1.6e-3 * 22.0 / 22.2 * (1 - 0.2 * 0.1425812) = 1.540371e-3 H
     #   I = 13.0e6 * (5.5 / 5.6) * (22.0 / 22.2) = 1.265283e7 A
-    #   W = 0.5 * L * I^2 = 1.269215e11 J
+    #   W = 0.5 * L * I^2 = 1.233022e11 J
     size_ratio = 22.0 / 22.2
-    expected_inductance = 1.6e-3 * size_ratio
+    expected_inductance = 1.6e-3 * size_ratio * (1.0 - 0.2 * np.log(0.8 / 0.7 / size_ratio))
     expected_current = 13.0e6 * (5.5 / 5.6) * size_ratio
 
     assert_allclose(plant_values["coil_set_inductance"], expected_inductance, rtol=1e-12)
@@ -243,20 +517,22 @@ def test_stored_energy_is_that_of_the_resized_coil_set(plant_values: dict[str, j
         0.5 * expected_inductance * expected_current**2,
         rtol=1e-12,
     )
-    assert_allclose(plant_values["stored_magnetic_energy"], 1.269215e11, rtol=1e-6)
+    assert_allclose(plant_values["stored_magnetic_energy"], 1.233022e11, rtol=1e-6)
 
 
 def test_stored_energy_grows_as_the_cube_of_the_size_and_the_square_of_the_field() -> None:
     # W = L I^2 / 2 with L proportional to the size and I to the field times the size,
     # so the logarithmic derivative of the energy is 3 with respect to the major
     # radius and 2 with respect to the field strength: a field energy density
-    # B^2 / (2 mu_0) in a volume.
+    # B^2 / (2 mu_0) in a volume. That holds for a device enlarged as a whole, with its
+    # winding packs.
     plant = stellarator_plant()
 
     def log_stored_energy(log_major_radius: jax.Array, log_field_strength: jax.Array) -> jax.Array:
         inputs: dict[str, jax.Array | float] = {
             **PLANT_INPUTS,
             "major_radius": jnp.exp(log_major_radius),
+            "winding_pack_width": 0.8 / 22.0 * jnp.exp(log_major_radius),
             "magnetic_field_strength": jnp.exp(log_field_strength),
         }
         return jnp.log(plant.evaluate(inputs)["stored_magnetic_energy"])
@@ -272,18 +548,18 @@ def test_stored_energy_grows_as_the_cube_of_the_size_and_the_square_of_the_field
 def test_dump_time_is_that_of_the_stored_energy_at_the_dump_voltage(
     plant_values: dict[str, jax.Array],
 ) -> None:
-    # The stored energy is 1.269215e11 J, as above, in 50 coils that are each discharged
+    # The stored energy is 1.233022e11 J, as above, in 50 coils that are each discharged
     # at 10 kV through a conductor of 100 kA. The current decays with
-    # 2 W / (N U I) = 2 * 1.269215e11 / (50 * 1e4 * 1e5) = 5.07686 s (Lion et al., Nucl.
+    # 2 W / (N U I) = 2 * 1.233022e11 / (50 * 1e4 * 1e5) = 4.932086 s (Lion et al., Nucl.
     # Fusion 61, 126021 (2021), Eqs. (50) and (52)).
-    assert_allclose(plant_values["dump_time"], 5.07686, rtol=1e-6)
+    assert_allclose(plant_values["dump_time"], 4.932086, rtol=1e-6)
 
 
 def test_quench_limit_takes_the_dump_time_and_the_peak_field_of_the_plant(
     plant_values: dict[str, jax.Array],
 ) -> None:
     expected = bforge.quench_current_density_limit(
-        5.07686, 3.0, 4.2, 150.0, 0.3, 0.15, 0.1, 100.0, 11.418112
+        4.932086, 3.0, 4.2, 150.0, 0.3, 0.15, 0.1, 100.0, 11.418112
     )
 
     assert_allclose(plant_values["quench_current_density_limit"], expected, rtol=1e-6)
@@ -291,8 +567,9 @@ def test_quench_limit_takes_the_dump_time_and_the_peak_field_of_the_plant(
 
 def test_quench_limit_falls_as_a_larger_plant_takes_longer_to_discharge() -> None:
     # At a given voltage and conductor current the dump time follows the stored energy,
-    # which grows as the cube of the size. The current density that a quench allows goes
-    # as (tau / 2 + t_d)^(-1/2), here with tau = 5.07686 s and t_d = 3 s, and falls
+    # which grows as the cube of the size of a device enlarged with its winding packs. The
+    # current density that a quench allows goes
+    # as (tau / 2 + t_d)^(-1/2), here with tau = 4.932086 s and t_d = 3 s, and falls
     # further because the peak field, and with it the resistivity of the copper, grows
     # with the size.
     plant = stellarator_plant()
@@ -302,6 +579,7 @@ def test_quench_limit_falls_as_a_larger_plant_takes_longer_to_discharge() -> Non
             inputs: dict[str, jax.Array | float] = {
                 **PLANT_INPUTS,
                 "major_radius": jnp.exp(log_major_radius),
+                "winding_pack_width": 0.8 / 22.0 * jnp.exp(log_major_radius),
             }
             return jnp.log(plant.evaluate(inputs)[name])
 
@@ -311,7 +589,7 @@ def test_quench_limit_falls_as_a_larger_plant_takes_longer_to_discharge() -> Non
     limit_exponent = jax.grad(log_quantity("quench_current_density_limit"))(jnp.log(22.0))
 
     assert_allclose(time_exponent, 3.0, rtol=1e-12)
-    without_the_field = -0.5 * 3.0 * (0.5 * 5.07686) / (0.5 * 5.07686 + 3.0)
+    without_the_field = -0.5 * 3.0 * (0.5 * 4.932086) / (0.5 * 4.932086 + 3.0)
     assert float(limit_exponent) < without_the_field
     assert float(limit_exponent) > 1.5 * without_the_field
 
@@ -350,25 +628,27 @@ def test_stress_is_that_of_the_resized_coil_set(plant_values: dict[str, jax.Arra
     # 4.657658 m, and the peak field of `peak_coil_field` is, by hand,
     #   mu_0 * 50 * 1.265283e7 / (2 pi (22.0 - 4.657658)) = 7.295918 T
     #   7.295918 * (0.025 + 0.056 * 22.0 / 0.8) = 11.418112 T
-    # The largest force per length is the reference one times the ratios of the
-    # currents and of the peak fields (Lion et al., Nucl. Fusion 61, 126021 (2021),
-    # Eq. (42)), and the stress is that force over the toroidal width of the winding
-    # pack, 0.8 m / 1.2 (Eqs. (41) and (45)):
-    #   6.0e7 * (1.265283e7 / 13.0e6) * (11.418112 / 11.5) = 5.798185e7 N/m
-    #   5.798185e7 * 1.2 / 0.8 = 8.697278e7 Pa
+    # The largest force per length is the reference one times the squared ratio of the
+    # currents over that of the sizes, less 0.06 of it for each unit of the logarithm by
+    # which the winding pack has grown, 0.1425812 as above. The stress is that force over
+    # the toroidal width of the winding pack, 0.8 m / 1.2 (Lion et al., Nucl. Fusion 61,
+    # 126021 (2021), Eqs. (41) and (45)):
+    #   6.0e7 * (1.265283e7 / 13.0e6)^2 * (22.2 / 22.0) = 5.735487e7 N/m
+    #   5.735487e7 * (1 - 0.06 * 0.1425812) = 5.686420e7 N/m
+    #   5.686420e7 * 1.2 / 0.8 = 8.529631e7 Pa
     assert_allclose(plant_values["peak_coil_field"], 11.418112, rtol=1e-6)
-    assert_allclose(plant_values["peak_force_per_length"], 5.798185e7, rtol=1e-6)
-    assert_allclose(plant_values["peak_winding_pack_stress"], 8.697278e7, rtol=1e-6)
+    assert_allclose(plant_values["peak_force_per_length"], 5.686420e7, rtol=1e-6)
+    assert_allclose(plant_values["peak_winding_pack_stress"], 8.529631e7, rtol=1e-6)
 
 
 def test_stress_grows_as_the_square_of_the_field_and_falls_with_the_winding_pack() -> None:
-    # The force per length is the coil current times the peak field, and both follow
-    # the field strength, so the stress is quadratic in it. A narrower winding pack is
-    # pressed harder twice over: the same force bears on a narrower side, and the peak
-    # field of `peak_coil_field` rises, by its part 0.056 * 22.0 / 0.8 = 1.54 out of
-    # 0.025 + 1.54 that is inversely proportional to the width. The logarithmic
-    # derivative with respect to the width is therefore -(1 + 1.54 / 1.565). This is
-    # the model, which `peak_force_per_length` says overstates the second of the two.
+    # The force per length is a coil current times a field, and both follow the field
+    # strength, so the stress is quadratic in it. A narrower winding pack is pressed
+    # harder twice over: the force bears on a narrower side, and the force of the coil on
+    # itself is a little larger. The force is 1 - 0.06 x of its reference value with
+    # x = 0.1425812, as above, so the logarithmic derivative with respect to the width is
+    # -(1 + 0.06 / (1 - 0.06 x)). Were the force to follow the peak field, 0.06 would be
+    # 0.98.
     plant = stellarator_plant()
 
     def log_stress(log_field_strength: jax.Array, log_width: jax.Array) -> jax.Array:
@@ -384,7 +664,8 @@ def test_stress_grows_as_the_square_of_the_field_and_falls_with_the_winding_pack
     )
 
     assert_allclose(field_exponent, 2.0, rtol=1e-12)
-    assert_allclose(width_exponent, -(1.0 + 1.54 / 1.565), rtol=1e-12)
+    growth = np.log(0.8 / 0.7 * 22.2 / 22.0)
+    assert_allclose(width_exponent, -(1.0 + 0.06 / (1.0 - 0.06 * growth)), rtol=1e-12)
 
 
 def test_net_electric_power_falls_by_each_watt_of_base_load() -> None:

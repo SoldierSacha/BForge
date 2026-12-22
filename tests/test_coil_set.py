@@ -613,18 +613,16 @@ def test_force_follows_the_size_of_the_winding_pack_through_a_logarithm_alone(
 
 
 def test_largest_force_on_a_coil_set_resized_as_a_whole_is_that_of_the_plant() -> None:
-    # The plant scales the largest force per length by the ratios of the coil currents
-    # and of the peak fields (Lion et al., Nucl. Fusion 61, 126021 (2021), Eq. (42)).
     # By the Biot-Savart law every field of a coil set that is resized as a whole, with
-    # its winding packs, follows the currents over the size, so there the scaling is
-    # exact: 1.7 times the size at 0.6 of the currents has 0.36 / 1.7 of the force.
+    # its winding packs, follows the currents over the size, so the plant's scaling of
+    # the largest force per length is exact there, whatever its slope: 1.7 times the size
+    # at 0.6 of the currents has 0.36 / 1.7 of the force.
     point_count = 16
     size_factor = 1.7
     current_factor = 0.6
     reference_force = np.max(
         np.linalg.norm(pack_set_force(THREE_COILS, point_count, THREE_CURRENTS), axis=2)
     )
-    reference_peak_field = np.max(peak_field(THREE_COILS, point_count, THREE_CURRENTS))
     resized_coils = size_factor * THREE_COILS
     resized_currents = current_factor * THREE_CURRENTS
     resized_force = np.max(
@@ -635,21 +633,19 @@ def test_largest_force_on_a_coil_set_resized_as_a_whole_is_that_of_the_plant() -
             axis=2,
         )
     )
-    resized_peak_field = np.max(
-        winding_pack_set_peak_field(
-            resized_coils,
-            point_count,
-            resized_currents,
-            size_factor * PACK_WIDTH,
-            PACK_RATIO,
-            PACK_ROTATION,
-            5,
-        )
-    )
     assert_allclose(resized_force, current_factor**2 / size_factor * reference_force, rtol=1e-10)
     assert_allclose(
         peak_force_per_length(
-            current_factor, resized_peak_field, 1.0, reference_peak_field, reference_force
+            current_factor,
+            size_factor,
+            size_factor * PACK_WIDTH,
+            PACK_RATIO,
+            1.0,
+            1.0,
+            PACK_WIDTH,
+            PACK_RATIO,
+            reference_force,
+            -0.06,
         ),
         resized_force,
         rtol=1e-10,
@@ -1050,6 +1046,22 @@ def test_fewer_than_two_places_a_side_sample_the_four_corners(
     corners = winding_pack_set_peak_field(*arguments, side_point_count)
     assert corners.shape == (2, point_count)
     assert_allclose(corners, winding_pack_set_peak_field(*arguments, 2), rtol=1e-13)
+
+
+@pytest.mark.parametrize("quarter_turns", [1, 3])
+def test_every_corner_is_sampled_whichever_side_is_the_width(quarter_turns: int) -> None:
+    # The two other names of the same conductor: a quarter turn either way with its sides
+    # exchanged. Over these two and the two of the test above each of the four corners is
+    # once the first, once the second, and so on, and the largest field stays the same.
+    point_count = 8
+    rotation = PACK_ROTATION + 0.5 * np.pi * quarter_turns
+    corners = winding_pack_set_peak_field(
+        TWO_COILS, point_count, TWO_CURRENTS, PACK_HEIGHT, 1.0 / PACK_RATIO, rotation, 1
+    )
+    upright = winding_pack_set_peak_field(
+        TWO_COILS, point_count, TWO_CURRENTS, PACK_WIDTH, PACK_RATIO, PACK_ROTATION, 2
+    )
+    assert_allclose(corners, upright, rtol=1e-12)
 
 
 # Differentiation and compilation.

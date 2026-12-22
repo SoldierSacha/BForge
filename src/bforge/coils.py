@@ -9,8 +9,9 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._axis import magnetic_axis
 from bforge._smooth import smooth_maximum, smooth_minimum
-from bforge._validation import as_scalar_set, as_vector_sets
+from bforge._validation import as_scalar_set, as_surface_coefficients, as_vector_sets
 from bforge.assembly import Assembly, ModelFunction, assemble
 from bforge.bend_radius import curve_bend_radius, winding_pack_bend_radius
 from bforge.clearance import (
@@ -25,14 +26,22 @@ from bforge.coil_set import (
     _first_coils_force_per_length,
     curve_set_magnetic_field,
 )
-from bforge.curve import _norm, curve_length, curve_speed_variance
+from bforge.curve import _curve_derivative, _norm, curve_length, curve_speed_variance
 from bforge.flux import relative_squared_flux, squared_flux
 from bforge.inductance import coil_set_magnetic_energy, winding_pack_inductance_matrix
 from bforge.magnets import peak_winding_pack_stress
-from bforge.surface import surface_element_area, surface_normal, surface_position
+from bforge.surface import (
+    _average_radii,
+    surface_element_area,
+    surface_normal,
+    surface_position,
+)
 from bforge.symmetry import symmetric_coil_currents, symmetric_coil_set
 from bforge.tape import tape_strain
 from bforge.winding_pack import _regularization_length
+
+# Compiled once for each number of points and shape of the coils, and not at each call.
+_compiled_magnetic_axis = jax.jit(magnetic_axis, static_argnums=1)
 
 
 @dataclass(frozen=True)
@@ -59,6 +68,10 @@ class _Boundary:
     """Area that each point stands for, in m^2, of shape ``(P,)``."""
     target_normal_field: Array | None
     """Normal field that the coils are to have at each point, in T, of shape ``(P,)``."""
+    centre_line: Array
+    """The terms of the series of the poloidal order 0, in m, of shape ``(2N + 1, 2)``."""
+    growth: Array
+    """Derivative of each point with respect to the minor radius, of shape ``(P, 3)``."""
 
 
 def stellarator_coils(
@@ -118,19 +131,37 @@ def stellarator_coils(
       `curve_set_plasma_distance` and `winding_pack_set_plasma_clearance` from the
       points of the boundary in half a field period to all the coils;
     - ``bend_radius`` and ``turn_bend_radius``, in m: the smooth minima of
-      `curve_bend_radius` and of `winding_pack_bend_radius` over the coils given.
+      `curve_bend_radius` and of `winding_pack_bend_radius` over the coils given;
+    - ``magnetic_field_strength``, in T: the mean strength of the field of all the coils
+      along their magnetic axis;
+    - ``coil_current``, in A, the largest magnitude of a current in ``coil_currents``, and
+      ``coil_count``, the number :math:`2 N_p C` of all the coils;
+    - ``coil_set_inductance``, in H: twice ``stored_magnetic_energy`` over the square of
+      ``coil_current``. Where the currents of all the coils have the same magnitude, that
+      is the sum of the inductance matrix with the signs of both currents on each entry;
+    - ``major_radius`` and ``minor_radius``, in m, and ``plasma_surface_area``, in m^2, of
+      the plasma boundary;
+    - ``coil_major_radius``, in m, the mean distance of the centroids of the coils from the
+      ``z`` axis, and ``coil_minor_radius``, in m, the mean distance of a coil from its
+      centroid;
+    - ``coil_plasma_distance_slope``, dimensionless: the derivative of
+      ``coil_plasma_distance`` with respect to ``minor_radius``, with the coils held.
+
+    The last ten are those that the plant needs of a coil set: `coil_set_reference` takes
+    from them the numbers that its models scale from.
 
     Parameters
     ----------
     field_period_count : int
         Number :math:`N_p` of field periods of the stellarator. Zero leaves no coil
-        and gives ``nan`` for the two squared fluxes, and a negative value has no
-        meaning.
+        and gives ``nan`` for the two squared fluxes, for the strength of the field and
+        for the sizes of the boundary, and a negative value has no meaning.
     point_count : int
         Number ``N`` of points of `curve_position` on each coil, at which the
         quantities along a coil are taken and over which every integral along a coil
         is summed. A value below 1 leaves no point on a coil: the squared flux is then
-        that of no field, and every other quantity is ``nan`` or infinite.
+        that of no field, and every other quantity that the shape of a coil enters is
+        ``nan`` or infinite.
     side_point_count : int
         Number ``S`` of places on each of the four sides of a cross-section at which
         the field is sampled and from which the clearance between two coils is taken.
@@ -157,8 +188,12 @@ def stellarator_coils(
     -------
     Assembly
         The coils. Its ``inputs`` and ``outputs`` are the quantities named above, in
-        SI units. No coils give no field: a squared flux of zero without a target,
-        and ``nan`` for the relative squared flux and for the variance of the speed.
+        SI units. No coils give no field: a squared flux of zero without a target, a
+        largest current of zero, and ``nan`` for the relative squared flux, the strength of
+        the field, the inductance, the variance of the speed and the two radii of the coils.
+        Coils without a current give ``nan`` for the first three of these.
+        The strength of the field is ``nan`` where the coils have no magnetic axis near the
+        centre line of the boundary, as loops about the ``z`` axis have none.
         A quantity is ``nan`` or ``inf`` where a function that it is taken from is,
         and the derivative of a largest force is ``nan`` where the force on a point of
         a coil is zero.
@@ -190,8 +225,8 @@ def stellarator_coils(
     given on half a field period and is taken to be so elsewhere.
 
     **Smooth maxima and minima.** A largest value is the Kreisselmeier-Steinhauser
-    function of the sampled values :math:`g_k` with the scale :math:`s`, Eqs. (3) and
-    (4) of [3]_ with :math:`1 / s` for its multiplier,
+    function of the sampled values :math:`g_k` with the scale :math:`s`, Eq. (3) of
+    [3]_ with :math:`1 / s` for its multiplier,
 
     .. math::
 
@@ -208,6 +243,40 @@ def stellarator_coils(
     ``smoothing_length``, which lie below the smallest sample by at most as much.
     Each quantity holds where the function it is taken from does, and those functions
     say what their samples miss.
+
+    **The magnetic axis** is the closed line of the field of the coils alone, without the
+    currents of the plasma, next to the centre line of the boundary, which is its series
+    with the poloidal order 0 alone. A line follows Eq. (13) of [4]_, and the axis is found
+    by Newton's method as a Fourier series with the symmetry of a stellarator, to the order
+    24 in the toroidal angle times :math:`N_p`. Where the field periods are few and the
+    coils slim, the orders left out show, by an amount that depends on the shape of the
+    coils: with one field period the relative error of the strength can be above 1e-5.
+    The strength is averaged over the length of the axis, as Eq. (35) of [5]_ averages the
+    toroidal field, so that by Ampère's law, Eq. (5.57) of [6]_, it is
+
+    .. math::
+
+        B = \frac{\mu_0}{\ell} \left| \sum_i I_i \right|
+
+    for an axis of length :math:`\ell` along the field, with the current of every coil that
+    it passes through counted in the same sense. A coil set whose field has no closed line
+    near the boundary may give ``nan`` or a line that is not its axis.
+
+    **The sizes.** The radii of the boundary are those of the circular torus with the same
+    volume and the same mean area of the cross-sections at each toroidal angle,
+
+    .. math::
+
+        a = \sqrt{\bar{A} / \pi}, \qquad R = \frac{V}{2 \pi^2 a^2},
+
+    as in SIMSOPT [7]_, and the area of the boundary is the sum over the points given. The
+    centroid of a coil and the mean distance from it have the length along the coil as the
+    weight, and the two radii are the means over the coils: [5]_ calls its minor radius of
+    the coils an average, without saying which. For the slope of the distance to the
+    plasma, which Eq. (58) of [5]_ takes, each cross-section grows about the centre line of
+    the boundary without changing its shape. It is the slope at the closest place alone:
+    where several are about as close, a finer grid can find another of them and another
+    slope (section 20.4 of ``docs/validation.md``).
 
     **The origin of the curve parameter.** Shifting the origin of the parameter of a
     coil changes its coefficients and not the coil, so that no quantity here changes
@@ -230,7 +299,9 @@ def stellarator_coils(
     `rebco_temperature_margin`, `dump_time` and `quench_current_density_limit` as
     extra models, which take ``peak_coil_field`` and ``stored_magnetic_energy`` from
     here. Section 18 of ``docs/validation.md`` compares the assembly with the
-    functions it joins and has it recover circular coils from their own field.
+    functions it joins and has it recover circular coils from their own field, and section
+    20.1 compares the last ten quantities with closed forms, with a field line followed
+    by SciPy and with SIMSOPT.
 
     References
     ----------
@@ -242,7 +313,18 @@ def stellarator_coils(
        (2018), DOI 10.1088/1741-4326/aa8e0a, arXiv:1705.02333, Eq. (4).
     .. [3] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
-       Eqs. (3), (4) and (6), https://ntrs.nasa.gov/citations/19890007408.
+       Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
+    .. [4] H. Frerichs, "FLARE: field line analysis and reconstruction for 3D plasma
+       boundary modeling", Nucl. Fusion 64, 106034 (2024), arXiv:2402.05225, Eq. (13).
+    .. [5] J. Lion et al., "A general stellarator version of the systems code PROCESS",
+       Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf, Eqs. (35), (39) and
+       (58).
+    .. [6] D. J. Griffiths, "Introduction to Electrodynamics", 4th ed., Pearson (2013),
+       Eq. (5.57).
+    .. [7] M. Landreman et al., "SIMSOPT: A flexible framework for stellarator
+       optimization", J. Open Source Softw. 6, 3525 (2021), DOI 10.21105/joss.03525,
+       ``Surface.minor_radius`` and ``Surface.major_radius`` in
+       ``src/simsopt/geo/surface.py``, https://github.com/hiddenSymmetries/simsopt.
 
     Examples
     --------
@@ -279,6 +361,13 @@ def stellarator_coils(
         toroidal_point_count,
     )
     position = surface_position(*surface)
+    major_radius, minor_radius = _average_radii(plasma_surface_coefficients, field_period_count)
+    coefficients = as_surface_coefficients(
+        plasma_surface_coefficients, "plasma_surface_coefficients"
+    )
+    # A point is the sum of the centre line, which keeps its place, and of the terms of
+    # the other poloidal orders, which grow with the minor radius.
+    cross_sections = surface_position(coefficients.at[:1].set(0.0), *surface[1:])
     boundary = _Boundary(
         position=position,
         normal=surface_normal(*surface),
@@ -288,7 +377,10 @@ def stellarator_coils(
             if target_normal_field is None
             else as_scalar_set(target_normal_field, position.shape[0], "target_normal_field")
         ),
+        centre_line=jnp.sum(coefficients[:1], axis=0),
+        growth=cross_sections / minor_radius,
     )
+    plasma_surface_area = 2.0 * field_period_count * jnp.sum(boundary.element_area)
     grid = _Grid(field_period_count, point_count, side_point_count)
     models: dict[str, ModelFunction] = {
         "squared_flux": partial(_squared_flux, grid=grid, boundary=boundary),
@@ -306,6 +398,18 @@ def stellarator_coils(
         "coil_plasma_clearance": partial(_coil_plasma_clearance, grid=grid, boundary=boundary),
         "bend_radius": partial(_bend_radius, grid=grid),
         "turn_bend_radius": partial(_turn_bend_radius, grid=grid),
+        "magnetic_field_strength": partial(_magnetic_field_strength, grid=grid, boundary=boundary),
+        "coil_current": _largest_current,
+        "coil_count": partial(_coil_count, grid=grid),
+        "coil_set_inductance": _inductance_of_energy,
+        "major_radius": lambda: major_radius,
+        "minor_radius": lambda: minor_radius,
+        "plasma_surface_area": lambda: plasma_surface_area,
+        "coil_major_radius": partial(_coil_major_radius, grid=grid),
+        "coil_minor_radius": partial(_coil_minor_radius, grid=grid),
+        "coil_plasma_distance_slope": partial(
+            _coil_plasma_distance_slope, grid=grid, boundary=boundary
+        ),
     }
     return assemble({**models, **(extra_models or {})})
 
@@ -964,3 +1068,214 @@ def _turn_bend_radius(
         )
     )(coefficients, rotation)
     return smooth_minimum(radius, smoothing_length)
+
+
+def _magnetic_field_strength(
+    coil_set_coefficients: ArrayLike, coil_currents: ArrayLike, *, grid: _Grid, boundary: _Boundary
+) -> Array:
+    """Mean strength of the field of the coils along their magnetic axis.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines of the coils of half a field period,
+        in m, of shape ``(C, M, 3)``.
+    coil_currents : ArrayLike
+        Current in each of those coils, in A, of shape ``(C,)``.
+    grid : _Grid
+        The numbers of field periods and of points.
+    boundary : _Boundary
+        The centre line of the boundary, near which the axis is.
+
+    Returns
+    -------
+    Array
+        The mean over the length of the axis, in T, a scalar.
+    """
+    coefficients, currents, _ = _whole_coil_set(
+        coil_set_coefficients, coil_currents, grid.field_period_count
+    )
+    position, tangent = _compiled_magnetic_axis(
+        coefficients, grid.point_count, currents, grid.field_period_count, boundary.centre_line
+    )
+    field = curve_set_magnetic_field(coefficients, grid.point_count, currents, position)
+    element_length = _norm(tangent)
+    return jnp.sum(_norm(field) * element_length) / jnp.sum(element_length)
+
+
+def _largest_current(coil_currents: ArrayLike) -> Array:
+    """Compute the largest magnitude of the current in a coil.
+
+    Parameters
+    ----------
+    coil_currents : ArrayLike
+        Current in each coil of half a field period, in A, of shape ``(C,)``.
+
+    Returns
+    -------
+    Array
+        The largest magnitude, in A, a scalar, and zero without coils.
+    """
+    return jnp.max(jnp.abs(jnp.asarray(coil_currents, dtype=jnp.float64)), initial=0.0)
+
+
+def _coil_count(coil_set_coefficients: ArrayLike, *, grid: _Grid) -> Array:
+    """Count the coils of a stellarator.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines of the coils of half a field period,
+        in m, of shape ``(C, M, 3)``.
+    grid : _Grid
+        The number of field periods.
+
+    Returns
+    -------
+    Array
+        The number of all the coils, dimensionless, a scalar.
+    """
+    coefficients, _ = _whole_centre_lines(coil_set_coefficients, grid.field_period_count)
+    return jnp.asarray(coefficients.shape[0], dtype=jnp.float64)
+
+
+def _inductance_of_energy(stored_magnetic_energy: ArrayLike, coil_current: ArrayLike) -> Array:
+    """Inductance of a coil set that stores an energy at a current.
+
+    Parameters
+    ----------
+    stored_magnetic_energy : ArrayLike
+        Magnetic energy stored in the coils, in J, a scalar.
+    coil_current : ArrayLike
+        Largest current in a coil, in A, a scalar.
+
+    Returns
+    -------
+    Array
+        Twice the energy over the square of the current, in H, a scalar.
+    """
+    current = jnp.asarray(coil_current, dtype=jnp.float64)
+    return 2.0 * jnp.asarray(stored_magnetic_energy, dtype=jnp.float64) / current**2
+
+
+def _centroids(coil_set_coefficients: ArrayLike, grid: _Grid) -> tuple[Array, Array]:
+    """Centroid of each coil of half a field period, and the mean distance of the coil from it.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of their centre lines, in m, of shape ``(C, M, 3)``.
+    grid : _Grid
+        The number of points on each coil.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The centroids, in m, of shape ``(C, 3)``, and the mean distances, in m, of shape
+        ``(C,)``, both with the length along the coil as the weight.
+    """
+
+    def centroid_of(curve: Array) -> tuple[Array, Array]:
+        """Centroid of one coil and its mean distance from it.
+
+        Parameters
+        ----------
+        curve : Array
+            Fourier coefficients of the coil, in m, of shape ``(M, 3)``.
+
+        Returns
+        -------
+        tuple[Array, Array]
+            The centroid, in m, of shape ``(3,)``, and the mean distance, in m, a scalar.
+        """
+        position = _curve_derivative(curve, grid.point_count, 0)
+        speed = _norm(_curve_derivative(curve, grid.point_count, 1))
+        # Dividing after the sums gives `nan`, and not zero, for a coil without points.
+        centroid = speed @ position / jnp.sum(speed)
+        return centroid, speed @ _norm(position - centroid) / jnp.sum(speed)
+
+    centroids: tuple[Array, Array] = jax.vmap(centroid_of)(
+        as_vector_sets(coil_set_coefficients, "coil_set_coefficients")
+    )
+    return centroids
+
+
+def _coil_major_radius(coil_set_coefficients: ArrayLike, *, grid: _Grid) -> Array:
+    """Mean distance of the centroids of the coils from the ``z`` axis.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines of the coils of half a field period,
+        in m, of shape ``(C, M, 3)``.
+    grid : _Grid
+        The number of points on each coil.
+
+    Returns
+    -------
+    Array
+        The mean over the coils, in m, a scalar, and ``nan`` without coils.
+    """
+    centroid, _ = _centroids(coil_set_coefficients, grid)
+    return jnp.mean(_norm(centroid[:, :2]))
+
+
+def _coil_minor_radius(coil_set_coefficients: ArrayLike, *, grid: _Grid) -> Array:
+    """Mean distance of the coils from their centroids.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines of the coils of half a field period,
+        in m, of shape ``(C, M, 3)``.
+    grid : _Grid
+        The number of points on each coil.
+
+    Returns
+    -------
+    Array
+        The mean over the coils of the mean distance of each, in m, a scalar, and ``nan``
+        without coils.
+    """
+    _, mean_distance = _centroids(coil_set_coefficients, grid)
+    return jnp.mean(mean_distance)
+
+
+def _coil_plasma_distance_slope(
+    coil_set_coefficients: ArrayLike,
+    smoothing_length: ArrayLike,
+    *,
+    grid: _Grid,
+    boundary: _Boundary,
+) -> Array:
+    """Change of the smallest distance from the plasma to a coil with the minor radius.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines of the coils of half a field period,
+        in m, of shape ``(C, M, 3)``.
+    smoothing_length : ArrayLike
+        Length of the smooth minimum, in m, a scalar.
+    grid : _Grid
+        The numbers of field periods and of points.
+    boundary : _Boundary
+        The points of the boundary in half a field period, and how they move as the
+        minor radius grows.
+
+    Returns
+    -------
+    Array
+        The derivative of `curve_set_plasma_distance` with respect to the minor radius,
+        dimensionless, a scalar.
+    """
+    coefficients = symmetric_coil_set(coil_set_coefficients, grid.field_period_count)
+    slope: Array
+    _, slope = jax.jvp(
+        lambda position: curve_set_plasma_distance(
+            coefficients, grid.point_count, position, smoothing_length
+        ),
+        (boundary.position,),
+        (boundary.growth,),
+    )
+    return slope

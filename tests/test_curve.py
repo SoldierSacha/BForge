@@ -568,6 +568,16 @@ def test_speed_variance_of_an_ellipse_matches_the_complete_elliptic_integral() -
     assert_allclose(expected, 0.0515, rtol=1e-3)
 
 
+def test_speed_variance_of_a_nearly_even_curve_keeps_its_digits() -> None:
+    # The ellipse of semi-axes 1 + e and 1 has the speed 1 + e sin(phi)^2 to the first order
+    # in e, and sin(phi)^2 has the variance 1/8. With e = 1e-8 the result is 1.25e-17, below
+    # the rounding of the mean of the squared speed. The rounding of a speed, 1e-16, is 1e-8
+    # of its part that varies, and the relative error of the result is of that order.
+    excess = 1.0e-8
+    ellipse = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0 + excess, 0.0, 0.0]])
+    assert_allclose(curve_speed_variance(ellipse, 64), excess**2 / 8.0, rtol=1e-6)
+
+
 def test_speed_variance_belongs_to_the_parameter_and_not_to_the_curve() -> None:
     # The unit circle with the parameter phi + d sin(phi) in the place of phi is the
     # same circle, traced at the speed 1 + d cos(phi): the variance of the speed over

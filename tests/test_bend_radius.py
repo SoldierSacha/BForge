@@ -8,8 +8,8 @@ Contractor Report 4220 (1989), Eqs. (3), (4) and (6), over the points of the coi
 Sections 12.2 and 12.4 of ``docs/validation.md`` fix the cases and the tolerances of the
 tests that cite them. They were committed before this file and the functions existed.
 
-Expected values come from the closed forms of a circle and of an ellipse, from central
-differences of the positions of the corners, which ``curve_position``,
+Expected values come from the closed forms of a circle, of an ellipse and of a figure of
+eight, from central differences of the positions of the corners, which ``curve_position``,
 ``winding_pack_normal`` and ``winding_pack_binormal`` give, from ``curve_curvature``,
 which pull request 1 validated, and from the strain of a tape of C. Paz-Soldan,
 arXiv:2003.02154, Eq. (1). None comes from the code under test.
@@ -442,6 +442,19 @@ def test_straight_point_has_no_weight_and_a_finite_gradient() -> None:
         lambda coefficients: winding_pack_bend_radius(coefficients, 8, 0.1, 1.0, 0.3, 1.0e-2)
     )(jnp.asarray(STRAIGHT_POINT_CURVE))
     assert np.all(np.isfinite(pack_gradient))
+
+
+def test_point_that_is_straight_without_rounding_has_no_weight() -> None:
+    # The figure of eight (cos(phi), sin(2 phi), 0) has r'' = 0 at its crossing, phi = pi / 2
+    # and 3 pi / 2, in floating point too. The curve of the test above keeps a curvature of
+    # 6e-17 1/m from rounding. The radius of curvature is (sin(phi)^2 + 4 cos(2 phi)^2)^(3/2) over
+    # |4 sin(phi) sin(2 phi) + 2 cos(phi) cos(2 phi)|. Of a grid of 64 it is smallest at
+    # phi = pi / 4 and its three images, where it is 0.5^(3/2) / (4 sqrt(0.5)) = 1/8 m, and
+    # the next points have 0.148 m, 230 smoothing lengths more. Four equal values carry the
+    # sum.
+    figure_of_eight = [[0, 0, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0]]
+    radius = curve_bend_radius(figure_of_eight, 64, SMOOTHING_LENGTH)
+    assert_allclose(radius, 0.125 - SMOOTHING_LENGTH * math.log(4.0), rtol=1e-12)
 
 
 def test_curve_that_is_a_single_point_gives_nan() -> None:

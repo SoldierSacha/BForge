@@ -143,8 +143,11 @@ def iss04_confinement_time(
     with major radii of 0.94 to 3.82 m, minor radii of 0.09 to 0.63 m and fields of 0.44
     to 2.56 T [1]_; a power plant lies far outside that range in size and field strength.
 
-    The power is that lost by transport, with core radiation counted separately, as
-    in [2]_. Section 9.2 of ``docs/validation.md`` says how the sources differ.
+    The power is that lost by transport, with core radiation counted separately. PROCESS,
+    by its default ``i_rad_loss`` of 1, takes the heating power less the radiation of the
+    core [2]_, and [3]_ replaces the heating power by the energy of the plasma over the
+    energy confinement time. Section 9.2 of ``docs/validation.md`` says how the sources
+    differ.
 
     References
     ----------
@@ -152,9 +155,12 @@ def iss04_confinement_time(
        free plasmas using the extended International Stellarator Database", Nucl.
        Fusion 45, 1684 (2005), DOI 10.1088/0029-5515/45/12/024, Eq. (5) and Tables 1
        and 2.
-    .. [2] J. Lion et al., "A general stellarator version of the systems code
-       PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
-       Eqs. (7) to (9).
+    .. [2] UKAEA, PROCESS systems code, ``calculate_confinement_time`` in
+       ``process/models/physics/confinement_time.py``,
+       https://github.com/ukaea/PROCESS at commit ``ab6f6ab7``.
+    .. [3] J. Lion et al., "Stellaris: A high-field quasi-isodynamic stellarator for a
+       prototypical fusion power plant", Fusion Eng. Des. 214, 114868 (2025),
+       DOI 10.1016/j.fusengdes.2025.114868, p. 9.
 
     Examples
     --------

@@ -73,8 +73,8 @@ def curve_set_coil_distance(
         w = \boldsymbol{\Delta} \cdot \mathbf{t}.
 
     The :math:`K = C (C - 1) N^2` distances :math:`g_k` from every point of each coil
-    to every segment of every other coil enter the smooth minimum of Eqs. (3) and (4)
-    of [1]_, which Eq. (6) of [1]_ bounds:
+    to every segment of every other coil enter the smooth minimum of Eq. (3) of [1]_,
+    which Eq. (6) of [1]_ bounds:
 
     .. math::
 
@@ -102,7 +102,7 @@ def curve_set_coil_distance(
     ----------
     .. [1] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
-       Eqs. (3), (4) and (6), https://ntrs.nasa.gov/citations/19890007408.
+       Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
 
     Examples
     --------
@@ -167,8 +167,8 @@ def curve_set_plasma_distance(
     The distance from a point of the plasma to a centre line is that of
     `curve_set_coil_distance`: the centre line stands as its ``N`` tangent segments.
     The :math:`K = P \, C \, N` distances :math:`g_k` from every point of the plasma to
-    every segment of every coil enter the smooth minimum of Eqs. (3) and (4) of [1]_,
-    which Eq. (6) of [1]_ bounds:
+    every segment of every coil enter the smooth minimum of Eq. (3) of [1]_, which
+    Eq. (6) of [1]_ bounds:
 
     .. math::
 
@@ -197,7 +197,7 @@ def curve_set_plasma_distance(
     ----------
     .. [1] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
-       Eqs. (3), (4) and (6), https://ntrs.nasa.gov/citations/19890007408.
+       Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
 
     Examples
     --------
@@ -325,8 +325,8 @@ def winding_pack_set_coil_clearance(
 
     The gaps :math:`g_k` are taken from the :math:`4 S` places on every cross-section
     of each coil to every box of every other coil, :math:`K = 4 S \, C (C - 1) N^2` in
-    all. They enter the smooth minimum of Eqs. (3) and (4) of [1]_, which Eq. (6) of
-    [1]_ bounds:
+    all. They enter the smooth minimum of Eq. (3) of [1]_, which Eq. (6) of [1]_
+    bounds:
 
     .. math::
 
@@ -366,7 +366,7 @@ def winding_pack_set_coil_clearance(
     ----------
     .. [1] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
-       Eqs. (3), (4) and (6), https://ntrs.nasa.gov/citations/19890007408.
+       Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
     .. [2] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
        self magnetic field, self-force, and self-inductance for electromagnetic
        coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eqs. (6) and
@@ -464,8 +464,8 @@ def winding_pack_set_plasma_clearance(
     each cross-section of a coil stands as a straight box with the sides of the winding
     pack, Eqs. (6) and (9) of [2]_, and the gap is the distance to the box, or minus
     the depth inside it. The :math:`K = P \, C \, N` gaps :math:`g_k` from every point
-    of the plasma to every box of every coil enter the smooth minimum of Eqs. (3) and
-    (4) of [1]_, which Eq. (6) of [1]_ bounds:
+    of the plasma to every box of every coil enter the smooth minimum of Eq. (3) of
+    [1]_, which Eq. (6) of [1]_ bounds:
 
     .. math::
 
@@ -504,7 +504,7 @@ def winding_pack_set_plasma_clearance(
     ----------
     .. [1] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
-       Eqs. (3), (4) and (6), https://ntrs.nasa.gov/citations/19890007408.
+       Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
     .. [2] M. Landreman, S. Hurwitz and T. M. Antonsen, "Efficient calculation of
        self magnetic field, self-force, and self-inductance for electromagnetic
        coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eqs. (6) and

@@ -6,8 +6,13 @@ quadratic in it. The others do not: these are single numbers for a whole coil se
 no divergence, no symmetry and no far-field limit. Their place is taken by the scaling
 of the Biot-Savart law with size, by the field and the inductance of an ideal toroid,
 and by the published form of the critical surface. The largest force per length is
-linear in the coil current at a given peak field, and quadratic in it where the peak
-field follows the current.
+quadratic in the coil current.
+
+How the force, the inductance and the peak field follow the two sides of the winding
+pack is checked against closed forms here: the geometric mean distance of a rectangle,
+written out from Eqs. (12) and (13) of arXiv:2310.12087, and the field of a straight bar
+by quadrature (section 20.1 of ``docs/validation.md``). ``tests/test_fidelity.py`` compares
+them with a coil set.
 
 The comparison of the critical current of REBCO with PROCESS is a validation, at a
 tolerance fixed in advance, and the one with the conductor of the thesis that the fit
@@ -18,8 +23,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from jax import Array
 from numpy.testing import assert_allclose
 from numpy.typing import NDArray
+from scipy.integrate import quad
 
 from bforge import (
     MU_0,
@@ -50,6 +57,7 @@ HELIAS_COIL_MINOR_RADIUS = 4.69015768
 HELIAS_PEAK_FIELD_OFFSET = 0.0254274
 HELIAS_PEAK_FIELD_SLOPE = 0.05608523
 HELIAS_WINDING_PACK_WIDTH = 0.8
+HELIAS_WINDING_PACK_RATIO = 1.2
 HELIAS_PEAK_FIELD = 11.49413032
 
 # The ITER reference strand for toroidal field conductors: 0.82 mm in diameter, half of
@@ -85,7 +93,7 @@ def test_peak_field_without_the_fit_is_the_field_of_an_ideal_toroid() -> None:
     # straight wire of current N I at a distance r, mu_0 N I / (2 pi r). For 50 coils
     # of 10 MA and r = 20 - 5 = 15 m: 2e-7 * 5e8 / 15 = 6.667 T, to the 2e-10 by
     # which mu_0 differs from 4e-7 pi. A missing 2 pi or a sum of the radii would fail.
-    peak_field = peak_coil_field(10.0e6, 50.0, 22.0, 0.8, 22.0, 20.0, 5.0, 1.0, 0.0)
+    peak_field = peak_coil_field(10.0e6, 50.0, 22.0, 0.8, 1.5, 22.0, 20.0, 5.0, 1.2, 1.0, 0.0, 1.0)
 
     assert_allclose(peak_field, MU_0 * 50.0 * 10.0e6 / (2.0 * np.pi * 15.0), rtol=1e-14)
     assert_allclose(peak_field, 100.0 / 15.0, rtol=1e-9)
@@ -100,18 +108,21 @@ def test_peak_field_reproduces_the_value_computed_for_the_helias_coils() -> None
         HELIAS_COIL_COUNT,
         HELIAS_MAJOR_RADIUS,
         HELIAS_WINDING_PACK_WIDTH,
+        HELIAS_WINDING_PACK_RATIO,
         HELIAS_MAJOR_RADIUS,
         HELIAS_COIL_MAJOR_RADIUS,
         HELIAS_COIL_MINOR_RADIUS,
+        HELIAS_WINDING_PACK_RATIO,
         HELIAS_PEAK_FIELD_OFFSET,
         HELIAS_PEAK_FIELD_SLOPE,
+        1.0,
     )
 
     assert_allclose(peak_field, HELIAS_PEAK_FIELD, rtol=3e-2)
 
 
 def test_peak_field_is_linear_in_the_coil_current_and_the_number_of_coils() -> None:
-    arguments = (22.0, 0.8, 22.0, 22.2, 4.7, 0.03, 0.06)
+    arguments = (22.0, 0.8, 1.5, 22.0, 22.2, 4.7, 1.2, 0.03, 0.06, 1.1)
     reference = peak_coil_field(10.0e6, 50.0, *arguments)
 
     assert_allclose(peak_coil_field(-25.0e6, 50.0, *arguments), -2.5 * reference, rtol=1e-14)
@@ -122,21 +133,101 @@ def test_peak_field_is_linear_in_the_coil_current_and_the_number_of_coils() -> N
 def test_peak_field_of_a_device_enlarged_as_a_whole_falls_as_its_size() -> None:
     # The Biot-Savart law: with every length doubled, winding pack included, and the
     # current kept, the field is halved everywhere.
-    reference = peak_coil_field(10.0e6, 50.0, 22.0, 0.8, 22.0, 22.2, 4.7, 0.03, 0.06)
+    shape = (22.0, 22.2, 4.7, 1.2, 0.03, 0.06, 1.1)
+    reference = peak_coil_field(10.0e6, 50.0, 22.0, 0.8, 1.5, *shape)
 
-    enlarged = peak_coil_field(10.0e6, 50.0, 44.0, 1.6, 22.0, 22.2, 4.7, 0.03, 0.06)
+    enlarged = peak_coil_field(10.0e6, 50.0, 44.0, 1.6, 1.5, *shape)
 
     assert_allclose(enlarged, 0.5 * reference, rtol=1e-14)
 
 
 def test_a_narrower_winding_pack_has_a_higher_peak_field() -> None:
     # The same current in a smaller cross-section is closer to its own surface.
-    wide = peak_coil_field(10.0e6, 50.0, 22.0, 0.8, 22.0, 22.2, 4.7, 0.03, 0.06)
-    narrow = peak_coil_field(10.0e6, 50.0, 22.0, 0.4, 22.0, 22.2, 4.7, 0.03, 0.06)
+    shape = (22.0, 22.2, 4.7, 1.2, 0.03, 0.06, 1.0)
+    wide = peak_coil_field(10.0e6, 50.0, 22.0, 0.8, 1.2, *shape)
+    narrow = peak_coil_field(10.0e6, 50.0, 22.0, 0.4, 1.2, *shape)
 
     # Only the slope term, 0.06 * 22.2 / w, depends on the width, and it doubles.
     ideal = MU_0 * 50.0 * 10.0e6 / (2.0 * np.pi * (22.2 - 4.7))
     assert_allclose(narrow - wide, ideal * 0.06 * 22.2 / 0.8, rtol=1e-13)
+
+
+def field_at_the_side_of_a_bar(ratio: float) -> float:
+    """Field of a straight bar at the middle of a side that its width ends on.
+
+    In units of ``mu_0 I / w``, for a bar of the width ``w`` and the height ``w / ratio``
+    with a uniform current density. A strip of the bar at the distance ``d`` from that
+    side, as high as the bar, has there the field ``mu_0 J / (2 pi)`` times the integral of
+    ``d / (d^2 + y^2)`` over its height, which is ``2 atan(h / (2 d))`` for the height
+    ``h``. The strips are summed by quadrature, in units of the width.
+    """
+    height = 1.0 / ratio
+    strips, _ = quad(
+        lambda distance: 2.0 * np.arctan2(0.5 * height, distance),
+        0.0,
+        1.0,
+        points=[min(0.5 * height, 0.5)],
+        epsabs=0.0,
+        epsrel=1e-12,
+    )
+    return float(strips / (2.0 * np.pi * height))
+
+
+def own_peak_field(ratio: float, reference_ratio: float, exponent: float) -> float:
+    """`peak_coil_field` with the part that follows the winding pack alone, in T."""
+    return float(
+        peak_coil_field(
+            1.0e6, 50.0, 22.0, 0.8, ratio, 22.0, 22.2, 4.7, reference_ratio, 0.0, 0.06, exponent
+        )
+    )
+
+
+@pytest.mark.parametrize("ratio", [0.1, 0.5, 0.8, 1.2, 3.0, 10.0])
+def test_peak_field_follows_the_ratio_as_the_field_at_the_side_of_a_bar(ratio: float) -> None:
+    # The peak field of a coil is on the side of its winding pack that faces the plasma,
+    # which the width ends on. With an exponent of 1 the part of it that follows the winding
+    # pack changes with the ratio as the field of a straight bar does at the middle of such a
+    # side, at a given width and here from a square bar.
+    expected = field_at_the_side_of_a_bar(ratio) / field_at_the_side_of_a_bar(1.0)
+
+    assert_allclose(
+        own_peak_field(ratio, 1.0, 1.0) / own_peak_field(1.0, 1.0, 1.0), expected, rtol=1e-9
+    )
+    # And as its power where the exponent is another.
+    assert_allclose(
+        own_peak_field(ratio, 1.0, 1.3) / own_peak_field(1.0, 1.0, 1.3), expected**1.3, rtol=1e-9
+    )
+
+
+def test_peak_field_of_a_wide_sheet_and_of_a_blade() -> None:
+    # A bar far higher than wide is a sheet, with mu_0 I / (2 h) = mu_0 I r / (2 w) on either
+    # side for the height h = w / r. A blade, far wider than high, has at its edge
+    # mu_0 I / (2 pi w) (1 + ln(2 r)): the strips above have the angle h / d beyond d = h / 2
+    # and integrate to that. The square bar the two are set over is summed by quadrature.
+    square = field_at_the_side_of_a_bar(1.0)
+    sheet = own_peak_field(1e-6, 1.0, 1.0) / own_peak_field(1.0, 1.0, 1.0)
+    blade = own_peak_field(1e6, 1.0, 1.0) / own_peak_field(1.0, 1.0, 1.0)
+
+    assert_allclose(sheet, 0.5e-6 / square, rtol=1e-5)
+    assert_allclose(blade, (1.0 + np.log(2e6)) / (2.0 * np.pi) / square, rtol=1e-5)
+
+
+def test_peak_field_at_the_reference_ratio_is_that_of_process() -> None:
+    # At the ratio for which the two parameters were fitted the factor is one, whatever the
+    # exponent, and the expression is that of PROCESS: mu_0 N I / (2 pi (R_c - a_c))
+    # (a_1 + a_2 R_c / w), by hand 1e-7 * 2 * 5e8 / 17.5 * (0.03 + 0.06 * 22.2 / 0.8)
+    # = 5.714286 * 1.695 = 9.685714 T, to the 1.3e-10 by which mu_0 differs from 4e-7 pi.
+    peak_field = peak_coil_field(
+        10.0e6, 50.0, 22.0, 0.8, 1.2, 22.0, 22.2, 4.7, 1.2, 0.03, 0.06, 1.7
+    )
+
+    assert_allclose(peak_field, 5.714285714 * 1.695, rtol=1e-9)
+
+
+@pytest.mark.parametrize("ratio", [1e-30, 1e-12, 1e12, 1e30])
+def test_peak_field_at_extreme_ratios_is_finite_and_grows_with_the_ratio(ratio: float) -> None:
+    assert np.isfinite(own_peak_field(ratio, 1.0, 1.0))
+    assert own_peak_field(ratio, 1.0, 1.0) < own_peak_field(2.0 * ratio, 1.0, 1.0)
 
 
 def test_current_density_is_the_current_over_the_superconductor_area() -> None:
@@ -246,12 +337,51 @@ def test_critical_current_vanishes_on_the_critical_surface() -> None:
     assert_allclose(nb3sn_critical_current_density(40.0, 20.0, 0.0), 0.0, atol=0.0)
 
 
+def test_critical_current_at_one_reduced_field_falls_up_to_the_critical_temperature() -> None:
+    # Eq. (2) of Bottura and Bordini without strain, as written out above: at one reduced
+    # field b the field B = b 32.97 (1 - t**1.52) takes the factor 1 - t**1.52 out, and the
+    # strand current is 16500 / (32.97 b) (1 - t**2) b**0.63 (1 - b)**2.1, up to t = 1.
+    reduced_temperature = np.array([0.5, 0.9, 0.99, 0.999, 0.99999])
+    reduced_field = 0.2
+    field_strength = reduced_field * UPPER_CRITICAL_FIELD * (1.0 - reduced_temperature**1.52)
+    expected_current = (
+        16500.0
+        / (UPPER_CRITICAL_FIELD * reduced_field)
+        * (1.0 - reduced_temperature**2)
+        * reduced_field**0.63
+        * (1.0 - reduced_field) ** 2.1
+    )
+
+    critical_current_density = nb3sn_critical_current_density(
+        field_strength, CRITICAL_TEMPERATURE * reduced_temperature, 0.0
+    )
+
+    assert_allclose(
+        critical_current_density * STRAND_SUPERCONDUCTOR_AREA, expected_current, rtol=1e-9
+    )
+
+
 def test_critical_current_has_a_zero_gradient_beyond_the_critical_surface() -> None:
     gradient = jax.grad(nb3sn_critical_current_density, argnums=(0, 1, 2))(
         jnp.asarray(35.0), jnp.asarray(4.2), jnp.asarray(-0.002)
     )
 
     assert_allclose(np.asarray(gradient), 0.0, atol=0.0)
+
+
+def test_critical_currents_of_a_warm_conductor_have_a_zero_gradient_in_a_weak_field() -> None:
+    # 20 K and 95 K are above the critical temperatures, 16.06 K and 90 K, at any field.
+    weak_fields = jnp.asarray([1.0e-6, 0.05, 0.3, 0.5, 0.7, 0.95])
+
+    nb3sn_gradient = jax.jit(
+        jax.vmap(jax.grad(nb3sn_critical_current_density, argnums=(0, 1, 2)), (0, None, None))
+    )(weak_fields, 20.0, 0.0)
+    rebco_gradient = jax.jit(
+        jax.vmap(jax.grad(rebco_critical_current_density, argnums=(0, 1)), (0, None))
+    )(weak_fields, 95.0)
+
+    assert_allclose(np.asarray(nb3sn_gradient), 0.0, atol=0.0)
+    assert_allclose(np.asarray(rebco_gradient), 0.0, atol=0.0)
 
 
 def test_critical_current_outside_the_domain_of_the_fit() -> None:
@@ -271,7 +401,9 @@ def test_critical_current_at_extreme_fields_is_finite(field_strength: float) -> 
 
 
 def test_inductance_at_the_reference_point_is_the_reference_inductance() -> None:
-    assert_allclose(coil_set_inductance(22.0, 4.7, 22.0, 4.7, 1.6e-3), 1.6e-3, rtol=1e-14)
+    inductance = coil_set_inductance(22.0, 4.7, 0.8, 1.2, 22.0, 4.7, 0.8, 1.2, 1.6e-3, -0.2)
+
+    assert_allclose(inductance, 1.6e-3, rtol=1e-14)
 
 
 def test_inductance_follows_that_of_an_ideal_toroid() -> None:
@@ -283,19 +415,74 @@ def test_inductance_follows_that_of_an_ideal_toroid() -> None:
     # R = 22 m. Scaled to a = 3 m and R = 15 m it must be the toroid of that size.
     reference = MU_0 * 50.0**2 * 4.7**2 / (2.0 * 22.0)
 
-    inductance = coil_set_inductance(15.0, 3.0, 22.0, 4.7, reference)
+    inductance = coil_set_inductance(15.0, 3.0, 0.5, 2.0, 22.0, 4.7, 0.8, 1.2, reference, 0.0)
 
     assert_allclose(inductance, MU_0 * 50.0**2 * 3.0**2 / (2.0 * 15.0), rtol=1e-14)
 
 
 def test_inductance_of_a_coil_set_enlarged_as_a_whole_grows_as_its_size() -> None:
-    # An inductance is mu_0 times a length. With every length doubled it doubles:
-    # 1.6 mH times 2^2 for the minor radius, over 2 for the major radius, is 3.2 mH.
-    # The square of the minor radius alone quadruples it, and the major radius alone
-    # halves it.
-    assert_allclose(coil_set_inductance(44.0, 9.4, 22.0, 4.7, 1.6e-3), 3.2e-3, rtol=1e-14)
-    assert_allclose(coil_set_inductance(22.0, 9.4, 22.0, 4.7, 1.6e-3), 6.4e-3, rtol=1e-14)
-    assert_allclose(coil_set_inductance(44.0, 4.7, 22.0, 4.7, 1.6e-3), 0.8e-3, rtol=1e-14)
+    # An inductance is mu_0 times a length. With every length doubled, the winding pack
+    # included, it doubles: 1.6 mH times 2^2 for the minor radius, over 2 for the major
+    # radius, is 3.2 mH. The square of the minor radius alone quadruples it, and the major
+    # radius alone halves it, with a winding pack that does not count.
+    def inductance(major_radius: float, minor_radius: float, width: float, slope: float) -> Array:
+        return coil_set_inductance(
+            major_radius, minor_radius, width, 1.2, 22.0, 4.7, 0.8, 1.2, 1.6e-3, slope
+        )
+
+    assert_allclose(inductance(44.0, 9.4, 1.6, -0.2), 3.2e-3, rtol=1e-14)
+    assert_allclose(inductance(22.0, 9.4, 0.8, 0.0), 6.4e-3, rtol=1e-14)
+    assert_allclose(inductance(44.0, 4.7, 0.8, 0.0), 0.8e-3, rtol=1e-14)
+
+
+def geometric_mean_distance(width: float, ratio: float) -> float:
+    """Geometric mean distance of a rectangle from itself, in the units of its width.
+
+    ``sqrt(delta a b)`` with ``delta`` of Eqs. (12) and (13) of arXiv:2310.12087 as they are
+    printed, for the sides ``a`` and ``b = a / ratio``. It is 0.44705 of the side of a
+    square (Maxwell, Treatise, Art. 692).
+    """
+    a, b = width, width / ratio
+    k = (
+        4.0 * b / (3.0 * a) * np.arctan(a / b)
+        + 4.0 * a / (3.0 * b) * np.arctan(b / a)
+        + b**2 / (6.0 * a**2) * np.log(b / a)
+        + a**2 / (6.0 * b**2) * np.log(a / b)
+        - (a**4 - 6.0 * a**2 * b**2 + b**4) / (6.0 * a**2 * b**2) * np.log(a / b + b / a)
+    )
+    return float(np.sqrt(np.exp(-25.0 / 6.0 + k) * a * b))
+
+
+def test_geometric_mean_distance_of_the_tests_is_that_of_maxwell_for_a_square() -> None:
+    assert_allclose(geometric_mean_distance(2.0, 1.0), 2.0 * 0.44705, rtol=1e-5)
+
+
+# Winding packs other than the reference one of 0.8 m and a ratio of 1.2: narrower, wider,
+# and of another ratio either way.
+OTHER_WINDING_PACKS = [(0.4, 1.2), (1.1, 1.2), (0.8, 0.5), (0.6, 3.0)]
+
+
+@pytest.mark.parametrize(("width", "ratio"), OTHER_WINDING_PACKS)
+def test_inductance_of_circular_coils_follows_their_winding_pack(
+    width: float, ratio: float
+) -> None:
+    # The self-inductance of a circle of radius a with a thin rectangular conductor is
+    # mu_0 a (ln(8 a / D) - 2), with D the geometric mean distance of the rectangle (Eq.
+    # (92) of arXiv:2310.12087). Fifty coils of 4.7 m whose mutual inductances add 1.2 mH
+    # therefore change by -50 mu_0 a ln(D / D_ref) and by nothing else.
+    radius = 4.7
+
+    def whole(pack_width: float, pack_ratio: float) -> float:
+        distance = geometric_mean_distance(pack_width, pack_ratio)
+        return float(1.2e-3 + 50.0 * MU_0 * radius * (np.log(8.0 * radius / distance) - 2.0))
+
+    reference = whole(0.8, 1.2)
+    slope = -50.0 * MU_0 * radius / reference
+
+    inductance = coil_set_inductance(
+        22.0, radius, width, ratio, 22.0, radius, 0.8, 1.2, reference, slope
+    )
+    assert_allclose(inductance, whole(width, ratio), rtol=1e-12)
 
 
 def test_stored_energy_is_half_the_inductance_times_the_squared_coil_current() -> None:
@@ -312,28 +499,56 @@ def test_stored_energy_is_quadratic_in_the_coil_current() -> None:
 
 
 def test_force_per_length_at_the_reference_point_is_the_reference_force() -> None:
-    assert_allclose(peak_force_per_length(13.0e6, 12.0, 13.0e6, 12.0, 6.0e7), 6.0e7, rtol=1e-14)
+    force = peak_force_per_length(13.0e6, 22.0, 0.8, 1.2, 13.0e6, 22.0, 0.8, 1.2, 6.0e7, -0.06)
+
+    assert_allclose(force, 6.0e7, rtol=1e-14)
 
 
-def test_force_per_length_follows_the_coil_current_and_the_peak_field() -> None:
-    # Lion et al., Nucl. Fusion 61, 126021 (2021), Eq. (42): the reference force times
-    # the ratios of the currents and of the peak fields. With half the current and
-    # 15 T against 12 T: 6.0e7 * 0.5 * 1.25 = 3.75e7 N/m. A ratio upside down would fail.
-    assert_allclose(peak_force_per_length(6.5e6, 15.0, 13.0e6, 12.0, 6.0e7), 3.75e7, rtol=1e-14)
-    # The force on a filament is its current times the field: both exponents are 1.
-    current_exponent, field_exponent = jax.grad(
-        lambda log_current, log_field: jnp.log(
-            peak_force_per_length(jnp.exp(log_current), jnp.exp(log_field), 13.0e6, 12.0, 6.0e7)
-        ),
-        argnums=(0, 1),
-    )(jnp.log(6.5e6), jnp.log(15.0))
-    assert_allclose(current_exponent, 1.0, rtol=1e-12)
-    assert_allclose(field_exponent, 1.0, rtol=1e-12)
+def test_force_per_length_of_a_device_enlarged_as_a_whole() -> None:
+    # A force per length is a current times a field, and the field of a coil set of fixed
+    # shape is the current over its size (Lion et al., Nucl. Fusion 61, 126021 (2021), Eq.
+    # (36)). With half the current in a device 1.6 times as large, winding pack included:
+    # 6.0e7 * 0.25 / 1.6 = 9.375e6 N/m, whatever the slope. A ratio upside down would fail.
+    force = peak_force_per_length(
+        6.5e6, 1.6 * 22.0, 1.6 * 0.8, 1.2, 13.0e6, 22.0, 0.8, 1.2, 6.0e7, -0.06
+    )
+
+    assert_allclose(force, 9.375e6, rtol=1e-14)
 
 
-def test_force_per_length_is_the_same_for_either_direction_of_the_current() -> None:
-    # `peak_coil_field` has the sign of the current, so both change sign together.
-    assert_allclose(peak_force_per_length(-6.5e6, -15.0, 13.0e6, 12.0, 6.0e7), 3.75e7, rtol=1e-14)
+def test_force_per_length_is_quadratic_in_the_current() -> None:
+    arguments = (22.0, 0.5, 1.4, 13.0e6, 22.2, 0.8, 1.2, 6.0e7, -0.06)
+    reference = peak_force_per_length(10.0e6, *arguments)
+
+    # It is the same for either direction of the current.
+    assert_allclose(peak_force_per_length(-30.0e6, *arguments), 9.0 * reference, rtol=1e-14)
+    assert_allclose(peak_force_per_length(0.0, *arguments), 0.0, atol=0.0)
+
+
+@pytest.mark.parametrize(("width", "ratio"), OTHER_WINDING_PACKS)
+def test_force_per_length_on_a_circular_coil_follows_its_winding_pack(
+    width: float, ratio: float
+) -> None:
+    # The hoop force on a circle of radius a with a thin rectangular conductor is
+    # mu_0 I^2 / (4 pi a) (ln(8 a / D) - 1), with D the geometric mean distance of the
+    # rectangle: Eqs. (14) and (23) of arXiv:2310.12087 on a circle. In a field of other
+    # coils that adds 4.0e7 N/m along the radius it changes by -mu_0 I^2 ln(D / D_ref) /
+    # (4 pi a) alone. A force that followed the peak field would change by its share of
+    # 1 / w, several times as much.
+    radius, current = 4.7, 13.0e6
+
+    def whole(pack_width: float, pack_ratio: float) -> float:
+        distance = geometric_mean_distance(pack_width, pack_ratio)
+        hoop = MU_0 * current**2 / (4.0 * np.pi * radius) * (np.log(8.0 * radius / distance) - 1.0)
+        return float(4.0e7 + hoop)
+
+    reference = whole(0.8, 1.2)
+    slope = -MU_0 * current**2 / (4.0 * np.pi * radius) / reference
+
+    force = peak_force_per_length(
+        current, 22.0, width, ratio, current, 22.0, 0.8, 1.2, reference, slope
+    )
+    assert_allclose(force, whole(width, ratio), rtol=1e-12)
 
 
 def test_stress_is_the_force_density_times_the_radial_width() -> None:
@@ -345,27 +560,18 @@ def test_stress_is_the_force_density_times_the_radial_width() -> None:
     assert_allclose(peak_winding_pack_stress(3.75e7, 0.5, 1.25), 9.375e7, rtol=1e-14)
 
 
-def test_stress_of_the_helias_preset_of_process() -> None:
-    # The preset "Helias 5b" of PROCESS has a force density of 120 MN/m^3 in a winding
-    # pack of 0.8 m by 0.6 m at 13.06 MA and 11.44 T. PROCESS scales the force density
-    # by the current, the peak field and the inverse of the area, and multiplies it by
-    # the radial width (`calculate_max_force_density` and `calculate_maximum_stress` in
-    # process/models/stellarator/coils/forces.py). At 12.0 MA and 12.5 T in a winding
-    # pack 0.6 m wide with a ratio of 1.2, whose area is 0.3 m^2, that is, by hand,
-    #   120e6 * (12.0 / 13.06) * (12.5 / 11.44) * (0.48 / 0.3) = 1.927628e8 N/m^3
-    #   1.927628e8 * 0.6 = 1.156577e8 Pa
-    force = peak_force_per_length(12.0e6, 12.5, 13.06e6, 11.44, 120.0e6 * 0.48)
-    assert_allclose(peak_winding_pack_stress(force, 0.6, 1.2), 1.156577e8, rtol=1e-6)
-
-
 def test_magnet_quantities_are_float64_jax_arrays_and_broadcast() -> None:
     currents = coil_current(np.array([5.0, 6.0]), 20.0, 13.0e6, 5.6, 22.0)
-    peak_fields = peak_coil_field(currents, 50.0, 20.0, 0.8, 22.0, 22.2, 4.7, 0.03, 0.06)
+    peak_fields = peak_coil_field(
+        currents, 50.0, 20.0, 0.8, 1.2, 22.0, 22.2, 4.7, 1.2, 0.03, 0.06, 1.0
+    )
     current_densities = superconductor_current_density(currents, 0.8, 1.2, 0.2)
     critical_current_densities = nb3sn_critical_current_density(peak_fields, 4.5, -0.003)
-    inductances = coil_set_inductance(np.array([20.0, 21.0]), 4.5, 22.0, 4.7, 1.6e-3)
+    inductances = coil_set_inductance(
+        np.array([20.0, 21.0]), 4.5, 0.7, 1.2, 22.0, 4.7, 0.8, 1.2, 1.6e-3, -0.2
+    )
     energies = stored_magnetic_energy(currents, inductances)
-    forces = peak_force_per_length(currents, peak_fields, 13.0e6, 11.4, 6.0e7)
+    forces = peak_force_per_length(currents, 20.0, 0.7, 1.2, 13.0e6, 22.0, 0.8, 1.2, 6.0e7, -0.06)
     stresses = peak_winding_pack_stress(forces, 0.8, 1.2)
 
     for quantity in (
@@ -501,6 +707,19 @@ def test_rebco_critical_current_at_one_reduced_field_follows_the_field_of_the_fi
 
     assert_allclose(
         cold / warm, (cold_field / warm_field) ** (REBCO_FIELD_EXPONENT - 1.0), rtol=1e-12
+    )
+
+
+def test_rebco_critical_current_is_the_fit_up_to_the_critical_temperature() -> None:
+    # Within a kelvin of 90 K the tape still carries a current in a weak field. The fields
+    # here are 0.2 of the one at which the fit vanishes, which is 0.11 T at 89.1 K.
+    conductor_temperature = np.array([85.0, 89.0, 89.2, 89.9, 89.999])
+    peak_coil_field = 0.2 * rebco_irreversibility_field(conductor_temperature)
+
+    assert_allclose(
+        rebco_critical_current_density(peak_coil_field, conductor_temperature),
+        rebco_fit(peak_coil_field, conductor_temperature),
+        rtol=1e-9,
     )
 
 

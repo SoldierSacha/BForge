@@ -310,6 +310,67 @@ def surface_element_area(
     return _norm(area_vector) * poloidal_step * toroidal_step
 
 
+def _average_radii(
+    plasma_surface_coefficients: ArrayLike, field_period_count: int
+) -> tuple[Array, Array]:
+    r"""Average major and minor radius of the plasma that a surface encloses.
+
+    Parameters
+    ----------
+    plasma_surface_coefficients : ArrayLike
+        Fourier coefficients of the surface, in m, of shape ``(M + 1, 2N + 1, 2)``.
+    field_period_count : int
+        Number of field periods, which the two radii do not depend on. Zero gives ``nan``.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The major radius :math:`R` and the minor radius :math:`a`, in m, scalars.
+
+    Raises
+    ------
+    ValueError
+        If ``plasma_surface_coefficients`` does not have shape ``(M + 1, 2N + 1, 2)``.
+
+    Notes
+    -----
+    With :math:`\bar{A}` the mean over the toroidal angle of the area of the cross-section at
+    that angle, and :math:`V` the enclosed volume, the radii are those of the circular torus
+    with the same two, as VMEC and SIMSOPT [1]_ have them:
+
+    .. math::
+
+        a = \sqrt{\bar{A} / \pi}, \qquad R = \frac{V}{2 \pi^2 a^2}, \qquad
+        \bar{A} = \frac{1}{2 \pi} \oint d\varphi \oint R' \,
+        \frac{\partial Z}{\partial \theta} \, d\theta, \qquad
+        V = \frac{1}{2} \oint d\varphi \oint R'^2 \,
+        \frac{\partial Z}{\partial \theta} \, d\theta,
+
+    with :math:`R'(\theta, \varphi)` the distance of the surface from the ``z`` axis. The
+    integrands are polynomials of third degree in the series of the surface, which the sums
+    over the points taken here integrate exactly.
+
+    References
+    ----------
+    .. [1] M. Landreman et al., "SIMSOPT: A flexible framework for stellarator
+       optimization", J. Open Source Softw. 6, 3525 (2021), DOI 10.21105/joss.03525,
+       ``Surface.minor_radius`` and ``Surface.major_radius`` in
+       ``src/simsopt/geo/surface.py``, https://github.com/hiddenSymmetries/simsopt.
+    """
+    coefficients = as_surface_coefficients(
+        plasma_surface_coefficients, "plasma_surface_coefficients"
+    )
+    position, poloidal_tangent, _ = _surface_tangents(
+        coefficients, field_period_count, 3 * coefficients.shape[0], 3 * coefficients.shape[1]
+    )
+    distance = _norm(position[:, :2])
+    area_density = distance * poloidal_tangent[:, 2]
+    mean_area_density = jnp.mean(area_density)
+    minor_radius = jnp.sqrt(2.0 * jnp.abs(mean_area_density))
+    major_radius = jnp.mean(distance * area_density) / (2.0 * mean_area_density)
+    return major_radius, minor_radius
+
+
 def _surface_area_vector(
     plasma_surface_coefficients: ArrayLike,
     field_period_count: int,
