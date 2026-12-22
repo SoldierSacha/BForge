@@ -284,30 +284,39 @@ FIELD_PERIODS = 3
 BOUNDARY: FloatArray = np.array(
     [[[0.0, 0.0], [1.0, 0.0], [0.06, 0.06]], [[0.0, 0.0], [0.16, 0.16], [0.03, -0.03]]]
 )
-COILS: FloatArray = np.stack(
-    [
-        np.array(
-            [
-                [1.02, 0.0, 0.0],
-                [0.0, 0.0, 0.396],
-                [0.36, 0.0, 0.0],
-                [0.0, toroidal_sine, 0.0],
-                [radial_cosine, toroidal_cosine, 0.0],
-            ]
-        )
-        # From the radial, the toroidal and the vertical direction to x, y and z.
-        @ np.array(
-            [[np.cos(angle), np.sin(angle), 0], [-np.sin(angle), np.cos(angle), 0], [0, 0, 1]]
-        )
-        for angle, radial_cosine, toroidal_sine, toroidal_cosine in zip(
-            (np.arange(3) + 0.5) * np.pi / 9.0,
-            (0.010, -0.005, 0.0),
-            (0.03, -0.02, 0.01),
-            (-0.01, 0.02, -0.03),
-            strict=True,
-        )
-    ]
-)
+
+
+def three_coils(toroidal_sines: Sequence[float], toroidal_cosines: Sequence[float]) -> FloatArray:
+    """The coils of half a field period, with the harmonics of order 2 around the z axis, in m."""
+    return np.stack(
+        [
+            np.array(
+                [
+                    [1.02, 0.0, 0.0],
+                    [0.0, 0.0, 0.396],
+                    [0.36, 0.0, 0.0],
+                    [0.0, toroidal_sine, 0.0],
+                    [radial_cosine, toroidal_cosine, 0.0],
+                ]
+            )
+            # From the radial, the toroidal and the vertical direction to x, y and z.
+            @ np.array(
+                [[np.cos(angle), np.sin(angle), 0], [-np.sin(angle), np.cos(angle), 0], [0, 0, 1]]
+            )
+            for angle, radial_cosine, toroidal_sine, toroidal_cosine in zip(
+                (np.arange(3) + 0.5) * np.pi / 9.0,
+                (0.010, -0.005, 0.0),
+                toroidal_sines,
+                toroidal_cosines,
+                strict=True,
+            )
+        ]
+    )
+
+
+COILS = three_coils((0.08, 0.0, -0.08), (0.05, 0.1, 0.05))
+# The first coils that the plant was compared with. Their field has no magnetic axis.
+COILS_WITHOUT_AN_AXIS = three_coils((0.03, -0.02, 0.01), (-0.01, 0.02, -0.03))
 CURRENTS: FloatArray = np.full(3, 1.0e5)
 COIL_VALUES: dict[str, ArrayLike] = {
     "coil_set_coefficients": COILS,
@@ -329,8 +338,17 @@ COMPARED = (
 )
 DESIGN_RADIUS = 16.0
 DESIGN_FIELD = 5.0
+# The current that a design around coils without an axis is given in the place of its field:
+# eighteen of them give 5 T on a circle of 16 m, 22 MA in each.
+DESIGN_CURRENT = 2.2e7
 DESIGN_WIDTH = 0.8
 DESIGN_RATIO = 1.3
+# The other winding packs that the plant is compared at: the width over that of the design, and
+# the ratio.
+OTHER_PACKS = (
+    *((factor, DESIGN_RATIO) for factor in (0.5, 0.7, 1.4, 1.8)),
+    *((1.0, ratio) for ratio in (0.5, 0.8, 2.0, 3.0)),
+)
 
 
 def coils_about(boundary: ArrayLike) -> Assembly:
@@ -350,26 +368,27 @@ def reference(coils: Assembly) -> dict[str, jax.Array]:
     return coil_set_reference(coils, COIL_VALUES, DESIGN_RADIUS, DESIGN_WIDTH, DESIGN_RATIO)
 
 
-def plant_magnets(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.Array:
-    """The compared results of the plant's own models at a design, in SI units.
+@pytest.fixture(scope="module")
+def reference_without_an_axis(coils: Assembly) -> dict[str, jax.Array]:
+    """The same numbers of the coils whose field has no magnetic axis."""
+    values = {**COIL_VALUES, "coil_set_coefficients": COILS_WITHOUT_AN_AXIS}
+    return coil_set_reference(coils, values, DESIGN_RADIUS, DESIGN_WIDTH, DESIGN_RATIO)
 
-    The design is the field strength, the major and the minor radius and the width and the
-    ratio of the winding pack.
+
+def plant_loads(
+    current: jax.Array, sizes: Sequence[jax.Array], reference: Mapping[str, jax.Array]
+) -> jax.Array:
+    """The compared results of the plant's own models but for the field strength, in SI units.
+
+    The sizes of the design are the major and the minor radius and the width and the ratio of
+    the winding pack, and the current is that of a coil.
     """
-    field, radius, minor_radius, width, ratio = design
-    current = coil_current(
-        field,
-        radius,
-        reference["reference_coil_current"],
-        reference["reference_magnetic_field_strength"],
-        reference["reference_major_radius"],
-    )
+    radius, minor_radius, width, ratio = sizes
     size = (reference["reference_major_radius"], reference["reference_winding_pack_width"])
     coil_radius = reference["reference_coil_minor_radius"]
     pack_ratio = reference["reference_winding_pack_ratio"]
     return jnp.stack(
         [
-            field,
             peak_coil_field(
                 current,
                 reference["coil_count"],
@@ -419,22 +438,43 @@ def plant_magnets(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.
     )
 
 
-def written_out_coils(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.Array:
-    """The same results of the coils written out at the size and the current of a design.
+def plant_magnets(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.Array:
+    """The compared results of the plant's own models at a design, in SI units.
 
-    The centre line of the boundary follows the major radius, and the other terms of its
-    series the minor radius.
+    The design is the field strength, the major and the minor radius and the width and the
+    ratio of the winding pack.
     """
-    field, radius, minor_radius, width, ratio = design
+    field, *sizes = design
+    current = coil_current(
+        field,
+        sizes[0],
+        reference["reference_coil_current"],
+        reference["reference_magnetic_field_strength"],
+        reference["reference_major_radius"],
+    )
+    return jnp.concatenate([field[None], plant_loads(current, sizes, reference)])
+
+
+def coils_at(
+    coil_set: FloatArray,
+    current_ratio: jax.Array,
+    sizes: Sequence[jax.Array],
+    reference: Mapping[str, jax.Array],
+) -> jax.Array:
+    """The compared results of coils written out at the sizes of a design, in SI units.
+
+    Their currents are multiplied by a factor. The centre line of the boundary follows the
+    major radius, and the other terms of its series the minor radius.
+    """
+    radius, minor_radius, width, ratio = sizes
     size_ratio = radius / reference["reference_major_radius"]
-    current_ratio = field / reference["reference_magnetic_field_strength"] * size_ratio
     boundary = jnp.asarray(BOUNDARY) * jnp.stack(
         [size_ratio, minor_radius / reference["reference_minor_radius"]]
     ).reshape(2, 1, 1)
     quantities = coils_about(boundary).evaluate(
         {
             **COIL_VALUES,
-            "coil_set_coefficients": COILS * size_ratio,
+            "coil_set_coefficients": coil_set * size_ratio,
             "coil_currents": CURRENTS * current_ratio,
             "winding_pack_width": width,
             "winding_pack_ratio": ratio,
@@ -444,6 +484,14 @@ def written_out_coils(design: jax.Array, reference: Mapping[str, jax.Array]) -> 
         }
     )
     return jnp.stack([quantities[name] for name in COMPARED])
+
+
+def written_out_coils(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.Array:
+    """The same results of the coils written out at the size and the field of a design."""
+    field, *sizes = design
+    size_ratio = sizes[0] / reference["reference_major_radius"]
+    current_ratio = field / reference["reference_magnetic_field_strength"] * size_ratio
+    return coils_at(COILS, current_ratio, sizes, reference)
 
 
 def design_point(reference: Mapping[str, jax.Array]) -> jax.Array:
@@ -478,27 +526,37 @@ def test_plant_has_the_values_and_the_derivatives_of_its_coils_at_the_design(
     assert np.all(np.abs((coil_slopes * scale)[1:4, 3]) > 0.01)
 
 
-@pytest.mark.parametrize(
-    ("width_factor", "ratio"),
-    [
-        *((factor, DESIGN_RATIO) for factor in (0.5, 0.7, 1.4, 1.8)),
-        (1.0, 0.5),
-        (1.0, 0.8),
-        (1.0, 2.0),
-        (1.0, 3.0),
-    ],
-)
-def test_plant_with_one_calibration_holds_at_other_winding_packs(
-    reference: dict[str, jax.Array], width_factor: float, ratio: float
-) -> None:
-    design = design_point(reference).at[3].mul(width_factor).at[4].set(ratio)
-    plant_value = plant_magnets(design, reference)
-    coil_value = written_out_coils(design, reference)
+def sizes_at(
+    reference: Mapping[str, jax.Array], width_factor: float, ratio: float
+) -> tuple[jax.Array, ...]:
+    """The sizes of that design with another winding pack, as `plant_loads` takes them."""
+    return tuple(design_point(reference).at[3].mul(width_factor).at[4].set(ratio)[1:])
 
-    for index, tolerance in ((1, 0.015), (2, 1e-4), (3, 1e-3)):
+
+@pytest.mark.parametrize(("width_factor", "ratio"), OTHER_PACKS)
+def test_plant_with_one_calibration_holds_at_other_winding_packs(
+    reference_without_an_axis: dict[str, jax.Array], width_factor: float, ratio: float
+) -> None:
+    # The tolerances are those of these coils. The loads need no axis, and the design has a
+    # current in the place of a field strength.
+    reference = reference_without_an_axis
+    sizes, current = sizes_at(reference, width_factor, ratio), jnp.asarray(DESIGN_CURRENT)
+    plant_value = plant_loads(current, sizes, reference)
+    current_ratio = current / reference["reference_coil_current"]
+    coil_value = coils_at(COILS_WITHOUT_AN_AXIS, current_ratio, sizes, reference)[1:]
+
+    for index, tolerance in enumerate((0.015, 1e-4, 1e-3)):
         assert_allclose(
-            plant_value[index], coil_value[index], rtol=tolerance, err_msg=COMPARED[index]
+            plant_value[index], coil_value[index], rtol=tolerance, err_msg=COMPARED[index + 1]
         )
+
+
+def test_coils_without_an_axis_give_every_number_but_the_field_strength(
+    reference_without_an_axis: dict[str, jax.Array],
+) -> None:
+    not_finite = [name for name, value in reference_without_an_axis.items() if np.isnan(value)]
+
+    assert not_finite == ["reference_magnetic_field_strength"]
 
 
 def test_numbers_do_not_depend_on_the_size_of_the_design(
@@ -769,9 +827,9 @@ def test_loop_ends_at_the_optimum_of_the_plant_that_has_its_coils_in_it(
         assert lower < float(direct.values[name]) < upper
     cost = float(direct.values["cost_of_electricity"])
     assert_allclose(plant_by_the_loop.values["cost_of_electricity"], cost, rtol=1e-9)
-    # Four of the nine constraints hold the optimum, each with a multiplier of its own.
+    # Five of the nine constraints hold the optimum, each with a multiplier of its own.
     multipliers = np.array(direct.multipliers)
-    assert np.count_nonzero(multipliers) == 4
+    assert np.count_nonzero(multipliers) == 5
     assert_allclose(plant_by_the_loop.multipliers, multipliers, rtol=1e-5, atol=0.0)
 
 

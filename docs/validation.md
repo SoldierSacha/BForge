@@ -86,7 +86,9 @@ compared with SIMSOPT. Its section 20.4 is about the coils of Wendelstein 7-X, a
 validation: their magnetic axis is within 0.5 mm of the one in an input of VMEC, and their
 stored energy within 37 MJ of a published 600 MJ. Three of its tolerances are not met: with one
 calibration the plant's force, peak field and inductance are up to 4.3%, 2.9% and 0.104% too low
-at other widths of the winding pack, which the loop does not need.
+at other widths of the winding pack, which the loop does not need. Its section 20.8 tests on 800
+coil sets drawn at random that the closed line along which the field strength is taken is a
+magnetic axis. Its case and tolerances were committed before its script was run, and all are met.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -5557,9 +5559,13 @@ each value is there `2 Np` times.
 
 **Cases.**
 
-- *Two coils in half a field period of two.* `BASE_COILS` and their currents of section
-  14.1, 100 kA and 130 kA, with 64 points each, about the rotating ellipse of that
-  section on 12 by 5 points. Winding packs of 0.06 m along the normal by 0.04 m, turned
+- *Two coils in half a field period of two.* The coils and the currents of section 14.1,
+  100 kA and 130 kA, with other second harmonics and 64 points each, about the rotating
+  ellipse of that section on 12 by 5 points. Along the radial, the toroidal and the
+  vertical direction these harmonics are, in m, `(0, 0.06, 0) sin 2t + (0.03, 0.06, 0) cos 2t`
+  on the first coil and `(0, -0.06, 0.02) sin 2t + (0, 0.06, 0) cos 2t` on the second. Until
+  issue 114 they were those of section 14.1, whose field has no magnetic axis (section
+  20.1). Winding packs of 0.06 m along the normal by 0.04 m, turned
   by 0.6 rad, with 3 places on a side, and a tape of 4 mm. The scales are
   `l = 1e-3 m`, 100 N/m, 1e-3 T and a strain of 1e-5. The target, where one is given, is
   `0.02 T cos(theta) sin(Np phi)` at the poloidal angle `theta` and the toroidal angle
@@ -5680,14 +5686,15 @@ are negative. The images and the doubled currents are taken on this set.
 `test_quantities_follow_the_powers_of_the_currents` and those of the two loops from
 `test_loop_has_its_circumference_an_even_speed_and_its_radius` to
 `test_tape_on_its_side_on_the_loop_has_the_strain_of_its_bend`. The differences below
-are those of a run on macOS on arm64, on 2026-12-09.
+are those of a run on macOS on arm64, on 2026-12-09, and those of the two coils of a run on
+2026-12-22, with the second harmonics that these have since issue 114.
 
 | Quantity | Case | Largest difference | Tolerance |
 |---|---|---|---|
-| Every quantity of the assembly, with the scales fixed above | two coils | 3.2e-16, in the squared flux | 1e-12 |
-| Every quantity, with the second set of inputs | two coils | 3.4e-16, in the distance between coils | 1e-12 |
-| `squared_flux` with the target, which changes it by 31% | two coils | 4.9e-16 | 1e-12 |
-| Every quantity, with an image in the place of each coil or of the first alone, and with the currents doubled | two coils | 5.6e-16, and none | 1e-12 |
+| Every quantity of the assembly, with the scales fixed above | two coils | 2.2e-16, in the squared flux and in others | 1e-12 |
+| Every quantity, with the second set of inputs | two coils | 1.6e-15, in the distance to the plasma | 1e-12 |
+| `squared_flux` with the target, which changes it by 37% | two coils | 3.3e-16 | 1e-12 |
+| Every quantity, with an image in the place of each coil or of the first alone, and with the currents doubled | two coils | 2.4e-15, in the residue of section 20.1, and none | 1e-12 |
 | `coil_set_length`, `bend_radius` | two loops | none: the same numbers | 1e-13 |
 | `speed_variance` | two loops | 1.5e-33 | 1e-14, absolute |
 | `squared_flux` and `relative_squared_flux`, without a target | two loops | 4.9e-14, 1.8e-13 | 1e-10 |
@@ -6714,7 +6721,12 @@ the plant with the coil set, at the design and at other winding packs. Section 2
 loop find optima that are known otherwise. Section 20.4 is about a machine that exists,
 Wendelstein 7-X. Section 20.5 gives the gap between neighbouring winding packs at every optimum
 of the loop, which the plant does not limit (issue 104,
-<https://github.com/SoldierSacha/BForge/issues/104>).
+<https://github.com/SoldierSacha/BForge/issues/104>). Section 20.6 says which coil bears the
+most at those optima. Sections 20.7 and 20.8 came with issue 114
+(<https://github.com/SoldierSacha/BForge/issues/114>), which found that the field strength of a
+coil set was taken along a closed field line that need not be a magnetic axis: the one goes
+from circles to coils with an axis, and the other tests on coil sets drawn at random what is
+taken for an axis.
 
 The cases and the tolerances are those of the plan of pull request 10, which the maintainer
 approved on 2026-12-15 (the entries of that day in `docs/decisions/release-3.md`). What the
@@ -6752,6 +6764,14 @@ what they found is said where it stands. The comparisons of sections 20.1 to 20.
 consistency checks, but for the two average radii against SIMSOPT, which had been evaluated by
 neither code: they are a validation, although the paper gives the boundary an aspect ratio of
 6.0. Section 20.4 says of each of its rows what it is.
+
+**What issue 114 changed.** The plan of that issue, which the maintainer approved on
+2026-12-22, gives the axis another solver and a test of whether it is one. The two coils of
+section 18.1 and the eighteen of section 20.2 have no magnetic axis, so others took their
+place wherever the field strength is used. Every row that still asks the same kept its
+tolerance. Prototypes of the solver had been run on the cases of sections 20.1 to 20.3 and
+20.7 and on the axis of section 20.4 before the new rows were written, so that these are
+consistency checks. Section 20.8 says what was known of its own.
 
 ### 20.1 The ten quantities of a coil set and the three forms: closed forms, and SIMSOPT on two radii
 
@@ -6792,11 +6812,8 @@ of their derivatives.
   the field of all the coils there. Eq. (35) of Lion et al. (2021) is this mean for the
   toroidal field, which their text calls its norm. The strength is taken here because the field
   is along the axis, so that Ampère's law gives the mean of it. On the two coils of section
-  18.1 the mean of the toroidal component is 0.07% lower. The axis is the closed line of the
-  field, `dR/dφ = R B_R / B_φ` and `dZ/dφ = R B_Z / B_φ` (Frerichs, arXiv:2402.05225, Eq.
-  (13)), with the symmetry of a stellarator: `R` is a series of cosines and `Z` one of sines of
-  the toroidal angle times the number of field periods, to the order 24. It is found by
-  Newton's method from the centre line of the boundary, the terms of the poloidal order 0.
+  18.1 the mean of the toroidal component is 0.07% lower. How the axis is found, and what
+  counts as one, is said below.
 - `coil_current`, the largest current in any coil, and `coil_count`, the number of coils of the
   torus, `2 Np C`.
 - `coil_set_inductance`: twice `stored_magnetic_energy` over the square of `coil_current`. For
@@ -6814,6 +6831,50 @@ of their derivatives.
   `minor_radius`, with the coils held and each cross-section of the boundary enlarged about the
   centre line without changing its shape. This is a choice too: Lion et al. say for which
   quantity the slope stands, below their Eq. (58), and not how the surface changes.
+
+**The magnetic axis.** An eleventh quantity, `closed_line_residue`, says whether the closed line
+that the field strength is taken along is a magnetic axis. The strength is `nan` where it is
+none.
+
+- *The closed line.* A field line obeys `dR/dφ = R B_R / B_φ` and `dZ/dφ = R B_Z / B_φ`
+  (Frerichs, arXiv:2402.05225, Eq. (13)). The field of a stellarator takes the line `(R(φ),
+  Z(φ))` to another of its lines, `(R(-φ), -Z(-φ))` (S. R. Hudson, thesis (1997), Sec. 3.1). A
+  line at the height zero at `φ = 0` is therefore its own image, and it closes after one field
+  period if it is at the height zero at `φ = π / Np` too.
+- *What the lines beside it do.* A line that starts at a small distance `(δR, δZ)` from the
+  closed line is at `M (δR, δZ)` from it one field period later. `M` keeps the magnetic flux, so
+  its determinant is 1, and its trace says the rest. Hudson, p. 19, Eqs. (1.28) and (1.29), has
+  the residue `(2 - trace M) / 4`. Where it is between 0 and 1 the lines turn about the closed
+  line, by the angle `2π ι / Np` with the rotational transform `ι`: the trace is `2 cos(2π ι /
+  Np)`, the residue `sin²(π ι / Np)`, and the closed line is an axis. Below 0 and above 1 they
+  run away from it. Between the two is 0, the residue without rotational transform, where every
+  line near the closed one closes too. The page prints "When R < 0 or R > 0" for the lines that
+  run away. The second should be R > 1: the page itself has the lines turn where 0 < R < 1, and
+  an orbit become unstable as its residue grows past one.
+- *Half a field period is enough.* Let `H = ((p, q), (r, s))` take the lines beside the closed
+  line from `φ = 0` to `φ = π / Np`, and let `S = diag(1, -1)`. The lines before `φ = 0` are the
+  images of those after it, so the map from `-π / Np` to 0 is `S H⁻¹ S`, and that from `-π / Np` to
+  `π / Np`, a whole field period, is `H S H⁻¹ S`. Its trace is that of `M`, whatever angle the
+  period starts at. Written out,
+
+      trace M = 2 (p s + q r) / (p s - q r),    residue = -q r / (p s - q r).
+
+  This is derived here and in no source. Without rotational transform `q` and `r` are both zero,
+  so that the residue is zero to rounding, and its derivatives are zero too.
+- *The solver.* Newton's method on the two equations at the Gauss-Legendre points of half a
+  field period, 192 of them in half a turn about the `z` axis and at least 48, from the centre
+  line of the boundary, the terms of the poloidal order 0. Each pass solves the equations,
+  linearized about the last line, for the line at the height zero at both ends and for `H`. No
+  pass moves a point by more than half the minor radius of the boundary. The search ends with
+  the pass that moves the line by at most 1e-6 of its distance from the `z` axis, or with the
+  40th. Three more passes carry the first and the second derivatives.
+- *What counts as an axis.* A closed line with a residue above 2.5e-7 and below 1. The first is a
+  margin of 1e-6 on the trace, and gives up an axis with a transform below `1.6e-4 Np`. The line
+  counts as closed where the last pass moved it by no more than those 1e-6, and left it no
+  further from the height zero at its end; where it is nowhere further from the centre line than
+  the minor radius; and where its points resolve the field. That is tested on the derivative of
+  the slope along the line: no term in the last quarter of its Legendre series may be above
+  1e-3 of the largest term. Where one of the three fails the residue is `nan` as well.
 
 **Cases.**
 
@@ -6837,11 +6898,41 @@ of their derivatives.
   slope is 1e-3 off.
 - *The axis of the two coils of section 18.1*, whose image is a set of eight coils with unequal
   currents, against a field line that SciPy follows through a Biot-Savart sum of the test's
-  own, and against Ampère's law.
+  own, with the map of the lines beside it through a whole field period, and against Ampère's
+  law. The first and the second derivatives of its length and of its residue along a change of
+  the coils are compared with differences.
+- *The same eight coils moved by 0.5 m along* `x`, which are those of one field period about a
+  boundary whose centre line is no circle about the `z` axis. The strength and the rotational
+  transform stay, so that the residue is `4 ρ (1 - ρ)` where it was `ρ` for half of the turn.
+- *Hyperbolic lines.* The two coils of section 14.1; two coils of the same radius with the second
+  harmonics `±0.2 sin 2t + 0.2 cos 2t` m along the toroidal direction, whose lines turn by more
+  than half a turn in a field period; and a closed form. Thirty circles of radius 0.4 m in half of
+  one field period, with 100 kA each, stand about the circle on which the vertical field of two
+  loops vanishes, of radius 1 m about the `z` axis at the heights 0.8 m and -0.8 m, with 200 kA.
+  The field of the loops has no curl, so with its derivative `b = ∂B_Z/∂R = ∂B_R/∂Z` there, the
+  field `B` of the circles and `k = R b / B`, the lines beside that circle obey `δR' = k δZ` and
+  `δZ' = k δR`: the residue is `-sinh²(π k)`.
+- *Both sides of the margin.* Three circles of radius 0.4 m in half of one of three field periods,
+  whose centres wind about the circle `R = 1 m` once in each period, by 0.02 m and by 0.03 m.
 - *Thirty-six circular coils* of radius 0.4 m about the circle `R = 1 m`, with 100 kA and 64
-  points each and three field periods, about a torus of minor radius 0.2 m. Their field has no
-  rotational transform: every line near the axis closes, and the axis is to be the one with the
-  mean distance of the centre line from the `z` axis, 1 m.
+  points each and three field periods, about a torus of minor radius 0.2 m. Each is its own
+  mirror image in its plane, and so is the set, so that every line that starts in the plane of a
+  coil closes. Until issue 114 the line of the mean distance of the centre line from the `z` axis
+  was taken for the axis here.
+- *No closed line.* Sixty circles of radius 0.25 m about `R = 0.6 m` between the two loops, with
+  50 kA in these: their vertical field has one sign there, so that every line climbs. And two
+  coils in half of one of two field periods between which every line within 0.3 m of the circle
+  `R = 1 m` is above its height half a period later, by 0.4 mm at the least: circles of radius
+  0.4 m with `(0, 0.1, 0) sin 2t + (0.02, 0, 0) cos 2t` and `(0, -0.1, 0.02) sin 2t + (0.02, 0.02,
+  0) cos 2t` in m, written as in section 18.1, and its currents.
+- *A minor radius beside the distance of the axis.* That of the two coils of section 18.1 is up to
+  0.0427 m from the circle `R = 1 m` by SciPy's line.
+- *A line close to a coil.* Two coils of a set drawn at random, in `tests/test_axis.py`, whose
+  closed line passes 0.037 m from one of them. Its residue is -0.508 by SciPy's line, and 171 by
+  the solver without the test of what its points resolve.
+- *The published coils of Wechsung et al.* of section 19.1, made for a configuration whose
+  transform on the axis Landreman and Paul (2022, p. 3) print as 0.423. The coils are not
+  committed, so no test holds this row: `validation/stage_two_coils.py published` prints it.
 - *The boundary of Landreman and Paul* of section 14.2, on which SIMSOPT 1.11.1 gives its two
   radii, `Surface.minor_radius` and `Surface.major_radius`.
 
@@ -6859,21 +6950,37 @@ of their derivatives.
 | `plasma_surface_area`, the circle of 0.2 m | `4π² · 3 · 0.2 m²` | 1e-12 | Rounding |
 | `coil_plasma_distance_slope`, ellipse and circle | -2 and -1 | 1e-8 | The other places of the smooth minimum, with no weight |
 | `coil_major_radius`, `coil_minor_radius`, `coil_count` | 3 m, 1 m, 4 | 1e-12 | Rounding |
-| The points of the axis, two coils | SciPy's line | 1e-8 m | The orders above 24. To the order 16 they are 5e-9 m, and at the 33 angles that would hold it 1.1e-8 m |
+| The points of the axis, two coils | SciPy's line | 1e-8 m | The tolerance of SciPy's steps |
 | `magnetic_field_strength`, two coils | `μ0 Σ I / ℓ`, with `ℓ` the length of SciPy's line | 1e-8 | The tolerance of SciPy's steps |
-| `magnetic_field_strength`, 36 coils | `μ0 Σ I / (2π · 1 m)` | 1e-8 | The ripple of the coils, squared |
+| `closed_line_residue`, two coils, the coils of section 14.1, the coils with 0.2 m | SciPy's map of a whole field period: 4.6494e-3, -2.1453e-3 and 1.58389 | 1e-5 | The same |
+| Strength of the second and the third of these | `nan` | | |
+| Derivatives of the length and the residue, two coils, first and second | Differences over 3e-5 m to each side | 1e-5 | The squared step |
+| Strength and residue of the coils moved by 0.5 m | Those of the two coils, and `4 ρ (1 - ρ)` | 1e-8, 2e-8 | Rounding |
+| `closed_line_residue`, circles and two loops | `-sinh²(π k)` = -0.0491740987, strength `nan` | 1e-8 | The ripple of 60 circles |
+| `closed_line_residue`, circles that wind by 0.02 m and by 0.03 m | SciPy's map: 1.4156e-7 with a strength of `nan`, and 7.1655e-7 with a finite one | 1e-4 | The residue is 1e-7 of the entries of the map |
+| `closed_line_residue`, 36 coils, and its derivative along a change of them drawn at random | 0, and a strength of `nan` with a derivative of `nan` | 1e-12, absolute | Rounding |
+| Both, where no line closes | `nan` | | |
+| Both, two coils with a minor radius of 0.04 m and of 0.045 m | `nan`, and finite | | |
+| Both, the line close to a coil | `nan` | | |
+| The transform on the axis of the coils of Wechsung et al. | 0.423 | 0.002 | The coils are not the configuration. A prototype had 0.4233 |
 | Both radii, Landreman and Paul | SIMSOPT 1.11.1 | 1e-10 | Both sum polynomials of the same cosines |
 
 A force that follows the peak field, as the plant had it, has a slope of -0.93 on the two loops
 and fails the row of `peak_force_slope`. The centre line of the boundary, taken for the axis,
-is 3.7% longer than it on the two coils and fails both rows of the axis.
+is 3.2% longer than it on the two coils and fails the first two rows of the axis.
 
-**Results.** Every tolerance of the table is met, and the tests assert each row:
-`tests/test_magnets.py` those of `h(r)`, `tests/test_fidelity.py` those of the loops,
-`tests/test_axis.py` and `tests/test_coils.py` the others. For the boundary of Landreman and
-Paul `validation/simsopt_surface_radii.py` printed a minor radius of 0.168312 m and a major
-radius of 1.009874 m, the same on 64 by 64 and on 128 by 128 points to 6e-16, and
-`tests/test_stage_two_validation.py` asserts both. The area of that boundary and the volume in
+**Results.** Every tolerance of the table is met. The tests assert each row but that of the
+coils of Wechsung et al.: `tests/test_magnets.py` those of `h(r)`, `tests/test_fidelity.py` those
+of the loops, `tests/test_axis.py` and `tests/test_coils.py` the others. The rows of the axis are
+met with room. The points of the axis are within 3e-13 m of SciPy's line, and its length within
+1.1e-13 of that line's. The residue is within 2e-11 of SciPy's on the first three sets and within
+1.3e-7 of itself beside the margin, and within 4e-10 of the closed form. Its derivatives and those
+of the length are within 8e-7 of the differences. The transform on the axis of the coils of
+Wechsung et al. is 0.4233.
+
+For the boundary of Landreman and Paul `validation/simsopt_surface_radii.py` printed a minor
+radius of 0.168312 m and a major radius of 1.009874 m, the same on 64 by 64 and on 128 by 128
+points to 6e-16, and `tests/test_stage_two_validation.py` asserts both. The area of that boundary and the volume in
 it had been compared with SIMSOPT in section 14.2, so what this comparison put at risk is the
 mean area of its cross-sections and how the two radii follow from it and the volume.
 
@@ -6885,7 +6992,7 @@ coil `i` is, in m,
 
     R = 1.02 + 0.36 cos t + c_i cos 2t,   Z = 0.396 sin t,   T = p_i sin 2t + q_i cos 2t,
 
-with `c = (0.010, -0.005, 0)`, `p = (0.03, -0.02, 0.01)` and `q = (-0.01, 0.02, -0.03)`. Each
+with `c = (0.010, -0.005, 0)`, `p = (0.08, 0, -0.08)` and `q = (0.05, 0.1, 0.05)`. Each
 carries 100 kA, has 64 points and 5 places on a side, and its winding pack is not turned. The
 boundary is a rotating ellipse about an axis that is no circle: `R_00 = 1 m`, `R_01 = Z_01 =
 0.06 m`, `R_10 = Z_10 = 0.16 m`, `R_11 = 0.03 m` and `Z_11 = -0.03 m`, on 24 by 12 points. The
@@ -6899,11 +7006,16 @@ the coefficients of the coils and of the boundary and the smoothing length are m
 and `stellarator_coils` is evaluated on them. A minor radius that does not follow the major
 radius enlarges the terms of the poloidal orders from 1 on alone.
 
+The comparison at other winding packs keeps the coils that this section was written for, with
+`p = (0.03, -0.02, 0.01)` and `q = (-0.01, 0.02, -0.03)`, because its tolerances are taken from
+them. Their field has no magnetic axis, and so no field strength since issue 114. The loads that
+are compared need none: the design has 22 MA in each coil in the place of the 5 T.
+
 | Quantity | Tolerance | Why |
 |---|---|---|
 | `magnetic_field_strength`, `peak_coil_field`, `peak_force_per_length`, `coil_set_inductance` and `coil_plasma_distance` of the plant at the design | 1e-10 | Exact but for rounding: the scaling of Biot and Savart, and one calibration at the winding pack itself |
 | Their derivatives with respect to the field strength, the major and the minor radius, the width and the ratio, over the value over the variable | 1e-10 | The same |
-| `peak_coil_field` at 0.5, 0.7, 1.4 and 1.8 times the width, and at ratios of 0.5, 0.8, 2 and 3 | 1.5% | About twice what one of the reviewers found, 0.81% |
+| `peak_coil_field` of the coils without an axis at 0.5, 0.7, 1.4 and 1.8 times the width, and at ratios of 0.5, 0.8, 2 and 3 | 1.5% | About twice what one of the reviewers found, 0.81% |
 | `peak_force_per_length` there | 0.01% | The same, 0.0016% |
 | `coil_set_inductance` there | 0.1% | The same, 0.051% |
 
@@ -6911,6 +7023,18 @@ The first two rows say what the loop rests on. The last three say how far one ca
 carries. The reference is the library itself, so that what they test is the plant.
 
 **Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row.
+
+The 0.01% on the force, and the other two tolerances of the last three rows, hold for the coils
+without an axis and for no others. `validation/w7x_plant.py packs` compares both sets at the same
+eight winding packs. The figures of the coils with an axis are measured, and no tolerance:
+
+| Eighteen coils | The peak field | The force per length | The inductance |
+|---|---|---|---|
+| Without an axis, the largest difference | 0.81% | 0.0016% | 0.051% |
+| With an axis, the largest difference | 0.27% | 0.093% | 0.057% |
+
+The coils with an axis have larger second harmonics. On those of W7-X, which are further from
+circles, one calibration carries less far (section 20.4).
 
 ### 20.3 The loop against optima that are known otherwise
 
@@ -6938,7 +7062,8 @@ corrected plant alone.
   least of `w / 0.1 m + σ(w) / 0.2 MPa`, where its derivative vanishes in closed form. A loop
   that took the force of each pass for a constant, its value corrected and its slope zero,
   would end at 0.0634 m.
-- *A plant around the eighteen coils.* The plasma, the power conversion and the cost are those
+- *A plant around the eighteen coils* of section 20.2 that have an axis. The plasma, the power
+  conversion and the cost are those
   of the mapping `design` of `examples/net_electric_power_sensitivities.ipynb`, with the
   densities of the ions and their temperature in fixed ratios to those of the electrons as that
   notebook has them, a minor radius that follows the major radius in the ratio of the boundary,
@@ -6972,8 +7097,10 @@ The closed forms leave out 8e-7 of the force (section 20.1). The direct optimum 
 both end where `optimize` verifies a minimum, within 1e-7 of those distances.
 
 **Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row. The loop
-ends after four passes on the plant. Four constraints hold its optimum: the plasma beta, the
-critical current, the wall load and the toroidal width.
+ends after three passes on the plant. Five constraints hold its optimum: the plasma beta, the room
+between the plasma and the coils, the critical current, the stress and the toroidal width. Until
+issue 114 the plant stood around the coils without an axis of section 20.2. The loop then ended
+after four passes, and four constraints held the optimum, the wall load among them.
 
 ### 20.4 Wendelstein 7-X
 
@@ -7011,7 +7138,7 @@ Nothing of `bforge` or of SIMSOPT had been evaluated on these files when this wa
 
 | Quantity | Reference | Tolerance | Standing |
 |---|---|---|---|
-| The magnetic axis: the largest distance of its points from those of the reference at the same 49 toroidal angles of a field period | The axis in the input of VMEC | 5 mm, a thousandth of the major radius | Validation. The two centres of the boundary and of the axis in the file are 41 mm apart, so that the centre line would fail |
+| The magnetic axis: the largest distance of its points, 48 in half a field period since issue 114, from those of the reference at the same toroidal angles | The axis in the input of VMEC | 5 mm, a thousandth of the major radius | Validation. The two centres of the boundary and of the axis in the file are 41 mm apart, so that the centre line would fail |
 | The stored energy at 3 T on the axis | 600 MJ, P. Védrine, CERN-2014-005, pp. 559-583, p. 580 (arXiv:1501.07169) | 50 MJ: the number is read as one digit | Validation |
 | The current of a coil at 3 T on the axis | 1.745 MA of PROCESS's preset `W7X50` | 1% | Consistency check: Ampère's law gives it from the length of the axis and the number of coils |
 | The plant's peak field, with one calibration, at 0.5, 0.7, 1.4 and 1.8 times the width | The coil set | 2% | Validation: the coils of the prototypes had 0.14% and 1.0% |
@@ -7041,7 +7168,7 @@ how, and the direct optimum is run after that alone.
 
 | Quantity | BForge | Reference | Difference | Tolerance |
 |---|---|---|---|---|
-| The magnetic axis, the largest distance | | VMEC | 0.46 mm, and 0.20 mm in the mean | 5 mm |
+| The magnetic axis, the largest distance | | VMEC | 0.46 mm, and 0.21 mm in the mean | 5 mm |
 | The stored energy at 3 T | 637.0 MJ | 600 MJ | +37.0 MJ | 50 MJ |
 | The current of a coil at 3 T | 1.74536 MA | 1.745 MA | +0.02% | 1% |
 | The plant's peak field at 0.5, 0.7, 1.4 and 1.8 times the width | | The coil set | −0.20%, −0.03%, −1.52%, **−2.90%** | 2%: not met |
@@ -7130,9 +7257,10 @@ force from 128 to 512 points. The differences of the inductance move by 0.001% a
 of the three rows that are not met is met on another of these grids, nor is the peak field
 without sampling.
 
-These are the ranges of these coils. On others the largest load moves at other widths: on the
-eighteen coils of section 20.2 it does not move between 0.5 and 2 times the width of the
-optimum (section 20.6).
+These are the ranges of these coils. On others the largest load moves at other widths. On the
+eighteen coils of section 20.2 that have an axis, the largest force stays on its coil between 0.5
+and 2 times the width of the optimum, and the largest field goes to another at 1.75 times
+(section 20.6).
 
 The loop does not rest on that range, because it takes the numbers again at each design: its
 last pass is right at the design where it ends. What a load that moves to another coil does to
@@ -7140,11 +7268,14 @@ it is in section 20.6.
 
 **The loop and its direct counterpart.** The loop ended after 3 passes and 41 s, and `optimize`
 with the results of the coils in the plant took 17 minutes, on a machine that had other work.
+The solver of issue 114 gives these coils the same field strength to 1e-14, and the loop has been
+run again with it: three passes, to the same optimum. The direct optimum has not.
 Four constraints hold the optimum: the plasma beta, the room between the plasma and the coils,
 the stress and the wall load.
 
 **The mean of the toroidal field is 4.4% below the mean strength** on this axis, which leaves
-its plane by 0.3 m. The current of the preset is that of the mean strength: with the mean of
+its plane by 0.3 m. The residue of the axis is 0.2634, a rotational transform of 0.858. Both are
+reported only. The current of the preset is that of the mean strength: with the mean of
 the toroidal field at 3 T the current would be 1.826 MA. The stored energy would then be 697
 MJ, outside the tolerance.
 
@@ -7189,7 +7320,7 @@ loops, which have neither, where it is below zero.
 |---|---|---|---|
 | Two loops, the least width | 0.043 m | 1.571 m | None |
 | Two loops, the free optimum | 0.069 m | 1.554 m | None |
-| The plant around the eighteen coils | 0.582 m | 1.703 m | 0.156 m |
+| The plant around the eighteen coils | 0.647 m | 1.044 m | 0.156 m |
 | The plant around the coils of W7-X | 0.575 m | 0.647 m | 0.156 m |
 
 The gap is above what the insulation and the case take at every optimum, so the limit that the
@@ -7210,8 +7341,8 @@ from one.
 | Optimum | Load | Coil | Next coil | Changes at |
 |---|---|---|---|---|
 | Two loops, both optima | Force and field | The one given | None: its image bears the same | Nowhere |
-| The plant around the eighteen coils | Force | 3 of 3 | 1, 3.55% lower | Nowhere |
-| | Field | 3 of 3 | 2, 0.82% lower | Nowhere |
+| The plant around the eighteen coils | Force | 2 of 3 | 3, 2.33% lower | Nowhere |
+| | Field | 2 of 3 | 3, 0.45% lower | Coil 3 from 1.75 times |
 | The plant around the coils of W7-X | Force | 3 of 5 | 4, 1.56% lower | Coil 1 from 2.00 times |
 | | Field | 2 of 5 | 3, 0.32% lower | No other coil. Another place of coil 2 below 0.98 and from 1.54 times |
 
@@ -7246,14 +7377,53 @@ width of the change, and the two designs of the loop are 0.23% and 0.19% above i
 loop find it is issue 105 (<https://github.com/SoldierSacha/BForge/issues/105>), with these two
 problems as its test cases.
 
-### 20.7 The axis on coil sets drawn at random
+### 20.7 From circles to coils with a magnetic axis
 
-The plan of issue 114 (<https://github.com/SoldierSacha/BForge/issues/114>), approved by the
-maintainer on 2026-12-22, gives `stellarator_coils` a field strength of `nan` where the closed
-line that its solver finds is no magnetic axis. Is every line that the strength is then taken
-along an axis, and how often is an axis missed? This section draws coil sets, asks the solver,
-and has SciPy follow the field lines of each set. It was written and committed before
-`validation/axis_scan.py` was run on them, and before the solver was in the library.
+`optimize` cannot start from coils without an axis where a constraint takes the field strength:
+the strength is `nan` there, and the result is the start, not converged. Circles in planes
+through the `z` axis are the usual start, and have none. This section goes from them to coils
+with an axis and a given field strength, by two calls of `optimize`.
+
+**Case.** The boundary of Landreman and Paul of section 14.2 on 16 by 16 points, with two field
+periods, and the starting circles of section 19.2: four in half a field period, of radius 0.6 m
+about the circle `R = 1.1 m`, with 100 kA each. They have 64 points and 3 places on a side, and are
+of the order 2, so that 60 coefficients are free. Each may change by 0.3 m over its order either
+way. The currents are between 50 and 150 kA, the first of them held at 100 kA. The length of
+the coils is at most 18 m, their bend radius at least 0.1 m, the distance between two of them
+at least 0.08 m, and the variance of the speed at most 0.01, with a smoothing length of 1 mm.
+
+- *The first call* minimizes the relative squared flux alone, in ten iterations. That is too few
+  for it to converge. It is to end on coils whose residue is between 0 and 1.
+- *The second call* starts from those coils and minimizes the same flux with the field strength
+  held by `equal_to` at 1.1 times what they have. All four currents are free, between 50 and
+  200 kA, and start at 1.1 times their values. It is to converge, on coils with an axis.
+
+A constraint on `closed_line_residue` in the place of the first call has nothing to go by. Both
+`q` and `r` of section 20.1 are zero for circles, and so are the derivatives of the residue. About
+the boundary of this case the residue itself is `nan`: between circles every line closes, the one
+from the start of the centre line is a circle, and the centre line leaves it by more than the
+minor radius.
+
+`validation/axis_from_circles.py` makes the two calls, and the one that cannot start. Prototypes
+had made the two before this was written: the first ended with a rotational transform of 0.363 on
+the axis, and the second converged after 51 iterations.
+
+**Results.** `validation/axis_from_circles.py` prints them.
+
+| Call | Ends | Relative squared flux | Residue | Transform on the axis | Field strength |
+|---|---|---|---|---|---|
+| From the circles, with a field strength of 0.25 T asked for at once | At the circles, not converged: "a quantity or one of its derivatives is not finite" | 0.242 m² | `nan` | | `nan` |
+| From the circles, the flux alone | After its ten iterations, not converged | 2.06e-3 m² | 0.292 | 0.363 | 0.3086 T |
+| From there, with 0.3395 T | Converged after 97 iterations, a local minimum by its second-order conditions | 4.69e-4 m² | 0.371 | 0.417 | 0.3395 T |
+
+The three took 41, 28 and 36 s, with a footprint of 3.1 GB. Ten iterations are no rule. What
+counts is that the coils have an axis then, which `closed_line_residue` tells.
+
+### 20.8 The axis on coil sets drawn at random
+
+Is every line that the strength is taken along an axis, and how often is an axis missed? This
+section draws coil sets, asks the solver, and has SciPy follow the field lines of each set. Its
+case and its tolerances were committed, in `76a446c`, before the script was run on them.
 
 **Case.** 800 sets, those of the seeds 114000 to 114799, with a major radius of 1 m. The seed
 takes one of eight pairs in turn: 3 or 5 coils in half of one field period, 2 or 3 in half of one
@@ -7287,10 +7457,38 @@ that is nearest to the centre line in each; how many finite strengths a minor ra
 place of the drawn one gives, and how far away their axes are; and how many of the axes are
 found from a centre line that is moved by 0.01, 0.02 and 0.05 m.
 
-**What was known beforehand.** While the plan of issue 114 was made, scans of about 3,200 other
-sets, of other families, judged three prototypes in turn. The rules of that plan on the
-distance and on the points came from them. The last prototype gave no finite strength without an
-axis on those sets, and missed about one in twelve of the axes that were the nearest closed line.
-Those scans are not in the repository. The script of this section was tried on the seeds 0 to 47
-while the ranges above were chosen: it found 12 axes, all that SciPy found, and none that was
-wrong. No set of the seeds above had been drawn.
+**What was known beforehand.** While the plan of issue 114 was made, scans of coil sets of other
+families judged three prototypes in turn. The rules of section 20.1 on the distance and on the
+points came from them. The last prototype gave no finite strength without an axis on those sets,
+and missed a few of their axes. These scans are not in the repository, so no count of theirs is
+given. The script of this section was tried on the seeds 0 to 47 while the ranges above were
+chosen: it found 12 axes, all that SciPy found, and none that was wrong. No set of the seeds above
+had been drawn.
+
+**Results.** `validation/axis_scan.py` prints them. Every tolerance is met.
+
+| What | Result | Tolerance |
+|---|---|---|
+| Sets with a finite strength | 229 of the 800. SciPy's closed line is an axis within the minor radius in each | None without |
+| The residue, the largest difference | 3.0e-12 | 1e-6 |
+| The strength | 3.4e-10 of it | 1e-6 |
+| The derivative of the strength | 6.6e-6 of it | 1% |
+
+Of the 571 sets with a strength of `nan`, 288 have no closed line within the minor radius and 282
+have closed lines of which none is an axis. One has an axis that the solver misses, that of the
+seed 114316. Its residue is 4.8e-5, a transform of 0.007, and the search passes it on the way to a
+hyperbolic line beyond the minor radius. In all 230 sets with an axis the axis is the closed line
+nearest to the centre line. The scans before had sets with a hyperbolic line nearer than the axis,
+and there the strength was `nan` as a rule.
+
+With a minor radius of 1 m in the place of the drawn one 319 sets have a finite strength. In 90 of
+them the axis is beyond the minor radius that was drawn, up to 0.83 m from the centre line: the
+limit on the distance is what keeps these from passing for the axis of the plasma.
+
+| Centre line moved by | Axis found, of the 229 sets from four directions each |
+|---|---|
+| 0.01 m | 891 of 916 |
+| 0.02 m | 877 of 916 |
+| 0.05 m | 750 of 916 |
+
+The minor radii are 0.1 to 0.2 m, so that a centre line 0.05 m away can put the axis beyond them.

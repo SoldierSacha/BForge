@@ -13,7 +13,9 @@ root of the repository::
 e2202084119 (2022)) from ``.reference/wechsung_2022_coils/``, as
 ``validation/simsopt_published_coils.py`` does, and prints the relative squared flux, the
 sum of the lengths and the largest curvature of each coil by ``bforge`` beside the
-numbers of the published log and of SIMSOPT, which that script printed (section 19.1).
+numbers of the published log and of SIMSOPT, which that script printed (section 19.1). It
+also prints the rotational transform on the magnetic axis of the coils beside that of the
+configuration they are made for (section 20.1).
 ``compare`` reads the coils that ``validation/stage_two_optimization.py optimize`` keeps
 in ``output/stage_two_optimization/`` and prints their flux, lengths and currents beside
 the published ones (section 19.2). ``balance`` prints the multipliers of the two bounds
@@ -86,6 +88,10 @@ SIMSOPT_FLUX_TOLERANCE = 1.0e-9
 LENGTH_SUM_TOLERANCE = 1.0e-12
 CURVATURE_TOLERANCE = 1.0e-10
 OPTIMIZED_FLUX_TOLERANCE = 0.05
+# The rotational transform on the magnetic axis of the configuration: M. Landreman and E. Paul,
+# Phys. Rev. Lett. 128, 035001 (2022), arXiv:2108.03711, p. 3. And its tolerance, of section 20.1.
+CONFIGURATION_TRANSFORM = 0.423
+TRANSFORM_TOLERANCE = 0.002
 OPTIMIZED_LENGTH_TOLERANCE = 0.01
 OPTIMIZED_CURRENT_TOLERANCE = 0.01
 # The winding packs of sections 19.3 and 19.4, in m, and the places on each side.
@@ -302,6 +308,13 @@ def show_published() -> None:
         np.max(np.abs(shape["largest_curvature"] / PUBLISHED_CURVATURES - 1.0))
     )
     write(f"  against the log: {verdict(curvature_difference, CURVATURE_TOLERANCE)}")
+    residue = values["closed_line_residue"]
+    transform = case.FIELD_PERIOD_COUNT / np.pi * float(np.arcsin(np.sqrt(residue)))
+    write(
+        f"rotational transform on the axis {transform:.4f}, residue {residue:.6f}, against "
+        f"{CONFIGURATION_TRANSFORM}: "
+        f"{verdict(transform - CONFIGURATION_TRANSFORM, TRANSFORM_TOLERANCE)}"
+    )
     write("reported only:")
     write(
         "  SIMSOPT against the log: sum of the lengths "
