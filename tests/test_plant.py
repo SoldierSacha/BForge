@@ -137,11 +137,10 @@ QUANTITIES_NAMED_AFTER_THEIR_MODEL = (
 )
 
 # What the model of each quantity of the plant takes, in the order of its arguments: the
-# quantities in its equation, by their names in ``docs/quantities.md``. The equation is in the
-# docstring of the model, or in that of `stellarator_plant` for a model of its own. `assemble`
-# gives a parameter the quantity of its name, so a model whose parameter has the name of
-# another quantity of the same unit takes that one. The table is therefore written by hand
-# from the equations, and not read from the models.
+# quantities in its equation, by their names in ``docs/quantities.md``. `assemble` gives a
+# parameter the quantity of its name, so a model whose parameter has the name of another
+# quantity of the same unit takes that one. The table is therefore written by hand from the
+# equations, and not read from the models.
 QUANTITIES_IN_THE_EQUATION_OF_A_MODEL = {
     "plasma_volume": ("major_radius", "minor_radius"),
     "fusion_power": (
