@@ -1075,6 +1075,44 @@ def test_field_strength_of_even_circles_is_that_of_a_toroidal_solenoid() -> None
     )
 
 
+def test_field_strength_along_an_axis_that_is_no_circle_about_the_z_axis() -> None:
+    # Circles about a torus of the major radius 1 m whose axis of symmetry is the line
+    # x = 0.5 m, y = 0, beside the z axis, with one field period. By the mirror symmetry of
+    # the coils every line that starts in the plane of a coil closes, and those of 24 coils
+    # are circles about that axis to the ripple of the field, 1.4^-24 = 3e-4 of it, which
+    # changes a mean along them in its square alone. So the line on the centre line of the
+    # torus is 2 pi 1 m long, and the law of Ampere gives the field strength along it. The
+    # search starts from that centre line, whose distance from the z axis is
+    # 0.5 cos(phi) + sqrt(1 - 0.25 sin(phi)^2) and no constant.
+    shift, base_coil_count, highest_order = 0.5, 12, 12
+    coils = poloidal_coils(base_coil_count, 1, 0.4, 1.0)
+    coils[:, 0, 0] += shift
+    angle = 2.0 * np.pi * np.arange(64) / 64
+    distance = shift * np.cos(angle) + np.sqrt(1.0 - (shift * np.sin(angle)) ** 2)
+    cosine_series = 2.0 / 64 * np.cos(np.outer(np.arange(highest_order + 1), angle)) @ distance
+    cosine_series[0] /= 2.0
+    boundary = np.zeros((2, 2 * highest_order + 1, 2))
+    boundary[0, highest_order:, 0] = cosine_series
+    boundary[1, highest_order] = 0.1
+    assembly = stellarator_coils(1, 32, 1, boundary, 1, 1)
+
+    # Compiled, only what this quantity needs is computed.
+    @jax.jit
+    def field_strength(coil_set_coefficients: jax.Array, coil_currents: jax.Array) -> jax.Array:
+        inputs = {
+            **LOOP_INPUTS,
+            "coil_set_coefficients": coil_set_coefficients,
+            "coil_currents": coil_currents,
+        }
+        return assembly.evaluate(inputs)["magnetic_field_strength"]
+
+    assert_allclose(
+        field_strength(jnp.asarray(coils), jnp.full(base_coil_count, 1.0e5)),
+        MU_0 * 2 * base_coil_count * 1.0e5 / (2.0 * np.pi),
+        rtol=1e-6,
+    )
+
+
 def test_inductance_is_the_sum_of_the_matrix_and_takes_the_largest_current(
     two_coils: TwoCoils, two_loops: dict[str, jax.Array]
 ) -> None:

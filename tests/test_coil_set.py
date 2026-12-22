@@ -1048,6 +1048,22 @@ def test_fewer_than_two_places_a_side_sample_the_four_corners(
     assert_allclose(corners, winding_pack_set_peak_field(*arguments, 2), rtol=1e-13)
 
 
+@pytest.mark.parametrize("quarter_turns", [1, 3])
+def test_every_corner_is_sampled_whichever_side_is_the_width(quarter_turns: int) -> None:
+    # The two other names of the same conductor: a quarter turn either way with its sides
+    # exchanged. Over these two and the two of the test above each of the four corners is
+    # once the first, once the second, and so on, and the largest field stays the same.
+    point_count = 8
+    rotation = PACK_ROTATION + 0.5 * np.pi * quarter_turns
+    corners = winding_pack_set_peak_field(
+        TWO_COILS, point_count, TWO_CURRENTS, PACK_HEIGHT, 1.0 / PACK_RATIO, rotation, 1
+    )
+    upright = winding_pack_set_peak_field(
+        TWO_COILS, point_count, TWO_CURRENTS, PACK_WIDTH, PACK_RATIO, PACK_ROTATION, 2
+    )
+    assert_allclose(corners, upright, rtol=1e-12)
+
+
 # Differentiation and compilation.
 
 FORCE_WEIGHTS: FloatArray = np.random.default_rng(5).normal(size=(2, 12, 3))

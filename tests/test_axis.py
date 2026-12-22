@@ -14,6 +14,9 @@ from the module:
 - for a field without rotational transform, a closed line through any point near the
   centre of the coils.
 
+The line that the solve starts from is compared with the centre line of a boundary, with
+its points and order by order with its coefficients.
+
 Of the invariants CLAUDE.md lists, two apply and are tested: the axis does not depend on
 the size of the currents and scales with the coils, and it has the symmetry of a
 stellarator by construction, which the first test checks against the line of SciPy.
@@ -220,8 +223,8 @@ def test_axis_without_rotational_transform_is_the_closed_line_next_to_the_centre
 
 
 def test_axis_takes_a_centre_line_of_any_order() -> None:
-    # A centre line with more toroidal orders than the axis, and one with the same curve
-    # split between the orders n and -n, start the solve of the same closed line.
+    # A centre line of twenty toroidal orders, and one with the same curve split between the
+    # orders n and -n, start the solve of the same closed line.
     many = np.zeros((41, 2))
     many[20] = [1.0, 0.0]
     many[21] = [0.005, -0.01]
@@ -233,6 +236,23 @@ def test_axis_takes_a_centre_line_of_any_order() -> None:
     for centre_line in (many, split):
         position, _ = axis_of(ALL_COILS, ALL_CURRENTS, FIELD_PERIODS, centre_line)
         assert_allclose(position, expected, rtol=0, atol=1e-12)
+
+
+def test_orders_of_the_centre_line_above_those_of_the_axis_are_left_out() -> None:
+    # A centre line of the toroidal orders up to 26, where the axis has 24. Its distance from
+    # the z axis is the sum of R_n cos(n N_p phi) over the orders of either sign, and its
+    # height that of -Z_n sin(n N_p phi), so an order of the axis has R_n + R_-n and
+    # Z_-n - Z_n. Every coefficient is different.
+    order = np.arange(-26, 27)
+    centre_line = np.stack([1.0 / (30.0 + order), 1.0 / (40.5 + order)], axis=1)
+    centre_line[26] = [1.0, 0.0]
+
+    series = _axis._axis_series(jnp.asarray(centre_line))
+
+    kept = np.arange(1, 25)
+    distance = 1.0 / (30.0 + kept) + 1.0 / (30.0 - kept)
+    height = 1.0 / (40.5 - kept) - 1.0 / (40.5 + kept)
+    assert_allclose(series, np.concatenate([[1.0], distance, height]), rtol=1e-13)
 
 
 def test_solve_starts_on_the_centre_line_of_the_boundary() -> None:

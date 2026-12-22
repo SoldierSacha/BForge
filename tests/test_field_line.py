@@ -218,6 +218,25 @@ def test_section_of_a_helical_line_matches_closed_form(coil_current: float) -> N
     assert_allclose(section, expected, rtol=1e-12)
 
 
+def test_lines_that_start_in_every_quadrant_return_above_their_start() -> None:
+    # The helix of the closed form above, from a start in each quadrant. The point opposite
+    # a start, half a turn away, has the same ratio of y to x and is not on its section.
+    radius, coil_current, vertical_field = 0.7, 2.0e3, 1.0e-4
+    start_angle = np.array([0.4, 2.7, -2.7, -0.4])
+    start_position = np.column_stack(
+        [radius * np.cos(start_angle), radius * np.sin(start_angle), np.full(4, 0.2)]
+    )
+    field_function = partial(
+        wire_and_vertical_field, coil_current=coil_current, vertical_field=vertical_field
+    )
+
+    section = jax.jit(lambda start: poincare_section(field_function, start, 1, 16))(start_position)
+
+    rise = helix_rise_per_turn(radius, coil_current, vertical_field)
+    expected = np.stack([start_position, start_position + np.array([0.0, 0.0, rise])])
+    assert_allclose(section, expected, rtol=1e-12)
+
+
 def test_section_of_a_helix_about_an_off_axis_wire_matches_closed_form() -> None:
     # A field that is not symmetric about the z axis, so that the result depends on the
     # toroidal angle at every stage of every step. The wire is parallel to z through

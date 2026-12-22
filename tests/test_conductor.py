@@ -44,6 +44,35 @@ HELIUM_ROWS = (
     (200.0, 1.438, 1056.0, 5.193),
     (300.0, 0.9602, 1575.0, 5.193),
 )
+# The other 25 rows of that page between 3.6 K and 300 K: temperature, density and specific
+# heat at constant pressure, in the same units.
+OTHER_HELIUM_ROWS = (
+    (3.900, 146.1, 3.098),
+    (4.500, 139.6, 3.757),
+    (4.800, 135.7, 4.152),
+    (5.000, 132.7, 4.464),
+    (5.100, 131.2, 4.639),
+    (5.300, 127.8, 5.040),
+    (6.000, 112.2, 7.386),
+    (8.000, 52.91, 9.249),
+    (9.000, 41.12, 7.757),
+    (12.00, 26.27, 6.253),
+    (15.00, 19.91, 5.813),
+    (25.00, 11.44, 5.401),
+    (30.00, 9.491, 5.335),
+    (40.00, 7.109, 5.269),
+    (50.00, 5.693, 5.239),
+    (60.00, 4.751, 5.223),
+    (80.00, 3.572, 5.207),
+    (120.0, 2.389, 5.197),
+    (140.0, 2.050, 5.196),
+    (160.0, 1.795, 5.194),
+    (180.0, 1.597, 5.194),
+    (220.0, 1.308, 5.193),
+    (240.0, 1.199, 5.193),
+    (260.0, 1.107, 5.193),
+    (280.0, 1.029, 5.193),
+)
 HELIUM_PRESSURE = 0.6e6
 
 
@@ -293,6 +322,33 @@ def test_heat_capacity_of_copper_is_that_of_the_table_of_the_reference_values(
     )
 
 
+@pytest.mark.parametrize(
+    ("conductor_temperature", "molar_heat_capacity"),
+    [
+        (500.0, 25.91),
+        (600.0, 26.48),
+        (700.0, 26.99),
+        (800.0, 27.48),
+        (900.0, 28.04),
+        (1000.0, 28.66),
+        (1100.0, 29.48),
+        (1200.0, 30.53),
+        (1250.0, 31.12),
+        (1300.0, 32.16),
+    ],
+)
+def test_heat_capacity_of_copper_up_to_1300_kelvin_is_that_of_the_table(
+    conductor_temperature: float, molar_heat_capacity: float
+) -> None:
+    # Table 2 of White and Collocott, p. 1252, in J/(mol K). The rows above 1237.5 K belong
+    # to the last of the splines. By p. 1254 the splines fit the values within 0.08%.
+    assert_allclose(
+        copper_heat_capacity(conductor_temperature),
+        molar_heat_capacity * COPPER_MOLES_PER_VOLUME,
+        rtol=8e-4,
+    )
+
+
 def test_heat_capacity_of_copper_at_room_temperature_is_near_that_of_dulong_and_petit() -> None:
     # A solid near its Debye temperature, 345 K for copper, comes close to 3 R per mole.
     # At 300 K copper has 95% of that at constant volume and 98% at constant pressure
@@ -359,6 +415,13 @@ def test_heat_capacity_of_helium_at_a_row_of_the_table_is_that_row(
     temperature, density, _, specific_heat = row
 
     # The density is printed in kg/m^3 and the specific heat in J/(g K).
+    assert_allclose(helium_heat_capacity(temperature), density * 1000.0 * specific_heat, rtol=1e-13)
+
+
+@pytest.mark.parametrize(("temperature", "density", "specific_heat"), OTHER_HELIUM_ROWS)
+def test_heat_capacity_of_helium_at_every_other_row_of_the_table_is_that_row(
+    temperature: float, density: float, specific_heat: float
+) -> None:
     assert_allclose(helium_heat_capacity(temperature), density * 1000.0 * specific_heat, rtol=1e-13)
 
 
