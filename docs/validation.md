@@ -6983,9 +6983,10 @@ Wechsung et al. is 0.4233.
 
 For the boundary of Landreman and Paul `validation/simsopt_surface_radii.py` printed a minor
 radius of 0.168312 m and a major radius of 1.009874 m, the same on 64 by 64 and on 128 by 128
-points to 6e-16, and `tests/test_stage_two_validation.py` asserts both. The area of that boundary and the volume in
-it had been compared with SIMSOPT in section 14.2, so what this comparison put at risk is the
-mean area of its cross-sections and how the two radii follow from it and the volume.
+points to 6e-16, and `tests/test_stage_two_validation.py` asserts both. The area of that
+boundary and the volume in it had been compared with SIMSOPT in section 14.2, so what this
+comparison put at risk is the mean area of its cross-sections and how the two radii follow from
+it and the volume.
 
 ### 20.2 The plant against the coil set, at the design and at other winding packs
 
@@ -7027,9 +7028,9 @@ carries. The reference is the library itself, so that what they test is the plan
 
 **Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row.
 
-The 0.01% on the force, and the other two tolerances of the last three rows, hold for the coils
-without an axis and for no others. `validation/w7x_plant.py packs` compares both sets at the same
-eight winding packs. The figures of the coils with an axis are measured, and no tolerance:
+The 0.01% on the force holds for the eighteen coils without an axis only. On those with an axis
+the force is up to 0.093% off at the same eight winding packs. `validation/w7x_plant.py packs`
+compares both sets there. Its figures are measured, and none of them is a tolerance:
 
 | Eighteen coils | The peak field | The force per length | The inductance |
 |---|---|---|---|

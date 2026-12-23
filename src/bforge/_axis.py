@@ -188,22 +188,7 @@ def magnetic_axis(
     settled_move = _SETTLED_MOVE * jnp.abs(centre[0, 0])
 
     def _improved(coefficients: Array, currents: Array, line: Array) -> _Pass:
-        """Improve a line by one pass in the field of a set of coils.
-
-        Parameters
-        ----------
-        coefficients : Array
-            Fourier coefficients of the coils, in m, of shape ``(C, M, 3)``.
-        currents : Array
-            Their currents, in A, of shape ``(C,)``.
-        line : Array
-            The line before the pass, in m, of shape ``(K + 1, 2)``.
-
-        Returns
-        -------
-        _Pass
-            The line after it.
-        """
+        """Improve a line by one pass in the field of a set of coils."""
         slopes = partial(_line_slopes, coefficients, point_count, currents, half_period)
         return _newton_pass(slopes, half_period, _LARGEST_MOVE * farthest, line)
 

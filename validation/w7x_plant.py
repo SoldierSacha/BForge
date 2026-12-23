@@ -1183,28 +1183,17 @@ def print_packs() -> None:
     """Print how far the plant is from the eighteen coils of section 20.2 at other winding packs."""
     tests = fidelity_tests()
     coils = tests.coils_about(tests.BOUNDARY)
-    current = jnp.asarray(tests.DESIGN_CURRENT)
     for name, coil_set in (
         ("without an axis", tests.COILS_WITHOUT_AN_AXIS),
         ("with an axis", tests.COILS),
     ):
-        reference = bforge.coil_set_reference(
-            coils,
-            {**tests.COIL_VALUES, "coil_set_coefficients": coil_set},
-            tests.DESIGN_RADIUS,
-            tests.DESIGN_WIDTH,
-            tests.DESIGN_RATIO,
-        )
+        reference = tests.reference_of(coils, coil_set)
         write(f"eighteen coils {name}: width over the design's, ratio, and the plant over the")
         write("  coils less 1: " + ", ".join(COMPARED))
         rows = []
         for factor, ratio in tests.OTHER_PACKS:
-            sizes = tests.sizes_at(reference, factor, ratio)
-            plant = tests.plant_loads(current, sizes, reference)[:3]
-            of_the_coils = tests.coils_at(
-                coil_set, current / reference["reference_coil_current"], sizes, reference
-            )[1:4]
-            rows.append(np.asarray(plant / of_the_coils) - 1.0)
+            plant, of_the_coils = tests.loads_with_pack(coil_set, reference, factor, ratio)
+            rows.append(np.asarray(plant / of_the_coils)[:3] - 1.0)
             write(f"  {factor:4.2f} {ratio:4.2f} " + " ".join(f"{off:+.3e}" for off in rows[-1]))
         largest = np.max(np.abs(rows), axis=0)
         write("  the largest  " + " ".join(f"{off:.4%}" for off in largest))

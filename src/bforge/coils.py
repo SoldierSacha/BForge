@@ -1117,6 +1117,40 @@ def _turn_bend_radius(
     return smooth_minimum(radius, smoothing_length)
 
 
+def _axis_near_the_boundary(
+    coefficients: Array, currents: Array, grid: _Grid, boundary: _Boundary
+) -> tuple[Array, Array, Array]:
+    """Call the compiled `magnetic_axis` with the centre line and the minor radius of a boundary.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre lines of every coil, in m, of shape
+        ``(2 Np C, M, 3)``.
+    currents : Array
+        Current in each of those coils, in A, of shape ``(2 Np C,)``.
+    grid : _Grid
+        The numbers of field periods and of points.
+    boundary : _Boundary
+        The centre line and the minor radius of the boundary.
+
+    Returns
+    -------
+    tuple[Array, Array, Array]
+        The points of the axis and the piece of it that each stands for, in m, and the
+        residue of the closed line, dimensionless, as `magnetic_axis` gives them.
+    """
+    axis: tuple[Array, Array, Array] = _compiled_magnetic_axis(
+        coefficients,
+        grid.point_count,
+        currents,
+        grid.field_period_count,
+        boundary.centre_line,
+        boundary.minor_radius,
+    )
+    return axis
+
+
 def _closed_line_residue(
     coil_set_coefficients: ArrayLike, coil_currents: ArrayLike, *, grid: _Grid, boundary: _Boundary
 ) -> Array:
@@ -1175,40 +1209,6 @@ def _magnetic_field_strength(
     field = curve_set_magnetic_field(coefficients, grid.point_count, currents, position)
     element_length = _norm(line_element)
     return jnp.sum(_norm(field) * element_length) / jnp.sum(element_length)
-
-
-def _axis_near_the_boundary(
-    coefficients: Array, currents: Array, grid: _Grid, boundary: _Boundary
-) -> tuple[Array, Array, Array]:
-    """Call the compiled `magnetic_axis` with the centre line and the minor radius of a boundary.
-
-    Parameters
-    ----------
-    coefficients : Array
-        Fourier coefficients of the centre lines of every coil, in m, of shape
-        ``(2 Np C, M, 3)``.
-    currents : Array
-        Current in each of those coils, in A, of shape ``(2 Np C,)``.
-    grid : _Grid
-        The numbers of field periods and of points.
-    boundary : _Boundary
-        The centre line and the minor radius of the boundary.
-
-    Returns
-    -------
-    tuple[Array, Array, Array]
-        The points of the axis and the piece of it that each stands for, in m, and the
-        residue of the closed line, dimensionless, as `magnetic_axis` gives them.
-    """
-    axis: tuple[Array, Array, Array] = _compiled_magnetic_axis(
-        coefficients,
-        grid.point_count,
-        currents,
-        grid.field_period_count,
-        boundary.centre_line,
-        boundary.minor_radius,
-    )
-    return axis
 
 
 def _largest_current(coil_currents: ArrayLike) -> Array:

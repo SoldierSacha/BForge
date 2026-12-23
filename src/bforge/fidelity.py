@@ -154,7 +154,7 @@ def coil_set_reference(
 
     Examples
     --------
-    Eight circular coils of radius 1 m, for a design of ten times that size with winding
+    Eight nearly circular coils of radius 1 m, for a design of ten times that size with winding
     packs 1 m wide. Their centres wind about a circle of radius 3 m, once in each of two field
     periods, and they lean, which gives their field a magnetic axis:
 

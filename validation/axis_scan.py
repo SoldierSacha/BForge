@@ -38,6 +38,8 @@ import bforge
 from bforge._axis import magnetic_axis
 
 FloatArray = NDArray[np.float64]
+Sources = tuple[FloatArray, FloatArray]
+"""The points of the coils of a torus and their flows, as `field_at` takes them."""
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 FIRST_SEED, END_SEED = 114000, 114800
@@ -62,6 +64,8 @@ LEAST_CLEARANCE = 0.03
 SAME_LINE = 1.0e-4
 # The margin of the solver on the residue.
 RESIDUE_MARGIN = 2.5e-7
+# The step of the differences, the minor radius in the place of the one drawn, and how far the
+# centre line is moved, in m.
 DIFFERENCE_STEP = 1.0e-5
 WIDE_MINOR_RADIUS = 1.0
 CENTRE_LINE_MOVES = (0.01, 0.02, 0.05)
@@ -242,9 +246,7 @@ def field_at(
     return factor * field, np.sqrt(np.min(squared, axis=1))
 
 
-def end_heights(
-    coil_set: CoilSet, starts: FloatArray, sources: tuple[FloatArray, ...]
-) -> FloatArray:
+def end_heights(coil_set: CoilSet, starts: FloatArray, sources: Sources) -> FloatArray:
     """Follow lines through half a field period with even Runge-Kutta steps of the fourth order.
 
     Parameters
@@ -254,8 +256,8 @@ def end_heights(
     starts : FloatArray
         The distance from the ``z`` axis at which each line starts, at the height zero and the
         toroidal angle zero, in m, of shape ``(L,)``.
-    sources : tuple[FloatArray, ...]
-        The points of the coils and their flows, as `field_at` takes them.
+    sources : Sources
+        The points of the coils and their flows.
 
     Returns
     -------
@@ -287,11 +289,7 @@ def end_heights(
 
 
 def closed_line(
-    tests: ModuleType,
-    coil_set: CoilSet,
-    sources: tuple[FloatArray, ...],
-    lower: float,
-    upper: float,
+    tests: ModuleType, coil_set: CoilSet, sources: Sources, lower: float, upper: float
 ) -> ClosedLine | None:
     """Let SciPy find the closed line that starts between two distances from the z axis.
 
@@ -301,7 +299,7 @@ def closed_line(
         The module of ``tests/test_axis.py``.
     coil_set : CoilSet
         The set.
-    sources : tuple[FloatArray, ...]
+    sources : Sources
         The points of the coils and their flows.
     lower, upper : float
         The two distances, in m.
@@ -355,9 +353,7 @@ def closed_line(
     )
 
 
-def lines_of(
-    tests: ModuleType, coil_set: CoilSet, sources: tuple[FloatArray, ...]
-) -> list[ClosedLine]:
+def lines_of(tests: ModuleType, coil_set: CoilSet, sources: Sources) -> list[ClosedLine]:
     """Find the closed lines of a set within the minor radius of the centre line.
 
     Parameters
@@ -366,7 +362,7 @@ def lines_of(
         The module of ``tests/test_axis.py``.
     coil_set : CoilSet
         The set.
-    sources : tuple[FloatArray, ...]
+    sources : Sources
         The points of the coils and their flows.
 
     Returns
@@ -388,34 +384,37 @@ def lines_of(
 
 
 def solved(
-    base_coils: jax.Array, coil_set: CoilSet, centre_line: jax.Array, minor_radius: jax.Array
-) -> tuple[jax.Array, tuple[jax.Array, jax.Array]]:
+    base_coils: jax.Array,
+    base_currents: jax.Array,
+    centre_line: jax.Array,
+    minor_radius: jax.Array,
+    field_periods: int,
+) -> tuple[jax.Array, jax.Array, jax.Array]:
     """Ask the solver for the axis of a set, and take the field strength along it.
 
     Parameters
     ----------
-    base_coils : jax.Array
-        The coils of half a field period, in m, in the place of those of the set.
-    coil_set : CoilSet
-        The set.
+    base_coils, base_currents : jax.Array
+        The coils of half a field period, in m, and their currents, in A.
     centre_line, minor_radius : jax.Array
-        Where to look for the axis, in m, in the place of the boundary of the set.
+        Where to look for the axis, in m.
+    field_periods : int
+        Number of field periods. It sets the shapes of the arrays, so it is no traced value.
 
     Returns
     -------
-    tuple[jax.Array, tuple[jax.Array, jax.Array]]
-        The strength, in T, and with it the points of the axis, in m, and the residue.
+    tuple[jax.Array, jax.Array, jax.Array]
+        The strength, in T, the points of the axis, in m, and the residue, dimensionless.
     """
-    field_periods = coil_set.field_periods
     coils = bforge.symmetric_coil_set(base_coils, field_periods)
-    currents = bforge.symmetric_coil_currents(coil_set.base_currents, field_periods)
+    currents = bforge.symmetric_coil_currents(base_currents, field_periods)
     position, line_element, residue = magnetic_axis(
         coils, POINT_COUNT, currents, field_periods, centre_line, minor_radius
     )
     field = bforge.curve_set_magnetic_field(coils, POINT_COUNT, currents, position)
     length = jnp.linalg.norm(line_element, axis=1)
     strength = jnp.sum(jnp.linalg.norm(field, axis=1) * length) / jnp.sum(length)
-    return strength, (position, residue)
+    return strength, position, residue
 
 
 def farthest_from_centre_line(coil_set: CoilSet, position: jax.Array) -> float:
@@ -456,24 +455,19 @@ def judged(shape_index: int, seeds: range) -> list[dict[str, float]]:
     """
     tests = axis_tests()
     periods = SHAPES[shape_index][0]
-
-    # The number of field periods sets the shapes of the arrays, so it is no traced value.
-    @jax.jit
-    def solve(coils: jax.Array, coil_set: CoilSet, line: jax.Array, reach: jax.Array) -> tuple:
-        """Call `solved` with the number of field periods of the shape."""
-        return solved(coils, coil_set._replace(field_periods=periods), line, reach)
-
+    solve = jax.jit(partial(solved, field_periods=periods))
     gradient = jax.jit(jax.grad(lambda *given: solve(*given)[0]))
     rows = []
     for seed in seeds:
         if seed % len(SHAPES) != shape_index:
             continue
         coil_set = drawn(seed)
-        coils, line, reach = coil_set.base_coils, coil_set.centre_line, coil_set.minor_radius
-        strength, (position, residue) = solve(coils, coil_set, line, reach)
+        coils, currents = coil_set.base_coils, coil_set.base_currents
+        line, reach = coil_set.centre_line, coil_set.minor_radius
+        strength, position, residue = solve(coils, currents, line, reach)
         sources = tests.sources(
             np.asarray(bforge.symmetric_coil_set(coils, periods)),
-            np.asarray(bforge.symmetric_coil_currents(coil_set.base_currents, periods)),
+            np.asarray(bforge.symmetric_coil_currents(currents, periods)),
         )
         closed = lines_of(tests, coil_set, sources)
         is_axis = [RESIDUE_MARGIN < one.residue < 1.0 for one in closed]
@@ -486,7 +480,7 @@ def judged(shape_index: int, seeds: range) -> list[dict[str, float]]:
             "nearest is an axis": float(any(is_axis[:1])),
         }
         rows.append(row)
-        wide, (wide_position, _) = solve(coils, coil_set, line, WIDE_MINOR_RADIUS)
+        wide, wide_position, _ = solve(coils, currents, line, WIDE_MINOR_RADIUS)
         if np.isfinite(float(wide)):
             row["wide distance"] = farthest_from_centre_line(coil_set, wide_position)
             row["is beyond"] = float(row["wide distance"] > reach)
@@ -497,16 +491,16 @@ def judged(shape_index: int, seeds: range) -> list[dict[str, float]]:
         if same is not None:
             row |= dict(zip(OF_SCIPY, same, strict=True))
             row["is right"] = float(0.0 < same.residue < 1.0 and same.distance <= reach)
-        slope = np.sum(np.asarray(gradient(coils, coil_set, line, reach)) * coil_set.change)
+        slope = np.sum(np.asarray(gradient(coils, currents, line, reach)) * coil_set.change)
         ahead, behind = (
-            float(solve(coils + step * coil_set.change, coil_set, line, reach)[0])
+            float(solve(coils + step * coil_set.change, currents, line, reach)[0])
             for step in (DIFFERENCE_STEP, -DIFFERENCE_STEP)
         )
         row["slope"] = float(slope)
         row["difference"] = (ahead - behind) / (2.0 * DIFFERENCE_STEP)
         for move in CENTRE_LINE_MOVES:
             from_there = [
-                float(solve(coils, coil_set, line + move * direction, reach)[0])
+                float(solve(coils, currents, line + move * direction, reach)[0])
                 for direction in CENTRE_LINE_DIRECTIONS
             ]
             row[f"found from {move} m"] = float(np.sum(np.isfinite(from_there)))

@@ -362,17 +362,22 @@ def coils() -> Assembly:
     return coils_about(BOUNDARY)
 
 
+def reference_of(coils: Assembly, coil_set: FloatArray) -> dict[str, jax.Array]:
+    """The numbers of a coil set at the winding pack of the design of section 20.2."""
+    values = {**COIL_VALUES, "coil_set_coefficients": coil_set}
+    return coil_set_reference(coils, values, DESIGN_RADIUS, DESIGN_WIDTH, DESIGN_RATIO)
+
+
 @pytest.fixture(scope="module")
 def reference(coils: Assembly) -> dict[str, jax.Array]:
-    """The numbers of the coils at the winding pack of the design of section 20.2."""
-    return coil_set_reference(coils, COIL_VALUES, DESIGN_RADIUS, DESIGN_WIDTH, DESIGN_RATIO)
+    """The numbers of the coils of that design, whose field has a magnetic axis."""
+    return reference_of(coils, COILS)
 
 
 @pytest.fixture(scope="module")
 def reference_without_an_axis(coils: Assembly) -> dict[str, jax.Array]:
-    """The same numbers of the coils whose field has no magnetic axis."""
-    values = {**COIL_VALUES, "coil_set_coefficients": COILS_WITHOUT_AN_AXIS}
-    return coil_set_reference(coils, values, DESIGN_RADIUS, DESIGN_WIDTH, DESIGN_RATIO)
+    """The numbers of the coils whose field has no magnetic axis."""
+    return reference_of(coils, COILS_WITHOUT_AN_AXIS)
 
 
 def plant_loads(
@@ -526,24 +531,29 @@ def test_plant_has_the_values_and_the_derivatives_of_its_coils_at_the_design(
     assert np.all(np.abs((coil_slopes * scale)[1:4, 3]) > 0.01)
 
 
-def sizes_at(
-    reference: Mapping[str, jax.Array], width_factor: float, ratio: float
-) -> tuple[jax.Array, ...]:
-    """The sizes of that design with another winding pack, as `plant_loads` takes them."""
-    return tuple(design_point(reference).at[3].mul(width_factor).at[4].set(ratio)[1:])
+def loads_with_pack(
+    coil_set: FloatArray, reference: Mapping[str, jax.Array], width_factor: float, ratio: float
+) -> tuple[jax.Array, jax.Array]:
+    """The results of `plant_loads` and those of the coils, with another winding pack.
+
+    The design is otherwise that of section 20.2, but for a current in the place of its field
+    strength, so that the coils need no axis.
+    """
+    sizes = tuple(design_point(reference).at[3].mul(width_factor).at[4].set(ratio)[1:])
+    current = jnp.asarray(DESIGN_CURRENT)
+    current_ratio = current / reference["reference_coil_current"]
+    of_the_coils = coils_at(coil_set, current_ratio, sizes, reference)
+    return plant_loads(current, sizes, reference), of_the_coils[1:]
 
 
 @pytest.mark.parametrize(("width_factor", "ratio"), OTHER_PACKS)
 def test_plant_with_one_calibration_holds_at_other_winding_packs(
     reference_without_an_axis: dict[str, jax.Array], width_factor: float, ratio: float
 ) -> None:
-    # The tolerances are those of these coils. The loads need no axis, and the design has a
-    # current in the place of a field strength.
-    reference = reference_without_an_axis
-    sizes, current = sizes_at(reference, width_factor, ratio), jnp.asarray(DESIGN_CURRENT)
-    plant_value = plant_loads(current, sizes, reference)
-    current_ratio = current / reference["reference_coil_current"]
-    coil_value = coils_at(COILS_WITHOUT_AN_AXIS, current_ratio, sizes, reference)[1:]
+    # The tolerances are those of these coils.
+    plant_value, coil_value = loads_with_pack(
+        COILS_WITHOUT_AN_AXIS, reference_without_an_axis, width_factor, ratio
+    )
 
     for index, tolerance in enumerate((0.015, 1e-4, 1e-3)):
         assert_allclose(
@@ -554,7 +564,9 @@ def test_plant_with_one_calibration_holds_at_other_winding_packs(
 def test_coils_without_an_axis_give_every_number_but_the_field_strength(
     reference_without_an_axis: dict[str, jax.Array],
 ) -> None:
-    not_finite = [name for name, value in reference_without_an_axis.items() if np.isnan(value)]
+    not_finite = [
+        name for name, value in reference_without_an_axis.items() if not np.isfinite(value)
+    ]
 
     assert not_finite == ["reference_magnetic_field_strength"]
 

@@ -144,7 +144,7 @@ def search(
         What `optimize` returned.
     """
     harmonic = np.maximum((np.arange(circles.shape[1]) + 1) // 2, 1)
-    reach = np.broadcast_to(COEFFICIENT_HALF_SPAN / harmonic[None, :, None], circles.shape)
+    reach = COEFFICIENT_HALF_SPAN / harmonic[:, None]
     began = time.perf_counter()
     result = bforge.optimize(
         coils,
@@ -191,7 +191,7 @@ def main() -> None:
         "coil_currents": np.full(count, case.COIL_CURRENT),
     }
     lower, upper = (np.full(count, limit) for limit in CURRENT_LIMITS)
-    # The flux has no part in the size of the currents, so that one of them is held.
+    # The relative flux does not depend on the size of the currents, so one of them is held.
     lower[0] = upper[0] = case.COIL_CURRENT
 
     write("from the circles, with a field strength of 0.25 T asked for at once:")

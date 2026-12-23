@@ -88,12 +88,12 @@ SIMSOPT_FLUX_TOLERANCE = 1.0e-9
 LENGTH_SUM_TOLERANCE = 1.0e-12
 CURVATURE_TOLERANCE = 1.0e-10
 OPTIMIZED_FLUX_TOLERANCE = 0.05
+OPTIMIZED_LENGTH_TOLERANCE = 0.01
+OPTIMIZED_CURRENT_TOLERANCE = 0.01
 # The rotational transform on the magnetic axis of the configuration: M. Landreman and E. Paul,
 # Phys. Rev. Lett. 128, 035001 (2022), arXiv:2108.03711, p. 3. And its tolerance, of section 20.1.
 CONFIGURATION_TRANSFORM = 0.423
 TRANSFORM_TOLERANCE = 0.002
-OPTIMIZED_LENGTH_TOLERANCE = 0.01
-OPTIMIZED_CURRENT_TOLERANCE = 0.01
 # The winding packs of sections 19.3 and 19.4, in m, and the places on each side.
 PACK_WIDTH = 0.06
 PACK_RATIO = 1.5

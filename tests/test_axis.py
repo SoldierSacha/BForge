@@ -70,7 +70,7 @@ def circle_about(
 
 
 def base_coil(
-    toroidal_angle: float, sine_two: ArrayLike, cosine_two: ArrayLike, radius: float = 0.5
+    toroidal_angle: float, sine_two: ArrayLike, cosine_two: ArrayLike, radius: float
 ) -> FloatArray:
     """A coil around the circle R = 1 m, z = 0, as ``base_coil`` of ``tests/test_coils.py``."""
     second_harmonics = np.stack([np.asarray(sine_two), np.asarray(cosine_two)])
@@ -98,50 +98,43 @@ class CoilCase(NamedTuple):
         return np.asarray(symmetric_coil_currents(self.base_currents, self.field_periods))
 
 
+def two_coils(
+    first: tuple[ArrayLike, ArrayLike],
+    second: tuple[ArrayLike, ArrayLike],
+    currents: tuple[float, float] = (1.0e5, 1.3e5),
+    radius: float = 0.5,
+) -> CoilCase:
+    """Two coils in half of one of two field periods, each from its second harmonics.
+
+    These are the sine and the cosine coefficient that `base_coil` takes, in m. The currents
+    are in A.
+    """
+    coils = [base_coil(np.pi / 8.0, *first, radius), base_coil(3.0 * np.pi / 8.0, *second, radius)]
+    return CoilCase(np.stack(coils), np.array(currents), 2)
+
+
 # The two coils of section 18.1, whose currents differ. Their closed line is an axis.
-TWO_COILS = CoilCase(
-    np.stack(
-        [
-            base_coil(np.pi / 8.0, [0.0, 0.06, 0.0], [0.03, 0.06, 0.0]),
-            base_coil(3.0 * np.pi / 8.0, [0.0, -0.06, 0.02], [0.0, 0.06, 0.0]),
-        ]
-    ),
-    np.array([1.0e5, 1.3e5]),
-    2,
+TWO_COILS = two_coils(
+    ([0.0, 0.06, 0.0], [0.03, 0.06, 0.0]),
+    ([0.0, -0.06, 0.02], [0.0, 0.06, 0.0]),
 )
 # Those of section 14.1, with other second harmonics. Their closed line is hyperbolic.
-HYPERBOLIC_COILS = CoilCase(
-    np.stack(
-        [
-            base_coil(np.pi / 8.0, [0.0, 0.05, 0.0], [0.03, 0.0, 0.0]),
-            base_coil(3.0 * np.pi / 8.0, [0.0, -0.03, 0.02], [0.0, 0.04, 0.0]),
-        ]
-    ),
-    np.array([1.0e5, 1.3e5]),
-    2,
+HYPERBOLIC_COILS = two_coils(
+    ([0.0, 0.05, 0.0], [0.03, 0.0, 0.0]),
+    ([0.0, -0.03, 0.02], [0.0, 0.04, 0.0]),
 )
 # Two coils that lean so far that the lines beside the closed line turn by more than half a
 # turn about it in a field period, and run away from it.
-LEANING_COILS = CoilCase(
-    np.stack(
-        [
-            base_coil(np.pi / 8.0, [0.0, 0.2, 0.0], [0.0, 0.2, 0.0]),
-            base_coil(3.0 * np.pi / 8.0, [0.0, -0.2, 0.0], [0.0, 0.2, 0.0]),
-        ]
-    ),
-    np.array([1.0e5, 1.0e5]),
-    2,
+LEANING_COILS = two_coils(
+    ([0.0, 0.2, 0.0], [0.0, 0.2, 0.0]),
+    ([0.0, -0.2, 0.0], [0.0, 0.2, 0.0]),
+    currents=(1.0e5, 1.0e5),
 )
 # Two coils between which lines come within half a millimetre of closing, and none closes.
-NEARLY_CLOSING_COILS = CoilCase(
-    np.stack(
-        [
-            base_coil(np.pi / 8.0, [0.0, 0.1, 0.0], [0.02, 0.0, 0.0], 0.4),
-            base_coil(3.0 * np.pi / 8.0, [0.0, -0.1, 0.02], [0.02, 0.02, 0.0], 0.4),
-        ]
-    ),
-    np.array([1.0e5, 1.3e5]),
-    2,
+NEARLY_CLOSING_COILS = two_coils(
+    ([0.0, 0.1, 0.0], [0.02, 0.0, 0.0]),
+    ([0.0, -0.1, 0.02], [0.02, 0.02, 0.0]),
+    radius=0.4,
 )
 # Two coils drawn at random, whose closed line passes 0.037 m from one of them. The points
 # of the solver do not resolve the field there: without the rule that says so it would give
@@ -178,6 +171,9 @@ CLOSE_CENTRE_LINE: FloatArray = np.concatenate(
         [[0.768, 0.0], [0.154, -0.041], [-0.038, -0.01], [-0.011, 0.016], [0.019, 0.006]],
     ]
 )
+# A loop of radius 1 m about the z axis at the height 0.8 m: the symmetry adds one at -0.8 m.
+LOOP_HEIGHT = 0.8
+LOOP: FloatArray = np.array([[0.0, 0.0, LOOP_HEIGHT], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
 # The centre line R = 1 m, Z = 0 of a boundary, as the terms of the poloidal order 0 of
 # `plasma_surface_coefficients`: one toroidal order, R and Z. And its minor radius, in m.
 CIRCLE: FloatArray = np.array([[1.0, 0.0]])
@@ -186,24 +182,12 @@ MINOR_RADIUS = 0.2
 
 def wound_circles(winding_radius: float) -> CoilCase:
     """Circles whose centres wind about the circle R = 1 m once in each of three periods."""
-    angles = (np.arange(3) + 0.5) * np.pi / 9.0
-    return CoilCase(
-        np.stack(
-            [
-                circle_about(
-                    angle,
-                    0.4,
-                    [
-                        1.0 + winding_radius * np.cos(3.0 * angle),
-                        winding_radius * np.sin(3.0 * angle),
-                    ],
-                )
-                for angle in angles
-            ]
-        ),
-        np.full(3, 1.0e5),
-        3,
-    )
+    circles = []
+    for angle in (np.arange(3) + 0.5) * np.pi / 9.0:
+        distance = 1.0 + winding_radius * np.cos(3.0 * angle)
+        height = winding_radius * np.sin(3.0 * angle)
+        circles.append(circle_about(angle, 0.4, [distance, height]))
+    return CoilCase(np.stack(circles), np.full(3, 1.0e5), 3)
 
 
 def even_circles(
@@ -214,29 +198,39 @@ def even_circles(
     return np.stack([circle_about(angle, radius, [major_radius, 0.0]) for angle in angles])
 
 
-Axis = tuple[jax.Array, jax.Array, jax.Array]
+class Axis(NamedTuple):
+    """What the solver gives for the coils of a torus."""
+
+    position: jax.Array
+    """Points of the axis, in m, of shape ``(K, 3)``."""
+    line_element: jax.Array
+    """The piece of the axis that each point stands for, in m, of shape ``(K, 3)``."""
+    residue: jax.Array
+    """Residue of the closed line, dimensionless, a scalar."""
 
 
 def axis_of(
     coils: ArrayLike,
     currents: ArrayLike,
     field_periods: int,
-    centre_line: FloatArray = CIRCLE,
+    centre_line: ArrayLike = CIRCLE,
     minor_radius: ArrayLike = MINOR_RADIUS,
 ) -> Axis:
-    """Points of the axis, the piece of it that each stands for, and the residue."""
-    return _axis.magnetic_axis(
-        jnp.asarray(coils),
-        POINT_COUNT,
-        jnp.asarray(currents),
-        field_periods,
-        jnp.asarray(centre_line),
-        jnp.asarray(minor_radius),
+    """The axis of the coils of a torus, looked for within the minor radius of a centre line."""
+    return Axis(
+        *_axis.magnetic_axis(
+            jnp.asarray(coils),
+            POINT_COUNT,
+            jnp.asarray(currents),
+            field_periods,
+            jnp.asarray(centre_line),
+            jnp.asarray(minor_radius),
+        )
     )
 
 
 def axis_of_case(
-    case: CoilCase, centre_line: FloatArray = CIRCLE, minor_radius: float = MINOR_RADIUS
+    case: CoilCase, centre_line: ArrayLike = CIRCLE, minor_radius: ArrayLike = MINOR_RADIUS
 ) -> Axis:
     """The same for the coils of a case."""
     return axis_of(case.coils(), case.currents(), case.field_periods, centre_line, minor_radius)
@@ -244,7 +238,7 @@ def axis_of_case(
 
 def is_axis(axis: Axis) -> bool:
     """Tell whether an axis was found, whose points are all finite or all ``nan``."""
-    is_finite = np.isfinite(np.concatenate([axis[0], axis[1]]))
+    is_finite = np.isfinite(np.concatenate([axis.position, axis.line_element]))
     assert np.all(is_finite == is_finite[0, 0])
     return bool(is_finite[0, 0])
 
@@ -383,7 +377,7 @@ def test_residue_tells_an_axis_from_other_closed_lines(
     axis = axis_of_case(case)
 
     expected = residue_by_scipy(case, *bracket)
-    assert_allclose(axis[2], expected, rtol=tolerance)
+    assert_allclose(axis.residue, expected, rtol=tolerance)
     assert (2.5e-7 < expected < 1.0) == has_axis
     assert is_axis(axis) == has_axis
 
@@ -395,12 +389,12 @@ def test_residue_of_a_hyperbolic_line_has_a_closed_form() -> None:
     # coils about that circle, a line beside it obeys `dR' = k dZ` and `dZ' = k dR` with
     # `k = R b / B`, so that a turn has the trace `2 cosh(2 pi k)` and the residue
     # `-sinh(pi k)^2`. The ripple of 60 circles is 7e-11 of their field.
-    loop_current, circle_current, height, count = 2.0e5, 1.0e5, 0.8, 30
+    loop_current, circle_current, count = 2.0e5, 1.0e5, 30
 
     def vertical_field(distance: float) -> float:
-        square = (1.0 + distance) ** 2 + height**2
+        square = (1.0 + distance) ** 2 + LOOP_HEIGHT**2
         parameter = 4.0 * distance / square
-        excess = (1.0 - distance**2 - height**2) / ((1.0 - distance) ** 2 + height**2)
+        excess = (1.0 - distance**2 - LOOP_HEIGHT**2) / ((1.0 - distance) ** 2 + LOOP_HEIGHT**2)
         integrals = ellipk(parameter) + excess * ellipe(parameter)
         return float(MU_0 * loop_current / (np.pi * np.sqrt(square)) * integrals)
 
@@ -410,14 +404,13 @@ def test_residue_of_a_hyperbolic_line_has_a_closed_form() -> None:
     expected = -(np.sinh(np.pi * null * gradient / toroidal_field) ** 2)
     assert_allclose(expected, -0.0491740987, rtol=1e-8)
 
-    loop = np.array([[[0.0, 0.0, height], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]])
     case = CoilCase(
-        np.concatenate([even_circles(count, 1, 0.4, null), loop]),
+        np.concatenate([even_circles(count, 1, 0.4, null), LOOP[None]]),
         np.append(np.full(count, circle_current), loop_current),
         1,
     )
     axis = axis_of_case(case, np.array([[null, 0.0]]))
-    assert_allclose(axis[2], expected, rtol=1e-8)
+    assert_allclose(axis.residue, expected, rtol=1e-8)
     assert not is_axis(axis)
 
 
@@ -427,11 +420,10 @@ def test_circles_in_poloidal_planes_have_no_axis() -> None:
     # field about the z axis has a ripple of 1.5e-5 along the circle R = 1 m: its amplitude
     # over its mean, from the sum of Biot and Savart.
     case = CoilCase(even_circles(6, 3, 0.4), np.full(6, 1.0e5), 3)
-    angle = np.linspace(0.0, np.pi / 36.0, 2)
     position, flow = sources(case.coils(), case.currents())
     strength = []
-    for one_angle in angle:
-        radial, toroidal, _ = directions(one_angle)
+    for angle in (0.0, np.pi / 36.0):
+        radial, toroidal, _ = directions(angle)
         separation = radial - position
         cube = np.linalg.norm(separation, axis=1)[:, None] ** 3
         strength.append(toroidal @ np.sum(np.cross(flow, separation) / cube, axis=0))
@@ -442,7 +434,7 @@ def test_circles_in_poloidal_planes_have_no_axis() -> None:
     many = CoilCase(even_circles(60, 1, 0.4), np.full(60, 1.0e5), 1)
     for circles, distance in ((case, 1.0), (case, 1.05), (many, 1.0)):
         axis = axis_of_case(circles, np.array([[distance, 0.0]]))
-        assert_allclose(axis[2], 0.0, atol=1e-12)
+        assert_allclose(axis.residue, 0.0, atol=1e-12)
         assert not is_axis(axis)
 
 
@@ -450,15 +442,14 @@ def test_lines_that_all_climb_have_no_closed_line_among_them() -> None:
     # Between two loops of radius 1 m about the z axis the vertical field has one sign from
     # that axis out to more than 0.8 m, so that no line of circles about R = 0.6 m comes
     # back to its height. The minor radius of 5 m leaves the search all the room it wants.
-    loop = np.array([[[0.0, 0.0, 0.8], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]])
     case = CoilCase(
-        np.concatenate([even_circles(30, 1, 0.25, 0.6), loop]),
+        np.concatenate([even_circles(30, 1, 0.25, 0.6), LOOP[None]]),
         np.append(np.full(30, 1.0e5), 5.0e4),
         1,
     )
     axis = axis_of_case(case, np.array([[0.6, 0.0]]), 5.0)
 
-    assert np.isnan(axis[2])
+    assert np.isnan(axis.residue)
     assert not is_axis(axis)
 
 
@@ -473,7 +464,7 @@ def test_lines_that_nearly_close_have_no_closed_line_among_them() -> None:
     assert 0.0 < min(height) < 1e-3
 
     axis = axis_of_case(NEARLY_CLOSING_COILS, minor_radius=0.3)
-    assert np.isnan(axis[2])
+    assert np.isnan(axis.residue)
     assert not is_axis(axis)
 
 
@@ -484,9 +475,9 @@ def test_axis_further_from_the_centre_line_than_the_minor_radius_is_none() -> No
     assert_allclose(farthest, 0.04266, rtol=1e-3)
 
     beyond, within = (axis_of_case(TWO_COILS, minor_radius=radius) for radius in (0.04, 0.045))
-    assert np.isnan(beyond[2])
+    assert np.isnan(beyond.residue)
     assert not is_axis(beyond)
-    assert np.isfinite(within[2])
+    assert np.isfinite(within.residue)
     assert is_axis(within)
 
 
@@ -496,20 +487,20 @@ def test_line_too_close_to_a_coil_for_its_points_is_none() -> None:
     assert_allclose(residue, -0.50820, rtol=1e-4)
 
     axis = axis_of_case(CLOSE_COILS, CLOSE_CENTRE_LINE, 0.15)
-    assert np.isnan(axis[2])
+    assert np.isnan(axis.residue)
     assert not is_axis(axis)
 
 
 def test_line_on_too_few_points_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
     # On 20 points in half a field period the field along the axis of the two coils is not
     # resolved. On 24 it is, by little, and the residue is that of the 96 of the solver.
-    _, _, residue = axis_of_case(TWO_COILS)
+    residue = axis_of_case(TWO_COILS).residue
     monkeypatch.setattr(_axis, "_LEAST_POINTS", 1)
 
     monkeypatch.setattr(_axis, "_HALF_TURN_POINTS", 40)
-    assert np.isnan(axis_of_case(TWO_COILS)[2])
+    assert np.isnan(axis_of_case(TWO_COILS).residue)
     monkeypatch.setattr(_axis, "_HALF_TURN_POINTS", 48)
-    assert_allclose(axis_of_case(TWO_COILS)[2], residue, rtol=1e-8)
+    assert_allclose(axis_of_case(TWO_COILS).residue, residue, rtol=1e-8, equal_nan=False)
 
 
 # ----------------------------------------------------------------------------------
@@ -526,10 +517,10 @@ def test_axis_takes_a_centre_line_of_any_order() -> None:
     many[19] = [0.005, 0.01]
     many[0] = [1e-4, 1e-4]
     split = np.array([[0.0, 0.02], [1.0, 0.0], [0.01, 0.0]])
-    expected, _, _ = axis_of_case(TWO_COILS)
+    expected = axis_of_case(TWO_COILS).position
 
     for centre_line in (many, split):
-        position, _, _ = axis_of_case(TWO_COILS, centre_line)
+        position = axis_of_case(TWO_COILS, centre_line).position
         assert_allclose(position, expected, rtol=0, atol=1e-12, equal_nan=False)
 
 
@@ -550,9 +541,9 @@ def test_search_reaches_an_axis_that_whole_steps_of_newton_run_away_from() -> No
     # The axis of circles that wind about the circle R = 1 m by 0.2 m, from that circle and
     # from one of 1.06 m, from which the lines of whole steps leave the coils.
     case = wound_circles(0.2)
-    position, _, _ = axis_of_case(case)
+    position = axis_of_case(case).position
 
-    from_further_out, _, _ = axis_of_case(case, np.array([[1.06, 0.0]]))
+    from_further_out = axis_of_case(case, np.array([[1.06, 0.0]])).position
     assert_allclose(from_further_out, position, rtol=0, atol=1e-11, equal_nan=False)
 
 
@@ -577,7 +568,7 @@ def test_sums_over_the_points_integrate_a_polynomial_and_give_its_series() -> No
 
 @pytest.mark.parametrize("sense", [1.0, -1.0], ids=["turning", "running away"])
 def test_one_pass_solves_slopes_that_are_linear(sense: float) -> None:
-    # With dR/dphi = -s k (Z - 0) and dZ/dphi = k (R - 1 m) the closed line is R = 1 m, Z = 0.
+    # With dR/dphi = -s k Z and dZ/dphi = k (R - 1 m) the closed line is R = 1 m, Z = 0.
     # The lines beside it turn about it by the angle k phi for s = 1, and run away from it as
     # cosh(k phi) for s = -1, so that half of one of two field periods, the angle pi / 2, has
     # the residue sin(k pi / 2)^2 or -sinh(k pi / 2)^2. The pass starts from another line.
@@ -625,7 +616,7 @@ def test_line_closes_if_it_ends_within_a_millionth_of_its_distance_from_its_heig
     monkeypatch.setattr(_axis, "_line_slopes", slopes)
     axis = axis_of_case(TWO_COILS)
 
-    assert_allclose(axis[2], 0.0 if closes else np.nan, rtol=0, atol=1e-15)
+    assert_allclose(axis.residue, 0.0 if closes else np.nan, rtol=0, atol=1e-15)
     assert not is_axis(axis)
 
 
@@ -638,13 +629,15 @@ def test_passes_and_points_of_the_line_leave_room(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(_axis, "_SEARCH_PASSES", 7)
     _, in_ten_passes, same_residue = axis_of_case(TWO_COILS)
     assert_allclose(in_ten_passes, line_element, rtol=0, atol=1e-14, equal_nan=False)
-    assert_allclose(same_residue, residue, rtol=1e-11)
+    assert_allclose(same_residue, residue, rtol=1e-11, equal_nan=False)
 
     monkeypatch.setattr(_axis, "_HALF_TURN_POINTS", 288)
     _, on_more_points, same_residue = axis_of_case(TWO_COILS)
     assert on_more_points.shape == (144, 3)
-    assert_allclose(length_of(on_more_points, TWO_COILS.field_periods), length, rtol=1e-11)
-    assert_allclose(same_residue, residue, rtol=1e-9)
+    assert_allclose(
+        length_of(on_more_points, TWO_COILS.field_periods), length, rtol=1e-11, equal_nan=False
+    )
+    assert_allclose(same_residue, residue, rtol=1e-9, equal_nan=False)
 
 
 def test_axis_of_a_resized_coil_set_is_resized_whatever_the_currents() -> None:
@@ -657,9 +650,11 @@ def test_axis_of_a_resized_coil_set_is_resized_whatever_the_currents() -> None:
         7.0 * CIRCLE,
         7.0 * MINOR_RADIUS,
     )
-    assert_allclose(resized[0], 7.0 * position, rtol=1e-12, atol=1e-12, equal_nan=False)
-    assert_allclose(resized[1], 7.0 * line_element, rtol=1e-12, atol=1e-12, equal_nan=False)
-    assert_allclose(resized[2], residue, rtol=1e-10, equal_nan=False)
+    assert_allclose(resized.position, 7.0 * position, rtol=1e-12, atol=1e-12, equal_nan=False)
+    assert_allclose(
+        resized.line_element, 7.0 * line_element, rtol=1e-12, atol=1e-12, equal_nan=False
+    )
+    assert_allclose(resized.residue, residue, rtol=1e-10, equal_nan=False)
 
 
 # ----------------------------------------------------------------------------------
@@ -692,13 +687,10 @@ def test_derivatives_of_the_axis_are_those_of_the_closed_line() -> None:
     step_size = 3e-5
     ahead, behind, middle = (jnp.asarray(step) for step in (step_size, -step_size, 0.0))
 
-    assert_allclose(
-        slope(middle), (results(ahead) - results(behind)) / (2.0 * step_size), rtol=1e-5
-    )
-    assert_allclose(
-        jax.jacfwd(slope)(middle), (slope(ahead) - slope(behind)) / (2.0 * step_size), rtol=1e-5
-    )
-    assert np.all(np.isfinite(slope(middle)))
+    first, second = slope(middle), jax.jacfwd(slope)(middle)
+    assert np.all(np.isfinite(jnp.stack([first, second])))
+    assert_allclose(first, (results(ahead) - results(behind)) / (2.0 * step_size), rtol=1e-5)
+    assert_allclose(second, (slope(ahead) - slope(behind)) / (2.0 * step_size), rtol=1e-5)
 
 
 def test_derivatives_are_nan_where_the_results_are() -> None:
@@ -708,13 +700,14 @@ def test_derivatives_are_nan_where_the_results_are() -> None:
     assert np.isnan(length_slope)
     step_size = 1e-4
     ahead, behind = results(jnp.asarray(step_size)), results(jnp.asarray(-step_size))
-    assert_allclose(residue_slope, (ahead[1] - behind[1]) / (2.0 * step_size), rtol=1e-5)
+    difference = (ahead[1] - behind[1]) / (2.0 * step_size)
+    assert_allclose(residue_slope, difference, rtol=1e-5, equal_nan=False)
 
     # An axis outside the minor radius has neither, forward and in reverse.
     coils, currents = TWO_COILS.coils(), TWO_COILS.currents()
 
     def residue_of(scale: jax.Array) -> jax.Array:
-        return axis_of(coils * scale, currents, TWO_COILS.field_periods, CIRCLE, 0.02)[2]
+        return axis_of(coils * scale, currents, TWO_COILS.field_periods, CIRCLE, 0.02).residue
 
     assert np.isnan(jax.jacfwd(residue_of)(jnp.asarray(1.0)))
     assert np.isnan(jax.grad(residue_of)(jnp.asarray(1.0)))
@@ -723,15 +716,8 @@ def test_derivatives_are_nan_where_the_results_are() -> None:
 def test_axis_does_not_change_with_where_it_is_looked_for() -> None:
     # The centre line and the minor radius have no part in the derivatives.
     def length(distance: jax.Array, minor_radius: jax.Array) -> jax.Array:
-        _, line_element, _ = _axis.magnetic_axis(
-            jnp.asarray(TWO_COILS.coils()),
-            POINT_COUNT,
-            jnp.asarray(TWO_COILS.currents()),
-            TWO_COILS.field_periods,
-            jnp.stack([distance, 0.0])[None],
-            minor_radius,
-        )
-        return jnp.sum(jnp.linalg.norm(line_element, axis=1))
+        axis = axis_of_case(TWO_COILS, jnp.stack([distance, 0.0])[None], minor_radius)
+        return jnp.sum(jnp.linalg.norm(axis.line_element, axis=1))
 
     value, slopes = jax.value_and_grad(length, argnums=(0, 1))(jnp.asarray(1.0), jnp.asarray(0.2))
     assert np.isfinite(value)
@@ -740,8 +726,7 @@ def test_axis_does_not_change_with_where_it_is_looked_for() -> None:
 
 def test_coils_without_a_toroidal_field_have_no_axis() -> None:
     # A loop about the z axis has no toroidal field, and no line of it goes around.
-    loop = np.array([[[0.0, 0.0, 0.8], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]])
-    axis = axis_of_case(CoilCase(loop, np.array([1.0e5]), 1))
+    axis = axis_of_case(CoilCase(LOOP[None], np.array([1.0e5]), 1))
 
-    assert np.isnan(axis[2])
+    assert np.isnan(axis.residue)
     assert not is_axis(axis)
