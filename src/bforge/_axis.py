@@ -34,11 +34,8 @@ _LEVEL_HEIGHT = 1.0e-9
 # Least residue of a magnetic axis: a margin of 1e-6 on the trace of the map of a field period.
 _RESIDUE_MARGIN = 2.5e-7
 # Largest part that the last quarter of a Legendre series may have for the points to resolve
-# the field along the line. It is a part of the largest coefficient, or of the second number
-# if that is more: slopes that change by less than it give a residue below 1e-5, and between
-# many even circles their changes are nothing but ripple and rounding.
+# the field along the line.
 _LARGEST_TAIL = 1.0e-3
-_LEAST_SLOPE_CHANGE = 1.0e-3
 _VERTICAL = jnp.asarray([0.0, 0.0, 1.0])
 
 
@@ -120,8 +117,8 @@ def magnetic_axis(
         each of them stands for, a vector along it in m, both of shape ``(K, 3)`` and
         ``nan`` where the closed line is no axis. And the residue of the closed line,
         dimensionless, a scalar. It is ``nan`` where no closed line is found within the
-        minor radius, or where one passes so close to a coil that the points do not resolve
-        the field along it. Where a result is ``nan``, so are its derivatives.
+        minor radius, or where the points do not resolve the field along it, as close to a
+        coil. Where a result is ``nan``, so are its derivatives.
 
     Notes
     -----
@@ -435,8 +432,7 @@ def _tail(legendre: Array, slope_change: Array) -> Array:
     -------
     Array
         The largest coefficient of their series in the last quarter of its orders over the
-        largest of all, or over `_LEAST_SLOPE_CHANGE` if that is more, dimensionless, a scalar.
+        largest of all, dimensionless, a scalar.
     """
     size = jnp.max(jnp.abs(jnp.einsum("kn,nij->kij", legendre, slope_change)), axis=(1, 2))
-    largest = jnp.maximum(jnp.max(size), _LEAST_SLOPE_CHANGE)
-    return jnp.max(size[-(size.shape[0] // 4) :]) / largest
+    return jnp.max(size[-(size.shape[0] // 4) :]) / jnp.max(size)

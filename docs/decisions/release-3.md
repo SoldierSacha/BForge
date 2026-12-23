@@ -2626,5 +2626,6 @@ every release.
   to the closed line do, and not how far from it lines still turn about it. The search gives `nan`
   for some coils that have an axis: where a hyperbolic line is nearer to the centre line, where
   the axis passes close to a coil, and where it is far from the centre line for the minor radius.
-  It missed 1 of the 230 axes of section 20.8. Two axes that are the image of each other are not
+  It missed 1 of the 230 axes of section 20.8. The margin gives up an axis whose transform is within
+  `1.6e-4 Np` of a multiple of `Np`, 0 among them. Two axes that are the image of each other are not
   looked for. No finite strength without an axis is known.

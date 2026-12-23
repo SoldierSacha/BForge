@@ -202,12 +202,15 @@ def stellarator_coils(
         of the coils. Coils without a current give ``nan`` for the first four of these.
         The strength of the field and its derivatives are ``nan`` where the closed line near
         the centre line of the boundary is no magnetic axis. The lines beside it run away from
-        it where the residue is below 0 or from 1 on. Where it is zero, to within 2.5e-7, they
-        do neither. That is so without rotational transform, where every line near that one
-        closes too: between circular coils in planes through the ``z`` axis with their centres
-        at the height zero, for one. The residue is ``nan`` as well where no closed line is
-        found within the minor radius of the centre line, as between loops about the ``z``
-        axis, or where it passes too close to a coil to be followed.
+        it where the residue is below 0 or from 1 on. A residue of zero, to within 2.5e-7, does
+        not tell whether they turn about it, and the strength is ``nan`` there too. That is
+        the residue without rotational transform, as between circular coils in planes through
+        the ``z`` axis with their centres at the height zero, and with a transform that is a
+        multiple of the number of field periods. The strength and the residue are ``nan``
+        where no closed line is found within the minor radius of the centre line, as between
+        loops about the ``z`` axis, and where the points of the line do not resolve the field
+        along it: close to a coil, and between many evenly spaced circles, where the field
+        changes by ripple alone.
         A quantity is ``nan`` or ``inf`` where a function that it is taken from is,
         and the derivative of a largest force is ``nan`` where the force on a point of
         a coil is zero.
@@ -283,11 +286,12 @@ def stellarator_coils(
     The closed line found is usually the nearest to the centre line, and not always. The
     strength can be ``nan`` for coils that have an axis: where a hyperbolic line, from which
     the lines beside it run away, is nearer to the centre line than the axis; where the axis
-    is far from the centre line for the minor radius; where it passes close to a coil; and
-    where two axes are the image of each other. Section 20.8 of ``docs/validation.md``
-    compares the search with the closed lines of coils drawn at random. The residue is that of
-    lines infinitely close to the axis. Near 0.75, a third of a turn in a field period, lines
-    a little further from it may not turn about it.
+    is far from the centre line for the minor radius; where it passes close to a coil; where
+    the transform is within :math:`1.6 \times 10^{-4} N_p` of a multiple of :math:`N_p`, zero
+    among them; and where two axes are the image of each other. Section 20.8 of
+    ``docs/validation.md`` compares the search with the closed lines of coils drawn at random.
+    The residue is that of lines infinitely close to the axis. Near 0.75, a third of a turn in
+    a field period, lines a little further from it may not turn about it.
 
     **Asking for an axis.** `optimize` ends at once, not converged, where a constraint takes
     the strength of the field and the start has no axis. Circular coils in planes through the
@@ -305,9 +309,9 @@ def stellarator_coils(
     hyperbolic line, where the strength is ``nan``. The lower bound :math:`\sin^2(\pi \iota
     / N_p)` asks for a rotational transform of at least :math:`\iota`, for an :math:`\iota`
     of up to :math:`N_p / 2`. There the residue is 1, and beyond it the residue falls as the
-    transform rises. Such constraints lead no search from those circles to an axis: the
-    residue and its derivatives are zero there, or ``nan`` where the closed line that is found
-    is further from the centre line than the minor radius.
+    transform rises. At the circular coils named above such constraints give a search no
+    direction, because the residue and its first derivatives are zero there or ``nan``. A
+    search from such coils can end without an axis.
 
     **The sizes.** The radii of the boundary are those of the circular torus with the same
     volume and the same mean area of the cross-sections at each toroidal angle,

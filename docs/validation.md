@@ -6737,8 +6737,8 @@ section 20.3, which says why. Of section 20.4 nothing had been run.
 
 **What was known beforehand.** While the plan was made, prototypes of the functions were run
 from scratch scripts that are not in the repository, on coil sets made up for them of 18 and of
-50 coils, on the coils that pull request 9e found and on those of section 18.1. They are why
-the plan has these forms and this loop. What they gave:
+50 coils, on the coils that pull request 9e found and on the two that section 18.1 had then. They
+are why the plan has these forms and this loop. What they gave:
 
 - With the corrected forms and one calibration, the plant was off at the optimum by at most
   0.7% in the peak field, 0.006% in the force and 0.03% in the inductance, and by 2.2%, 0.02%
@@ -6848,10 +6848,11 @@ none.
   the residue `(2 - trace M) / 4`. Where it is between 0 and 1 the lines turn about the closed
   line, by the angle `2π ι / Np` with the rotational transform `ι`: the trace is `2 cos(2π ι /
   Np)`, the residue `sin²(π ι / Np)`, and the closed line is an axis. Below 0 and above 1 they
-  run away from it. Between the two is 0, the residue without rotational transform, where every
-  line near the closed one closes too. The page prints "When R < 0 or R > 0" for the lines that
-  run away. The second should be R > 1: the page itself has the lines turn where 0 < R < 1, and
-  an orbit become unstable as its residue grows past one.
+  run away from it. Between the two is 0, the residue without rotational transform and with one
+  that is a multiple of `Np`. A residue of 0 does not tell whether the lines beside the closed one
+  turn about it. The page prints "When R < 0 or R > 0" for the lines that run away. The second
+  should be R > 1: the page itself has the lines turn where 0 < R < 1, and an orbit become unstable
+  as its residue grows past one.
 - *Half a field period is enough.* Let `H = ((p, q), (r, s))` take the lines beside the closed
   line from `φ = 0` to `φ = π / Np`, and let `S = diag(1, -1)`. The lines before `φ = 0` are the
   images of those after it, so the map from `-π / Np` to 0 is `S H⁻¹ S`, and that from `-π / Np` to
@@ -6861,7 +6862,7 @@ none.
       trace M = 2 (p s + q r) / (p s - q r),    residue = -q r / (p s - q r).
 
   This is derived here and in no source. Without rotational transform `q` and `r` are both zero,
-  so that the residue is zero to rounding, and its derivatives are zero too.
+  so that the residue is zero to rounding, and its first derivatives are zero too.
 - *The solver.* Newton's method on the two equations at the Gauss-Legendre points of half a
   field period, 192 of them in half a turn about the `z` axis and at least 48, from the centre
   line of the boundary, the terms of the poloidal order 0. Each pass solves the equations,
@@ -6870,14 +6871,14 @@ none.
   the pass that moves the line by at most 1e-6 of its distance from the `z` axis, or with the
   40th. Three more passes carry the first and the second derivatives.
 - *What counts as an axis.* A closed line with a residue above 2.5e-7 and below 1. The first is a
-  margin of 1e-6 on the trace, and gives up an axis with a transform below `1.6e-4 Np`. The line
-  counts as closed where the last pass moved it by no more than those 1e-6, and left it no
-  further from the height zero at its end; where it is nowhere further from the centre line than
-  the minor radius; and where its points resolve the field. That is tested on the derivatives of
-  the slope along the line: no term in the last quarter of their Legendre series may be above
-  1e-3 of the largest term, or above 1e-6 where that is more, as between many even circles,
-  whose slopes are ripple and rounding alone. Where one of the three fails the residue is `nan`
-  as well.
+  margin of 1e-6 on the trace, and gives up an axis with a transform within `1.6e-4 Np` of a
+  multiple of `Np`, 0 among them. The line counts as closed where the last pass moved it by no more
+  than those 1e-6, and left it no further from the height zero at its end; where it is nowhere
+  further from the centre line than the minor radius; and where its points resolve the field. That
+  is tested on the derivatives of the slope along the line: no term in the last quarter of their
+  Legendre series may be above 1e-3 of the largest term. Where one of the three fails the residue is
+  `nan` as well. Between many evenly spaced circles the slopes change by ripple and rounding alone,
+  so that the third can fail where the residue is 0.
 
 **Cases.**
 
@@ -6907,13 +6908,13 @@ none.
 - *The same eight coils moved by 0.5 m along* `x`, which are those of one field period about a
   boundary whose centre line is no circle about the `z` axis. The strength and the rotational
   transform stay, so that the residue is `4 ρ (1 - ρ)` where it was `ρ` for half of the turn.
-- *Hyperbolic lines.* The two coils of section 14.1; two coils of the same radius with the second
-  harmonics `±L sin 2t + L cos 2t` along the toroidal direction, whose residue grows with `L`: just
-  below 1 at 0.18 m, where the closed line is an axis, just above 1 at 0.185 m, and further above
-  it at 0.2 m, where the lines beside it run away from it, on the other side after each field
-  period; and a closed form. Thirty circles of radius 0.4 m in half of
-  one field period, with 100 kA each, stand about the circle on which the vertical field of two
-  loops vanishes, of radius 1 m about the `z` axis at the heights 0.8 m and -0.8 m, with 200 kA.
+- *Hyperbolic lines.* The two coils of section 14.1; two coils of the same radius with 100 kA in
+  each and the second harmonics `±L sin 2t + L cos 2t` along the toroidal direction, whose residue
+  grows with `L`: just below 1 at 0.18 m, where the closed line is an axis, just above 1 at 0.185 m,
+  and further above it at 0.2 m, where the lines beside it run away from it, on the other side after
+  each field period; and a closed form. Thirty circles of radius 0.4 m in half of one field period,
+  with 100 kA each, stand about the circle on which the vertical field of two loops vanishes, of
+  radius 1 m about the `z` axis at the heights 0.8 m and -0.8 m, with 200 kA.
   The field of the loops has no curl, so with its derivative `b = ∂B_Z/∂R = ∂B_R/∂Z` there, the
   field `B` of the circles and `k = R b / B`, the lines beside that circle obey `δR' = k δZ` and
   `δZ' = k δR`: the residue is `-sinh²(π k)`.
@@ -6923,8 +6924,7 @@ none.
   points each and three field periods, about a torus of minor radius 0.2 m. Each is its own
   mirror image in its plane, and so is the set, so that every line that starts in the plane of a
   coil closes. Until issue 114 the line of the mean distance of the centre line from the `z` axis
-  was taken for the axis here. And 120 such circles with one field period, between which the
-  ripple is lost in rounding.
+  was taken for the axis here.
 - *No closed line.* Sixty circles of radius 0.25 m about `R = 0.6 m` between the two loops, with
   50 kA in these: their vertical field has one sign there, so that every line climbs. And two
   coils in half of one of two field periods between which every line within 0.3 m of the circle
@@ -6965,7 +6965,7 @@ none.
 | Strength and residue of the coils moved by 0.5 m | Those of the two coils, and `4 ρ (1 - ρ)` | 1e-8, 2e-8 | Rounding |
 | `closed_line_residue`, circles and two loops | `-sinh²(π k)` = -0.0491740987, strength `nan` | 1e-8 | The difference that gives `b` |
 | `closed_line_residue`, circles that wind by 0.02 m and by 0.03 m | SciPy's map: 1.4156e-7 with a strength of `nan`, and 7.1655e-7 with a finite one | 1e-4 | The residue is 1e-7 of the entries of the map |
-| `closed_line_residue`, 36 and 120 coils, and its derivative along a change of the 36 drawn at random | 0, and a strength of `nan` with a derivative of `nan` | 1e-12, absolute | Rounding |
+| `closed_line_residue`, 36 coils, and its derivative along a change of them drawn at random | 0, and a strength of `nan` with a derivative of `nan` | 1e-12, absolute | Rounding |
 | Both, where no line closes | `nan` | | |
 | Both, two coils with a minor radius of 0.04 m and of 0.045 m | `nan`, and finite | | |
 | Both, the line close to a coil | `nan` | | |
@@ -7409,12 +7409,12 @@ at least 0.08 m, and the variance of the speed at most 0.01, with a smoothing le
   200 kA, and start at 1.1 times their values. It is to converge, on coils with an axis.
 
 A constraint on `closed_line_residue` in the place of the first call has nothing to go by. Both
-`q` and `r` of section 20.1 are zero for these circles, and so are the derivatives of the residue.
-About the boundary of this case the residue itself is `nan`: between these circles every line
-closes, the one from the start of the centre line is nearly a circle, and the centre line leaves it
-by more than the minor radius. Where there is an axis, such a constraint keeps it only with both
-ends. With a lower bound alone a search can converge on a hyperbolic line whose residue is above 1,
-which the review of issue 114 found.
+`q` and `r` of section 20.1 are zero for these circles, and so are the first derivatives of the
+residue. About the boundary of this case the residue itself is `nan`: between these circles every
+line closes, the one from the start of the centre line is nearly a circle, and the centre line
+leaves it by more than the minor radius. Where there is an axis, such a constraint keeps it only
+with both ends. With a lower bound alone a search can converge on a hyperbolic line whose residue
+is above 1, which the review of issue 114 found.
 
 `validation/axis_from_circles.py` makes the two calls, and the one that cannot start. Prototypes
 had made the two before this was written: the first ended with a rotational transform of 0.363 on
@@ -7491,8 +7491,9 @@ have closed lines of which none is an axis. One has an axis that the solver miss
 seed 114316. Its residue is 4.8e-5, a transform of 0.007, and the search goes the other way, to a
 hyperbolic line beyond the minor radius. In all 230 sets with an axis the axis is the closed line
 nearest to the centre line. This family is a mild one. On coils shaped more strongly the search
-misses more axes, as the scans before found: those near the minor radius, and as a rule those with
-a hyperbolic line nearer to the centre line.
+misses more axes, as the scans before and the review of issue 114 found: where a hyperbolic line is
+nearer to the centre line, where the axis passes close to a coil, and where it is far from the
+centre line for the minor radius.
 
 With a minor radius of 1 m in the place of the drawn one 319 sets have a finite strength. In 90 of
 them the axis is beyond the minor radius that was drawn, up to 0.83 m from the centre line: the
