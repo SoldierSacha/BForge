@@ -888,7 +888,7 @@ def test_the_judge_measures_from_the_feasible_point_that_is_at_hand(
     # result violates a constraint by 7e-9, and the point of its proof is that far from it and
     # meets every one. By itself the judge begins from a point 4e-7 away that is 8e-14 higher,
     # comes down by half of that within 1e-7, and finds the rest of the way back as a fall.
-    problem, point, proof = result_of(turned_results, "sloped", 5000227, 2)
+    problem, point, proof = kept_result_of(turned_results, "sloped", 5000227, 2)
     known = turned_results.feasible_beside(problem, point, proof)
 
     def fall(known_point: np.ndarray | None) -> float:
@@ -920,7 +920,7 @@ def test_a_constraint_that_is_violated_by_rounding_alone_is_moved_to_the_point(
     # both margins are zero at the result, and the second is computed as -1e-17. Its bound is
     # 0.51 and does not change by that, so that the judge began from a point 6.5e-7 away that
     # is 2.1e-13 higher, and found the way back.
-    problem, point, proof = result_of(turned_results, "sloped", 112, 0)
+    problem, point, proof = kept_result_of(turned_results, "sloped", 112, 0)
 
     moved = turned_results.moved_to(problem, point)
     kept = turned_results.kept_on(moved, point, proof.clear)
@@ -1089,7 +1089,11 @@ def test_the_bound_of_the_exact_proof_puts_no_variable_further_than_it_can_move(
 
 
 def result_of(turned_results: ModuleType, family: str, seed: int, index: int) -> Any:
-    """Return the problem, the point and the proof of a result of a family."""
+    """Return the problem, the point and the proof of a result of a family, refined here.
+
+    For a test of the refinement. A test of the judge or of a proof takes its result from
+    `kept_result_of`.
+    """
     case = turned_results.posed(family, seed)
     start, scale = case.starts[index]
     result, held_point = turned_results.refined_with_proof(case.problem, start, scale)
@@ -1097,6 +1101,27 @@ def result_of(turned_results: ModuleType, family: str, seed: int, index: int) ->
     multipliers = np.asarray(result.multipliers) * scale
     proof = turned_results.proof_of(case.problem, multipliers, held_point)
     return case.problem, result.point, proof
+
+
+REFINED_RESULTS: dict[str, dict[str, list[float]]] = json.loads(
+    (REPOSITORY / "tests" / "data" / "refined_results.json").read_text()
+)
+
+
+def kept_result_of(turned_results: ModuleType, family: str, seed: int, index: int) -> Any:
+    """Return the problem, the point and the proof of a result that is kept by its name.
+
+    The point, the multipliers and the point of the proof are those that the refinement gave
+    on the machine of the bar, where `result_of` gives them. Where sums are rounded otherwise
+    the refinement of a seeded problem can end at another point, as runs of the tests on Linux
+    showed of seed 401, start 0, of `coupled` and of seed 4001408, start 2, of `tangled`.
+    """
+    kept = REFINED_RESULTS[f"{family} {seed}/{index}"]
+    point, multipliers, held_point = (
+        np.array(kept[part]) for part in ("point", "multipliers", "held_point")
+    )
+    problem = turned_results.posed(family, seed).problem
+    return problem, point, turned_results.proof_of(problem, multipliers, held_point)
 
 
 @pytest.mark.parametrize("size", [1.0, 1.0e3, 1.0e6])
@@ -1252,7 +1277,7 @@ def test_the_multipliers_of_a_proof_balance_the_gradient_at_its_point(
 ) -> None:
     # Without rounding, at the point of the proof of a result whose cost has terms of about
     # 1/2. The multipliers of the point that a last step of 1e-13 leads to leave 3e-13.
-    problem, point, proof = result_of(turned_results, "tangled", 1000788, 5)
+    problem, point, proof = kept_result_of(turned_results, "tangled", 1000788, 5)
     x, multipliers = map(turned_results.exact, (proof.point, proof.multipliers))
     curvature, rates, bends = map(
         turned_results.exact, (problem.curvature, problem.rates, problem.bends)
@@ -1510,29 +1535,22 @@ def test_a_saddle_along_a_curved_constraint_still_fails(
     assert kind_of(4.0e-4, 0.0, 8.0 * 1.8e-15) == turned_results.SHALLOW
 
 
-BESIDE_LOWER_GROUND: dict[str, dict[str, list[float]]] = json.loads(
-    (REPOSITORY / "tests" / "data" / "tangled_results_beside_lower_ground.json").read_text()
-)
-
-
-def kept_result_of(turned_results: ModuleType, name: str) -> Any:
-    """Return the problem and the proof of a result of `tangled` that is kept by seed and start."""
-    kept = {key: np.array(values) for key, values in BESIDE_LOWER_GROUND[name].items()}
-    problem = turned_results.posed("tangled", int(name.split("/")[0])).problem
-    return problem, turned_results.proof_of(problem, kept["multipliers"], kept["held_point"])
-
-
 @pytest.mark.parametrize(
-    ("name", "radius", "limit", "is_proven"),
+    ("seed", "index", "radius", "limit", "is_proven"),
     [
-        ("3000745/5", 3.2e-6, 4.3e-15, True),
-        ("3000745/5", 1.0e-5, 5.3e-14, False),
-        ("4001408/2", 3.2e-6, 2.6e-15, True),
-        ("4001408/2", 3.0e-5, 7.8e-14, False),
+        (3000745, 5, 3.2e-6, 4.3e-15, True),
+        (3000745, 5, 1.0e-5, 5.3e-14, False),
+        (4001408, 2, 3.2e-6, 2.6e-15, True),
+        (4001408, 2, 3.0e-5, 7.8e-14, False),
     ],
 )
 def test_the_exact_bound_within_a_radius_tells_where_lower_ground_begins(
-    turned_results: ModuleType, name: str, radius: float, limit: float, is_proven: bool
+    turned_results: ModuleType,
+    seed: int,
+    index: int,
+    radius: float,
+    limit: float,
+    is_proven: bool,
 ) -> None:
     # The two results of `tangled` that line 6 could not tell from a saddle in two rehearsals of
     # the bar. Along the kept constraints the first falls as the cube of the distance, by 5.4e-14
@@ -1543,7 +1561,7 @@ def test_the_exact_bound_within_a_radius_tells_where_lower_ground_begins(
     # multipliers and the point of each proof are kept as the refinement gave them on the machine
     # of the bar: on four of the five runners of the tests on Linux the refinement of the second
     # ended at another point and did not verify it.
-    problem, proof = kept_result_of(turned_results, name)
+    problem, _, proof = kept_result_of(turned_results, "tangled", seed, index)
 
     found = turned_results.is_proven_within(
         problem, proof.point, proof.multipliers, proof.clear, radius, limit, is_kept=True
@@ -2087,7 +2105,7 @@ def test_the_result_at_which_the_sixth_run_ended_is_listed_with_its_radius(
     # Seed 38, start 2, of `tangled`: the multiplier is 2.11 times what a move of 1e-7 changes
     # it by, and the cost is lower from 2.1e-7 on past the constraint. The falls are those that
     # the judge found. Along the kept constraint the fall is of third order, which line 6 passes.
-    problem, point, proof = result_of(turned_results, "tangled", 38, 2)
+    problem, point, proof = kept_result_of(turned_results, "tangled", 38, 2)
     whole = turned_results.Verdict(
         0.0, 0.0, (4.3e-15, 1.7e-13, 1.8e-12, 1.3e-11, 6.7e-11, 4.1e-10), 3.0e-16
     )
@@ -2116,7 +2134,7 @@ def test_nothing_is_proven_on_the_word_of_the_search_for_the_multipliers(
     # The first of the two results above within 1e-5, where it falls by 5.4e-14, with a search
     # that says of every box that nothing in it is lower. The rational arithmetic refuses it.
     bound_module = sys.modules[turned_results.is_proven_within.__module__]
-    problem, proof = kept_result_of(turned_results, "3000745/5")
+    problem, _, proof = kept_result_of(turned_results, "tangled", 3000745, 5)
     monkeypatch.setattr(bound_module._Steps, "near_bound", lambda *_: 0.0)
 
     assert not turned_results.is_proven_within(
@@ -2160,13 +2178,22 @@ def test_a_proof_settles_a_failed_search_and_explains_no_lower_point_away(
 def test_multipliers_are_compared_at_the_point_of_the_proof(turned_results: ModuleType) -> None:
     # Seed 3002591, start 3, of `shared`: the result is 8e-8 from the point of its proof, where
     # least squares gives the same multipliers. At the result it gives others by 3e-4.
-    problem, point, proof = result_of(turned_results, "shared", 3002591, 3)
+    problem, point, proof = kept_result_of(turned_results, "shared", 3002591, 3)
     case = turned_results.posed("shared", 3002591)
-    result, _ = turned_results.refined_with_proof(problem, *case.starts[3])
+    _, scale = case.starts[3]
+    # Of a result the two functions below read the point and the multipliers alone.
+    result = _active_set.Refinement(
+        point=point,
+        multipliers=proof.multipliers / scale,
+        multiplier_ranges=np.zeros((proof.multipliers.size, 2)),
+        converged=True,
+        step_count=0,
+        message="",
+    )
 
-    assert turned_results.has_other_multipliers(problem, result, 1.0)
+    assert turned_results.has_other_multipliers(problem, result, scale)
     assert np.max(np.abs(point - proof.point)) > 5.0e-8
-    assert turned_results.found_by_numbers(case, result, 1.0, proof) is None
+    assert turned_results.found_by_numbers(case, result, scale, proof) is None
 
 
 KNOWN_WRONG_RESULTS = json.loads(
@@ -2230,7 +2257,7 @@ def test_the_script_does_not_flag_results_that_are_right(
     # On the last the multipliers leave 4e-13 and 5e-11 of the gradient, all of it along a
     # direction with the curvature 2.3, so that a step of 2e-11 takes it off. It was compared
     # variable by variable, without what the step changes the multipliers by.
-    problem, point, proof = result_of(turned_results, family, seed, index)
+    problem, point, proof = kept_result_of(turned_results, family, seed, index)
 
     assert turned_results.failing_condition(problem, point, proof) is None
 
@@ -2255,7 +2282,7 @@ def test_a_result_whose_search_fails_passes_only_if_it_is_proven(
         kind: str = turned_results.found_by_judge(bowl, point, proof, 0)[0]
         return kind
 
-    proven, _ = turned_results.found_by_judge(*result_of(turned_results, "weak", 16300, 0), 0)
+    proven, _ = turned_results.found_by_judge(*kept_result_of(turned_results, "weak", 16300, 0), 0)
     refused = kind_of_the_bowl(5.0e-5)
 
     assert proven == turned_results.PROVEN
@@ -2277,31 +2304,23 @@ def test_a_lower_point_that_the_search_found_is_never_explained_away(
     monkeypatch.setattr(turned_results, "searched", lambda *_: found)
     monkeypatch.setattr(turned_results, "is_proven", lambda *_: True)
 
-    kind, _ = turned_results.found_by_judge(*result_of(turned_results, "weak", 16300, 0), 0)
+    kind, _ = turned_results.found_by_judge(*kept_result_of(turned_results, "weak", 16300, 0), 0)
 
     assert kind == turned_results.UNHELD + turned_results.BY_PROOF
     assert kind.startswith(turned_results.FAILS)
 
 
-LOWER_FURTHER_OUT: dict[str, dict[str, list[float]]] = json.loads(
-    (REPOSITORY / "tests" / "data" / "coupled_results_with_lower_ground.json").read_text()
+@pytest.mark.parametrize(
+    ("seed", "index"), [(42, 2), (266, 4), (401, 0), (573, 3), (625, 0), (1854, 3)]
 )
-
-
-@pytest.mark.parametrize("name", sorted(LOWER_FURTHER_OUT))
 def test_the_exact_proof_refuses_the_results_with_a_lower_point_further_out(
-    turned_results: ModuleType, name: str
+    turned_results: ModuleType, seed: int, index: int
 ) -> None:
     # The results of the first run of the bar for which the judge found a lower point between
-    # 3e-7 and 1e-4 away: one start of each of six seeds of `coupled`. The point, the
-    # multipliers and the point of the proof are kept as the refinement gave them on the
-    # machine of the bar. For seed 401 it ends at another point where sums are rounded
-    # otherwise, as a run of the tests on Linux showed.
-    kept = {key: np.array(values) for key, values in LOWER_FURTHER_OUT[name].items()}
-    problem = turned_results.posed("coupled", int(name.split("/")[0])).problem
-    proof = turned_results.proof_of(problem, kept["multipliers"], kept["held_point"])
+    # 3e-7 and 1e-4 away: one start of each of six seeds of `coupled`.
+    problem, point, proof = kept_result_of(turned_results, "coupled", seed, index)
 
-    assert not turned_results.is_proven(problem, kept["point"], proof, 1.0e-15)
+    assert not turned_results.is_proven(problem, point, proof, 1.0e-15)
 
 
 @pytest.mark.parametrize(
