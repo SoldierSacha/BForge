@@ -1510,25 +1510,40 @@ def test_a_saddle_along_a_curved_constraint_still_fails(
     assert kind_of(4.0e-4, 0.0, 8.0 * 1.8e-15) == turned_results.SHALLOW
 
 
+BESIDE_LOWER_GROUND: dict[str, dict[str, list[float]]] = json.loads(
+    (REPOSITORY / "tests" / "data" / "tangled_results_beside_lower_ground.json").read_text()
+)
+
+
+def kept_result_of(turned_results: ModuleType, name: str) -> Any:
+    """Return the problem and the proof of a result of `tangled` that is kept by seed and start."""
+    kept = {key: np.array(values) for key, values in BESIDE_LOWER_GROUND[name].items()}
+    problem = turned_results.posed("tangled", int(name.split("/")[0])).problem
+    return problem, turned_results.proof_of(problem, kept["multipliers"], kept["held_point"])
+
+
 @pytest.mark.parametrize(
-    ("seed", "index", "radius", "limit", "is_proven"),
+    ("name", "radius", "limit", "is_proven"),
     [
-        (3000745, 5, 3.2e-6, 4.3e-15, True),
-        (3000745, 5, 1.0e-5, 5.3e-14, False),
-        (4001408, 2, 3.2e-6, 2.6e-15, True),
-        (4001408, 2, 3.0e-5, 7.8e-14, False),
+        ("3000745/5", 3.2e-6, 4.3e-15, True),
+        ("3000745/5", 1.0e-5, 5.3e-14, False),
+        ("4001408/2", 3.2e-6, 2.6e-15, True),
+        ("4001408/2", 3.0e-5, 7.8e-14, False),
     ],
 )
 def test_the_exact_bound_within_a_radius_tells_where_lower_ground_begins(
-    turned_results: ModuleType, seed: int, index: int, radius: float, limit: float, is_proven: bool
+    turned_results: ModuleType, name: str, radius: float, limit: float, is_proven: bool
 ) -> None:
     # The two results of `tangled` that line 6 could not tell from a saddle in two rehearsals of
     # the bar. Along the kept constraints the first falls as the cube of the distance, by 5.4e-14
     # within 1e-5, and the second not at all within 1e-5 and by 7.9e-14 within 3e-5, where
     # another minimum is. For the second the proof within 1.02e-5 is found in 23 boxes on the
     # machine of the bar, and not from the first start of the search on another, where sums are
-    # rounded otherwise: it is asked for within 3.2e-6 here, where the first box does.
-    problem, _, proof = result_of(turned_results, "tangled", seed, index)
+    # rounded otherwise: it is asked for within 3.2e-6 here, where the first box does. The
+    # multipliers and the point of each proof are kept as the refinement gave them on the machine
+    # of the bar: on four of the five runners of the tests on Linux the refinement of the second
+    # ended at another point and did not verify it.
+    problem, proof = kept_result_of(turned_results, name)
 
     found = turned_results.is_proven_within(
         problem, proof.point, proof.multipliers, proof.clear, radius, limit, is_kept=True
@@ -2101,7 +2116,7 @@ def test_nothing_is_proven_on_the_word_of_the_search_for_the_multipliers(
     # The first of the two results above within 1e-5, where it falls by 5.4e-14, with a search
     # that says of every box that nothing in it is lower. The rational arithmetic refuses it.
     bound_module = sys.modules[turned_results.is_proven_within.__module__]
-    problem, _, proof = result_of(turned_results, "tangled", 3000745, 5)
+    problem, proof = kept_result_of(turned_results, "3000745/5")
     monkeypatch.setattr(bound_module._Steps, "near_bound", lambda *_: 0.0)
 
     assert not turned_results.is_proven_within(

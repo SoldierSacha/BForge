@@ -2682,6 +2682,22 @@ every release.
   seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
   stands in for them. A lower point that the search found is not explained away, and a saddle
   still fails line 6.
+- Added 2026-12-23, with issue 84: on four of the five test jobs of the pull request, on Linux
+  at `0c73c4c`, the refinement of seed 4001408, start 2, of `tangled` ended after nine steps at
+  another point than on the machine of the bar and did not verify it, and the two cases of one
+  test of the script that begin from that result failed. The two results of that test are now
+  kept as the machine of the bar gave them, as six of `coupled` are. Nothing of the library or
+  of the script is changed by it, and the bar is not run again for it.
+- Added 2026-12-23, with issue 84: the bar of section 13.7 is met by the rule, the script and
+  the bar as they are. Its eighth run, at `0c73c4c` and after the rehearsal of the entry
+  below, made every case to its end, and none failed, so that nothing was left for the
+  amendment of that entry to settle: 4,527 results turn on 370,800 starts, one call of
+  16,830 of the batteries, and the case of section 19.2, which `optimize` verifies with the
+  multipliers -4.727798e-06 m² per m and -6.737177e-04 m². Every count and every fall that
+  the script prints is that of the seventh run. One result is settled by exact arithmetic at
+  any distance, seed 16300, start 0, of `weak`. One has a lower point within the first radius
+  of 3e-7, seed 38, start 2, of `tangled`, and it is proven that within 2e-7 no feasible point
+  is lower by as much as counts as a fall. Section 13.7 has the table.
 - Decided 2026-12-23, by the maintainer, for issue 84: a result that fails the bar of section
   13.7 is worked in exact arithmetic twice, by whoever runs the bar and by a reader who has none
   of the scripts of the first working. If both show that no feasible point within 1e-4 is lower
