@@ -2472,7 +2472,7 @@ the pieces. These tolerances are the bounds themselves.
 | A circular coil of radius 2 m with 64 points, winding pack 0.2 m by 0.3 m, turned by `0.5 sin(4 phi)` rad, so that `omega` reaches 1 rad/m. Points on a circle of radius 0.25 m about the centre line in 256 cross-sections, 16 to a cross-section | the smallest distance to 4096 cross-sections of the pack with 41 places on a side | above it by at most `ds^2 kappa / 8 + |omega| ds b / 4 = 2.41e-3 + 1.47e-2 m`, with `b` the longer side, below it by at most `(ds^2 kappa / 8) (1 + kappa D)^2 + |omega| ds b / 4 = 2.86e-3 + 1.47e-2 m`, each with 2e-4 m more for the sampling of the pack |
 | `GENERAL_CURVE` of `tests/test_tape.py` with 64 points, winding pack 0.1 m by 0.15 m, the rotation of section 8.1. Points on a circle of radius 0.15 m about the centre line, as above | as above | as above, with the largest `ds^2 kappa` and the largest `|omega| ds` of the coil |
 | The two coils above, and a circular coil of radius 5 m with 256 points, winding pack 0.6 m by 0.1 m, turned by `0.3 sin(15 phi)` rad, so that `omega` reaches 0.9 rad/m. The four corners of the pack itself in 16 cross-sections to each step of the pieces | zero: the corners are on the pack | above it and below it by at most the bounds of the two rows above, without the 2e-4 m |
-| The coil of radius 5 m. The corners of the pack in 512 cross-sections between two neighbouring cross-sections of the pieces, where `omega` is largest | zero | the largest gap is that of the first order of the twist, without the bend: at the arc length `e` before the plane midway between two samples, a corner is `omega (ds / 2 - e)` times half the longer side beyond its own piece and `hypot(omega (ds / 2 + e) c, e)` from the next, with `c` half the shorter side, and the smaller of the two is largest where they are equal, 1.314e-2 m at `e = 1.27e-2 m`. To 5%: the bend moves a corner by up to `ds^2 kappa / 8 = 3.8e-4 m`, 3% of it, and `omega` falls by 2% within the step |
+| The coil of radius 5 m. The corners of the pack in 512 cross-sections between two neighbouring cross-sections of the pieces, where `omega` is largest | zero | the largest gap is that of the first order of the twist, without the bend: at the arc length `e` before the plane midway between two samples, a corner is `omega (ds / 2 - e)` times half the longer side beyond its own piece and `hypot(omega (ds / 2 + e) c, e)` from the next, with `c` half the shorter side, and the smaller of the two is largest where they are equal, 1.314e-2 m at `e = 1.27e-2 m`. To 5%: the bend moves a corner by up to `ds^2 kappa / 8 = 3.8e-4 m`, 3% of it, and `omega` falls by 2% up to the plane midway between the two cross-sections, before which the gap is largest |
 
 For the two twisting winding packs with points on a circle about the centre line, and for
 the corners, the largest curvature and the largest rate of twist are computed in the test,
@@ -2480,9 +2480,12 @@ the first by `curve_curvature` and the second from differences of `winding_pack_
 along the coil.
 
 The last two rows are consistency checks. They were added in the first review round of the
-pull request of issues 112 and 115, after the reviewer had measured such corners at 0.78
-to 0.95 of the bound with the longer side and at 1.1 to 4.2 times the bound with the
-shorter side, which the section had until then.
+pull request of issues 112 and 115, after the reviewer had measured such corners beyond
+the bound with the shorter side, which the section had until then. Section 12.5 has the
+numbers. The corners on the circle and those of the pack of 0.6 m by 0.1 m are beyond
+that bound, and those on `GENERAL_CURVE` are not. No corner is deeper in a piece than
+1.9e-3 m, so these rows do not hold the bound on a gap that is too small: the two rows
+above them do.
 
 ### 12.4 The exact minimum on the same samples
 
@@ -2583,9 +2586,11 @@ The points of those rows lie on a shell about the centre line and do not come ne
 corners of the pack, where the difference is largest. `validation/clearance_lines.py
 corners` prints the last two rows, from 64 cross-sections of the pack to each step of the
 pieces, with the bounds that the shorter side would give, 1.223e-2 and 3.14e-3 m: the
-corners are beyond those by 1.16 and 4.1 times. Between the first two cross-sections of
-the pieces of the second pack, the test finds the largest gap of a corner within 5% of the
-1.314e-2 m derived by hand, and on `GENERAL_CURVE` it asserts the two bounds.
+corners are beyond those by 1.16 and 4.1 times. With the boxes of `main` the same script
+prints 1.257e-2 and 1.288e-2 m, which are beyond them too. Between the first two
+cross-sections of the pieces of the second pack, the test finds the largest gap of a
+corner within 5% of the 1.314e-2 m derived by hand, and on `GENERAL_CURVE` it asserts the
+two bounds.
 
 On `GENERAL_CURVE` with 64 points the largest curvature is 2.63 1/m, the largest rate of
 twist 0.78 rad/m and the largest spacing 0.186 m. The gap that is too small there, by
@@ -2822,20 +2827,26 @@ committed, and the gap of 0.647 m at the plant around the coils of W7-X in secti
   winding packs are apart. It is reported only, and no bar was set for it: 0.22 at
   `l = 1 cm` and 0.066 at `l = 1 mm`, of a slope of the order of 1, where `main` has
   0.006 and 0.067, and at the median of the steps 3e-5 with both.
-- *The derivative jumps where a place inside a winding pack passes the plane in which
-  two pieces end.* A place between the sides of a piece has minus its depth as its gap,
-  and beyond the end of the piece the depth fades. In the plane in which two pieces end
-  the place is equally deep in both: the result is lower by `l ln 2` there, and on either
-  side one of the two gaps rises, so that the slope along the coil jumps by
-  `(1 - e_s / h) / cos(x)`, with `e_s` the gap, `h` the length of the piece from its
-  centre and `x` the angle between the tangent of the piece and the normal of the plane.
-  The jump does not fall with `l`: the dip narrows to about `l` on either side of the
-  plane. It needs a place inside a winding pack, so it does not arise while winding packs
-  are apart. The physics reviewer of the pull request found it, and
+- *The derivative jumps where a place on or inside a winding pack passes the plane in
+  which a piece ends.* A place on a side of a piece or between its sides has minus its
+  depth as its gap to that piece, and beyond the end of the piece the depth fades. The
+  slope of that gap, for each metre along the normal of the plane in which the piece
+  ends, therefore jumps there by `(1 - e_s / h) / cos(x)`, with `e_s` the gap, `h` the
+  length of the piece from its centre and `x` the angle between the tangent of the piece
+  and the normal of the plane. The jump does not fall with `l`. It needs a place on or
+  inside a winding pack, so the derivative does not jump while winding packs are apart.
+  Where the place is equally deep in the two pieces that end in the plane, as in a
+  winding pack on a circle that does not twist, each of the two gaps has half the
+  weight: the result is lower by `l ln 2` in the plane, and its slope is minus half the
+  jump before the plane and half the jump after it. The physics reviewer of the pull
+  request found the jump, and
   `test_depth_in_a_winding_pack_has_a_kink_in_the_plane_in_which_two_pieces_end` holds
-  the value in the plane, to 1e-9, and the two slopes, to 1e-4, derived by hand for a
-  point 0.08 m inside a winding pack on a circle of radius 1 m with 16 points: slopes of
-  -0.7148 and 0.7148.
+  that case: the value in the plane, to 1e-9, and the two slopes, to 1e-4, derived by
+  hand for a point 0.08 m inside a winding pack on a circle of radius 1 m with 16
+  points, slopes of -0.7148 and 0.7148. Where a frame twists, the two depths differ as
+  a rule. Once they differ by more than a few `l`, the result follows the piece in which
+  the place is deeper, without the dip and with the whole jump of that piece. No test
+  holds that case.
 - *A width of zero* does not give the distance of the centre lines exactly, as it did:
   the pieces end in planes and the tangent segments at half the spacing of the points,
   which differ in the third order of the step, and where a line is lower than its ends

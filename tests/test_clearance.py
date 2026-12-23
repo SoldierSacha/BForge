@@ -948,6 +948,10 @@ def test_corners_of_a_twisting_winding_pack_are_off_its_pieces_by_the_bounds_at_
     # their gaps to the pieces are what the pieces add and take: at most the bounds of
     # section 12.1, which have the longer side for the twist on both sides. A shell
     # about the centre line, as in the test above, does not come near these corners.
+    # The corners on the circle and those of the thin winding pack are beyond the bound
+    # that the shorter side would give, and those on the general curve are not. No
+    # corner is deeper in a piece than 1.9e-3 m, so the bound on a gap that is too
+    # small is held by the test above, and not here.
     fine_count = 16 * case.point_count
     gaps = gaps_to_the_pieces(case, corners_of_the_pack(case, fine_count).reshape(-1, 3))
     too_large, too_small = stand_off_bounds(case, fine_count)
@@ -967,7 +971,8 @@ def test_corner_of_a_thin_twisting_winding_pack_is_off_its_pieces_by_the_longer_
     # the shorter side. The gap is the smaller of the two and largest where they are
     # equal: 1.314e-2 m at e = 1.27e-2 m, four times the 3.1e-3 m that the shorter side
     # would allow with the bend. The bend moves a corner by up to ds^2 kappa / 8 =
-    # 3.8e-4 m, 3% of the value, and omega falls by 2% within the step: 5% in all.
+    # 3.8e-4 m, 3% of the value, and omega falls by 2% up to the plane midway between
+    # the two cross-sections, before which the gap is largest: 5% in all.
     rate, spacing, half_longer, half_shorter = 0.9, 2.0 * math.pi * 5.0 / 256, 0.3, 0.05
 
     def nearer_to_its_piece(before_the_plane: float) -> float:

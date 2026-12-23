@@ -420,10 +420,12 @@ def winding_pack_set_coil_clearance(
     which a larger ``side_point_count`` reduces.
 
     The derivative of the result jumps where a line begins to count. Where winding
-    packs overlap it also jumps as a place between the sides of a piece passes the
-    plane in which two pieces end: the place is equally deep in both there, which
-    lowers the result by :math:`\ell \ln 2` in the plane and by less within about
-    :math:`\ell` of it.
+    packs touch or overlap it also jumps as a place on a side of a piece, or between
+    its sides, passes the plane in which that piece ends: on one side of the plane
+    the gap to the piece is minus the depth of the place, and on the other the depth
+    fades. Where the place is as deep in the next piece, as in a winding pack on a
+    circle that does not twist, the result is also lower by :math:`\ell \ln 2` in
+    the plane, and by less within about :math:`\ell` of it.
 
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_coil_distance`, half the spacing of
@@ -578,9 +580,12 @@ def winding_pack_set_plasma_clearance(
     flat part of the surface at the gap :math:`g`, and by more where the surface
     curves away from the coil.
 
-    For a point of the plasma inside a winding pack, the derivative of the result
-    jumps in the plane in which two pieces end: the point is equally deep in both
-    there, which lowers the result by :math:`\ell \ln 2` in the plane and by less
+    For a point of the plasma on a side of a piece or between its sides, so on or
+    inside a winding pack, the derivative of the result jumps as the point passes the
+    plane in which that piece ends: on one side of the plane the gap to the piece is
+    minus the depth of the point, and on the other the depth fades. Where the point
+    is as deep in the next piece, as in a winding pack on a circle that does not
+    twist, the result is also lower by :math:`\ell \ln 2` in the plane, and by less
     within about :math:`\ell` of it.
 
     With sides of zero the pieces are parts of the tangents, which end in those planes

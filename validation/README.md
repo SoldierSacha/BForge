@@ -95,9 +95,9 @@ clearance, prints the gap between the eighteen coils of section 20.5 with more p
 a coil, and prints how far the corners of two twisting winding packs are from their
 pieces. Its `cost` calls a private function of `src/bforge/clearance.py`, so that
 the coils of a part of a set are taken against all of them, as `stellarator_coils` takes
-them. `cost`, `slope`, `pinned` and `finer` run on another revision of the package too,
-given with `PYTHONPATH`, which is how two revisions are compared. `cost` takes three
-minutes, `finer` five and the other modes less.
+them. `cost`, `slope`, `pinned`, `finer` and `corners` run on another revision of the
+package too, given with `PYTHONPATH`, which is how two revisions are compared. `cost`
+takes three minutes, `finer` five and the other modes less.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|

@@ -2707,16 +2707,29 @@ every release.
   `docs/validation.md` and the docstrings had. The shorter side holds in the plane midway between
   two cross-sections alone. A little before that plane a corner of the winding pack is beyond its
   own piece by the longer side's share and the next piece has not begun. The physics reviewer
-  measured corners of winding packs at 1.1 to 4.2 times the old bound, with the boxes as with the
-  pieces, and at 0.78 to 0.95 of the new one. No computed value changes. The test of the bound
-  took its points on a shell that does not come near the corners: two tests on the corners
-  themselves are added, one with a value derived by hand, 1.314e-2 m.
+  measured corners of winding packs beyond the old bound. `validation/clearance_lines.py corners`
+  prints two such winding packs: their corners are 1.16 and 4.1 times the old bound from the
+  pieces, and 1.03 and 4.1 times from the boxes of `main`. No computed value changes. The test
+  of the bound took its points on a shell that does not come near the corners: two tests on the
+  corners themselves are added, one with a value derived by hand, 1.314e-2 m.
 - Added 2026-12-23, by the same review round: a limit of the fading of the depth. For a place
-  between the sides of a piece, the derivative of a clearance along the coil jumps in the plane in
-  which two pieces end, where the place is equally deep in both and the result is lower by
-  `l ln 2`. The jump does not fall with the smoothing length. It needs a place inside a winding
-  pack, so winding packs that are apart do not have it. The docstrings state it and a test holds
-  it. It was not removed: that would change the gap of a piece, which the plan fixed.
+  on a side of a piece or between its sides, the derivative of a clearance along the coil jumps
+  as the place passes the plane in which that piece ends: on one side of the plane the gap to
+  the piece is minus the depth, and on the other the depth fades. The jump does not fall with the
+  smoothing length. It needs a place on or inside a winding pack, so winding packs that are apart
+  do not have it. The docstrings state it, and a test holds it for a winding pack on a circle
+  that does not twist. It was not removed: that would change the gap of a piece, which the plan
+  fixed.
 - Added 2026-12-23, by the same review round: the test of a piece with tilted ends had both ends
   2 m from the cross-section, so that the fading could take the length of the wrong end with
   every test passing. The ends are 2 m and 1.5 m from it now.
+- Added 2026-12-23, by the second review round of that pull request: the sentences on that jump
+  gave as its cause that a place is equally deep in the two pieces that end in a plane, and said
+  that the result is lower by `l ln 2` there. Both hold on a circle without a twist, which is the
+  case of the test. Where a frame twists, the two depths differ: the physics reviewer measured
+  0.0379 m and 0.0474 m at one place of a winding pack of 0.2 m by 0.3 m on a circle of radius
+  2 m, with no dip and with the jump that the deeper of the two gives, 1.484 for each metre. A
+  place on a side has the jump too, where the sentences named only a place inside a winding
+  pack. The docstrings, section 12.8 of `docs/validation.md` and the entry above are corrected.
+  The first entry of that round also quoted ranges of the reviewer's measurements that the
+  committed script does not print: it has the numbers of the script now.
