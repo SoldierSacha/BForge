@@ -6752,8 +6752,9 @@ the plan has these forms and this loop. What they gave:
   With 50 coils it took 42 s where the direct optimum took 27 minutes.
 - On the coils of pull request 9e the magnetic axis is 2.0% longer than the centre line of the
   boundary, and the field on the centre line is 2.0% higher than that on the axis.
-- On the coils of section 18.1 the mean field along the axis agreed with Ampère's law to
-  rounding, and the length of the axis with that of a field line followed by SciPy to 1e-13.
+- On the coils that section 18.1 had then, those of section 14.1, the mean field along the
+  closed line agreed with Ampère's law to rounding, and the length of that line with that of a
+  field line followed by SciPy to 1e-13.
 - The closed forms of the two coaxial loops were evaluated, and the force and the energy that
   `stellarator_coils` gives for them are within 8e-7 and 1.9e-4 of theirs.
 
@@ -6766,10 +6767,10 @@ neither code: they are a validation, although the paper gives the boundary an as
 6.0. Section 20.4 says of each of its rows what it is.
 
 **What issue 114 changed.** The plan of that issue, which the maintainer approved on
-2026-12-22, gives the axis another solver and a test of whether it is one. The two coils of
-section 18.1 and the eighteen of section 20.2 have no magnetic axis, so others took their
-place wherever the field strength is used. Every row that still asks the same kept its
-tolerance. Prototypes of the solver had been run on the cases of sections 20.1 to 20.3 and
+2026-12-22, gives the axis another solver and a test of whether it is one. The two coils that
+section 18.1 had, and the eighteen that section 20.2 was written for, have no magnetic axis, so
+others took their place wherever the field strength is used. Every row that still asks the same
+kept its tolerance. Prototypes of the solver had been run on the cases of sections 20.1 to 20.3 and
 20.7 and on the axis of section 20.4 before the new rows were written, so that these are
 consistency checks. Section 20.8 says what was known of its own.
 
@@ -6874,7 +6875,7 @@ none.
   further from the height zero at its end; where it is nowhere further from the centre line than
   the minor radius; and where its points resolve the field. That is tested on the derivatives of
   the slope along the line: no term in the last quarter of their Legendre series may be above
-  1e-3 of the largest term, or above 1e-6 where that is more, as between many circular coils,
+  1e-3 of the largest term, or above 1e-6 where that is more, as between many even circles,
   whose slopes are ripple and rounding alone. Where one of the three fails the residue is `nan`
   as well.
 
@@ -6907,8 +6908,10 @@ none.
   boundary whose centre line is no circle about the `z` axis. The strength and the rotational
   transform stay, so that the residue is `4 ρ (1 - ρ)` where it was `ρ` for half of the turn.
 - *Hyperbolic lines.* The two coils of section 14.1; two coils of the same radius with the second
-  harmonics `±0.2 sin 2t + 0.2 cos 2t` m along the toroidal direction, whose lines turn by more
-  than half a turn in a field period; and a closed form. Thirty circles of radius 0.4 m in half of
+  harmonics `±L sin 2t + L cos 2t` along the toroidal direction, whose residue grows with `L`: just
+  below 1 at 0.18 m, where the closed line is an axis, just above 1 at 0.185 m, and further above
+  it at 0.2 m, where the lines beside it run away from it, on the other side after each field
+  period; and a closed form. Thirty circles of radius 0.4 m in half of
   one field period, with 100 kA each, stand about the circle on which the vertical field of two
   loops vanishes, of radius 1 m about the `z` axis at the heights 0.8 m and -0.8 m, with 200 kA.
   The field of the loops has no curl, so with its derivative `b = ∂B_Z/∂R = ∂B_R/∂Z` there, the
@@ -6931,8 +6934,8 @@ none.
 - *A minor radius beside the distance of the axis.* That of the two coils of section 18.1 is up to
   0.0427 m from the circle `R = 1 m` by SciPy's line.
 - *A line close to a coil.* Two coils of a set drawn at random, in `tests/test_axis.py`, whose
-  closed line passes 0.037 m from one of them. Its residue is -0.508 by SciPy's line, and 171 by
-  the solver without the test of what its points resolve.
+  closed line passes 0.031 m from the centre line of one of them. Its residue is -0.508 by SciPy's
+  line, and 171 by the solver without the test of what its points resolve.
 - *The published coils of Wechsung et al.* of section 19.1, made for a configuration whose
   transform on the axis Landreman and Paul (2022, p. 3) print as 0.423. The coils are not
   committed, so no test holds this row: `validation/stage_two_coils.py published` prints it.
@@ -6956,10 +6959,11 @@ none.
 | The points of the axis, two coils | SciPy's line | 1e-8 m | The tolerance of SciPy's steps |
 | `magnetic_field_strength`, two coils | `μ0 Σ I / ℓ`, with `ℓ` the length of SciPy's line | 1e-8 | The tolerance of SciPy's steps |
 | `closed_line_residue`, two coils, the coils of section 14.1, the coils with 0.2 m | SciPy's map of a whole field period: 4.6494e-3, -2.1453e-3 and 1.58389 | 1e-5 | The same |
-| Strength of the second and the third of these | `nan` | | |
+| `closed_line_residue`, the coils with 0.18 m and with 0.185 m | SciPy's map: 0.91973 with a finite strength, and 1.05747 with a strength of `nan` | 1e-5 | The same |
+| Strength of the coils of section 14.1 and of those with 0.2 m | `nan` | | |
 | Derivatives of the length and the residue, two coils, first and second | Differences over 3e-5 m to each side | 1e-5 | The squared step |
 | Strength and residue of the coils moved by 0.5 m | Those of the two coils, and `4 ρ (1 - ρ)` | 1e-8, 2e-8 | Rounding |
-| `closed_line_residue`, circles and two loops | `-sinh²(π k)` = -0.0491740987, strength `nan` | 1e-8 | The ripple of 60 circles |
+| `closed_line_residue`, circles and two loops | `-sinh²(π k)` = -0.0491740987, strength `nan` | 1e-8 | The difference that gives `b` |
 | `closed_line_residue`, circles that wind by 0.02 m and by 0.03 m | SciPy's map: 1.4156e-7 with a strength of `nan`, and 7.1655e-7 with a finite one | 1e-4 | The residue is 1e-7 of the entries of the map |
 | `closed_line_residue`, 36 and 120 coils, and its derivative along a change of the 36 drawn at random | 0, and a strength of `nan` with a derivative of `nan` | 1e-12, absolute | Rounding |
 | Both, where no line closes | `nan` | | |
@@ -6976,7 +6980,7 @@ is 3.2% longer than it on the two coils and fails the first two rows of the axis
 coils of Wechsung et al.: `tests/test_magnets.py` those of `h(r)`, `tests/test_fidelity.py` those
 of the loops, `tests/test_axis.py` and `tests/test_coils.py` the others. The rows of the axis are
 met with room. The points of the axis are within 3e-13 m of SciPy's line, and its length within
-1.1e-13 of that line's. The residue is within 2e-11 of SciPy's on the first three sets and within
+1.1e-13 of that line's. The residue is within 2e-11 of SciPy's on the first five sets, within
 1.3e-7 of itself beside the margin, and within 4e-10 of the closed form. Its derivatives and those
 of the length are within 8e-7 of the differences. The transform on the axis of the coils of
 Wechsung et al. is 0.4233.
@@ -7386,8 +7390,9 @@ problems as its test cases.
 
 `optimize` cannot start from coils without an axis where a constraint takes the field strength:
 the strength is `nan` there, and the result is the start, not converged. Circles in planes
-through the `z` axis are the usual start, and have none. This section goes from them to coils
-with an axis and a given field strength, by two calls of `optimize`.
+through the `z` axis with their centres at the height zero are the usual start, and have none:
+each is its own mirror image in the plane `Z = 0`, and so is the set. This section goes from them
+to coils with an axis and a given field strength, by two calls of `optimize`.
 
 **Case.** The boundary of Landreman and Paul of section 14.2 on 16 by 16 points, with two field
 periods, and the starting circles of section 19.2: four in half a field period, of radius 0.6 m
@@ -7404,10 +7409,12 @@ at least 0.08 m, and the variance of the speed at most 0.01, with a smoothing le
   200 kA, and start at 1.1 times their values. It is to converge, on coils with an axis.
 
 A constraint on `closed_line_residue` in the place of the first call has nothing to go by. Both
-`q` and `r` of section 20.1 are zero for circles, and so are the derivatives of the residue. About
-the boundary of this case the residue itself is `nan`: between circles every line closes, the one
-from the start of the centre line is a circle, and the centre line leaves it by more than the
-minor radius.
+`q` and `r` of section 20.1 are zero for these circles, and so are the derivatives of the residue.
+About the boundary of this case the residue itself is `nan`: between these circles every line
+closes, the one from the start of the centre line is nearly a circle, and the centre line leaves it
+by more than the minor radius. Where there is an axis, such a constraint keeps it only with both
+ends. With a lower bound alone a search can converge on a hyperbolic line whose residue is above 1,
+which the review of issue 114 found.
 
 `validation/axis_from_circles.py` makes the two calls, and the one that cannot start. Prototypes
 had made the two before this was written: the first ended with a rotational transform of 0.363 on
@@ -7465,7 +7472,7 @@ found from a centre line that is moved by 0.01, 0.02 and 0.05 m.
 **What was known beforehand.** While the plan of issue 114 was made, scans of coil sets of other
 families judged three prototypes in turn. The rules of section 20.1 on the distance and on the
 points came from them. The last prototype gave no finite strength without an axis on those sets,
-and missed a few of their axes. These scans are not in the repository, so no count of theirs is
+and missed some of their axes. These scans are not in the repository, so no count of theirs is
 given. The script of this section was tried on the seeds 0 to 47 while the ranges above were
 chosen: it found 12 axes, all that SciPy found, and none that was wrong. No set of the seeds above
 had been drawn.
@@ -7481,10 +7488,11 @@ had been drawn.
 
 Of the 571 sets with a strength of `nan`, 288 have no closed line within the minor radius and 282
 have closed lines of which none is an axis. One has an axis that the solver misses, that of the
-seed 114316. Its residue is 4.8e-5, a transform of 0.007, and the search passes it on the way to a
+seed 114316. Its residue is 4.8e-5, a transform of 0.007, and the search goes the other way, to a
 hyperbolic line beyond the minor radius. In all 230 sets with an axis the axis is the closed line
-nearest to the centre line. The scans before had sets with a hyperbolic line nearer than the axis,
-and there the strength was `nan` as a rule.
+nearest to the centre line. This family is a mild one. On coils shaped more strongly the search
+misses more axes, as the scans before found: those near the minor radius, and as a rule those with
+a hyperbolic line nearer to the centre line.
 
 With a minor radius of 1 m in the place of the drawn one 319 sets have a finite strength. In 90 of
 them the axis is beyond the minor radius that was drawn, up to 0.83 m from the centre line: the

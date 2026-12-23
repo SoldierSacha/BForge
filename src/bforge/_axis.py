@@ -36,7 +36,7 @@ _RESIDUE_MARGIN = 2.5e-7
 # Largest part that the last quarter of a Legendre series may have for the points to resolve
 # the field along the line. It is a part of the largest coefficient, or of the second number
 # if that is more: slopes that change by less than it give a residue below 1e-5, and between
-# many circular coils their changes are nothing but ripple and rounding.
+# many even circles their changes are nothing but ripple and rounding.
 _LARGEST_TAIL = 1.0e-3
 _LEAST_SLOPE_CHANGE = 1.0e-3
 _VERTICAL = jnp.asarray([0.0, 0.0, 1.0])

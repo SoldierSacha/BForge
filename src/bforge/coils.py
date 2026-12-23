@@ -161,8 +161,9 @@ def stellarator_coils(
     ----------
     field_period_count : int
         Number :math:`N_p` of field periods of the stellarator. Zero leaves no coil
-        and gives ``nan`` for the two squared fluxes, for the strength of the field and
-        for the sizes of the boundary, and a negative value has no meaning.
+        and gives ``nan`` for the two squared fluxes, for the strength of the field, for
+        the residue and for the sizes of the boundary, and a negative value has no
+        meaning.
     point_count : int
         Number ``N`` of points of `curve_position` on each coil, at which the
         quantities along a coil are taken and over which every integral along a coil
@@ -201,12 +202,12 @@ def stellarator_coils(
         of the coils. Coils without a current give ``nan`` for the first four of these.
         The strength of the field and its derivatives are ``nan`` where the closed line near
         the centre line of the boundary is no magnetic axis. The lines beside it run away from
-        it where the residue is below 0 or from 1 on. Where it is zero, to within 2.5e-7, the
-        field has no rotational transform and every line near that one closes too, as in a
-        torus between circular coils in planes through the ``z`` axis. The residue is ``nan``
-        as well where no closed line is found within the minor radius of the centre line, as
-        between loops about the ``z`` axis, or where it passes too close to a coil to be
-        followed.
+        it where the residue is below 0 or from 1 on. Where it is zero, to within 2.5e-7, they
+        do neither. That is so without rotational transform, where every line near that one
+        closes too: between circular coils in planes through the ``z`` axis with their centres
+        at the height zero, for one. The residue is ``nan`` as well where no closed line is
+        found within the minor radius of the centre line, as between loops about the ``z``
+        axis, or where it passes too close to a coil to be followed.
         A quantity is ``nan`` or ``inf`` where a function that it is taken from is,
         and the derivative of a largest force is ``nan`` where the force on a point of
         a coil is zero.
@@ -289,21 +290,24 @@ def stellarator_coils(
     a little further from it may not turn about it.
 
     **Asking for an axis.** `optimize` ends at once, not converged, where a constraint takes
-    the strength of the field and the start has no axis, as circles in planes through the
-    ``z`` axis have none. Minimizing ``relative_squared_flux`` alone for some iterations gives
-    coils an axis, if they are free to follow the boundary, and the strength can be asked for
-    from there (section 20.7 of ``docs/validation.md``). With `equal_to` on the strength, a
+    the strength of the field and the start has no axis. Circular coils in planes through the
+    ``z`` axis with their centres at the height zero have none. Minimizing
+    ``relative_squared_flux`` alone for some iterations gives coils an axis, if they are free
+    to follow the boundary, and the strength can be asked for from there (section 20.7 of
+    ``docs/validation.md``). With `equal_to` on the strength, a
     search steps back from coils without an axis. With `at_least` or `at_most` it counts a
     strength of ``nan`` as meeting the constraint and can end on coils without an axis. The
     result is then not converged.
 
-    A design can also ask for an axis with `at_least` on ``closed_line_residue``, whose
-    ``nan`` counts in the same way. The bound :math:`\sin^2(\pi \iota / N_p)` asks for a
-    rotational transform of at least :math:`\iota`, for an :math:`\iota` of up to
-    :math:`N_p / 2`. There the residue is 1, and beyond it the residue falls as the transform
-    rises. Such a constraint leads no search from circles to an axis: the residue and its
-    derivatives are zero there, or ``nan`` where the closed line of the circles is further
-    from the centre line than the minor radius.
+    A design can also ask for an axis with two constraints on ``closed_line_residue``, whose
+    ``nan`` counts in the same way: `at_least` a number above 0 and `at_most` one below 1.
+    The first alone is met by a residue above 1 as well, so that a search can converge on a
+    hyperbolic line, where the strength is ``nan``. The lower bound :math:`\sin^2(\pi \iota
+    / N_p)` asks for a rotational transform of at least :math:`\iota`, for an :math:`\iota`
+    of up to :math:`N_p / 2`. There the residue is 1, and beyond it the residue falls as the
+    transform rises. Such constraints lead no search from those circles to an axis: the
+    residue and its derivatives are zero there, or ``nan`` where the closed line that is found
+    is further from the centre line than the minor radius.
 
     **The sizes.** The radii of the boundary are those of the circular torus with the same
     volume and the same mean area of the cross-sections at each toroidal angle,

@@ -123,22 +123,16 @@ HYPERBOLIC_COILS = two_coils(
     ([0.0, 0.05, 0.0], [0.03, 0.0, 0.0]),
     ([0.0, -0.03, 0.02], [0.0, 0.04, 0.0]),
 )
-# Two coils that lean so far that the lines beside the closed line turn by more than half a
-# turn about it in a field period, and run away from it.
-LEANING_COILS = two_coils(
-    ([0.0, 0.2, 0.0], [0.0, 0.2, 0.0]),
-    ([0.0, -0.2, 0.0], [0.0, 0.2, 0.0]),
-    currents=(1.0e5, 1.0e5),
-)
 # Two coils between which lines come within half a millimetre of closing, and none closes.
 NEARLY_CLOSING_COILS = two_coils(
     ([0.0, 0.1, 0.0], [0.02, 0.0, 0.0]),
     ([0.0, -0.1, 0.02], [0.02, 0.02, 0.0]),
     radius=0.4,
 )
-# Two coils drawn at random, whose closed line passes 0.037 m from one of them. The points
-# of the solver do not resolve the field there: without the rule that says so it would give
-# a residue of 171. And the centre line of their boundary, of the toroidal orders to 4.
+# Two coils drawn at random, whose closed line passes 0.031 m from the centre line of one of
+# them. The points of the solver do not resolve the field there: without the rule that says so
+# it would give a residue of 171. And the centre line of their boundary, of the toroidal orders
+# to 4.
 CLOSE_COILS = CoilCase(
     np.array(
         [
@@ -178,6 +172,19 @@ LOOP: FloatArray = np.array([[0.0, 0.0, LOOP_HEIGHT], [0.0, 1.0, 0.0], [1.0, 0.0
 # `plasma_surface_coefficients`: one toroidal order, R and Z. And its minor radius, in m.
 CIRCLE: FloatArray = np.array([[1.0, 0.0]])
 MINOR_RADIUS = 0.2
+
+
+def leaning_coils(lean: float) -> CoilCase:
+    """Two coils with second harmonics of one size in m along the toroidal direction.
+
+    The residue grows with them and is above 1 from 0.183 m on. The lines beside the closed
+    line then run away from it, on the other side after each field period.
+    """
+    return two_coils(
+        ([0.0, lean, 0.0], [0.0, lean, 0.0]),
+        ([0.0, -lean, 0.0], [0.0, lean, 0.0]),
+        currents=(1.0e5, 1.0e5),
+    )
 
 
 def wound_circles(winding_radius: float) -> CoilCase:
@@ -364,12 +371,23 @@ def test_axis_is_the_closed_line_that_scipy_follows() -> None:
     [
         (TWO_COILS, (0.95, 1.01), 1e-5, True),
         (HYPERBOLIC_COILS, (0.95, 1.01), 1e-5, False),
-        (LEANING_COILS, (1.0, 1.075), 1e-5, False),
+        # On both sides of the upper end of 1, and further beyond it.
+        (leaning_coils(0.18), (1.0, 1.075), 1e-5, True),
+        (leaning_coils(0.185), (1.0, 1.075), 1e-5, False),
+        (leaning_coils(0.2), (1.0, 1.075), 1e-5, False),
         # On both sides of the margin of 2.5e-7 on the residue, 1e-6 on the trace.
         (wound_circles(0.02), (0.95, 1.01), 1e-4, False),
         (wound_circles(0.03), (0.95, 1.01), 1e-4, True),
     ],
-    ids=["an axis", "hyperbolic", "past half a turn", "within the margin", "beyond the margin"],
+    ids=[
+        "an axis",
+        "hyperbolic",
+        "just below 1",
+        "just above 1",
+        "above 1",
+        "within the margin",
+        "beyond the margin",
+    ],
 )
 def test_residue_tells_an_axis_from_other_closed_lines(
     case: CoilCase, bracket: tuple[float, float], tolerance: float, has_axis: bool
@@ -388,7 +406,7 @@ def test_residue_of_a_hyperbolic_line_has_a_closed_form() -> None:
     # `b dR` along Z, as its curl is zero. With the field `B` around the z axis of circular
     # coils about that circle, a line beside it obeys `dR' = k dZ` and `dZ' = k dR` with
     # `k = R b / B`, so that a turn has the trace `2 cosh(2 pi k)` and the residue
-    # `-sinh(pi k)^2`. The ripple of 60 circles is 7e-11 of their field.
+    # `-sinh(pi k)^2`.
     loop_current, circle_current, count = 2.0e5, 1.0e5, 30
 
     def vertical_field(distance: float) -> float:
@@ -414,7 +432,7 @@ def test_residue_of_a_hyperbolic_line_has_a_closed_form() -> None:
     assert not is_axis(axis)
 
 
-def test_circles_in_poloidal_planes_have_no_axis() -> None:
+def test_even_circles_have_no_axis() -> None:
     # Each coil is its own mirror image in its plane, and so is the set: every line that
     # starts in the plane of a coil closes, and the residue is zero. With 36 of them the
     # field about the z axis has a ripple of 1.5e-5 along the circle R = 1 m: its amplitude

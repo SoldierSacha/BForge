@@ -84,8 +84,9 @@ correction loop on a plant around them. It takes the plant and the loop from
 `tests/test_fidelity.py`. Each of its modes takes a few minutes at the most, but for `direct`,
 which takes about 20 minutes and 10 GB, and `grids`, which takes about 25 minutes and 5 GB.
 `axis_scan.py` compares the magnetic axis of `bforge` on coil sets drawn at random with closed
-field lines that SciPy finds through a field of its own, and `axis_from_circles.py` goes from
-circles, which have no axis, to coils with one by `optimize`. They take nine minutes and two.
+field lines that SciPy finds through a field of its own, and `axis_from_circles.py` goes by
+`optimize` from the starting circles of the stage-two case, which have no axis, to coils with one.
+They take nine minutes and two.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|

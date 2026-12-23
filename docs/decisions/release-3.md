@@ -2601,7 +2601,7 @@ every release.
      derivatives and the test, and the derivatives no longer depend on how well a series follows
      the line. A field strength takes 12, 28 and 48 ms on eight coils, on sixteen and on the fifty
      of W7-X, where it took 4, 11 and 56 ms, and its gradient 23, 62 and 76 ms, where it took 6, 18
-     and 66 ms.
+     and 66 ms, all on one machine.
   4. The plant is compared with a coil set at other winding packs on the coils and at the
      tolerances of before, with a given current in the place of the field strength, since these
      coils have no axis. The tolerance of 0.01% on the force holds for them alone.
@@ -2613,8 +2613,10 @@ every release.
   `sin²(π ι / Np)` asks for a rotational transform only up to `Np / 2`.
 - Added 2026-12-22, with issue 114: `stellarator_coils` gains `closed_line_residue`, an eleventh
   quantity beside the ten of pull request 10. It is the residue and not the transform, because it
-  has a value and a slope on a hyperbolic line too, so that a constraint can take it there. The
-  axis is still solved for in the private module `bforge._axis`.
+  has a value and a slope on a hyperbolic line too, so that a constraint can take it there. A
+  design that asks for an axis needs both ends, as the review found: a residue above 1 meets a
+  lower bound too, and is that of a hyperbolic line. The axis is still solved for in the private
+  module `bforge._axis`.
 - Added 2026-12-22, with issue 114: the coils of three cases have changed, because their field had
   no axis: the two coils of section 18.1 of `docs/validation.md`, the eighteen of section 20.2 at
   the design, and the example of `coil_set_reference`. The plant around the eighteen coils has
