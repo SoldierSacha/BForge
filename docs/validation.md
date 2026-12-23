@@ -89,6 +89,14 @@ calibration the plant's force, peak field and inductance are up to 4.3%, 2.9% an
 at other widths of the winding pack, which the loop does not need. Its section 20.8 tests on 800
 coil sets drawn at random that the closed line along which the field strength is taken is a
 magnetic axis. Its case and tolerances were committed before its script was run, and all are met.
+Section 21 is about the gap between neighbouring coils, which the plant has since issue 104:
+PROCESS on `helias_5b`, closed forms on coaxial loops, the plant against the eighteen coils of
+section 20.2, and the coils of Wendelstein 7-X at four times their size. Its cases and tolerances
+were committed before its functions were run on them and before PROCESS was run for it. The
+comparison with PROCESS is a validation of the arithmetic, and its three tolerances are met. One
+tolerance of the closed forms is not met: on two loops that face each other the slopes of the gap
+are 4.1e-6 and 1.0e-6 from those of the spacing rule of Lion et al., where 1e-8 was allowed, at
+the smoothing length of those loops. Its section 21.4, on the coils of W7-X, has not been run.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -6720,8 +6728,9 @@ anew with closed forms, and the average radii of a boundary with SIMSOPT. Sectio
 the plant with the coil set, at the design and at other winding packs. Section 20.3 has the
 loop find optima that are known otherwise. Section 20.4 is about a machine that exists,
 Wendelstein 7-X. Section 20.5 gives the gap between neighbouring winding packs at every optimum
-of the loop, which the plant does not limit (issue 104,
-<https://github.com/SoldierSacha/BForge/issues/104>). Section 20.6 says which coil bears the
+of the loop, which the plant did not limit then (issue 104,
+<https://github.com/SoldierSacha/BForge/issues/104>): section 21 has the limit that it gained.
+Section 20.6 says which coil bears the
 most at those optima. Sections 20.7 and 20.8 came with issue 114
 (<https://github.com/SoldierSacha/BForge/issues/114>), which found that the field strength of a
 coil set was taken along a closed field line that need not be a magnetic axis: the one goes
@@ -7314,7 +7323,8 @@ slope for what it is: the change at one place, for a small change of the minor r
 
 ### 20.5 The gap between neighbouring winding packs at every optimum of the loop
 
-Nothing in the plant keeps the winding packs of two coils apart. The maintainer asked, at the
+Nothing in the plant kept the winding packs of two coils apart when pull request 10 was made:
+`coil_coil_gap` of section 21 came with issue 104. The maintainer asked, at the
 approval of the plan, that this pull request report the gap that `stellarator_coils` gives,
 `coil_coil_clearance`, at every optimum of the loop, so as to know whether the missing limit
 affects a result here. It is that of the coil set with the winding pack of the design, at the
@@ -7333,7 +7343,7 @@ loops, which have neither, where it is below zero.
 | The plant around the coils of W7-X | 0.575 m | 0.647 m | 0.156 m |
 
 The gap is above what the insulation and the case take at every optimum, so the limit that the
-plant does not have affects none of these results.
+plant did not have then affects none of these results.
 
 ### 20.6 Which coil bears the most at every optimum, and the loop where that changes
 
@@ -7512,10 +7522,12 @@ The minor radii are 0.1 to 0.2 m, so that a centre line 0.05 m away can put the 
 The plant gains `coil_coil_gap`, the smallest gap between two coils with their insulation and
 their cases, so that a design can keep neighbouring coils apart (issue 104,
 <https://github.com/SoldierSacha/BForge/issues/104>). This section holds the plan of that issue,
-which the maintainer approved on 2026-12-22 with five changes. It was written and committed
-before the functions and their tests were written and before PROCESS was run for it. Section
-21.4 is about the coils of Wendelstein 7-X, and waits for the pull request of issues 112 and 115,
-which changes `coil_coil_clearance`.
+which the maintainer approved on 2026-12-22 with five changes. Its cases and tolerances were
+written before the functions and their tests, and committed, as `a48779f`, before any of them was
+run on a case of it and before PROCESS was run for it. While the checks of that commit ran, the
+functions were tried on the eight coils of the example of `coil_set_reference`, which are in no
+case here. Section 21.4 is about the coils of Wendelstein 7-X, and waits for the pull request of
+issues 112 and 115, which changes `coil_coil_clearance`.
 
 **Which gap.** A coil is taken as a box: its winding pack inside the insulation and the case on
 all four sides, `coil_thickness` deep and `coil_toroidal_thickness` wide. The gap is that
@@ -7582,13 +7594,23 @@ of the winding pack plus twice the case and twice the insulation
 (`calculate_coil_toroidal_thickness` in `process/models/stellarator/coils/calculate.py`), the
 distance as `dmin` times the ratio of the difference of the two radii of the coils to that of
 the preset, and the left gap as the one less the other (`calculate_coil_coil_toroidal_gap`).
-Both radii follow the major radius of the plasma where `f_st_coil_aspect` is 1, which the
-input leaves at. With the 0.5160829464692 m of the winding pack that the tests hold, its ratio
+Both radii follow the major radius of the plasma where `f_st_coil_aspect` is 1, its default,
+which the input does not change. With the 0.5160829464692 m of the winding pack that the tests hold, its ratio
 of 1.2, a case of 0.06 m, an insulation of 0.018 m and major radii of 22.0 m and 22.2 m, the
 three numbers are 0.586069 m, 0.832432 m and 0.246363 m. They were worked out before PROCESS
 was run for this section. So the comparison is of the arithmetic, and what it puts at risk is
 this reading of the source. PROCESS prints the gap of `helias_5b` and does not hold it: its
 constraint 82 is not among those of the input.
+
+**Results.** Every tolerance is met, and `tests/test_plant_validation.py` asserts each row.
+`validation/process_coil_spacing.py` printed the numbers of PROCESS, which are the three that were
+worked out beforehand.
+
+| Quantity | PROCESS | Tolerance |
+|---|---|---|
+| `coil_toroidal_thickness` | 0.586069122058 m | 1e-9: met |
+| `coil_coil_gap` | 0.246363310375 m | 1e-9: met |
+| Their sum | 0.832432432432 m | 1e-9: met |
 
 ### 21.2 Closed forms
 
@@ -7626,6 +7648,37 @@ constraint 82 is not among those of the input.
 Sides that were exchanged, or half a side in the place of a side, fail the rows of the four
 loops.
 
+**Results.** `tests/test_fidelity.py` asserts the rows. Four of the five are met, and the first
+is not.
+
+| Quantity | Result | Tolerance |
+|---|---|---|
+| The two slopes, two loops | -4.1e-6 and -1 + 1.0e-6 | 1e-8: not met |
+| `coil_coil_gap` of the plant, two loops | 1.535423 m, 5.8e-4 m below 1.536 m | At most 1.1e-3 m below, and not above: met |
+| `coil_coil_gap` of the plant, four loops | Within the tolerance of 0.5 m | 1e-6: met |
+| The two slopes, four loops | Within the tolerance of -0.8 and -0.6 | 1e-6: met |
+| The widest winding pack, four loops | Within the tolerance of 0.3 m | 1e-6: met |
+
+**The cause of the miss is the estimate behind the tolerance, not the function.** The tolerance
+took the places of the two faces for the only ones with a weight. A winding pack stands as
+straight boxes, one about each point of the coil, and a place of a face is beyond the end of the
+boxes beside the nearest one, by 0.043 m to 0.051 m along their tangent. With the 1.536 m across,
+those boxes are 6.0e-4 m to 8.5e-4 m further from the place than the nearest box. At the smoothing
+length of these loops, 1e-4 m, they keep 2e-4 to 2e-3 of the weight of the nearest, and their gaps
+change with the sides of a box where the nearest gap does not. `validation/w7x_plant.py slopes`
+prints the slopes at three smoothing lengths:
+
+| Smoothing length | Radial slope | Toroidal slope plus one |
+|---|---|---|
+| 1e-4 m | -4.089e-6 | +1.000e-6 |
+| 3e-5 m | -3.2e-12 | +6.2e-13 |
+| 1e-5 m | Rounding | Rounding |
+
+The test asserts 1e-8 at a smoothing length of 1e-5 m, and 1e-5 at that of the loops. Both were
+set after the result was known, and the tolerance of the plan stays recorded as not met. What
+the row shows: the slopes of a coil set are those of the smooth minimum, with every sampled gap
+within a few smoothing lengths of the smallest in them, and not those of the smallest gap alone.
+
 ### 21.3 The plant against a coil set
 
 **Cases.** The eighteen coils of section 20.2, with the design of that section and a case of
@@ -7647,6 +7700,21 @@ The derivative of `coil_coil_clearance` with respect to the smoothing length is 
 (issue 112). The smoothing length follows the size of the coils, so that the derivative with
 respect to the major radius has a term of it, which the test takes from differences in the
 smoothing length until that issue is fixed.
+
+**Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row.
+`validation/w7x_plant.py packs` prints the gap at the design and at the eight other winding
+packs, for both sets of eighteen coils. Its figures are measured, and none of them is a
+tolerance:
+
+| Eighteen coils | Gap at the design | The plant less the coils at the eight other winding packs |
+|---|---|---|
+| Without an axis | 1.798 m | Between -2.1e-3 m and 0 |
+| With an axis | 0.951 m | Between -1.7e-2 m and 0 |
+
+At each of the sixteen winding packs the plant is below the coils, so that its limit is the
+stricter one. The 2 cm of the plan are for the coils without an axis. On those with an axis the
+largest difference is 1.65 cm, at the ratio of 0.5: the boxes are then 1.76 m wide, and 3 cm
+apart.
 
 ### 21.4 Wendelstein 7-X at four times its size
 
@@ -7679,3 +7747,26 @@ Reported only, without a tolerance:
 - what Eq. (57) gives for those packs, with the distance of the centre lines;
 - `coil_coil_clearance` of the bare winding packs less 0.156 m, beside that of the boxes;
 - the gap of the design with every winding pack turned by -45, -30, -15, 15, 30 and 45 degrees.
+
+### 21.5 What the gap leaves out
+
+- *The winding packs are not turned.* The gap is that of the `winding_pack_rotation` that the
+  coils are given, which is zero for those of W7-X here: the sides of a box are along the normal
+  and the binormal of the centroid frame. The scratch run of 2026-12-22 had the boxes meet at
+  toroidal sides between 0.79 m and 0.96 m for turns between -45 and 45 degrees, with a winding
+  pack 0.5 m deep. Section 21.4 prints the gap for such turns.
+- *The slopes depend on the sampling.* Where several places of two coils are about as close, a
+  grid with other points finds another of them, and its slopes. On the coils of W7-X the
+  maintainer's runs gave radial slopes between -0.54 and -0.36 and toroidal slopes between -0.92
+  and -0.83 on four numbers of points. Section 21.4 gives the three numbers on each of its three
+  grids. The slopes depend on the smoothing length too, as section 21.2 found.
+- *The slopes jump where the closest place moves* to another part of a coil. A design that the
+  gap holds at such a place can keep `optimize_with_corrections` from settling, as a largest
+  force that moves to another coil does (section 20.6, issue 105).
+- *The boxes.* `coil_coil_clearance` takes a winding pack as straight boxes, which stand for it
+  where its sides are small against the radius of curvature of the centre line. At four times
+  the size of W7-X the smallest bend radius is 1.6 m, four times the 0.396 m of section 20.4,
+  and a box is 0.66 m by 0.83 m. Issues 112 and 115 list faults of the clearance itself.
+- *One coil set.* The three numbers are those of one coil set at one design. A plant that takes
+  other numbers from another coil set, with another major radius, has to bring the reference
+  distance to its own `reference_major_radius`: it goes as that radius, and the slopes stay.

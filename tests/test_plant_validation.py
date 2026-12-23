@@ -109,6 +109,9 @@ STELLARIS_INPUTS = {
     # values below are placeholders: no quantity compared here depends on them.
     "reference_coil_plasma_distance": 1.5,
     "coil_plasma_distance_slope": -1.6,
+    "reference_coil_coil_distance": 0.5,
+    "coil_coil_gap_radial_slope": 0.0,
+    "coil_coil_gap_toroidal_slope": -1.0,
     "reference_coil_major_radius": 12.74,
     "reference_coil_minor_radius": 3.5,
     "reference_coil_set_inductance": 1.0e-3,
@@ -216,6 +219,12 @@ PROCESS_DUMP_VOLTAGE = 2.95233986818905114e3
 PROCESS_DUMP_TIME = 10.0
 PROCESS_QUENCH_CURRENT_DENSITY = 4.34180638778291643e7
 PROCESS_CABLE_FRACTION = 0.9 * (0.056 - 2.0 * (0.0012 + 0.002)) ** 2 / 0.056**2
+# The spacing of the coils, printed by validation/process_coil_spacing.py for section 21.1
+# of docs/validation.md: the toroidal thickness of a coil, the smallest distance between the
+# centre lines of two coils and the gap that is left between two coils, in m.
+PROCESS_COIL_TOROIDAL_THICKNESS = 5.86069122057668812e-01
+PROCESS_COIL_DISTANCE = 8.32432432432432368e-01
+PROCESS_COIL_GAP = 2.46363310374763556e-01
 # The reference point is its preset "Helias 5b" in
 # process/models/stellarator/preset_config.py. That preset stores the derivative of
 # the coil distance as -1.0, which is the slope of `coil_plasma_distance` plus one.
@@ -246,6 +255,10 @@ PROCESS_INPUTS = {
     "reference_plasma_surface_area": 1960.0,
     "reference_coil_plasma_distance": 1.9,
     "coil_plasma_distance_slope": -2.0,
+    # `dmin` of the preset, with the slopes of Eq. (57) of Lion et al. (2021).
+    "reference_coil_coil_distance": 0.84,
+    "coil_coil_gap_radial_slope": 0.0,
+    "coil_coil_gap_toroidal_slope": -1.0,
     "reference_coil_current": 13.06e6,
     "reference_magnetic_field_strength": 5.6,
     "reference_coil_major_radius": 22.44,
@@ -510,6 +523,19 @@ def test_plant_reproduces_process(
     helias: dict[str, jax.Array], name: str, process_value: float, tolerance: float
 ) -> None:
     assert_allclose(helias[name], process_value, rtol=tolerance)
+
+
+def test_gap_between_coils_is_that_of_process(helias: dict[str, jax.Array]) -> None:
+    # Section 21.1 of docs/validation.md: with `dmin` of the preset and the slopes of
+    # Eq. (57) of Lion et al. (2021) the plant has the three lengths that PROCESS prints, at
+    # the tolerance that was committed before PROCESS was run for them. PROCESS scales the
+    # distance with the difference of the two radii of its coils, which both follow the major
+    # radius in this input, and takes the gap as the distance less the toroidal thickness.
+    thickness, gap = helias["coil_toroidal_thickness"], helias["coil_coil_gap"]
+
+    assert_allclose(thickness, PROCESS_COIL_TOROIDAL_THICKNESS, rtol=1e-9)
+    assert_allclose(gap, PROCESS_COIL_GAP, rtol=1e-9)
+    assert_allclose(gap + thickness, PROCESS_COIL_DISTANCE, rtol=1e-9)
 
 
 def test_the_form_of_process_gives_its_stress_from_the_field_of_the_plant(

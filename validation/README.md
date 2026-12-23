@@ -57,6 +57,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `simsopt_tape_strain.py` | SIMSOPT | 8.1 |
 | `process_rebco.py` | PROCESS | 8.2 |
 | `process_quench.py` | PROCESS | 11.3 |
+| `process_coil_spacing.py` | PROCESS | 21.1 |
 | `simsopt_stage_two.py` | SIMSOPT | 14.2 |
 | `simsopt_coil_order.py` | SIMSOPT | 14.4 |
 | `stellopt_coils_reader.py` | The statements with which STELLOPT reads a coils file, in `stellopt_coils_reader.f90` | 15.2 |
@@ -67,7 +68,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 
 ## Scripts that evaluate published numbers or `bforge`
 
-Eight scripts run with the project's interpreter, from the root of the repository, and
+Nine scripts run with the project's interpreter, from the root of the repository, and
 run no reference code. `stellaris_sudo_ratios.py` evaluates the limit of Sudo
 et al. with the numbers of a published table, and takes from `bforge` only the
 reactivity, for the profile of the helium ash, and does not evaluate the plant.
@@ -87,6 +88,10 @@ which takes about 20 minutes and 10 GB, and `grids`, which takes about 25 minute
 field lines that SciPy finds through a field of its own, and `axis_from_circles.py` goes by
 `optimize` from the starting circles of the stage-two case, which have no axis, to coils with one.
 They take nine minutes and two.
+`w7x_coil_spacing.py` evaluates the gap between the coils of Wendelstein 7-X with their cases, for
+a design of four times their size, against a sampling of their surfaces in NumPy, and the plant's
+`coil_coil_gap` against both. It takes the coils from `w7x_plant.py`. Its last grid needs about
+5 GB.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|
@@ -95,7 +100,8 @@ They take nine minutes and two.
 | `winding_pack_tangential.py` | The field along the tangent of one coil in its own conductor, where the field of each cross-section peaks, against that of a bundle of filaments that fills the conductor | 5.2 |
 | `twisted_bar.py` | The field along its axis that a straight bar has because it twists, over its surface | 19.4 |
 | `process_force_form.py` | The largest force and the stress of `helias_5b` by the form of PROCESS and by the plant, against what PROCESS prints | 7.3 |
-| `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them and against two sets of made-up coils at other winding packs, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, and the loop where that changes | 20.2, 20.4 to 20.6 |
+| `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them and against two sets of made-up coils at other winding packs, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, the loop where that changes, and the plant's gap between neighbouring coils on the made-up coils | 20.2, 20.4 to 20.6, 21.2, 21.3 |
+| `w7x_coil_spacing.py` | The gap between the coils of W7-X with their cases at four times their size, by `coil_coil_clearance` and by a sampling in NumPy, and the plant's `coil_coil_gap` against both | 21.4 |
 | `axis_from_circles.py` | `optimize` from circles to coils with a magnetic axis and a given field strength | 20.7 |
 | `axis_scan.py` | The magnetic axis and the field strength along it on 800 coil sets drawn at random, against closed field lines of SciPy | 20.8 |
 
