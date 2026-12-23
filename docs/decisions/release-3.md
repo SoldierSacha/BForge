@@ -2682,6 +2682,18 @@ every release.
   seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
   stands in for them. A lower point that the search found is not explained away, and a saddle
   still fails line 6.
+- Decided 2026-12-23, by the maintainer, for issue 84: a result that fails the bar of section
+  13.7 is worked in exact arithmetic twice, by whoever runs the bar and by a reader who has none
+  of the scripts of the first working. If both show that no feasible point within 1e-4 is lower
+  than the result by more than the rounding of its constraints can buy at their multipliers, it
+  counts as meeting the bar and is listed by name with the calculation. Otherwise it stays a
+  failure and goes to the maintainer. Seed 8008992, start 4, of `weak` is settled so: of 4,520
+  results that turned in the rehearsal on seeds from 8,000,000 on it alone failed, and no
+  feasible point is lower than it by more than 1.84e-20, where one rounding error of its
+  constraint buys 2.2e-19. The judge takes a point for feasible where its margins as computed
+  are not negative, and the script counts the room that this leaves only for a constraint to
+  which the proof gives a multiplier. The rule and the judge stay as they are for this pull
+  request, and that weakness is corrected with issue 101, before its first rehearsal.
 - Decided 2026-12-22, by the maintainer, for issue 84: the script of the bar of section 13.7
   looks from up to ten other random starts of the search for their multipliers for the two
   proofs that a result can fail without. Whether that search finds them depends on the machine:

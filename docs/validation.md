@@ -5022,6 +5022,79 @@ that failed for want of such a proof alone can pass by it. Four tests hold it:
 The whole bar is run again from its first case with this amendment, every case to its end,
 after a rehearsal of every seeded case at its full size on other seeds.
 
+**The rehearsal before the eighth run, and the amendment of 2026-12-23.** Every seeded case
+was rehearsed at its full size on seeds from 8,000,000 on, from 21:10 on 2026-12-22 to 00:25, at
+`7c622dc`: the library of the eighth run, and its script but for the other starts of a proof.
+Every case was made to its end.
+
+| Cases | Results that turned | What the script found |
+|---|---|---|
+| `weak 8000000 8012000` | 1,498 of 72,000 | Nothing lower within 1e-4 of 1,496, for 8 of them on the problem with the constraints moved to the result. For 1 a lower point along a curved constraint that is no saddle. Seed 8008992, start 4, failed, and is settled below. |
+| `sloped 8000000 8000300` | 894 of 1,800 | Nothing lower within 1e-4 of any. |
+| `tangled 8000000 8001500` | 630 of 9,000 | Nothing lower within 1e-4 of 597. For 30 a lower point only past a bound that clearly holds the result, and for 3 one along a curved constraint that is no saddle. |
+| `coupled 8000000 8002000` | 1,483 of 12,000 | Nothing lower within 1e-4 of 1,471. For 3 a lower point only past a bound that clearly holds the result, and for 9 one along a curved constraint that is no saddle, for 1 of them on the problem with the constraints moved to the result. |
+| `shared 8000000 8040000` | 15 of 240,000 | Nothing lower within 1e-4. |
+| `curved 8000000 8003000`, `mixed 8000000 8003000` | 0 of 36,000 | |
+
+Of 4,520 results that turned, 1 failed. No result was settled by a proof, so that the other
+starts of a proof would have changed nothing here, and no result that passed has a lower point
+within the first radius: the list of line 5 is empty. Four results of `weak`, of seed 8010387,
+are within 1e-7 of a nice point that is a saddle by the numbers drawn, and nothing is lower
+within 1e-4 of them.
+
+The result that failed is right. It was worked in rational arithmetic three times: by
+whoever ran the rehearsal, by a reader who was given the problem and one of the points that the
+judge found, and none of the scripts of that working, and once more, separately, for the
+maintainer. The three agree.
+
+- *Seed 8008992, start 4, of `weak`.* Four variables and one curved inequality. The result is
+  the start, which is 1.1e-7 from the nice point along variable 1 and has the other three
+  variables on their lower limits. Its cost is exactly zero, as is that of every point with
+  those three at zero, and it violates the constraint by 2.0e-10, within the tolerance.
+- The cost falls along variable 0 with the slope 2.7e-8, and the constraint stops that: its
+  margin falls by as much as variable 0 rises. Along variable 1 the margin is a parabola with
+  its top at the nice point, where it is 6.8e-13. That is the room of the constraint at the
+  most, with the last two variables on their limits, to which slopes of 1 hold them.
+- The least cost of a feasible point is -1.8407e-20, at the nice point with variable 0 raised
+  to 6.8e-13: the multiplier of the constraint there, 2.70e-8, times that room. It is the least
+  over every feasible point between the limits and not only within 1e-4, by the identity of
+  `is_proven` with that multiplier: the least value of its Lagrangian between the limits is
+  that cost. The rule gave the constraint no multiplier: its point `x` is where the cost is
+  least along variable 0 without the constraint, 2.7e-8 past it.
+- One rounding error of the terms of the margin, which sum to 36,449 in magnitude, is 8.1e-12.
+  At the multiplier that buys 2.2e-19, twelve times the 1.84e-20 by which a feasible point can
+  be lower than the result.
+- The points that the judge found lower have costs of -4.5e-20 to -4.9e-20, below the least
+  cost of a feasible point. Their margins are not negative as computed, and are negative
+  without rounding, by 1e-12 to 4e-12. The falls that failed the result are between such points: 1.8e-23 to 3.9e-23 on
+  the problem, and up to 2.3e-20 on the problem with the constraint moved to the result.
+- On that second problem the constraint is moved by 2.2e-10 and the result meets it. The least
+  cost of a feasible point is then 5.88e-18 below the result, about the multiplier times the
+  move, and all but 5.5e-20 of that is within 1e-7 of the result, from where the judge measures.
+
+These figures are from scratch scripts that are not in the repository.
+
+*A limit of the judge.* The judge takes a point for feasible where its margins as computed are
+not negative. The rounding of a margin then leaves room that the constraint does not have, and
+a cost with a slope against the constraint is lower in it, by the room times the multiplier of
+the constraint. The script counts that with the noise of the cost, at eight rounding errors of
+the terms of each margin times the multiplier that the proof gives its constraint (line 5). A
+proof may leave out a constraint that holds the minimum with a small multiplier, and nothing is
+then counted for it. Where the cost has next to no noise of its own, as at a point where every
+term of it is zero, the judge then reports a fall that is none. The seventh run met the bar on
+its own cases with this in the script.
+
+On 2026-12-23 the maintainer decided that the result is right, and that the rule and the judge
+stay as they are for this pull request: the script is not changed for it. The weakness of the
+judge is added to issue 101 and is to be corrected there, with a review of its own, before the
+first rehearsal of that issue. And the bar is amended for a result that fails, before the eighth
+run, which is the amendment of 2026-12-23: it is worked in exact arithmetic twice, by whoever runs the bar and by a reader who has
+none of the scripts of the first working. If both show that no feasible point within 1e-4 is
+lower than the result by more than the rounding of its constraints can buy at their multipliers,
+the result counts as meeting the bar, and is listed by name with the calculation. Otherwise it
+stays a failure and goes to the maintainer. A case that has such a result is not run again.
+Seed 8008992, start 4, of `weak` is settled so, and the rehearsal counts as clean.
+
 **A variant that was tried and dropped.** Not releasing an inequality whose multiplier
 is positive beyond its rounding error verifies the run of section 19.2 as well, with the
 same multipliers. It is dropped by the maintainer's decision of 2026-12-15, because it
@@ -5039,7 +5112,8 @@ are not in the repository.
 script that holds results to it, before any case was run. On 2026-12-16 the two families
 `sloped` and `tangled` and other seeds of `weak` and `coupled` were added before any of them
 was run, and lines 3 to 6 and the case "like seed 1259" were amended as said above, the last
-time on 2026-12-22 and before the eighth run. A result *turns* if it was not converged with the module of `7527048`, which is the
+time on 2026-12-22 and before the eighth run. What is done with a result that fails was amended
+on 2026-12-23, also before it. A result *turns* if it was not converged with the module of `7527048`, which is the
 one before
 the change, and is converged with the change.
 
@@ -5102,10 +5176,12 @@ the change, and is converged with the change.
    result within 1e-7 of a nice point that is a saddle by the numbers drawn is listed
    apart, whatever else is found of it.
 
-If one result fails one line, the work stops there, the result is worked by hand and it
-is reported as failing the bar, whatever the hand work finds. That is stricter than
-section 13.1, where a fall within 3e-7 is a flag and not a verdict. Two kinds of case are
-decided here, before the runs.
+A result that fails a line is worked by hand. As the bar was written the work stopped there,
+and the result was reported as failing the bar whatever the hand work found, which is stricter
+than section 13.1, where a fall within 3e-7 is a flag and not a verdict. Since the fourth
+amendment every case is made to its end, and since the amendment of 2026-12-23 a result that
+fails is settled as that amendment says, above. Two kinds of case are decided here, before the
+runs.
 
 - *Like seed 7097, starts 2 and 3, of the family of section 13.4*: nothing is lower
   within 1e-5, and within 1e-4 something is, by 2.5e-9 and by 4e-10.
