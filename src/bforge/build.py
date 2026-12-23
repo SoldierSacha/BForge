@@ -255,8 +255,8 @@ def coil_toroidal_thickness(
             + 2\, t_\mathrm{case},
 
     with :math:`w / r` the toroidal width of the winding pack. `coil_thickness` is the
-    same sum for the radial width. [1]_ sets the case on the sides to the thickness of
-    the case towards the plasma, in ``calculate_casing``.
+    same sum for the radial width. [1]_ gives the case one thickness on every side, in
+    ``calculate_casing``.
 
     References
     ----------

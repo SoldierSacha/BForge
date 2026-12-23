@@ -87,8 +87,13 @@ def coil_set_reference(
         Radial width of that winding pack over its toroidal width, dimensionless, a scalar.
     coil_case_thickness : ArrayLike
         Thickness of the case on one side of the winding pack of the design, in m, a scalar.
+        It is not checked. It enters the three numbers of the gap alone, and only as its
+        sum with ``winding_pack_insulation_thickness``: a negative sum takes from the
+        winding pack, and those numbers have no meaning where a side that is left is not
+        positive.
     winding_pack_insulation_thickness : ArrayLike
-        Thickness of the insulation on one side of that winding pack, in m, a scalar.
+        Thickness of the insulation on one side of that winding pack, in m, a scalar. It is
+        not checked either.
 
     Returns
     -------

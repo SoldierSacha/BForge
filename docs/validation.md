@@ -7732,6 +7732,11 @@ The coils have 128 points and 9 places on a side, as in section 20.4, then 200 a
 and 15: no grid holds the points of another. The smoothing length is 1e-4 m at the size of the
 machine.
 
+The sampling of the third row stands a winding pack as the straight boxes of
+`winding_pack_set_coil_clearance`, about eight times as many points of a coil and from more
+places. It tests how `coil_coil_clearance` samples those boxes, and not the boxes against the
+winding pack, which section 12.3 does.
+
 | Quantity | Reference | Tolerance | Standing |
 |---|---|---|---|
 | `coil_coil_gap` of the plant at the design, on each grid | `coil_coil_clearance` of the boxes on that grid | 1e-10 | Consistency check: exact but for rounding |

@@ -20,9 +20,10 @@ The last grid needs about 5 GB.
 A coil is a box: its winding pack inside 0.06 m of case and 0.018 m of insulation. The
 sampling takes the coils from the file alone, with NumPy: its own Fourier series, images and
 frames, and the boxes that stand for a winding pack in `winding_pack_set_coil_clearance`,
-about more cross-sections and from more places. Both sides bring the coils to a major radius
-of 22 m with the major radius of the boundary, which is the one number of ``bforge`` that the
-sampling takes.
+about more cross-sections and from more places. So it tests how ``coil_coil_clearance``
+samples those boxes, and not the boxes against the winding pack. It takes nothing from
+``bforge``: the major radius of the boundary, with which both sides bring the coils to a major
+radius of 22 m, is worked out here as well.
 
 The coils and the boundary are those of ``validation/w7x_plant.py``, which this script loads
 by its path and which reads them from ``.reference/papers/``. Neither file is committed. It is
@@ -34,6 +35,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from typing import NamedTuple
 
 import jax
 import numpy as np
@@ -42,6 +44,7 @@ from numpy.typing import NDArray
 import bforge
 
 FloatArray = NDArray[np.float64]
+IndexArray = NDArray[np.intp]
 
 # The design: its major radius, the radial and the toroidal side of its winding pack and the
 # case and the insulation on each side of it, in m.
@@ -56,6 +59,7 @@ SAMPLING_GRID = (1024, 21)
 # The winding packs of the scratch table of 2026-12-22: radial by toroidal side, in m.
 DEPTHS = (0.35, 0.40, 0.45, 0.50, 0.55, 0.60)
 WIDTHS = (0.50, 0.55, 0.60, 0.65, 0.676, 0.75)
+TABLE_PACKS = tuple((depth, width) for depth in DEPTHS for width in WIDTHS)
 # The eight winding packs whose sides are those of the design or 0.05 m from them.
 NEAR_PACKS = tuple(
     (PACK[0] + depth_step, PACK[1] + width_step)
@@ -70,8 +74,35 @@ BATCH = 4000
 # One point in so many of a coil is taken where the sampling looks for the coils that are near.
 COARSE_STEP = 4
 
-# A coil of `centre_lines`, and two coils with the distances between their points.
-Line = tuple[FloatArray, ...]
+
+class Line(NamedTuple):
+    """The centre line of a coil at the ``N`` points that are sampled on it.
+
+    Attributes
+    ----------
+    points : FloatArray
+        The points, in m, of shape ``(N, 3)``.
+    tangent : FloatArray
+        Unit tangent, of shape ``(N, 3)``.
+    normal : FloatArray
+        Normal of the centroid frame, of shape ``(N, 3)``.
+    binormal : FloatArray
+        Binormal of the centroid frame, of shape ``(N, 3)``.
+    curvature : FloatArray
+        Curvature vector, in 1/m, of shape ``(N, 3)``.
+    spacing : FloatArray
+        Spacing of the points along the coil, in m, of shape ``(N,)``.
+    """
+
+    points: FloatArray
+    tangent: FloatArray
+    normal: FloatArray
+    binormal: FloatArray
+    curvature: FloatArray
+    spacing: FloatArray
+
+
+# Two coils with the distances between their points.
 Pair = tuple[Line, Line, FloatArray]
 
 
@@ -99,6 +130,37 @@ case = w7x_script()
 write = case.write
 
 
+def boundary_major_radius() -> float:
+    """Work out the major radius of the boundary of the machine, with NumPy alone.
+
+    Returns
+    -------
+    float
+        The major radius of the circular torus with the volume of the boundary and the mean
+        area of its cross-sections, in m: that volume over ``2 pi`` times that area, which is
+        the ``major_radius`` of `stellarator_coils` (section 20.1 of ``docs/validation.md``).
+    """
+    coefficients = case.boundary()
+    poloidal_order = np.arange(coefficients.shape[0])
+    highest_toroidal = (coefficients.shape[1] - 1) // 2
+    toroidal_order = np.arange(-highest_toroidal, highest_toroidal + 1)
+    # More angles than three times the highest order: the sums below are then the integrals
+    # of their terms, which are of the third degree in the series of the boundary.
+    poloidal = 2.0 * np.pi * np.arange(4 * poloidal_order[-1] + 4) / (4 * poloidal_order[-1] + 4)
+    toroidal = 2.0 * np.pi * np.arange(4 * highest_toroidal + 4) / (4 * highest_toroidal + 4)
+    # The angle of each term, with the toroidal angle times the number of field periods.
+    phase = (
+        poloidal[:, None, None, None] * poloidal_order[:, None]
+        - toroidal[None, :, None, None] * toroidal_order
+    )
+    radius = np.sum(coefficients[..., 0] * np.cos(phase), axis=(2, 3))
+    height_slope = np.sum(
+        coefficients[..., 1] * poloidal_order[:, None] * np.cos(phase), axis=(2, 3)
+    )
+    # Twice the volume and the area, each over the same factors of the steps and of pi.
+    return float(0.5 * np.sum(radius**2 * height_slope) / np.sum(radius * height_slope))
+
+
 def size_ratio() -> float:
     """Give the factor by which the coils are enlarged to the size of the design.
 
@@ -107,8 +169,7 @@ def size_ratio() -> float:
     float
         The major radius of the design over that of the boundary of the machine.
     """
-    size, _ = bforge.surface._average_radii(case.boundary(), case.FIELD_PERIODS)
-    return MAJOR_RADIUS / float(size)
+    return MAJOR_RADIUS / boundary_major_radius()
 
 
 def box_gap(coil_grid: tuple[int, int]) -> Callable[..., float]:
@@ -211,10 +272,7 @@ def centre_lines(point_count: int) -> list[Line]:
     Returns
     -------
     list[Line]
-        For each of the fifty coils, the first five those of the file: the points in m, the
-        unit tangent, the normal and the binormal of the centroid frame and the curvature
-        vector in 1/m, each of shape ``(N, 3)``, and the spacing of the points along the coil
-        in m, of shape ``(N,)``.
+        The fifty coils, the first five those of the file.
     """
     table = size_ratio() * case.modular_coils()
     parameter = 2.0 * np.pi * np.arange(point_count) / point_count
@@ -234,7 +292,8 @@ def centre_lines(point_count: int) -> list[Line]:
         across -= np.sum(across * tangent, axis=1)[:, None] * tangent
         normal = across / np.linalg.norm(across, axis=1)[:, None]
         spacing = speed[:, 0] * 2.0 * np.pi / point_count
-        lines.append((place, tangent, normal, np.cross(tangent, normal), curvature, spacing))
+        binormal = np.cross(tangent, normal)
+        lines.append(Line(place, tangent, normal, binormal, curvature, spacing))
     images = []
     for period in range(case.FIELD_PERIODS):
         angle = 2.0 * np.pi * period / case.FIELD_PERIODS
@@ -243,8 +302,29 @@ def centre_lines(point_count: int) -> list[Line]:
         )
         for half_turn in (np.eye(3), np.diag([1.0, -1.0, -1.0])):
             move = half_turn @ turn
-            images += [(*(vectors @ move.T for vectors in line[:5]), line[5]) for line in lines]
+            images += [
+                Line(*(vectors @ move.T for vectors in line[:-1]), spacing=line.spacing)
+                for line in lines
+            ]
     return images
+
+
+def point_distances(first_points: FloatArray, second_points: FloatArray) -> FloatArray:
+    """Give the distance from every point of one set to every point of another.
+
+    Parameters
+    ----------
+    first_points : FloatArray
+        Points in m, of shape ``(N, 3)``.
+    second_points : FloatArray
+        Points in m, of shape ``(M, 3)``.
+
+    Returns
+    -------
+    FloatArray
+        The distances, in m, of shape ``(N, M)``.
+    """
+    return np.linalg.norm(first_points[:, None, :] - second_points[None, :, :], axis=2)
 
 
 def neighbours(lines: list[Line], largest_side: float) -> list[Pair]:
@@ -266,17 +346,16 @@ def neighbours(lines: list[Line], largest_side: float) -> list[Pair]:
         point in four of the second, in m, of shape ``(N, N / 4)``.
     """
     pairs = [
-        (first, second, np.linalg.norm(first[0][:, None, :] - coarse[None, :, :], axis=2))
+        (first, second, point_distances(first.points, second.points[::COARSE_STEP]))
         for first in lines[: case.MODULAR_COIL_COUNT]
         for second in lines
         if second is not first
-        for coarse in [second[0][::COARSE_STEP]]
     ]
     closest = min(float(apart.min()) for _, _, apart in pairs)
     return [
-        pair
-        for pair in pairs
-        if pair[2].min() < closest + largest_side + slack_of(pair[0], pair[1])
+        (first, second, apart)
+        for first, second, apart in pairs
+        if apart.min() < closest + largest_side + slack_of(first, second)
     ]
 
 
@@ -296,17 +375,17 @@ def slack_of(first: Line, second: Line) -> float:
         The spacing of the points of the first coil plus that of the points taken of the
         second, in m.
     """
-    return float(first[5].max() + COARSE_STEP * second[5].max())
+    return float(first.spacing.max() + COARSE_STEP * second.spacing.max())
 
 
-def turned_frame(line: Line, points: FloatArray, degrees: float) -> tuple[FloatArray, FloatArray]:
+def turned_frame(line: Line, points: IndexArray, degrees: float) -> tuple[FloatArray, FloatArray]:
     """Turn the centroid frame of a coil about its tangent at some of its points.
 
     Parameters
     ----------
     line : Line
         One coil of `centre_lines`.
-    points : FloatArray
+    points : IndexArray
         Indices of the points.
     degrees : float
         Angle of the winding pack from the centroid frame, in degrees.
@@ -318,7 +397,7 @@ def turned_frame(line: Line, points: FloatArray, degrees: float) -> tuple[FloatA
         `winding_pack_normal` and `winding_pack_binormal` define them.
     """
     cosine, sine = np.cos(np.deg2rad(degrees)), np.sin(np.deg2rad(degrees))
-    normal, binormal = line[2][points], line[3][points]
+    normal, binormal = line.normal[points], line.binormal[points]
     return cosine * normal - sine * binormal, sine * normal + cosine * binormal
 
 
@@ -368,11 +447,11 @@ def sampled_gap(
             radial_side * fractions[None, :, :1] * normal[:, None, :]
             + toroidal_side * fractions[None, :, 1:] * binormal[:, None, :]
         )
-        position = (first[0][near][:, None, :] + offset).reshape(-1, 3)
+        position = (first.points[near][:, None, :] + offset).reshape(-1, 3)
         close = np.flatnonzero(apart[near].min(axis=0) < within)
         window = np.unique(
             (COARSE_STEP * close[:, None] + np.arange(-COARSE_STEP, COARSE_STEP + 1))
-            % second[0].shape[0]
+            % second.points.shape[0]
         )
         sides = (radial_side, toroidal_side)
         smallest = min(smallest, gap_to_boxes(position, second, window, sides, degrees))
@@ -382,7 +461,7 @@ def sampled_gap(
 def gap_to_boxes(
     position: FloatArray,
     line: Line,
-    window: FloatArray,
+    window: IndexArray,
     sides: tuple[float, float],
     degrees: float,
 ) -> float:
@@ -394,7 +473,7 @@ def gap_to_boxes(
         The places, in m, of shape ``(Q, 3)``.
     line : Line
         The coil, of `centre_lines`.
-    window : FloatArray
+    window : IndexArray
         Indices of the points of the coil whose boxes are taken.
     sides : tuple[float, float]
         Sides of a box along the normal and along the binormal, in m.
@@ -407,7 +486,8 @@ def gap_to_boxes(
         The smallest gap, in m: the distance to a box from outside, and minus the depth
         below its nearest side from inside, fading beyond its ends.
     """
-    centre, tangent, curvature, spacing = (line[index][window] for index in (0, 1, 4, 5))
+    centre, tangent = line.points[window], line.tangent[window]
+    curvature, spacing = line.curvature[window], line.spacing[window]
     normal, binormal = turned_frame(line, window, degrees)
     half_length = (
         0.5
@@ -456,7 +536,7 @@ def centre_line_distance(lines: list[Line]) -> float:
         another coil, in m.
     """
     return min(
-        float(np.linalg.norm(first[0][:, None, :] - second[0][None, :, :], axis=2).min())
+        float(point_distances(first.points, second.points).min())
         for first in lines[: case.MODULAR_COIL_COUNT]
         for second in lines
         if second is not first
@@ -472,12 +552,7 @@ def sampled_pairs() -> list[Pair]:
         The pairs of `neighbours` on the points of the sampling, for the largest box of the
         table and of the winding packs next to the design.
     """
-    packs = [
-        *NEAR_PACKS,
-        *SAMPLED_PACKS,
-        PACK,
-        *((depth, width) for depth in DEPTHS for width in WIDTHS),
-    ]
+    packs = [*NEAR_PACKS, *SAMPLED_PACKS, PACK, *TABLE_PACKS]
     largest = max(float(np.hypot(depth + COVER, width + COVER)) for depth, width in packs)
     return neighbours(centre_lines(SAMPLING_GRID[0]), largest)
 
@@ -548,8 +623,7 @@ def print_table() -> None:
     write(f"centre lines {distance:.4f} m apart on {SAMPLING_GRID[0]} points")
     sampled = {
         (depth, width): sampled_gap(pairs, SAMPLING_GRID[1], depth + COVER, width + COVER)
-        for depth in DEPTHS
-        for width in WIDTHS
+        for depth, width in TABLE_PACKS
     }
     for coil_grid in COIL_GRIDS:
         reference, clearance = plant_numbers(coil_grid), box_gap(coil_grid)
@@ -578,8 +652,8 @@ def print_table() -> None:
 def print_turned() -> None:
     """Print the gap of the design with every winding pack turned."""
     clearance, pairs = box_gap(COIL_GRIDS[0]), sampled_pairs()
+    sides = (PACK[0] + COVER, PACK[1] + COVER)
     for degrees in ROTATIONS:
-        sides = (PACK[0] + COVER, PACK[1] + COVER)
         write(
             f"turned by {degrees:+.0f} degrees: coil_coil_clearance "
             f"{clearance(*sides, degrees):+.4f} m, the sampling "

@@ -387,6 +387,17 @@ def test_gap_of_four_loops_is_that_of_their_nearest_corners(loops: Assembly) -> 
     assert_allclose(reference["reference_coil_coil_distance"], 0.76, rtol=1e-6)
 
 
+def test_a_negative_case_takes_from_the_winding_pack_of_the_gap(loops: Assembly) -> None:
+    # A winding pack of 0.12 m by 0.32 m inside a case of -0.012 m and an insulation of
+    # 0.002 m is the box of 0.1 m by 0.3 m of the test above: the two thicknesses enter as
+    # their sum, which is not checked, and the corners are again 0.4 m and 0.3 m apart.
+    reference = coil_set_reference(loops, FOUR_LOOP_VALUES, 1.0, 0.12, 0.12 / 0.32, -0.012, 0.002)
+
+    assert_allclose(reference["coil_coil_gap_radial_slope"], -0.8, rtol=1e-6)
+    assert_allclose(reference["coil_coil_gap_toroidal_slope"], -0.6, rtol=1e-6)
+    assert_allclose(reference["reference_coil_coil_distance"], 0.76, rtol=1e-6)
+
+
 def test_loop_finds_the_widest_winding_pack_that_leaves_a_gap(loops: Assembly) -> None:
     # Without case and insulation, and with a toroidal side 1.5 times the radial one, the
     # gap is hypot(0.5 - w, 0.6 - 1.5 w), which is 0.25 m at a width of 0.3 m: the corners
