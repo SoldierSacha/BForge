@@ -51,6 +51,7 @@ import resource
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 
@@ -265,31 +266,25 @@ def print_pinned() -> None:
     start = np.asarray(case.starting_coils())
     harmonic = 1.0 + np.arange(start.shape[1])[None, :, None]
     moved = start + 0.02 * np.random.default_rng(0).standard_normal(start.shape) / harmonic
-    currents = np.full(start.shape[0], case.COIL_CURRENT)
+    inputs = {**case.FIXED_INPUTS, "coil_currents": np.full(start.shape[0], case.COIL_CURRENT)}
+
+    def quantity(coil_set_coefficients: jax.Array, name: str) -> jax.Array:
+        return assembly.evaluate({**inputs, "coil_set_coefficients": coil_set_coefficients})[name]
+
     for label, coefficients in (("starting coils", start), ("moved coils", moved)):
-        inputs = {**case.FIXED_INPUTS, "coil_currents": currents}
         values = assembly.evaluate({**inputs, "coil_set_coefficients": coefficients})
         sys.stdout.write(
             f"{label}: coil_coil_clearance {float(values['coil_coil_clearance']):.7f} m, "
             f"coil_plasma_clearance {float(values['coil_plasma_clearance']):.7f} m\n"
         )
+        coils = jnp.asarray(coefficients)
         for name in PINNED_QUANTITIES:
-
-            def quantity(
-                coil_set_coefficients: jax.Array,
-                inputs: dict[str, object] = inputs,
-                name: str = name,
-            ) -> jax.Array:
-                return assembly.evaluate(
-                    {**inputs, "coil_set_coefficients": coil_set_coefficients}
-                )[name]
-
-            coils = jnp.asarray(coefficients)
+            pinned = partial(quantity, name=name)
             sys.stdout.write(
-                f"{label}, {name}: {float(quantity(coils)).hex()}, compiled "
-                f"{float(jax.jit(quantity)(coils)).hex()}, gradient "
-                f"{digest(jax.grad(quantity)(coils))}, compiled "
-                f"{digest(jax.jit(jax.grad(quantity))(coils))}\n"
+                f"{label}, {name}: {float(pinned(coils)).hex()}, compiled "
+                f"{float(jax.jit(pinned)(coils)).hex()}, gradient "
+                f"{digest(jax.grad(pinned)(coils))}, compiled "
+                f"{digest(jax.jit(jax.grad(pinned))(coils))}\n"
             )
 
 
@@ -345,24 +340,41 @@ def print_finer_grids() -> None:
         )
 
 
+def print_costs() -> None:
+    """Print the cost of every case, each measured in a process of its own."""
+    for case in COST_CASES:
+        command = [sys.executable, __file__, "one", *(str(count) for count in case)]
+        subprocess.run(command, check=True)
+
+
+def print_slopes() -> None:
+    """Print the largest change of slope with a smoothing length of 1 cm and of 1 mm."""
+    for smoothing_length in (1.0e-2, 1.0e-3):
+        sys.stdout.write(largest_change_of_slope(smoothing_length))
+
+
+MODES = {
+    "cost": print_costs,
+    "slope": print_slopes,
+    "pinned": print_pinned,
+    "plus": print_plus_signs,
+    "finer": print_finer_grids,
+}
+
+
 def main() -> None:
-    """Print the measurements of the mode given on the command line."""
-    mode = sys.argv[1] if len(sys.argv) > 1 else "cost"
-    if mode == "one":
-        sys.stdout.write(measure(*(int(count) for count in sys.argv[2:6])))
-    elif mode == "cost":
-        for case in COST_CASES:
-            command = [sys.executable, __file__, "one", *(str(count) for count in case)]
-            subprocess.run(command, check=True)
-    elif mode == "slope":
-        for smoothing_length in (1.0e-2, 1.0e-3):
-            sys.stdout.write(largest_change_of_slope(smoothing_length))
-    elif mode == "pinned":
-        print_pinned()
-    elif mode == "plus":
-        print_plus_signs()
+    """Print the measurements of the mode given on the command line.
+
+    ``cost`` runs the script again for each of its cases, with ``one`` and the four
+    counts of the case, which prints that case alone.
+    """
+    arguments = sys.argv[1:]
+    if len(arguments) == 5 and arguments[0] == "one":
+        sys.stdout.write(measure(*(int(count) for count in arguments[1:])))
+    elif len(arguments) == 1 and arguments[0] in MODES:
+        MODES[arguments[0]]()
     else:
-        print_finer_grids()
+        raise SystemExit(f"give one of: {', '.join(MODES)}")
 
 
 if __name__ == "__main__":

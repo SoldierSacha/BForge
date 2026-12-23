@@ -271,6 +271,16 @@ def beyond_the_ends(
     return np.stack(beyond)
 
 
+def lengths_from_the_centre(pieces: Pieces) -> FloatArray:
+    """Length of the centre line of each piece on either side of its cross-section.
+
+    The centre of a cross-section lies before each end of its piece by that length. The
+    result has the shape (2, N), in the order of `beyond_the_ends`.
+    """
+    at_the_centre = np.zeros(pieces.centre.shape[0])
+    return -beyond_the_ends(at_the_centre, at_the_centre, at_the_centre, pieces)
+
+
 def gaps_in_frames(
     offsets: tuple[FloatArray, FloatArray, FloatArray],
     pieces: Pieces,
@@ -286,12 +296,7 @@ def gaps_in_frames(
         pieces,
     )
     excess_along = np.maximum(np.maximum(beyond_after, beyond_before), 0.0)
-    # The centre of a cross-section is before each end of its piece by the length of
-    # the centre line of the piece on that side.
-    at_the_centre = np.zeros(pieces.centre.shape[0])
-    length_after, length_before = -beyond_the_ends(
-        at_the_centre, at_the_centre, at_the_centre, pieces
-    )
+    length_after, length_before = lengths_from_the_centre(pieces)
     half_length = np.where(beyond_after > beyond_before, length_after, length_before)
     excess_normal = np.abs(across_normal) - half_width
     excess_binormal = np.abs(across_binormal) - half_height
@@ -380,7 +385,7 @@ def lowest_gaps_of_lines(
     """
     first, last = in_frames(start, pieces), in_frames(end, pieces)
     low, high = part_between_the_ends(first, last, pieces)
-    (_, start_normal, start_binormal) = first
+    _, start_normal, start_binormal = first
     step_normal, step_binormal = last[1] - first[1], last[2] - first[2]
     fractions = [low, high]
     for offset in (0.0, half_width, -half_width):
@@ -468,6 +473,11 @@ def surface_places(
         + binormal_offset[None, :, None] * binormal[:, None, :]
     ).reshape(-1, 3)
     return places
+
+
+def places_on_the_next_cross_section(places: FloatArray, point_count: int) -> FloatArray:
+    """The same place of the next cross-section, for each of the `surface_places`."""
+    return np.roll(places.reshape(point_count, -1, 3), -1, axis=0).reshape(-1, 3)
 
 
 # Closed forms: the validation of section 12.2 of docs/validation.md.
@@ -896,12 +906,12 @@ def test_twisting_winding_pack_on_a_circle_twists_by_one_radian_per_metre() -> N
 # The exact minimum on the same samples: section 12.4 of docs/validation.md.
 
 
-def centre_line_gaps() -> FloatArray:
-    """Every gap that `curve_set_coil_distance` samples on the three coils."""
-    points = [np.asarray(curve_position(curve, SMALL_POINT_COUNT)) for curve in THREE_COILS]
+def centre_line_gaps(coil_set: FloatArray, point_count: int) -> FloatArray:
+    """Every gap that `curve_set_coil_distance` samples on a set of three coils."""
+    points = [np.asarray(curve_position(curve, point_count)) for curve in coil_set]
     gaps: FloatArray = np.concatenate(
         [
-            segment_gaps(points[first], THREE_COILS[second], SMALL_POINT_COUNT).ravel()
+            segment_gaps(points[first], coil_set[second], point_count).ravel()
             for first in range(3)
             for second in range(3)
             if first != second
@@ -947,7 +957,7 @@ def winding_pack_gaps(side_point_count: int) -> FloatArray:
             rotation,
             side_point_count,
         )
-        next_places = np.roll(places.reshape(SMALL_POINT_COUNT, -1, 3), -1, axis=0).reshape(-1, 3)
+        next_places = places_on_the_next_cross_section(places, SMALL_POINT_COUNT)
         for second in range(3):
             if first != second:
                 sides = (pieces[second], half_width, half_width / WINDING_PACK_RATIO)
@@ -975,7 +985,7 @@ def results_on_three_coils(smoothing_length: float) -> list[tuple[float, FloatAr
     return [
         (
             float(curve_set_coil_distance(THREE_COILS, SMALL_POINT_COUNT, smoothing_length)),
-            centre_line_gaps(),
+            centre_line_gaps(THREE_COILS, SMALL_POINT_COUNT),
         ),
         (
             float(
@@ -1019,7 +1029,7 @@ def results_on_three_coils(smoothing_length: float) -> list[tuple[float, FloatAr
 def test_number_of_sampled_gaps_is_that_of_the_table() -> None:
     # The table of K of section 12.1, for C = 3 coils, N = 24 points, S = 3 places on a
     # side and P = 60 points of the plasma.
-    assert centre_line_gaps().size == 3 * 2 * 24**2
+    assert centre_line_gaps(THREE_COILS, SMALL_POINT_COUNT).size == 3 * 2 * 24**2
     assert centre_line_plasma_gaps().size == 60 * 3 * 24
     assert winding_pack_gaps(SIDE_POINT_COUNT).size == 4 * 3 * 3 * 2 * 24 * 25
     assert winding_pack_plasma_gaps().size == 60 * 3 * 24
@@ -1052,8 +1062,7 @@ def test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_b
     # lengths of the gap of the centre lines.
     longest = 0.0
     for curve, pieces in zip(THREE_COILS, three_sets_of_pieces(), strict=True):
-        at_the_centre = np.zeros(SMALL_POINT_COUNT)
-        lengths = -beyond_the_ends(at_the_centre, at_the_centre, at_the_centre, pieces)
+        lengths = lengths_from_the_centre(pieces)
         speed = np.linalg.norm(series(curve, angles(SMALL_POINT_COUNT), 1), axis=-1)
         longest = max(longest, float(np.max(np.abs(lengths - np.pi * speed / SMALL_POINT_COUNT))))
     to_the_plasma = winding_pack_set_plasma_clearance(
@@ -1317,7 +1326,7 @@ def lowest_place_on_the_lines(
     fraction = np.linspace(0.0, 1.0, sample_count)[None, :, None]
     for first, second in ((0, 1), (1, 0)):
         places = surface_places(coil_set[first], point_count, 0.3, 1.5, rotation[first], 3)
-        next_places = np.roll(places.reshape(point_count, -1, 3), -1, axis=0).reshape(-1, 3)
+        next_places = places_on_the_next_cross_section(places, point_count)
         along_the_lines = places[:, None, :] + fraction * (next_places - places)[:, None, :]
         gaps = piece_gaps(along_the_lines.reshape(-1, 3), pieces[second], 0.15, 0.1)
         at_places = min(at_places, float(np.min(piece_gaps(places, pieces[second], 0.15, 0.1))))
@@ -1765,24 +1774,25 @@ THREE_CIRCLES: FloatArray = np.stack(
 )
 
 
-@pytest.mark.parametrize("function_index", [0, 1, 2, 3])
+@pytest.mark.parametrize(
+    "result",
+    [
+        lambda length: curve_set_coil_distance(THREE_CIRCLES, 64, length),
+        lambda length: curve_set_plasma_distance(THREE_CIRCLES, 64, PLASMA_POINTS, length),
+        lambda length: winding_pack_set_coil_clearance(THREE_CIRCLES, 64, 0.1, 0.5, 0.3, 3, length),
+        lambda length: winding_pack_set_plasma_clearance(
+            THREE_CIRCLES, 64, 0.1, 0.5, 0.3, PLASMA_POINTS, length
+        ),
+    ],
+    ids=["coil_distance", "plasma_distance", "coil_clearance", "plasma_clearance"],
+)
 def test_derivative_in_the_smoothing_length_matches_a_central_difference(
-    function_index: int,
+    result: Callable[[ArrayLike], jax.Array],
 ) -> None:
     # Issue 112. The two functions between coils leave a coil out of the comparison
     # with itself by a value of inf, which has no weight in the smooth minimum and made
     # its derivative with respect to the smoothing length nan. The two to the plasma
     # have no such value, and are held to the same.
-    def result(smoothing_length: ArrayLike) -> jax.Array:
-        return [
-            curve_set_coil_distance(THREE_CIRCLES, 64, smoothing_length),
-            curve_set_plasma_distance(THREE_CIRCLES, 64, PLASMA_POINTS, smoothing_length),
-            winding_pack_set_coil_clearance(THREE_CIRCLES, 64, 0.1, 0.5, 0.3, 3, smoothing_length),
-            winding_pack_set_plasma_clearance(
-                THREE_CIRCLES, 64, 0.1, 0.5, 0.3, PLASMA_POINTS, smoothing_length
-            ),
-        ][function_index]
-
     step = 1.0e-4
     central_difference = float(result(0.1 + step) - result(0.1 - step)) / (2.0 * step)
     assert_allclose(jax.grad(result)(0.1), central_difference, rtol=1e-6)
@@ -1794,15 +1804,7 @@ def test_derivative_of_the_distance_in_the_smoothing_length_is_that_of_its_gaps(
     # (g_smooth - sum(w_k g_k)) / l, with w_k the weight of the gap g_k. The gaps are
     # those of the 64 points of each of the three circles to the 64 tangent segments of
     # each other circle, taken here from the definition of section 12.1.
-    points = [np.asarray(curve_position(curve, 64)) for curve in THREE_CIRCLES]
-    gaps = np.concatenate(
-        [
-            segment_gaps(points[first], THREE_CIRCLES[second], 64).ravel()
-            for first in range(3)
-            for second in range(3)
-            if first != second
-        ]
-    )
+    gaps = centre_line_gaps(THREE_CIRCLES, 64)
     exponential = np.exp(-(gaps - np.min(gaps)) / 0.1)
     smooth = float(np.min(gaps)) - 0.1 * math.log(float(np.sum(exponential)))
     expected = (smooth - float(np.sum(gaps * exponential) / np.sum(exponential))) / 0.1
