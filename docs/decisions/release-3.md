@@ -2638,3 +2638,64 @@ every release.
   result of the release changes. A second mask on the values was tried first and not taken: it
   changed the gradient of `bend_radius` by 9e-14 of itself, and the run of issue 84 goes on from
   those numbers.
+- Added 2026-12-23, with issue 115: a winding pack stands as one straight piece for each
+  cross-section, which ends in the planes of the cross-sections half a step before and after it,
+  where a box had a length from the curvature and ended at a right angle to its tangent. The
+  planes need no curvature and no absolute value, so the clearance of a flat coil has no kink at
+  a rotation of zero, neighbouring pieces end in the same plane, and the bound stated for a
+  winding pack that twists holds, which the boxes exceeded by up to 1.67 times. The entry of
+  2026-12-02 on the boxes is replaced by this one. Where the tangent of a coil turns by a right
+  angle or more within half a step, and with one or two points on a coil, the planes bound no
+  piece and both clearances are `nan`: the boxes gave a number there.
+- Added 2026-12-23, with issue 115: the gap to a piece is one of two expressions, chosen by whether
+  the point is beside the piece. For a piece with the ends of a box it has the values of the gap
+  of pull request 8. Written as a root plus a minimum with zero, the derivative of that gap on a
+  side was half the slope, and the multiplier that `optimize` reports for a clearance of zero
+  twice too large.
+- Added 2026-12-23, with issue 115: the clearance between winding packs also takes the straight
+  line from each sampled place to the same place of the next cross-section, at the place on it
+  that lies deepest in each piece of the other coil. Two winding packs that crossed between their
+  cross-sections had a positive clearance, 0.072 m for an overlap of 0.025 m, however many points
+  the coils had. A line counts with `max(exp(-g / l) - E_n - E_(n+1), 0)` in the sum of the smooth
+  minimum, `E` being the terms of its two ends: nothing where it is no lower than its ends, so
+  that every value that was right stays within the offset `l ln K`, and `K` grows from `4 S N^2`
+  to `4 S N (N + 1)` for a pair of coils. Taken with its whole weight, a line would have lowered
+  every clearance by up to `l ln 2`. The lines were not given to the clearance to the plasma,
+  which is known at its points alone, nor to `curve_set_coil_distance`, whose values the run of
+  issue 84 uses: that it misses a crossing between points is left to an issue of its own.
+- Added 2026-12-23, with issue 115: what the lines leave open, each stated in the docstring. An
+  overlap shallower than the sagitta of a line or of a piece can have a positive clearance.
+  Winding packs that are turned against each other and overlap like a plus sign are found for
+  certain only with `side_point_count` of at least 1 plus the longer side over the shorter, which
+  the maintainer found in the check of the plan: lines across a side were not added for it,
+  since they would be as many gaps again. The derivative of a clearance jumps where a line begins
+  to count. A width of zero gives the distance of the centre lines only to the second order of
+  the step where a line counts and to the third elsewhere, where the plan said the third.
+- Added 2026-12-23, at the approval of the plan of issues 112 and 115: the gaps from one coil to
+  one other coil, and from the plasma to one coil, are worked out again in the backward pass of a
+  gradient with `jax.checkpoint` and not kept for every pair of coils, in the two clearances
+  alone. It changes no value. The maintainer measured it on `main` first: for the first 5 of 50
+  coils with 128 points the memory of a gradient fell from 8.75 to 0.50 GB.
+- Added 2026-12-23, with issue 115: the bars of the cost were fixed before the build, against
+  `main` on one machine: a call and a gradient may each take 2.5 times as long at the most, and a
+  gradient of the first 5 of 50 coils with 128 points 1 GB. Measured after it, with
+  `validation/clearance_lines.py cost`: a call takes 1.1 to 1.4 times as long, a gradient 1.7 to
+  1.85 times, and that gradient 0.50 GB where `main` takes 8.85 GB (section 12.8 of
+  `docs/validation.md`). The first build took 2.1 to 2.5 times as long for a call. Two changes
+  that alter no result beyond rounding brought it down: the three numbers of an end plane are kept
+  as three arrays, and the exponentials of the gaps from a place to the pieces are taken once.
+- Added 2026-12-23, with issue 115: what the build found. `coil_coil_distance` and `bend_radius`
+  on the starting coils of section 19.2, and their gradients, are the same in every bit as on
+  `main`, by `validation/clearance_lines.py pinned`. One expected value of a test, derived by
+  hand before the build, was wrong and was not kept: the clearance of winding packs that overlap
+  like a plus sign with their centres 0.075 m apart, for which the derivation had left out the
+  lines, 0.025 m where the line from an outer corner passes the other winding pack at 0.0044 m.
+  The test has another case, with centres 0.065 m and 0.06 m apart, whose value was derived by
+  hand with the lines and which the function matches to 1e-6. Of the twelve overlaps of that
+  test, 5 have a positive clearance with 3 places on a side and none with 4 or 5. The derivative
+  of a clearance changes by up to 0.22 between two steps of 0.2 mm where a line begins to count,
+  at a smoothing length of 1 cm, where `main` has 0.006. The gap between the winding packs of the
+  eighteen coils of section 20.5 is 1.033 m where the boxes gave 1.044 m with the same 64 points:
+  with 128 and with 256 points both give 1.033 m and 1.032 m, so the lines find what the places
+  missed. The gap of the coils of W7-X in that section and the 0.0726 m of section 19.2 need
+  files of `.reference/` and are still those of the boxes.

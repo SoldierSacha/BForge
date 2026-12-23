@@ -884,9 +884,10 @@ def test_gaps_of_the_loop_are_those_to_its_image_and_to_the_torus(
     plasma_pairs = 2 * TORUS_POINT_COUNT * POINT_COUNT
     cases = {
         "coil_coil_distance": (2.0 * LOOP_HEIGHT, point_pairs),
+        # From every place to every piece, and one for the line from every place.
         "coil_coil_clearance": (
             2.0 * LOOP_HEIGHT - PACK_HEIGHT,
-            4 * SIDE_POINT_COUNT * point_pairs,
+            4 * SIDE_POINT_COUNT * POINT_COUNT * (POINT_COUNT + 1),
         ),
         "coil_plasma_distance": (LOOP_HEIGHT - 0.3, plasma_pairs),
         "coil_plasma_clearance": (LOOP_HEIGHT - 0.3 - 0.5 * PACK_HEIGHT, plasma_pairs),
