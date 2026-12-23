@@ -2657,9 +2657,7 @@ steps and no further than 1e-6, and then to the lowest such candidate within 1e-
 since a constraint counts as holding a point from within the tolerance on a step. The
 falls are measured from there. This judge can show that a point is no minimum. It
 cannot prove that one is: it sees the candidates that SLSQP and a random sample give.
-And a fall within 3e-7 is a flag and not a verdict, since a minimum whose basin is
-narrower than that, and wider than the 1e-7 within which the judge takes the point that it
-measures from, has one too.
+And a fall within 3e-7 is a flag and not a verdict.
 
 ### 13.2 The iteration limit: SLSQP is given half
 
@@ -4941,8 +4939,8 @@ asked for a radius and failed a result without one.
   was listed like one that had passed. The script was made to say of each result which it is,
   which the fifth review found wrong on another path, and the distinction was then taken out.
 - *Where the search of the kept problem had failed and the whole problem had nothing lower*, the
-  new part of the script looked at the failed search all the same. It no longer does. The
-  fifth review found what lay behind it, which is told below.
+  new part of the script looked at the failed search all the same. The fifth review found what
+  lay behind it, which is told below.
 - *The note on the point of a proof* that came with the third review had the limit wrong. At
   seed 240, start 4, of `tangled` the set that verifies the result leaves the limit of one
   variable out, and `x` is 2.7e-11 past that limit. The fifth review found an inequality that
@@ -4952,7 +4950,7 @@ asked for a radius and failed a result without one.
 
 **What the fifth review found.** The review of `42013c5` found no fault in the library, which
 that commit changes in its docstrings alone. It found three faults in the script of the bar,
-each in what the list says or in a path that no run had taken, and sentences that said too much.
+and sentences that said too much.
 The maintainer decided the first three on 2026-12-22, and had a test written over every path of the
 judging.
 
@@ -4967,8 +4965,8 @@ judging.
   moved to it, where nothing is lower. With the amendment the first judging passed, and listed
   a lower point that is not there. A result that violates a constraint is now judged again also
   where the first judging finds a lower point within any radius and no feasible point is at
-  hand. Where one is at hand the first judging stands, since a fall that is real may be smaller
-  on the moved problem and drop from the list.
+  hand. A result that passes with a feasible point at hand is not judged again, since a fall
+  that is real may be smaller on the moved problem and drop from the list.
   `test_a_result_that_violates_a_constraint_is_judged_again_where_the_first_judging_may_mislead`
   holds it.
 - *A lower point that the search of the kept problem found was dropped* where that search had
@@ -4978,18 +4976,22 @@ judging.
   has first to settle every radius at which the search of the kept problem failed, or the
   result fails. Line 5 says so.
   `test_a_failed_search_of_the_kept_problem_is_settled_where_it_found_a_lower_point` holds it.
-- *Every path of the judging* is now in one test. With three radii, at each of which either
-  search finds nothing lower, a lower point or fails, a kept constraint that is curved or not, a
-  Lagrangian that curves upward or not, and five proofs that succeed or not, there are 93,312.
-  The test has lines 5 and 6 written out apart from the script, and the script says of every
-  path what they say (`test_every_path_of_the_judging_gives_what_lines_5_and_6_say`).
+- *One test goes over 93,312 paths of the judging.* They are three radii, at each of which
+  either search finds nothing lower, a lower point or fails, a kept constraint that is curved
+  or not, a Lagrangian that curves upward or not, and five proofs that succeed or not, each
+  with one answer for every radius that it is asked of. The test has lines 5 and 6 written out
+  apart from the script, and the script says of each of these paths what they say
+  (`test_every_path_of_the_judging_gives_what_lines_5_and_6_say`). A fall that is steeper than
+  the square of the distance, the second judging and a proof that settles one failed radius and
+  not another are in tests of their own.
 - *Sentences.* "The list below says what it cannot tell" promised a list that is complete, and a
   slope of 9e-8 that is left along a variable off its limits is in no item of it. The promise is
   taken out. So is the note on the point of a proof, as said above. The sentence on a basin
   narrower than the first radius, in the docstring of the judge and in section 13.1, had lost
   "and wider than 1e-7", without which it is false, since the judge measures from the lowest
-  point within 1e-7. And five docstrings of the refinement said that a point is shown to be a
-  minimum, or that the conditions hold, where the test passes.
+  point within 1e-7. That sentence is taken out by the sixth review, which found it false of a
+  basin between 2.8e-7 and 3e-7 wide. And five passages in docstrings of the refinement said
+  that a point is shown to be a minimum, or that the conditions hold, where the test passes.
 
 The whole bar is run again from its first case with this amendment, every case to its end,
 after a rehearsal of every seeded case at its full size on other seeds.
@@ -5010,8 +5012,8 @@ are not in the repository.
 **The bar.** Written on 2026-12-15 and committed, with the change, its tests and the
 script that holds results to it, before any case was run. On 2026-12-16 the two families
 `sloped` and `tangled` and other seeds of `weak` and `coupled` were added before any of them
-was run, and lines 3 to 6 were amended as said above, line 5 four times, the last on
-2026-12-22 and before the eighth run. Nothing else of it was changed. A result *turns* if it was not converged with the module of `7527048`, which is the
+was run, and lines 3 to 6 and the case "like seed 1259" were amended as said above, the last
+time on 2026-12-22 and before the eighth run. A result *turns* if it was not converged with the module of `7527048`, which is the
 one before
 the change, and is converged with the change.
 
@@ -5099,7 +5101,7 @@ decided here, before the runs.
   a lower point within any radius and has no feasible point at hand beside the result to
   measure from, it is judged by them once more on the problem in which every constraint that
   it violates is moved to where it stands, which it then meets, and is listed apart. If it
-  fails there, it fails. Where a feasible point is at hand, the first judging stands. The
+  fails there, it fails. The
   library has converged results of this kind already: section 13.5 counts 79.
 
 **The cases**, and what was known of each when this was written. "The first rule" is the

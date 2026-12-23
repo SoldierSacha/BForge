@@ -67,11 +67,10 @@ count together (`pooled`). Where a radius is left at which each of them failed, 
 found a lower point, the script tries to prove in rational arithmetic that no feasible
 point of the problem is lower, at any distance (`is_proven`). Where that fails, and where a
 search has failed at some radius only, it tries to prove it within each such radius
-(`settled_by_proof`). A search of the kept problem that failed is asked about where either
-problem has a lower point, and a radius that no proof settles then fails the result. It does
-the same for a lower point along a curved constraint that the
+(`settled_by_proof`). It does the same for a lower point along a curved constraint that the
 search cannot tell from a saddle (`is_proven_no_saddle`). What a proof has settled is listed
-apart, and a result that none settles fails. A lower point that the search found is never
+apart, and a result that none settles fails. A search of the kept problem that failed is asked
+about where either problem has a lower point. A lower point that the search found is never
 explained away.
 
 A result may violate a constraint by up to the tolerance of 1e-7. The judge then has no
@@ -816,7 +815,7 @@ def found_by_judge(
     if kind in (PAST_A_HOLD, HIGHER_ORDER) and 0 in (first_fall(whole), first_fall(kept)):
         radius = proven_radius(problem, point, proof, whole.noise)
         within = NO_RADIUS if radius is None else f"{radius:.0e}"
-        return label + WITHIN_FIRST, f"{found}; radius proven to hold nothing lower: {within}"
+        return label + WITHIN_FIRST, f"{found}; proven radius: {within}"
     return label, found
 
 

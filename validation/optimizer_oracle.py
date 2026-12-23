@@ -272,8 +272,7 @@ def judge(
     from within the tolerance on a step. The falls are measured from there, or from an
     exactly feasible point that is ``known`` within 1e-7 of the point, if that is lower.
 
-    A point with a fall at the first radius is not thereby shown to be no minimum: one
-    whose basin is narrower than that radius and wider than 1e-7 has one too.
+    A point with a fall at the first radius is not thereby shown to be no minimum.
     """
     lowest, highest = np.maximum(point - 1.0e-6, 0.0), np.minimum(point + 1.0e-6, 1.0)
     reference = onto_constraints(problem, point, lowest, highest)

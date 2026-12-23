@@ -2683,7 +2683,7 @@ every release.
   stands in for them. A lower point that the search found is not explained away, and a saddle
   still fails line 6.
 - Decided 2026-12-22, by the maintainer, after the fifth review, for issue 84: three changes to
-  the script of the bar of section 13.7, and one test over every path of its judging. The list
+  the script of the bar of section 13.7, and one test over 93,312 paths of its judging. The list
   of results with a lower point within the first radius has one label, and no longer says which
   of them line 5 would have passed before 2026-12-22. A result that violates a constraint is
   judged again on the problem with its constraints moved to it where it fails, as before, and
