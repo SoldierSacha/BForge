@@ -7,15 +7,21 @@ so none of the invariants CLAUDE.md lists applies.
 """
 
 import importlib.util
+import itertools
 import json
 import subprocess
 import sys
+from dataclasses import replace
+from fractions import Fraction
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
+from numpy.testing import assert_allclose
+
+from bforge import _active_set
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 COMPARISON = "refinement:HEAD"
@@ -775,3 +781,1756 @@ def test_the_package_of_a_revision_is_imported_beside_the_one_that_is_checked_ou
     found = json.loads(run.stdout.splitlines()[-1])
     assert found == dict.fromkeys(found, True)
     assert len(found) == 8
+
+
+@pytest.fixture
+def turned_results(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Load the script that judges the results that turn, with its neighbours on the path."""
+    monkeypatch.syspath_prepend(str(REPOSITORY / "validation"))
+    return load_script("optimizer_turned_results")
+
+
+CLEAR = [0.0, 0.0, 1e-15, 8e-15, 8e-15, 8e-15]
+FAR = [0.0, 0.0, 0.0, 0.0, 1e-9, 1e-9]
+NEAR = [9e-15, 0.0, 0.0, 0.0, 0.0, 0.0]
+FAILED = [0.0, 0.0, -np.inf, 0.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    ("whole", "kept", "is_curved", "curves_upward", "kind"),
+    [
+        # Nothing beyond 8 roundings of 1e-15 at any radius.
+        (CLEAR, CLEAR, False, False, "CLEAN"),
+        # A fall within the first radius is judged as one within any other. No radius is
+        # before it at which the fall beside a saddle would have been seen, so that along a
+        # curved constraint only an upward curvature shows that the point is none.
+        (NEAR, CLEAR, True, False, "PAST_A_HOLD"),
+        (NEAR, CLEAR, False, False, "PAST_A_HOLD"),
+        (NEAR, NEAR, False, False, "UNHELD"),
+        (NEAR, NEAR, False, True, "UNHELD"),
+        (CLEAR, NEAR, True, False, "SHALLOW"),
+        (NEAR, NEAR, True, False, "SHALLOW"),
+        (NEAR, NEAR, True, True, "HIGHER_ORDER"),
+        # What keeps everything that clearly holds the point is told from what does not.
+        (FAR, CLEAR, False, False, "PAST_A_HOLD"),
+        (FAR, FAR, False, False, "UNHELD"),
+        (CLEAR, FAR, False, False, "UNHELD"),
+        # Along a curved constraint, from 3e-5 to 1e-4 the square of the distance grows by
+        # 100 / 9. A first fall of 1e-13 within 1e-4 would be 9e-15 within 3e-5 beside a
+        # saddle, and seen there. One of 8e-14 would be 7.2e-15, and not seen. The first
+        # fall decides: within 1e-6, where the square grows by 100 / 9 as well.
+        (FAR, [0.0, 0.0, 0.0, 0.0, 0.0, 1e-13], True, False, "HIGHER_ORDER"),
+        (FAR, [0.0, 0.0, 0.0, 0.0, 0.0, 8e-14], True, False, "SHALLOW"),
+        (FAR, [0.0, 8e-14, 1e-9, 1e-9, 1e-9, 1e-9], True, False, "SHALLOW"),
+        # Where the Lagrangian curves upward the point is no saddle, whatever the fall.
+        (FAR, [0.0, 0.0, 0.0, 0.0, 0.0, 8e-14], True, True, "HIGHER_ORDER"),
+        (FAR, FAR, False, True, "UNHELD"),
+        # Nothing as low as the point the search starts from, which is in every box. A failed
+        # search of the kept problem matters only where either problem has a lower point.
+        (FAILED, CLEAR, False, False, "NOT_SEARCHED"),
+        ([0.0, 0.0, 0.0, 0.0, -9e-15, 1e-9], CLEAR, False, False, "NOT_SEARCHED"),
+        (FAR, FAILED, False, False, "NOT_SEARCHED"),
+        (CLEAR, FAILED, False, False, "CLEAN"),
+        # A search of the kept problem that failed and found a lower point says nothing of
+        # the radius at which it failed.
+        (CLEAR, [9e-15, 0.0, -np.inf, 0.0, 0.0, 0.0], False, False, "NOT_SEARCHED"),
+        # No exactly feasible point beside it.
+        (None, CLEAR, False, False, "NOT_FEASIBLE"),
+        (FAR, None, False, False, "NOT_SEARCHED"),
+    ],
+)
+def test_a_result_that_turns_is_judged_by_where_the_lower_points_are(
+    turned_results: ModuleType,
+    whole: list[float] | None,
+    kept: list[float] | None,
+    is_curved: bool,
+    curves_upward: bool,
+    kind: str,
+) -> None:
+    verdicts = [
+        turned_results.Verdict(moved=np.nan, polish=np.nan, falls=(), noise=np.nan)
+        if falls is None
+        else turned_results.Verdict(moved=0.0, polish=0.0, falls=tuple(falls), noise=1e-15)
+        for falls in (whole, kept)
+    ]
+
+    found = turned_results.standing(*verdicts, is_curved, curves_upward)
+
+    assert found == getattr(turned_results, kind)
+
+
+def test_constraints_are_moved_to_a_point_only_where_it_violates_them(
+    turned_results: ModuleType,
+) -> None:
+    # Margins u0 - 1/2 of an equality, u0 - 3/4 and u0 - 1/8 of two inequalities, at
+    # u0 = 5/8: 1/8, -1/8 and 1/2. The first two are violated and moved to the point, the
+    # inequality by two rounding errors of its terms 5/8 + 3/4 more, and the third keeps its
+    # room.
+    problem = turned_results.QuadraticProblem(
+        curvature=np.zeros((1, 1)),
+        slope=np.zeros(1),
+        rates=np.ones((3, 1)),
+        bounds=np.array([0.5, 0.75, 0.125]),
+        bends=np.zeros((3, 1, 1)),
+        is_equality=np.array([True, False, False]),
+    )
+
+    moved = turned_results.moved_to(problem, np.array([0.625]))
+
+    further = 2.75 * np.finfo(np.float64).eps
+    assert_allclose(moved.margins(np.array([0.625])), [0.0, further, 0.5], rtol=0.0, atol=1e-16)
+
+
+def test_the_judge_measures_from_the_feasible_point_that_is_at_hand(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Seed 5000227, start 2, of `sloped`, on which the third rehearsal of the bar failed. The
+    # result violates a constraint by 7e-9, and the point of its proof is that far from it and
+    # meets every one. By itself the judge begins from a point 4e-7 away that is 8e-14 higher,
+    # comes down by half of that within 1e-7, and finds the rest of the way back as a fall.
+    problem, point, proof = kept_result_of(turned_results, "sloped", 5000227, 2)
+    known = turned_results.feasible_beside(problem, point, proof)
+
+    def fall(known_point: np.ndarray | None) -> float:
+        generator = np.random.default_rng(1)
+        verdict = turned_results.judge(problem, point, generator, 4, 200, (3.0e-7,), known_point)
+        assert verdict.cost == problem.cost(proof.point) or known_point is None
+        (found,) = verdict.falls
+        return float(found / verdict.noise)
+
+    assert problem.violation(point) > 7.0e-9
+    assert_allclose(known, proof.point, rtol=0.0, atol=0.0)
+    assert fall(None) > 8.0
+    assert_allclose(fall(known), 0.0, rtol=0.0, atol=1.0)
+    given: list[Any] = []
+
+    def judge(*_: Any, known: Any, **__: Any) -> Any:
+        given.append(known)
+        return turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-15)
+
+    monkeypatch.setattr(turned_results, "judge", judge)
+    turned_results.searched(problem, point, proof, 0)
+    assert_allclose(given, [proof.point], rtol=0.0, atol=0.0)
+
+
+def test_a_constraint_that_is_violated_by_rounding_alone_is_moved_to_the_point(
+    turned_results: ModuleType,
+) -> None:
+    # Seed 112, start 0, of `sloped`, at which the fifth run of the bar ended. Without rounding
+    # both margins are zero at the result, and the second is computed as -1e-17. Its bound is
+    # 0.51 and does not change by that, so that the judge began from a point 6.5e-7 away that
+    # is 2.1e-13 higher, and found the way back.
+    problem, point, proof = kept_result_of(turned_results, "sloped", 112, 0)
+
+    moved = turned_results.moved_to(problem, point)
+    kept = turned_results.kept_on(moved, point, proof.clear)
+
+    assert list(turned_results.exact_margins(problem, point)) == [0, 0]
+    assert problem.margins(point)[1] < 0.0
+    assert not turned_results.is_exactly_feasible(problem, point)
+    assert turned_results.is_exactly_feasible(moved, point)
+    assert turned_results.is_exactly_feasible(kept, point)
+    assert_allclose(moved.bounds, problem.bounds, rtol=1e-14)
+
+
+def falling_bowl(turned_results: ModuleType, pull: float) -> Any:
+    """Return the cost ``pull t - t**2`` over ``t >= 0``, with ``t`` one variable less 1/2."""
+    return turned_results.QuadraticProblem(
+        curvature=np.array([[-2.0]]),
+        slope=np.array([pull + 1.0]),
+        rates=np.ones((1, 1)),
+        bounds=np.array([0.5]),
+        bends=np.zeros((1, 1, 1)),
+        is_equality=np.array([False]),
+    )
+
+
+@pytest.mark.parametrize(
+    ("pull", "is_proven"), [(1.0, True), (0.5, True), (0.5 - 2.0e-12, False), (1.0e-3, False)]
+)
+def test_the_exact_proof_refuses_a_minimum_that_has_lower_ground_anywhere(
+    turned_results: ModuleType, pull: float, is_proven: bool
+) -> None:
+    # t = 0 is a minimum that the constraint clearly holds, with the multiplier `pull`. The
+    # cost at the limit t = 1/2 is pull / 2 - 1/4, and nowhere lower: it is above zero for a
+    # pull of 1, zero for 1/2, and then 1e-12 and 0.2495 below zero. A fall counts from eight
+    # times the noise that is given, 8e-15.
+    problem = falling_bowl(turned_results, pull)
+    point = np.array([0.5])
+    proof = turned_results.proof_of(problem, np.array([pull]), point)
+
+    assert (problem.cost(np.array([1.0])) < problem.cost(point) - 8.0e-15) != is_proven
+    assert turned_results.is_proven(problem, point, proof, 1.0e-15) == is_proven
+
+
+@pytest.mark.parametrize(
+    ("pull", "is_proven"), [(1.0, True), (0.5, True), (0.5 - 1.0e-12, False), (0.3, False)]
+)
+def test_the_exact_proof_counts_the_pull_of_a_limit_once(
+    turned_results: ModuleType, pull: float, is_proven: bool
+) -> None:
+    # pull t - t**2 / 2 for t from 0 to 1, which is the variable: t = 0 is a minimum that the
+    # limit clearly holds, and the cost at t = 1 is pull - 1/2.
+    problem = turned_results.QuadraticProblem(
+        curvature=np.array([[-1.0]]),
+        slope=np.array([pull]),
+        rates=np.zeros((0, 1)),
+        bounds=np.zeros(0),
+        bends=np.zeros((0, 1, 1)),
+        is_equality=np.zeros(0, dtype=bool),
+    )
+    point = np.array([0.0])
+    proof = turned_results.proof_of(problem, np.zeros(0), point)
+
+    assert turned_results.is_proven(problem, point, proof, 1.0e-15) == is_proven
+
+
+def test_the_exact_proof_is_of_a_feasible_point_beside_the_result(
+    turned_results: ModuleType,
+) -> None:
+    # Over t >= 0 the cost t + t**2 / 2 is least at zero. From t = -5e-8, which violates the
+    # constraint within tolerance and whose cost is lower, the feasible point is zero, and the
+    # multiplier answers for the difference.
+    def over(curvature: float, slope: list[float], rates: list[float]) -> Any:
+        size = len(slope)
+        second = np.zeros((size, size))
+        second[0, 0] = curvature
+        half = np.full(size, 0.5)
+        return turned_results.QuadraticProblem(
+            curvature=second,
+            slope=np.array(slope) - second @ half,
+            rates=np.array([rates]),
+            bounds=np.array([np.array(rates) @ half]),
+            bends=np.zeros((1, size, size)),
+            is_equality=np.array([False]),
+        )
+
+    problem, point = over(1.0, [1.0], [1.0]), np.array([0.5 - 5.0e-8])
+    proof = turned_results.proof_of(problem, np.array([1.0 - 5.0e-8]), point)
+
+    assert turned_results.is_proven(problem, point, proof, 1.0e-15)
+
+    # The cost 1e8 t**2 / 2 over t + s / 1000 >= 0, from t = -5e-8 and s = 0 with the
+    # multiplier zero. The feasible point beside it has a cost of up to 1.25e-7, and with
+    # s = 5e-5 one of zero is within reach.
+    problem, point = over(1.0e8, [0.0, 0.0], [1.0, 1.0e-3]), np.array([0.5, 0.5])
+    beside = replace(problem, bounds=problem.bounds + 5.0e-8)
+    proof = turned_results.proof_of(beside, np.zeros(1), point)
+
+    assert beside.cost(np.array([0.5, 0.5 + 5.0e-5])) == beside.cost(point)
+    assert not turned_results.is_proven(beside, point, proof, 1.0e-15)
+
+
+def test_a_point_at_hand_that_is_feasible_needs_no_search(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # t >= 0 for t = x - 1/2. Where no search for a point on the constraint brings one, the
+    # result is taken if it is feasible, else the point of its proof, else nothing.
+    problem = turned_results.QuadraticProblem(
+        curvature=np.zeros((1, 1)),
+        slope=np.ones(1),
+        rates=np.ones((1, 1)),
+        bounds=np.array([0.5]),
+        bends=np.zeros((1, 1, 1)),
+        is_equality=np.array([False]),
+    )
+    met, missed = np.array([0.5]), np.array([0.5 - 5.0e-8])
+    monkeypatch.setattr(turned_results, "onto_constraints", lambda *_: None)
+
+    def beside(point: np.ndarray, of_the_proof: np.ndarray) -> Any:
+        proof = turned_results.proof_of(problem, np.ones(1), of_the_proof)
+        return turned_results.feasible_beside(problem, point, proof)
+
+    np.testing.assert_array_equal(beside(met, missed), met)
+    np.testing.assert_array_equal(beside(missed, met), met)
+    assert beside(missed, missed) is None
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_bound_of_the_exact_proof_is_below_every_change(
+    turned_results: ModuleType, seed: int
+) -> None:
+    # Second derivatives and a slope of small whole numbers, of any sign and with zeros, at
+    # 300 steps of sixteenths, each evaluated without rounding.
+    generator = np.random.default_rng(seed)
+    size = int(generator.integers(1, 5))
+    drawn = generator.integers(-3, 4, size=(size, size))
+    second = turned_results.exact(drawn + drawn.T + 4.0 * np.diag(generator.integers(0, 3, size)))
+    slope = turned_results.exact(generator.integers(-2, 3, size))
+
+    bound = turned_results.least_change(second, slope, [False] * slope.size)
+
+    for step in generator.integers(-16, 17, size=(300, size)):
+        move = turned_results.exact(step / 16.0)
+        assert slope @ move + move @ second @ move / 2 >= bound
+
+
+def test_the_bound_of_the_exact_proof_is_the_least_change_of_a_bowl(
+    turned_results: ModuleType,
+) -> None:
+    # (4 a**2 + 2 a b + 2 b**2) / 2 - a is least at (2, -1) / 7, where it is -1/7.
+    second = turned_results.exact([[4.0, 1.0], [1.0, 2.0]])
+    slope = turned_results.exact([-1.0, 0.0])
+
+    bound = turned_results.least_change(second, slope, [False] * slope.size)
+
+    assert (bound.numerator, bound.denominator) == (-1, 7)
+
+
+def test_the_bound_of_the_exact_proof_puts_no_variable_further_than_it_can_move(
+    turned_results: ModuleType,
+) -> None:
+    # 2 a**2 + 2**-60 b**2 / 2 - 2**-40 b is least at b = 2**20, where it is -1/2**21. For b of
+    # at most 1 it is above -2**-40, which is what the rounding error of a curvature leaves.
+    second = turned_results.exact([[4.0, 0.0], [0.0, 2.0**-60]])
+    slope = turned_results.exact([0.0, -(2.0**-40)])
+
+    assert turned_results.least_change(second, slope, [False] * slope.size) == -Fraction(1, 2**40)
+
+
+def result_of(turned_results: ModuleType, family: str, seed: int, index: int) -> Any:
+    """Return the problem, the point and the proof of a result of a family, refined here.
+
+    For a test of the refinement. A test of the judge or of a proof takes its result from
+    `kept_result_of`.
+    """
+    case = turned_results.posed(family, seed)
+    start, scale = case.starts[index]
+    result, held_point = turned_results.refined_with_proof(case.problem, start, scale)
+    assert result.converged
+    multipliers = np.asarray(result.multipliers) * scale
+    proof = turned_results.proof_of(case.problem, multipliers, held_point)
+    return case.problem, result.point, proof
+
+
+REFINED_RESULTS: dict[str, dict[str, list[float]]] = json.loads(
+    (REPOSITORY / "tests" / "data" / "refined_results.json").read_text()
+)
+
+
+def kept_result_of(turned_results: ModuleType, family: str, seed: int, index: int) -> Any:
+    """Return the problem, the point and the proof of a result that is kept by its name.
+
+    The point, the multipliers and the point of the proof are those that the refinement gave
+    on the machine of the bar, where `result_of` gives them. Where sums are rounded otherwise
+    the refinement of a seeded problem can end at another point, as runs of the tests on Linux
+    showed of seed 401, start 0, of `coupled` and of seed 4001408, start 2, of `tangled`.
+    """
+    kept = REFINED_RESULTS[f"{family} {seed}/{index}"]
+    point, multipliers, held_point = (
+        np.array(kept[part]) for part in ("point", "multipliers", "held_point")
+    )
+    problem = turned_results.posed(family, seed).problem
+    return problem, point, turned_results.proof_of(problem, multipliers, held_point)
+
+
+@pytest.mark.parametrize("size", [1.0, 1.0e3, 1.0e6])
+def test_the_exact_proof_is_not_content_with_a_point_that_is_feasible_but_for_rounding(
+    turned_results: ModuleType, size: float
+) -> None:
+    # Minimize w over a p + b q - c + w + k u >= 0, from u = w = 0 and p = q = 1, with c the
+    # sum of a and b as floating-point numbers give it, which is larger than it is. The margin
+    # there is zero but for rounding, and below zero. Every feasible point within 1e-7 has a
+    # cost above zero, and with u = 2e-5 one of zero is feasible.
+    generator = np.random.default_rng(1)
+    pairs = size * generator.uniform(1.0, 2.0, (300, 2))
+    lost = [Fraction(float(a)) + Fraction(float(b)) - Fraction(float(a + b)) for a, b in pairs]
+    first, second = pairs[lost.index(min(lost))]
+    problem = turned_results.QuadraticProblem(
+        curvature=np.zeros((4, 4)),
+        slope=np.array([0.0, 1.0, 0.0, 0.0]),
+        rates=np.array([[-float(min(lost)) * 1.0e5, 1.0, first, second]]),
+        bounds=np.array([first + second]),
+        bends=np.zeros((1, 4, 4)),
+        is_equality=np.array([False]),
+    )
+    point = np.array([0.0, 0.0, 1.0, 1.0])
+    proof = turned_results.proof_of(problem, np.zeros(1), point)
+
+    assert problem.margins(point)[0] == 0.0
+    assert turned_results.exact_margins(problem, point)[0] < 0
+    further = np.array([2.0e-5, 0.0, 1.0, 1.0])
+    assert turned_results.exact_margins(problem, further)[0] >= 0
+    assert problem.cost(further) == 0.0
+    assert not turned_results.is_proven(problem, point, proof, 0.0)
+
+
+def answers_of_the_rule(problem: Any, point: Any) -> list[Any]:
+    """Ask the rule of every set of limits and constraints that balances the gradient."""
+    expansion = _active_set._expand(problem.scaled(), point, 1.0)
+    working = _active_set._working_set(expansion)
+    candidates = _active_set._release(expansion, working, 0).candidates
+    assert candidates
+    return [
+        _active_set._multipliers_once_held(expansion, working.limit_sign, candidate)
+        for candidate in candidates
+    ]
+
+
+@pytest.mark.parametrize(
+    ("held_count", "place"), [(50, 0.07), (100, 0.07), (100, 0.1), (100, 0.15)]
+)
+def test_what_rounding_loses_over_many_held_variables_counts(
+    turned_results: ModuleType, held_count: int, place: float
+) -> None:
+    # `weakly_held_minimum` of tests/test_active_set.py beside p, which is level, and variables
+    # that the limit 1 holds. The first of them is coupled to p by -1, and the others by just
+    # less than half a rounding error of 1 each, all of which a sum over them loses. The slope
+    # along p that is left is up to 5e-15, where the cost is known to 2e-15.
+    size, half_rounding = held_count + 3, 2.0**-53
+    curvature = np.zeros((size, size))
+    curvature[1, 1], curvature[0, 1], curvature[1, 0] = 1.0, 0.1, 0.1
+    curvature[2, 3:] = curvature[3:, 2] = -0.99 * half_rounding
+    curvature[2, 3] = curvature[3, 2] = -1.0
+    point = np.concatenate([[0.01, 0.01, place], np.ones(held_count)])
+    slope = np.full(size, -1.0e-6)
+    slope[:2] = np.array([0.0, 1.0e-7]) - curvature[:2, :2] @ point[:2]
+    slope[2] = -(curvature @ point)[2]
+    bends = np.zeros((1, size, size))
+    bends[0, 0, 0] = -2.0e5
+    rates = np.zeros((1, size))
+    rates[0, :2] = 2.0e5 * 0.01, 1.0
+    bounds = rates @ point + 0.5 * np.einsum("i,kij,j->k", point, bends, point)
+    problem = turned_results.QuadraticProblem(
+        curvature, slope, rates, bounds, bends, np.array([False])
+    )
+
+    assert answers_of_the_rule(problem, point) == [None]
+
+
+@pytest.mark.parametrize(("held_count", "bend"), [(2, 0.0), (50, 1.7)])
+def test_the_margins_at_the_point_of_a_proof_are_known_to_their_rounding(
+    turned_results: ModuleType, held_count: int, bend: float
+) -> None:
+    # `weakly_held_minimum` beside the cost t - c s**2 / 2 over t >= s**2 / 2 - g(z), with the
+    # multiplier 1, for c = 1/2 and for 0.95, and g a function of variables on their upper
+    # limits that is zero at the point as it is computed. Without rounding it is R there, for a
+    # linear g of two terms of 1e6 and for a quadratic one of 2,500 terms. A step of s by
+    # sqrt(2 R) is then feasible, and lower by c R. The rule takes the margins as they are
+    # computed, and this is what it cannot see: no more than the rounding of their terms.
+    size = held_count + 4
+    curvature, rates, bends = np.zeros((size, size)), np.zeros((2, size)), np.zeros((2, size, size))
+    curvature[:2, :2] = [[0.0, 0.1], [0.1, 1.0]]
+    curvature[2, 2] = -0.95 if bend else -0.5
+    point = np.array([0.5] * 4 + [1.0] * held_count)
+    bends[0, 0, 0], bends[1, 2, 2], bends[1, 4:, 4:] = -2.0e5, -1.0, bend
+    rates[0, :2], rates[1, 2:4] = (1.0e5, 1.0), (0.5, 1.0)
+    rates[1, 4:] = 1.0 - bend * held_count if bend else (1200000.1, 1500000.7)
+    slope = np.zeros(size)
+    slope[1], slope[3] = 1.0e-7, 1.0
+    problem = turned_results.QuadraticProblem(
+        curvature, slope - curvature @ point, rates, np.zeros(2), bends, np.zeros(2, dtype=bool)
+    )
+    problem = replace(problem, bounds=problem.margins(point))
+
+    (multipliers,) = answers_of_the_rule(problem, point)
+
+    margin = float(turned_results.exact_margins(problem, point)[1])
+    terms = turned_results.margin_terms(problem, point)[1]
+    assert multipliers is not None
+    assert_allclose(multipliers, [1.0e-7, 1.0], rtol=1e-6)
+    assert_allclose(problem.margins(point), np.zeros(2), rtol=0.0, atol=0.0)
+    assert margin > 1.0e-11
+    assert margin < 0.5 * (size**2 + size + 1) * np.finfo(np.float64).eps * terms
+
+
+def nearly_dependent_equalities(turned_results: ModuleType, is_met: bool) -> tuple[Any, Any]:
+    """Return the kept problem with 60 equalities, or the one that no step closes, and `lower`."""
+    kept = np.load(REPOSITORY / "tests" / "data" / "nearly_dependent_equalities.npz")
+    count, size = kept["rates"].shape
+    bends = np.zeros((count, size, size))
+    bends[0, 0, 0] = float(kept["bend"])
+    prefix = "" if is_met else "unmet_"
+    problem = turned_results.QuadraticProblem(
+        curvature=kept[f"{prefix}curvature"],
+        slope=kept[f"{prefix}slope"],
+        rates=kept["rates"],
+        bounds=kept[f"{prefix}bounds"],
+        bends=bends,
+        is_equality=np.arange(count) > 0,
+    )
+    return problem, kept["lower"]
+
+
+@pytest.mark.parametrize("is_met", [True, False])
+def test_equalities_that_nearly_depend_on_one_another_prove_nothing(
+    turned_results: ModuleType, is_met: bool
+) -> None:
+    # 60 equalities on 61 variables beside `weakly_held_minimum`, from the reader who was asked
+    # to break the rule during the third run of its bar. Their gradients are independent as far
+    # as the refinement can tell, and their least singular value is 7e-15. Along the one
+    # direction that they leave open the cost falls by 2e-6, at the point `lower`. And with
+    # other bounds, which are off by 5e-8, no step closes the equalities, and nothing said so.
+    problem, lower = nearly_dependent_equalities(turned_results, is_met)
+    point = np.full(lower.size, 0.5)
+
+    if is_met:
+        assert problem.violation(lower) < 1.0e-15
+        assert problem.cost(lower) < problem.cost(point) - 2.0e-6
+    else:
+        assert problem.violation(point) > 1.0e-8
+    assert answers_of_the_rule(problem, point) == [None]
+
+
+def test_the_multipliers_of_a_proof_balance_the_gradient_at_its_point(
+    turned_results: ModuleType,
+) -> None:
+    # Without rounding, at the point of the proof of a result whose cost has terms of about
+    # 1/2. The multipliers of the point that a last step of 1e-13 leads to leave 3e-13.
+    problem, point, proof = kept_result_of(turned_results, "tangled", 1000788, 5)
+    x, multipliers = map(turned_results.exact, (proof.point, proof.multipliers))
+    curvature, rates, bends = map(
+        turned_results.exact, (problem.curvature, problem.rates, problem.bends)
+    )
+
+    left = curvature @ x + turned_results.exact(problem.slope)
+    left = left - multipliers @ (rates + bends @ x)
+
+    is_free = (point > 0.0) & (point < 1.0)
+    largest = float(max(abs(component) for component in left[is_free]))
+    assert_allclose(largest, 0.0, rtol=0.0, atol=1e-13)
+
+
+COUNTEREXAMPLES = json.loads(
+    (REPOSITORY / "tests" / "data" / "weak_bound_counterexamples.json").read_text()
+)
+
+
+def kept_problem(turned_results: ModuleType, entry: dict[str, Any]) -> Any:
+    """Return the problem of one of `COUNTEREXAMPLES`."""
+    return turned_results.QuadraticProblem(
+        curvature=np.array(entry["H"]),
+        slope=np.array(entry["g"]),
+        rates=np.array(entry["A"]),
+        bounds=np.array(entry["b"]),
+        bends=np.array(entry["C"]),
+        is_equality=np.array(entry["is_equality"]),
+    )
+
+
+def assert_nothing_verified_can_fall(
+    turned_results: ModuleType, problem: Any, start: Any, scale: float
+) -> None:
+    """Refine from a start, and ask every condition of a proof that verifies the point."""
+    result, held_point = turned_results.refined_with_proof(problem, np.array(start), scale)
+    if not result.converged or held_point is None:
+        return
+    multipliers = np.asarray(result.multipliers) * scale
+    proof = turned_results.proof_of(problem, multipliers, held_point)
+    assert turned_results.failing_condition(problem, result.point, proof) is None
+
+
+@pytest.mark.parametrize(
+    "entry", COUNTEREXAMPLES, ids=[entry["found"] for entry in COUNTEREXAMPLES]
+)
+def test_the_counterexamples_of_the_searches_are_not_verified(
+    turned_results: ModuleType, entry: dict[str, Any]
+) -> None:
+    # Problems of the generators that the reviewer of the pull request and the searches after
+    # the review wrote, named by the generator, the seed and the start. An earlier form of the
+    # rule verified each, where the Lagrangian of its proof falls by `fall` along what is open,
+    # in 40-digit arithmetic. Section 13.7 of docs/validation.md has what let each pass.
+    problem = kept_problem(turned_results, entry)
+
+    assert_nothing_verified_can_fall(turned_results, problem, entry["start"], entry["scale"])
+
+
+@pytest.mark.parametrize(
+    ("family", "seed", "index"),
+    [
+        ("sloped", 1000079, 2),
+        ("sloped", 1000108, 3),
+        ("sloped", 1000219, 2),
+        ("sloped", 1000537, 2),
+        ("sloped", 1000619, 5),
+        ("sloped", 1000669, 5),
+        ("sloped", 1000732, 4),
+        ("sloped", 1000804, 3),
+        ("sloped", 1000837, 4),
+        ("sloped", 1001126, 3),
+        ("sloped", 1001315, 2),
+        ("sloped", 1001566, 5),
+        ("sloped", 1001574, 5),
+        ("sloped", 1001629, 2),
+        ("sloped", 1001648, 2),
+        ("sloped", 1001674, 5),
+        ("sloped", 1001688, 2),
+        ("tangled", 1000788, 5),
+        ("tangled", 1001372, 4),
+        ("tangled", 1001512, 3),
+        ("tangled", 1003148, 1),
+        ("tangled", 1004483, 3),
+        ("tangled", 1004702, 3),
+        ("tangled", 1004926, 4),
+        ("tangled", 1004958, 1),
+    ],
+)
+def test_the_counterexamples_of_the_families_are_not_verified(
+    turned_results: ModuleType, family: str, seed: int, index: int
+) -> None:
+    # As above, of the two families that were added to the bar for them. Seeds from 1,000,000
+    # on are in no case of the bar.
+    case = turned_results.posed(family, seed)
+    start, scale = case.starts[index]
+
+    assert_nothing_verified_can_fall(turned_results, case.problem, start, scale)
+
+
+@pytest.mark.parametrize("index", [0, 1, 2, 3, 5])
+def test_a_point_is_verified_by_nothing_that_holds_it_the_wrong_way(
+    turned_results: ModuleType, index: int
+) -> None:
+    # Seed 22589 of `weak`, at which the fourth run of the bar ended. With the first constraint
+    # alone and the third variable on its limit, the cost pulls that variable off the limit by
+    # 1.6e-8. Its curvature there is 8, so that the minimum is 2e-9 from the limit and lower by
+    # 3.3e-17, which no measure of the fall can tell. The set that leaves the variable free
+    # verifies the point, with a multiplier that differs by 2e-5 of itself.
+    problem, point, proof = result_of(turned_results, "weak", 22589, index)
+
+    assert_allclose(point, [0.5, 0.75, 1.0], rtol=0.0, atol=1.0e-7)
+    assert proof.point[2] < 1.0
+    assert turned_results.failing_condition(problem, point, proof) is None
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_bound_over_steps_of_one_sign_is_below_every_change(
+    turned_results: ModuleType, seed: int
+) -> None:
+    # As for steps of both signs, with the components of every other variable from 0 to 1.
+    generator = np.random.default_rng(seed)
+    size = int(generator.integers(2, 6))
+    drawn = generator.integers(-3, 4, size=(size, size))
+    second = turned_results.exact(drawn + drawn.T + 4.0 * np.diag(generator.integers(0, 3, size)))
+    slope = turned_results.exact(generator.integers(-2, 5, size))
+    is_one_sided = [index % 2 == 0 for index in range(size)]
+
+    bound = turned_results.least_change(second, slope, is_one_sided)
+
+    for drawn_step in generator.integers(-16, 17, size=(300, size)):
+        step = np.where(is_one_sided, np.abs(drawn_step), drawn_step)
+        move = turned_results.exact(step / 16.0)
+        assert slope @ move + move @ second @ move / 2 >= bound
+
+
+@pytest.mark.parametrize("is_kept", [True, False])
+@pytest.mark.parametrize("seed", range(12))
+def test_no_feasible_step_is_lower_than_the_bound_of_any_multipliers(
+    turned_results: ModuleType, seed: int, is_kept: bool
+) -> None:
+    # Random problems of four variables in eighths, with the point at 1/2 in three of them and at
+    # 0 in the last, and two constraints that it meets with a margin of up to 1/32: w >= or = a
+    # quadratic of the others. For steps of up to 1/4 that are feasible without rounding, the
+    # cost changes by no less than the bound, whatever multipliers it is worked out with. One of
+    # an inequality that would be negative is taken for zero.
+    bound_module = sys.modules[turned_results.is_proven_within.__module__]
+    generator = np.random.default_rng(seed)
+    drawn = generator.integers(-8, 9, size=(3, 4, 4)) / 8.0
+    second = drawn[0] + drawn[0].T
+    bends = drawn[1:] + np.transpose(drawn[1:], (0, 2, 1))
+    bends[:, 2:] = bends[:, :, 2:] = 0.0
+    point = np.array([0.5, 0.5, 0.5, 0.0])
+    rates = np.hstack([generator.integers(-8, 9, size=(2, 2)) / 8.0, np.eye(2)])
+    values = rates @ point + 0.5 * np.einsum("i,kij,j->k", point, bends, point)
+    values -= generator.integers(0, 3, size=2) / 64.0
+    slope = generator.integers(-8, 9, size=4) / 8.0
+    problem = turned_results.QuadraticProblem(
+        second, slope, rates, values, bends, np.array([False, False])
+    )
+    hold = turned_results.Hold(np.array([True, True]), np.zeros(4, dtype=bool))
+    multipliers = generator.integers(0, 9, size=2) / 8.0
+    steps = bound_module._Steps(problem, point, multipliers, hold, 0.25, is_kept)
+    shifts = generator.integers(-16, 17, size=(12, 2)) / 8.0
+    highest = max(steps.exact_bound(shift, steps.box) for shift in shifts)
+
+    feasible_count = 0
+    for first in generator.integers(-16, 17, size=(400, 4)) / 64.0:
+        place = point + first
+        room = 0.0 if is_kept else np.abs(generator.integers(0, 5, size=2)) / 64.0
+        place[2:] += np.array(room) - problem.margins(place)
+        if np.any(np.abs(place - point) > 0.25) or place[3] < 0.0:
+            continue
+        margins = turned_results.exact_margins(problem, place)
+        assert np.all(margins == 0) if is_kept else np.all(margins >= 0)
+        feasible_count += 1
+        ends = [turned_results.exact(end) for end in (place, point)]
+        matrix, line = turned_results.exact(second), turned_results.exact(slope)
+        costs = [line @ end + end @ matrix @ end / 2 for end in ends]
+        assert costs[0] - costs[1] >= highest
+    assert feasible_count > 10
+
+
+def test_the_bound_counts_the_room_of_the_point_and_takes_no_negative_multiplier(
+    turned_results: ModuleType,
+) -> None:
+    # The cost t over t >= 0 from t = 1/4 with the multiplier 1: the Lagrangian is level, and the
+    # cost can fall by 1/4, which is the margin there times the multiplier. With the multiplier
+    # zero it can fall by the slope times the step of 1/2. One of -1 would be no multiplier of
+    # an inequality, and counts as zero.
+    bound_module = sys.modules[turned_results.is_proven_within.__module__]
+    problem = turned_results.QuadraticProblem(
+        curvature=np.zeros((1, 1)),
+        slope=np.ones(1),
+        rates=np.ones((1, 1)),
+        bounds=np.array([0.5]),
+        bends=np.zeros((1, 1, 1)),
+        is_equality=np.array([False]),
+    )
+    hold = turned_results.Hold(np.array([False]), np.array([False]))
+    steps = bound_module._Steps(problem, np.array([0.75]), np.ones(1), hold, 0.5, False)
+
+    assert steps.exact_bound(np.zeros(1), steps.box) == -Fraction(1, 4)
+    assert steps.exact_bound(np.array([-1.0]), steps.box) == -Fraction(1, 2)
+    assert steps.exact_bound(np.array([-2.0]), steps.box) == -Fraction(1, 2)
+
+
+def along_a_curve(turned_results: ModuleType, second: float, third: float) -> tuple[Any, Any]:
+    """Return a problem that falls by a given power along a curved constraint, and its proof.
+
+    With ``u``, ``z`` and ``q`` the variables less 1/2, the cost ``q - (1 + second) u**2 / 2 -
+    third u z`` over ``q >= u**2 / 2`` and ``z = u**2 / 2``. On the two it is
+    ``-second u**2 / 2 - third u**3 / 2``.
+    """
+    half = np.full(3, 0.5)
+    curvature = np.zeros((3, 3))
+    curvature[0, 0] = -1.0 - second
+    curvature[0, 1] = curvature[1, 0] = -third
+    bends = np.zeros((2, 3, 3))
+    bends[:, 0, 0] = -1.0
+    rates = np.array([[0.5, 0.0, 1.0], [0.5, 1.0, 0.0]])
+    problem = turned_results.QuadraticProblem(
+        curvature=curvature,
+        slope=np.array([0.0, 0.0, 1.0]) - curvature @ half,
+        rates=rates,
+        bounds=rates @ half - 0.125,
+        bends=bends,
+        is_equality=np.array([False, True]),
+    )
+    return problem, turned_results.proof_of(problem, np.array([1.0, 0.0]), half)
+
+
+def test_a_saddle_along_a_curved_constraint_still_fails(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The fall c u**2 / 2 of a saddle, for c = 2e-3, is 1e-13 within 1e-5 and 9e-15 within 3e-6,
+    # where the judge sees no less than 1.4e-14. The search alone cannot tell it from the fall
+    # 2e2 u**3 / 2 = 1e-13, which is 2.7e-15 there. Exact arithmetic can. The falls are those of
+    # the two costs, and the noise is eight rounding errors of 1.
+    # The last saddle falls by 2e-14 within 1e-5, and the judge finds that and eight times its
+    # noise. As a square from there it would fall by 3.1e-15 within 3e-6, where it does by 2e-15.
+    def kind_of(second: float, third: float, found_too_much: float = 0.0) -> str:
+        problem, proof = along_a_curve(turned_results, second, third)
+        falls = tuple(
+            0.5 * second * radius**2 + 0.5 * third * radius**3 + found_too_much * (radius > 5.0e-6)
+            for radius in turned_results.RADII
+        )
+        verdict = turned_results.Verdict(
+            moved=0.0, polish=0.0, falls=falls, noise=1.8e-15, cost=problem.cost(proof.point)
+        )
+        monkeypatch.setattr(turned_results, "searched", lambda *_: verdict)
+        kind: str = turned_results.found_by_judge(problem, proof.point, proof, 0)[0]
+        return kind
+
+    assert kind_of(2.0e-3, 0.0) == turned_results.SHALLOW
+    assert kind_of(0.0, 2.0e2) == turned_results.HIGHER_ORDER + turned_results.BY_PROOF
+    assert kind_of(4.0e-4, 0.0, 8.0 * 1.8e-15) == turned_results.SHALLOW
+
+
+@pytest.mark.parametrize(
+    ("seed", "index", "radius", "limit", "is_proven"),
+    [
+        (3000745, 5, 3.2e-6, 4.3e-15, True),
+        (3000745, 5, 1.0e-5, 5.3e-14, False),
+        (4001408, 2, 3.2e-6, 2.6e-15, True),
+        (4001408, 2, 3.0e-5, 7.8e-14, False),
+    ],
+)
+def test_the_exact_bound_within_a_radius_tells_where_lower_ground_begins(
+    turned_results: ModuleType,
+    seed: int,
+    index: int,
+    radius: float,
+    limit: float,
+    is_proven: bool,
+) -> None:
+    # The two results of `tangled` that line 6 could not tell from a saddle in two rehearsals of
+    # the bar. Along the kept constraints the first falls as the cube of the distance, by 5.4e-14
+    # within 1e-5, and the second not at all within 1e-5 and by 7.9e-14 within 3e-5, where
+    # another minimum is. For the second the proof within 1.02e-5 is found in 23 boxes on the
+    # machine of the bar, and not from the first start of the search on another, where sums are
+    # rounded otherwise: it is asked for within 3.2e-6 here, where the first box does. The
+    # multipliers and the point of each proof are kept as the refinement gave them on the machine
+    # of the bar: on four of the five runners of the tests on Linux the refinement of the second
+    # ended at another point and did not verify it.
+    problem, _, proof = kept_result_of(turned_results, "tangled", seed, index)
+
+    found = turned_results.is_proven_within(
+        problem, proof.point, proof.multipliers, proof.clear, radius, limit, is_kept=True
+    )
+
+    assert found == is_proven
+
+
+def held_with_a_coupling(turned_results: ModuleType, ratio: float) -> tuple[Any, Any]:
+    """Return a problem whose lower ground begins a given distance past a bound, and a proof.
+
+    With ``a`` and ``v`` the variables less 1/2, the cost ``m v - a v`` over ``v >= 0``. A move
+    of 1e-7 changes the multiplier ``m`` by 1e-7, and ``m`` is ``ratio`` times that. With
+    ``a = v = t`` the cost is ``t (m - t)``, which is lower than at zero from ``t = m`` on.
+    """
+    multiplier = ratio * 1.0e-7
+    half = np.full(2, 0.5)
+    curvature = np.array([[0.0, -1.0], [-1.0, 0.0]])
+    problem = turned_results.QuadraticProblem(
+        curvature=curvature,
+        slope=np.array([0.0, multiplier]) - curvature @ half,
+        rates=np.array([[0.0, 1.0]]),
+        bounds=np.array([0.5]),
+        bends=np.zeros((1, 2, 2)),
+        is_equality=np.array([False]),
+    )
+    return problem, turned_results.proof_of(problem, np.array([multiplier]), half)
+
+
+@pytest.mark.parametrize("further", [1.0e-12, 0.0])
+@pytest.mark.parametrize(
+    ("ratio", "radius"), [(2.5, 2.0e-7), (2.05, 2.0e-7), (1.9, 1.0e-7), (0.63, 5.0e-8)]
+)
+def test_a_lower_point_within_the_first_radius_past_a_hold_is_listed_with_a_proven_radius(
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    ratio: float,
+    radius: float,
+    further: float,
+) -> None:
+    # Past the bound the cost is lower from ``ratio`` times 1e-7 on, and within r by
+    # r (r - ratio 1e-7), which counts from 8e-16 on. The judge finds the lower point within
+    # 3e-7, in the whole problem alone, and exact arithmetic shows that none is within 2e-7
+    # of the first two, within 1e-7 of the third and within 5e-8 of the last, which the
+    # script is made to take for clearly held. A lower point within 3e-7 is one past the bound
+    # also where the wider searches of the judge did not come back to it.
+    problem, proof = held_with_a_coupling(turned_results, ratio)
+    held = turned_results.Hold(np.array([True]), np.zeros(2, dtype=bool))
+    proof = proof._replace(clear=held)
+    lower = 3.0e-7 * (3.0e-7 - ratio * 1.0e-7)
+    found = turned_results.Verdict(0.0, 0.0, (lower, *(further,) * 5), 1.0e-16)
+    nothing = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-16)
+    verdicts = iter([found, nothing])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+
+    kind, detail = turned_results.found_by_judge(problem, proof.point, proof, 0)
+
+    assert lower > 8.0e-16
+    assert kind == turned_results.PAST_A_HOLD + turned_results.WITHIN_FIRST
+    assert detail.endswith(f"proven radius: {radius:.0e}")
+
+
+def test_a_proven_radius_is_about_the_feasible_point_beside_the_result(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The point of a proof may be off the feasible point beside the result, from which a fall
+    # is counted. Here it is 2e-9 past the bound, and so lower than the result by
+    # 1.97e-7 * 2e-9 = 3.9e-16. Within 2e-7 of the result, which is 2.02e-7 of that point along
+    # a, the cost falls by 2e-7 * (2.02e-7 - 1.97e-7) = 1e-15 from the result, which counts, so
+    # that the radius is 1e-7. From the point of the proof the fall is 6.1e-16, which would not
+    # count, and within 2e-7 of that point it is less.
+    problem, proof = held_with_a_coupling(turned_results, 1.97)
+    result = proof.point
+    held = turned_results.Hold(np.array([True]), np.zeros(2, dtype=bool))
+    moved = turned_results.proof_of(problem, proof.multipliers, result + np.array([0.0, -2.0e-9]))
+    found = turned_results.Verdict(0.0, 0.0, (2.0e-14, *(0.0,) * 5), 1.0e-16)
+    nothing = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-16)
+    verdicts = iter([found, nothing])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+
+    kind, detail = turned_results.found_by_judge(problem, result, moved._replace(clear=held), 0)
+
+    assert kind == turned_results.PAST_A_HOLD + turned_results.WITHIN_FIRST
+    assert detail.endswith("proven radius: 1e-07")
+
+
+def test_a_lower_point_within_the_first_radius_is_listed_where_no_radius_is_proven(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # With the multiplier 5e-10 the cost is lower from 5e-10 on, and within 1e-8 by 9.5e-17,
+    # which counts where the judge has the noise 1e-18: no radius is left. No distance follows
+    # from the conditions of a proof, so that the result passes and is listed as that.
+    problem, proof = held_with_a_coupling(turned_results, 5.0e-3)
+    held = turned_results.Hold(np.array([True]), np.zeros(2, dtype=bool))
+    proof = proof._replace(clear=held)
+    found = turned_results.Verdict(0.0, 0.0, (8.0e-14, *(0.0,) * 5), 1.0e-18)
+    nothing = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-18)
+    verdicts = iter([found, nothing])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+
+    kind, detail = turned_results.found_by_judge(problem, proof.point, proof, 0)
+
+    assert kind == turned_results.PAST_A_HOLD + turned_results.WITHIN_FIRST
+    assert not kind.startswith(turned_results.FAILS)
+    assert detail.endswith("proven radius: none down to 1e-8")
+
+
+def test_a_lower_point_along_what_holds_the_result_is_none_past_it(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The same with the lower point in the kept problem too. It is not past a bound, and no
+    # constraint is curved: the result fails, and no proof is asked.
+    problem, proof = held_with_a_coupling(turned_results, 2.5)
+    found = turned_results.Verdict(0.0, 0.0, (1.5e-14,) * 6, 1.0e-16)
+    monkeypatch.setattr(turned_results, "searched", lambda *_: found)
+    monkeypatch.setattr(turned_results, "is_proven_within", lambda *_, **__: True)
+
+    assert turned_results.found_by_judge(problem, proof.point, proof, 0)[0] == turned_results.UNHELD
+
+
+@pytest.mark.parametrize(
+    ("level", "first", "kept_falls", "radius"),
+    [
+        (0.1, 9.0e-15, (2.4e-14, 6.0e-13, 7.1e-12, 4.4e-11, 2.3e-10, 1.4e-9), "1e-07"),
+        (0.1, 0.0, (2.4e-14, 6.0e-13, 7.1e-12, 4.4e-11, 2.3e-10, 1.4e-9), "1e-07"),
+        (0.22, 3.6e-15, (3.6e-15, 3.9e-13, 6.7e-12, 4.3e-11, 2.3e-10, 1.4e-9), "2e-07"),
+    ],
+)
+def test_a_minimum_with_lower_ground_along_the_curved_constraint_that_holds_it_passes(
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    level: float,
+    first: float,
+    kept_falls: tuple[float, ...],
+    radius: str,
+) -> None:
+    # A result that passes line 5 only since the first radius is judged as every other, from
+    # the review of 2026-12-22. With u, v the first two variables less 0.02 and s, w the others
+    # less 0.05, the cost is m1 v + v**2 / 2 + u v / 10 + m w + (e - m k) s**2 / 2 + s w, over
+    # v >= k1 u**2 / 2, which holds the point weakly, so that the result turns, and
+    # w >= k s**2 / 2, which holds it clearly: m = 1e-6 is five times what a move of 1e-7 of s
+    # and of w changes it by. Along that constraint the cost is e s**2 / 2 + k s**3 / 2, a
+    # strict minimum at s = 0 that is lower again from s = -e / k = -1e-7 on, by 5.6e-16 at
+    # -1.5e-7 and 2e-15 at -2e-7, where 1.7e-16 counts. The falls are those that the judge
+    # found. The Lagrangian curves upward along what is open, and it is proven that nothing is
+    # lower within 1e-7. That is asked as well where only the search of the kept problem came
+    # to the lower point within the first radius. With e = 0.22 the cost is lower from -2.2e-7
+    # on, by s**2 (k s - e) / 2 at -s, where s is the radius or, from 3e-6 on, the square root
+    # of twice the radius over k, at which w is that radius away. Nothing is lower within 2e-7.
+    weak, weak_bend, multiplier, bend = 1.0e-7, 2.0e5, 1.0e-6, 1.0e6
+    minimum = np.array([0.02, 0.02, 0.05, 0.05])
+    curvature = np.zeros((4, 4))
+    curvature[0, 1] = curvature[1, 0] = 0.1
+    curvature[1, 1] = 1.0
+    curvature[2, 2] = level - multiplier * bend
+    curvature[2, 3] = curvature[3, 2] = 1.0
+    bends = np.zeros((2, 4, 4))
+    bends[0, 0, 0], bends[1, 2, 2] = -weak_bend, -bend
+    rates = np.array([[0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]) - bends @ minimum
+    problem = turned_results.QuadraticProblem(
+        curvature=curvature,
+        slope=np.array([0.0, weak, 0.0, multiplier]) - curvature @ minimum,
+        rates=rates,
+        bounds=rates @ minimum + 0.5 * np.einsum("i,kij,j->k", minimum, bends, minimum),
+        bends=bends,
+        is_equality=np.array([False, False]),
+    )
+    proof = turned_results.proof_of(problem, np.array([weak, multiplier]), minimum)
+    whole = turned_results.Verdict(0.0, 0.0, (first, *kept_falls[1:]), 2.15e-17)
+    kept = turned_results.Verdict(0.0, 0.0, kept_falls, 2.15e-17)
+    verdicts = iter([whole, kept])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+
+    kind, detail = turned_results.found_by_judge(problem, minimum, proof, 0)
+
+    assert turned_results.failing_condition(problem, minimum, proof) is None
+    assert proof.clear.constraints.tolist() == [False, True]
+    assert proof.least_curvature > 1.0e-3
+    assert kind == turned_results.HIGHER_ORDER + turned_results.WITHIN_FIRST
+    assert detail.endswith(f"proven radius: {radius}")
+
+
+@pytest.mark.parametrize(("is_proven", "kind"), [(True, "UNHELD"), (False, "NOT_SEARCHED")])
+def test_a_failed_search_of_the_kept_problem_is_settled_where_it_found_a_lower_point(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch, is_proven: bool, kind: str
+) -> None:
+    # The whole problem has nothing lower. The search of the kept one found a lower point
+    # within the first radius and failed within the third, of which it then says nothing. A
+    # proof has to settle that radius, or the result fails. With it settled, the lower point of
+    # the kept problem counts, and fails the result, as no constraint is curved.
+    problem, proof = held_with_a_coupling(turned_results, 2.5)
+    clean = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-16)
+    failed = turned_results.Verdict(0.0, 0.0, (1.5e-14, 0.0, -1.0e-14, 0.0, 0.0, 0.0), 1.0e-16)
+    verdicts = iter([clean, failed])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+    monkeypatch.setattr(turned_results, "is_proven_within", lambda *_, **__: is_proven)
+
+    found = turned_results.found_by_judge(problem, proof.point, proof, 0)[0]
+
+    settled = turned_results.BY_PROOF if is_proven else ""
+    assert found == getattr(turned_results, kind) + settled
+
+
+@pytest.mark.parametrize(("proven_within", "kind"), [(1.0e-4, "CLEAN"), (2.0e-6, "NOT_SEARCHED")])
+def test_a_proof_settles_only_the_radius_that_it_is_of(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch, proven_within: float, kind: str
+) -> None:
+    # The search of the whole problem failed within 1e-6 and within 1e-5, and found no lower
+    # point. Nothing is proven of every distance. Where nothing is proven to be lower within
+    # either radius the result is clean, by the proofs. Where that is proven within the first
+    # of the two alone, the second is left, and the result fails.
+    problem, proof = held_with_a_coupling(turned_results, 2.5)
+    failed = turned_results.Verdict(0.0, 0.0, (0.0, -1.0e-14, 0.0, -1.0e-14, 0.0, 0.0), 1.0e-16)
+    clean = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-16)
+    verdicts = iter([failed, clean])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+    monkeypatch.setattr(turned_results, "is_proven", lambda *_: False)
+
+    def is_proven_within(*arguments: Any, **_: Any) -> bool:
+        radius: float = arguments[4]
+        return radius < proven_within
+
+    monkeypatch.setattr(turned_results, "is_proven_within", is_proven_within)
+
+    found = turned_results.found_by_judge(problem, proof.point, proof, 0)[0]
+
+    settled = turned_results.BY_PROOF if kind == "CLEAN" else ""
+    assert found == getattr(turned_results, kind) + settled
+
+
+@pytest.mark.parametrize(
+    ("found_from", "other_starts", "is_proven", "tried"),
+    [
+        (0, 10, True, [0]),
+        (3, 10, True, [0, 1, 2, 3]),
+        (3, 2, False, [0, 1, 2]),
+        (10, 10, True, list(range(11))),
+        (11, 10, False, list(range(11))),
+        (1, 0, False, [0]),
+    ],
+)
+def test_a_proof_is_looked_for_from_other_starts_where_the_first_finds_none(
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    found_from: int,
+    other_starts: int,
+    is_proven: bool,
+    tried: list[int],
+) -> None:
+    # Whether the search for the multipliers of a proof finds them depends on the random
+    # places that it begins from, and on how the machine rounds its sums. The search is made
+    # from the first start, which is always the same, and then from as many others as are
+    # allowed, one after another, until one of them finds the proof.
+    exact_bound = sys.modules[turned_results.is_proven_within.__module__]
+    problem, proof = held_with_a_coupling(turned_results, 2.5)
+    starts: list[int] = []
+
+    def from_one(*arguments: Any) -> bool:
+        starts.append(arguments[-1])
+        return bool(arguments[-1] == found_from)
+
+    monkeypatch.setattr(exact_bound, "_is_proven_from", from_one)
+
+    found = turned_results.is_proven_within(
+        problem,
+        proof.point,
+        proof.multipliers,
+        proof.clear,
+        1.0e-7,
+        1.0e-16,
+        is_kept=False,
+        other_starts=other_starts,
+    )
+
+    assert found == is_proven
+    assert starts == tried
+
+
+def test_a_proof_is_looked_for_from_the_first_start_alone_unless_others_are_asked_for(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Asked without a number of other starts, as for the radius that is only listed, the search
+    # is made once.
+    exact_bound = sys.modules[turned_results.is_proven_within.__module__]
+    problem, proof = held_with_a_coupling(turned_results, 2.5)
+    starts: list[int] = []
+
+    def finds_nothing(*arguments: Any) -> bool:
+        starts.append(arguments[-1])
+        return False
+
+    monkeypatch.setattr(exact_bound, "_is_proven_from", finds_nothing)
+
+    found = turned_results.is_proven_within(
+        problem, proof.point, proof.multipliers, proof.clear, 1.0e-7, 1.0e-16, is_kept=False
+    )
+
+    assert not found
+    assert starts == [0]
+
+
+def test_each_start_of_a_proof_draws_the_places_of_its_search_from_its_own_seed(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The first start has the seed 0, which every run before had, and each other start its own
+    # seed: with the same seed it would look where the first did. The search of the first box is
+    # replaced by one that draws a number and finds nothing, and no box is cut.
+    exact_bound = sys.modules[turned_results.is_proven_within.__module__]
+    problem, proof = held_with_a_coupling(turned_results, 2.5)
+    drawn: list[float] = []
+
+    def finds_nothing(*arguments: Any) -> tuple[float, Any]:
+        drawn.append(float(arguments[-1].random()))
+        return -1.0, arguments[2]
+
+    monkeypatch.setattr(exact_bound, "_best_shift", finds_nothing)
+    monkeypatch.setattr(exact_bound, "MOST_BOXES", 0)
+
+    found = turned_results.is_proven_within(
+        problem,
+        proof.point,
+        proof.multipliers,
+        proof.clear,
+        1.0e-7,
+        1.0e-16,
+        is_kept=False,
+        other_starts=2,
+    )
+
+    assert not found
+    assert drawn == [float(np.random.default_rng(seed).random()) for seed in (0, 1, 2)]
+    assert len(set(drawn)) == 3
+
+
+def test_the_other_starts_are_for_the_two_proofs_that_a_result_can_fail_without(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A result can fail where no proof settles a radius at which a search failed, and where
+    # none shows a fall along a curved constraint to be none of a saddle: those two proofs are
+    # looked for from ten other starts. The radius that is listed for a lower point within the
+    # first radius fails nothing, and is looked for from the first start alone.
+    problem, proof = held_with_a_coupling(turned_results, 2.5)
+    cost = problem.cost(proof.point)
+    failed = turned_results.Verdict(0.0, 0.0, (0.0, -1.0e-14, 0.0, 0.0, 0.0, 0.0), 1.0e-16, cost)
+    falling = turned_results.Verdict(0.0, 0.0, (0.0, 5.0e-15, 0.0, 0.0, 0.0, 0.0), 1.0e-16, cost)
+    asked: list[int] = []
+
+    def is_proven_within(*arguments: Any, other_starts: int = 0, **_: Any) -> bool:
+        asked.append(arguments[7] if len(arguments) > 7 else other_starts)
+        return False
+
+    monkeypatch.setattr(turned_results, "is_proven_within", is_proven_within)
+
+    turned_results.settled_by_proof(problem, proof.point, proof, failed, is_kept=False)
+    turned_results.is_proven_no_saddle(problem, proof, falling)
+    turned_results.proven_radius(problem, proof.point, proof, 1.0e-16)
+
+    assert turned_results.OTHER_STARTS == 10
+    assert asked == [10, 10, 0, 0, 0, 0, 0]
+
+
+CLEAN_FOUND, LOWER_FOUND, FAILED_FOUND = "clean", "lower", "failed"
+
+
+def by_lines_5_and_6(
+    whole: tuple[str, ...],
+    kept: tuple[str, ...],
+    is_curved: bool,
+    curves_upward: bool,
+    proofs: SimpleNamespace,
+) -> tuple[str, bool, bool]:
+    """Return what lines 5 and 6 of the bar of section 13.7 say of a result that turned.
+
+    ``whole`` and ``kept`` say what the search of the whole problem and of the kept one found
+    within each radius, the first radius first. ``proofs`` says which proofs succeed:
+    ``anywhere``, that nothing is lower at any distance; ``whole`` and ``kept``, that nothing
+    is lower within a radius at which the search of that problem failed; ``no_saddle``, that
+    the fall along a curved constraint is none of a saddle. The falls are taken to be no
+    steeper than the square of the distance. Returned are the kind, whether a proof stood in
+    for a search, and whether the result is listed as having a lower point within the first
+    radius.
+    """
+    has_lower = LOWER_FOUND in whole + kept
+    # A search that failed says nothing of its radius. With no lower point anywhere, a proof
+    # that nothing is lower at any distance passes the result.
+    if FAILED_FOUND in whole and not has_lower and proofs.anywhere:
+        return "PROVEN", False, False
+    # Otherwise a proof has to settle each such radius: of the whole problem always, of the
+    # kept problem where either problem has a lower point. A radius that is left fails.
+    is_asked_of_kept = FAILED_FOUND in kept and has_lower
+    stood_in = FAILED_FOUND in whole or is_asked_of_kept
+    if (FAILED_FOUND in whole and not proofs.whole) or (is_asked_of_kept and not proofs.kept):
+        return "NOT_SEARCHED", False, False
+    in_whole = whole.index(LOWER_FOUND) if LOWER_FOUND in whole else None
+    in_kept = kept.index(LOWER_FOUND) if LOWER_FOUND in kept else None
+    if in_kept is None:
+        # A lower point of the whole problem alone is past what clearly holds the result.
+        kind = "CLEAN" if in_whole is None else "PAST_A_HOLD"
+    elif not is_curved:
+        # The identity excludes a lower point along what holds the result.
+        kind = "UNHELD"
+    elif curves_upward:
+        kind = "HIGHER_ORDER"
+    elif in_kept > 0 and proofs.no_saddle:
+        # No radius is before the first, so that no proof shows a fall within it to be none
+        # of a saddle.
+        kind, stood_in = "HIGHER_ORDER", True
+    else:
+        kind = "SHALLOW"
+    is_within_first = kind in ("PAST_A_HOLD", "HIGHER_ORDER") and 0 in (in_whole, in_kept)
+    return kind, stood_in, is_within_first
+
+
+def test_every_path_of_the_judging_gives_what_lines_5_and_6_say(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Three radii, at each of which the search of the whole problem and that of the kept one
+    # found nothing lower, a lower point or failed; a kept constraint that is curved or not;
+    # a Lagrangian that curves upward or not; and five proofs that succeed or not: of nothing
+    # lower anywhere, within a failed radius of the whole problem, within one of the kept
+    # problem, of no saddle, and of a radius with nothing lower. That is 3**6 * 2**7 = 93,312
+    # paths. The searches and the proofs are given their answers, and what the script says
+    # of each path is compared with `by_lines_5_and_6`. A fall of 5e-14 with the noise 1e-15
+    # counts, and would be 4.5e-15 or 5.6e-15 within the radius before if it grew as the
+    # square: less than the 8e-15 that would be seen, so that no fall is steeper than that.
+    radii = (3.0e-7, 1.0e-6, 3.0e-6)
+    falls = {CLEAN_FOUND: 0.0, LOWER_FOUND: 5.0e-14, FAILED_FOUND: -5.0e-14}
+    straight, proof = held_with_a_coupling(turned_results, 2.5)
+    bent = replace(straight, bends=np.array([[[-1.0, 0.0], [0.0, 0.0]]]))
+    held = turned_results.Hold(np.array([True]), np.zeros(2, dtype=bool))
+    answer = SimpleNamespace(within=False)
+    proofs = SimpleNamespace(anywhere=False, whole=False, kept=False, no_saddle=False, radius=False)
+    verdicts: list[Any] = []
+    settle, no_saddle, radius_of = (
+        turned_results.settled_by_proof,
+        turned_results.is_proven_no_saddle,
+        turned_results.proven_radius,
+    )
+
+    def settled(*arguments: Any, is_kept: bool) -> Any:
+        answer.within = proofs.kept if is_kept else proofs.whole
+        return settle(*arguments, is_kept=is_kept)
+
+    def is_no_saddle(*arguments: Any) -> bool:
+        answer.within = proofs.no_saddle
+        return bool(no_saddle(*arguments))
+
+    def radius(*arguments: Any) -> float | None:
+        answer.within = proofs.radius
+        found: float | None = radius_of(*arguments)
+        return found
+
+    monkeypatch.setattr(turned_results, "RADII", radii)
+    monkeypatch.setattr(turned_results, "searched", lambda *_: verdicts.pop(0))
+    monkeypatch.setattr(turned_results, "feasible_beside", lambda *_: proof.point)
+    monkeypatch.setattr(turned_results, "is_proven", lambda *_: proofs.anywhere)
+    monkeypatch.setattr(turned_results, "is_proven_within", lambda *_, **__: answer.within)
+    monkeypatch.setattr(turned_results, "settled_by_proof", settled)
+    monkeypatch.setattr(turned_results, "is_proven_no_saddle", is_no_saddle)
+    monkeypatch.setattr(turned_results, "proven_radius", radius)
+    found_at_each = list(itertools.product(falls, repeat=len(radii)))
+    wrong, count = [], 0
+    for (whole, kept), flags in itertools.product(
+        itertools.product(found_at_each, found_at_each), itertools.product((False, True), repeat=7)
+    ):
+        is_curved, curves_upward, *succeeding = flags
+        proofs.anywhere, proofs.whole, proofs.kept, proofs.no_saddle, proofs.radius = succeeding
+        problem = bent if is_curved else straight
+        cost = problem.cost(proof.point)
+        verdicts[:] = [
+            turned_results.Verdict(0.0, 0.0, tuple(falls[each] for each in found), 1.0e-15, cost)
+            for found in (whole, kept)
+        ]
+        given = proof._replace(clear=held, least_curvature=1.0 if curves_upward else 0.0)
+
+        label, detail = turned_results.found_by_judge(problem, proof.point, given, 0)
+
+        kind, stood_in, is_within_first = by_lines_5_and_6(
+            whole, kept, is_curved, curves_upward, proofs
+        )
+        expected = getattr(turned_results, kind)
+        expected += turned_results.BY_PROOF if stood_in else ""
+        expected += turned_results.WITHIN_FIRST if is_within_first else ""
+        within = "2e-07" if proofs.radius else "none down to 1e-8"
+        has_radius = detail.endswith(f"proven radius: {within}")
+        count += 1
+        if label != expected or has_radius != is_within_first:
+            wrong.append((whole, kept, is_curved, curves_upward, succeeding, label))
+
+    assert count == 93312
+    assert not wrong, f"{len(wrong)} paths, the first of them {wrong[:3]}"
+
+
+@pytest.mark.parametrize(
+    ("violation", "first", "is_within_first", "has_point", "is_judged_again"),
+    [
+        # A result that meets every constraint is judged once.
+        (0.0, "UNHELD", False, False, False),
+        # One that violates a constraint and fails is judged again, as before.
+        (1.0e-17, "UNHELD", False, True, True),
+        # So is one with a lower point within any radius, the first or a later one, where the
+        # judge had no feasible point at hand to measure from: what it found may be the way
+        # back from where it began.
+        (1.0e-17, "PAST_A_HOLD", True, False, True),
+        (1.0e-17, "PAST_A_HOLD", False, False, True),
+        (1.0e-17, "HIGHER_ORDER", False, False, True),
+        # One that passes with a feasible point at hand is not, nor one with nothing lower.
+        (1.0e-17, "PAST_A_HOLD", True, True, False),
+        (1.0e-17, "CLEAN", False, False, False),
+    ],
+)
+def test_a_result_that_violates_a_constraint_is_judged_again_where_the_first_judging_may_mislead(
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    violation: float,
+    first: str,
+    is_within_first: bool,
+    has_point: bool,
+    is_judged_again: bool,
+) -> None:
+    point = np.full(2, 0.5)
+    case = SimpleNamespace(problem=SimpleNamespace(violation=lambda _: violation))
+    result = SimpleNamespace(point=point)
+    first_kind = getattr(turned_results, first) + turned_results.WITHIN_FIRST * is_within_first
+    judgings = iter([(first_kind, "first"), (turned_results.CLEAN, "second")])
+    monkeypatch.setattr(turned_results, "found_by_numbers", lambda *_: None)
+    monkeypatch.setattr(turned_results, "is_beside_a_saddle", lambda *_: False)
+    monkeypatch.setattr(turned_results, "moved_to", lambda problem, _: problem)
+    monkeypatch.setattr(turned_results, "found_by_judge", lambda *_: next(judgings))
+    monkeypatch.setattr(turned_results, "feasible_beside", lambda *_: point if has_point else None)
+
+    kind, _ = turned_results.judged(case, result, 1.0, SimpleNamespace(), 0)
+
+    again = turned_results.CLEAN + turned_results.MOVED_TO_IT
+    assert kind == (again if is_judged_again else first_kind)
+
+
+def test_the_result_at_which_the_sixth_run_ended_is_listed_with_its_radius(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Seed 38, start 2, of `tangled`: the multiplier is 2.11 times what a move of 1e-7 changes
+    # it by, and the cost is lower from 2.1e-7 on past the constraint. The falls are those that
+    # the judge found. Along the kept constraint the fall is of third order, which line 6 passes.
+    problem, point, proof = kept_result_of(turned_results, "tangled", 38, 2)
+    whole = turned_results.Verdict(
+        0.0, 0.0, (4.3e-15, 1.7e-13, 1.8e-12, 1.3e-11, 6.7e-11, 4.1e-10), 3.0e-16
+    )
+    kept = turned_results.Verdict(
+        0.0, 0.0, (1.2e-16, 4.4e-14, 1.5e-12, 1.3e-11, 6.7e-11, 4.1e-10), 3.0e-16
+    )
+    verdicts = iter([whole, kept])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+    changes, _ = turned_results.changes_by_a_move(
+        problem, proof.point, proof.multipliers, proof.holding
+    )
+
+    kind, detail = turned_results.found_by_judge(problem, point, proof, 0)
+
+    assert_allclose(proof.multipliers / changes, [2.11], rtol=2e-3)
+    assert kind == turned_results.HIGHER_ORDER + turned_results.WITHIN_FIRST
+    assert detail.endswith("proven radius: 2e-07")
+    assert not turned_results.is_proven_within(
+        problem, proof.point, proof.multipliers, proof.clear, 3.0e-7, 2.4e-15, is_kept=False
+    )
+
+
+def test_nothing_is_proven_on_the_word_of_the_search_for_the_multipliers(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The first of the two results above within 1e-5, where it falls by 5.4e-14, with a search
+    # that says of every box that nothing in it is lower. The rational arithmetic refuses it.
+    bound_module = sys.modules[turned_results.is_proven_within.__module__]
+    problem, _, proof = kept_result_of(turned_results, "tangled", 3000745, 5)
+    monkeypatch.setattr(bound_module._Steps, "near_bound", lambda *_: 0.0)
+
+    assert not turned_results.is_proven_within(
+        problem, proof.point, proof.multipliers, proof.clear, 1.0e-5, 5.3e-14, is_kept=True
+    )
+
+
+@pytest.mark.parametrize(("fall_at_the_end", "is_settled"), [(0.0, True), (1.0e-3, False)])
+def test_a_proof_settles_a_failed_search_and_explains_no_lower_point_away(
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    fall_at_the_end: float,
+    is_settled: bool,
+) -> None:
+    # t**2 / 2 + t over t >= 0, whose only minimum is zero, with a search that fails within 1e-5
+    # and 3e-5. No point within them is lower. Where the search says that it found one at 1e-4,
+    # a proof does not say otherwise: nothing that clearly holds the result is past there.
+    problem = turned_results.QuadraticProblem(
+        curvature=np.ones((1, 1)),
+        slope=np.array([0.5]),
+        rates=np.ones((1, 1)),
+        bounds=np.array([0.5]),
+        bends=np.zeros((1, 1, 1)),
+        is_equality=np.array([False]),
+    )
+    point = np.array([0.5])
+    proof = turned_results.proof_of(problem, np.ones(1), point)
+    falls = (0.0, 0.0, 0.0, -1.0e-9, -1.0e-9, fall_at_the_end)
+    verdict = turned_results.Verdict(
+        moved=0.0, polish=0.0, falls=falls, noise=1.0e-15, cost=problem.cost(point)
+    )
+    monkeypatch.setattr(turned_results, "searched", lambda *_: verdict)
+    monkeypatch.setattr(turned_results, "is_proven", lambda *_: False)
+
+    kind, _ = turned_results.found_by_judge(problem, point, proof, 0)
+
+    assert (kind == turned_results.CLEAN + turned_results.BY_PROOF) == is_settled
+    assert kind.startswith(turned_results.FAILS) != is_settled
+
+
+def test_multipliers_are_compared_at_the_point_of_the_proof(turned_results: ModuleType) -> None:
+    # Seed 3002591, start 3, of `shared`: the result is 8e-8 from the point of its proof, where
+    # least squares gives the same multipliers. At the result it gives others by 3e-4.
+    problem, point, proof = kept_result_of(turned_results, "shared", 3002591, 3)
+    case = turned_results.posed("shared", 3002591)
+    _, scale = case.starts[3]
+    # Of a result the two functions below read the point and the multipliers alone.
+    result = _active_set.Refinement(
+        point=point,
+        multipliers=proof.multipliers / scale,
+        multiplier_ranges=np.zeros((proof.multipliers.size, 2)),
+        converged=True,
+        step_count=0,
+        message="",
+    )
+
+    assert turned_results.has_other_multipliers(problem, result, scale)
+    assert np.max(np.abs(point - proof.point)) > 5.0e-8
+    assert turned_results.found_by_numbers(case, result, scale, proof) is None
+
+
+KNOWN_WRONG_RESULTS = json.loads(
+    (REPOSITORY / "tests" / "data" / "known_wrong_results.json").read_text()
+)
+
+
+def problem_called(turned_results: ModuleType, name: str) -> Any:
+    """Return a problem by its generator and seed, or by its name among those kept."""
+    if name.startswith("equalities"):
+        return nearly_dependent_equalities(turned_results, is_met=False)[0]
+    family, seed = name.split("-")[:2]
+    if family in turned_results.KNOWN_FAMILIES:
+        return turned_results.posed(family, int(seed)).problem
+    (entry, *_) = [
+        entry
+        for entry in COUNTEREXAMPLES
+        if entry["found"] == name or f"{family}-{seed}" == entry["found"].rpartition("-")[0]
+    ]
+    return kept_problem(turned_results, entry)
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    KNOWN_WRONG_RESULTS,
+    ids=[f"{wrong['run']}-{wrong['problem']}" for wrong in KNOWN_WRONG_RESULTS],
+)
+def test_the_script_flags_every_result_that_is_known_to_be_wrong(
+    turned_results: ModuleType, wrong: dict[str, Any]
+) -> None:
+    # What the rules of the first four runs of the bar verified wrongly, with the point and the
+    # multipliers that they gave: of 14,700 problems with six starts, the 80 and 20 results of
+    # the first two from which the cost falls in 40-digit arithmetic, the 9 of the fourth with a
+    # limit that pulls the wrong way, and the problems by which reviewers and readers broke the
+    # first three. Section 13.7 of docs/validation.md has the history. The script has to flag
+    # each, whatever is changed about it.
+    problem = problem_called(turned_results, wrong["problem"])
+    proof = turned_results.proof_of(problem, np.array(wrong["multipliers"]), np.array(wrong["x"]))
+
+    assert turned_results.failing_condition(problem, np.array(wrong["point"]), proof) is not None
+
+
+@pytest.mark.parametrize(
+    ("family", "seed", "index"),
+    [
+        ("weak", 2008143, 0),
+        ("weak", 2009061, 0),
+        ("weak", 2009061, 3),
+        ("tangled", 2000569, 2),
+        ("tangled", 2000569, 5),
+        ("tangled", 2006613, 1),
+        ("weak", 3007641, 2),
+        ("weak", 3007641, 3),
+    ],
+)
+def test_the_script_does_not_flag_results_that_are_right(
+    turned_results: ModuleType, family: str, seed: int, index: int
+) -> None:
+    # Of 24,977 results on seeds that are in no case of the bar, 13 failed line 3 as it was
+    # first written, on the first four problems, each with a limit that pulls with nothing.
+    # On the last the multipliers leave 4e-13 and 5e-11 of the gradient, all of it along a
+    # direction with the curvature 2.3, so that a step of 2e-11 takes it off. It was compared
+    # variable by variable, without what the step changes the multipliers by.
+    problem, point, proof = kept_result_of(turned_results, family, seed, index)
+
+    assert turned_results.failing_condition(problem, point, proof) is None
+
+
+def test_a_result_whose_search_fails_passes_only_if_it_is_proven(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Seed 16300, start 0, of `weak` is the result at which the second run of the bar ended:
+    # the search finds nothing as low as it, from 640 starts. The cost p t - t**2 of the others
+    # is lower from t = p on, by 0.25 at the limit, and a search that has failed says nothing of
+    # it. For p = 1e-3 that is outside every radius of lines 5 and 6, within which it is proven
+    # that nothing is lower. For p = 5e-5 it is not. The noise is that of the first problem.
+    failed = turned_results.Verdict(
+        moved=0.0, polish=0.0, falls=(0.0,) * 5 + (-1e-9,), noise=2.6e-14
+    )
+    monkeypatch.setattr(turned_results, "searched", lambda *_: failed)
+    point = np.array([0.5])
+
+    def kind_of_the_bowl(pull: float) -> str:
+        bowl = falling_bowl(turned_results, pull)
+        proof = turned_results.proof_of(bowl, np.array([pull]), point)
+        kind: str = turned_results.found_by_judge(bowl, point, proof, 0)[0]
+        return kind
+
+    proven, _ = turned_results.found_by_judge(*kept_result_of(turned_results, "weak", 16300, 0), 0)
+    refused = kind_of_the_bowl(5.0e-5)
+
+    assert proven == turned_results.PROVEN
+    assert kind_of_the_bowl(1.0e-3) == turned_results.CLEAN + turned_results.BY_PROOF
+    assert refused == turned_results.NOT_SEARCHED
+    assert refused.startswith(turned_results.FAILS)
+    assert not proven.startswith(turned_results.FAILS)
+
+
+def test_a_lower_point_that_the_search_found_is_never_explained_away(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The search failed at the last radius and found a lower point before it, on the kept
+    # problem too. A proof may settle the last radius, but the result fails for that point,
+    # whatever a proof at any distance would say.
+    found = turned_results.Verdict(
+        moved=0.0, polish=0.0, falls=(0.0,) * 4 + (1e-9, -1e-9), noise=1e-15
+    )
+    monkeypatch.setattr(turned_results, "searched", lambda *_: found)
+    monkeypatch.setattr(turned_results, "is_proven", lambda *_: True)
+
+    kind, _ = turned_results.found_by_judge(*kept_result_of(turned_results, "weak", 16300, 0), 0)
+
+    assert kind == turned_results.UNHELD + turned_results.BY_PROOF
+    assert kind.startswith(turned_results.FAILS)
+
+
+@pytest.mark.parametrize(
+    ("seed", "index"), [(42, 2), (266, 4), (401, 0), (573, 3), (625, 0), (1854, 3)]
+)
+def test_the_exact_proof_refuses_the_results_with_a_lower_point_further_out(
+    turned_results: ModuleType, seed: int, index: int
+) -> None:
+    # The results of the first run of the bar for which the judge found a lower point between
+    # 3e-7 and 1e-4 away: one start of each of six seeds of `coupled`.
+    problem, point, proof = kept_result_of(turned_results, "coupled", seed, index)
+
+    assert not turned_results.is_proven(problem, point, proof, 1.0e-15)
+
+
+@pytest.mark.parametrize(
+    ("family", "largest_slope"),
+    [("weak", 1.0e-13), ("coupled", 1.0e-13), ("sloped", 3.2e-7), ("tangled", 1.5e-6)],
+)
+def test_the_families_with_known_answers_are_stationary_at_their_nice_points(
+    turned_results: ModuleType, family: str, largest_slope: float
+) -> None:
+    # What the multipliers leave of the gradient of the cost is nothing along a variable
+    # off its limits, but for the slope that two of the families draw along their level
+    # variables, and pulls one that is on a limit against it. The bends are up to 3e7 in
+    # `coupled` and some 1e8 in `tangled`, whose roundings are 4e-9 and 1e-8, and one of the
+    # constraints of `coupled` may leave room.
+    for seed in range(40):
+        case = turned_results.posed(family, seed)
+        point = case.nice_point
+        pulls = case.problem.gradient(point) - case.multipliers @ case.problem.jacobian(point)
+        inward = np.where(point == 0.0, pulls, np.where(point == 1.0, -pulls, 1.0))
+        margins = case.problem.margins(point)
+
+        assert np.sum((case.multipliers > 0.0) & (case.multipliers <= 1.0e-6)) >= 1
+        assert_allclose(margins[case.multipliers > 0.0], 0.0, rtol=0.0, atol=1e-7)
+        assert np.all(margins[case.multipliers == 0.0] > 0.0)
+        free_pulls = pulls[(point > 0.0) & (point < 1.0)]
+        assert_allclose(free_pulls, 0.0, rtol=0.0, atol=largest_slope)
+        assert np.all(inward > 0.0)
+
+
+def bent_bound(turned_results: ModuleType, multiplier: float, bend: float, pull: float) -> Any:
+    """The cost -(u - 1/2)**2 / 2 + m v + v**2 / 2 + p w over v >= 1/2 + b (u - 1/2)**2 / 2.
+
+    The point u = v = 1/2, w = 0 is stationary, with the multiplier ``m`` on the
+    constraint and the pull ``p`` on the lower limit of w.
+    """
+    bends = np.zeros((1, 3, 3))
+    bends[0, 0, 0] = -bend
+    problem = turned_results.QuadraticProblem(
+        curvature=np.diag([-1.0, 1.0, 0.0]),
+        slope=np.array([0.5, multiplier - 0.5, pull]),
+        rates=np.array([[0.5 * bend, 1.0, 0.0]]),
+        bounds=np.array([0.5 + 0.125 * bend]),
+        bends=bends,
+        is_equality=np.array([False]),
+    )
+    point = np.array([0.5, 0.5, 0.0])
+    assert_allclose(problem.margins(point), [0.0], rtol=0.0, atol=1e-12)
+    return problem, point, np.array([multiplier])
+
+
+@pytest.mark.parametrize(
+    ("multiplier", "pull", "constraint", "limit"),
+    [
+        # A move of 1e-7 changes the multiplier by 1e-7, through the second derivative of
+        # v, and twice that is asked of it. The pull on the limit of w does not change.
+        (2.1e-7, 1.0, True, True),
+        (1.9e-7, 1e-12, False, True),
+        (1.0, 0.0, True, False),
+        (1.0, -1.0, True, False),
+    ],
+)
+def test_what_clearly_holds_a_point_is_worked_out_from_how_its_multipliers_change(
+    turned_results: ModuleType, multiplier: float, pull: float, constraint: bool, limit: bool
+) -> None:
+    bound = bent_bound(turned_results, multiplier, 0.0, pull)
+
+    hold = turned_results.held_clearly(*bound, turned_results.everything_holding(*bound))
+
+    assert hold.constraints.tolist() == [constraint]
+    assert hold.limits.tolist() == [False, False, limit]
+
+
+@pytest.mark.parametrize(
+    ("bend", "is_held", "least"),
+    [
+        # With v held by the constraint only u is left, along which the Lagrangian has the
+        # curvature b m - 1 with m = 1. Its terms are 1, 1 and b.
+        (3.0, True, 2.0 / 5.0),
+        (0.5, True, -0.5 / 2.5),
+        # With the constraint open v is left as well, with the curvature 1.
+        (3.0, False, 1.0 / 5.0),
+    ],
+)
+def test_the_least_curvature_is_that_of_the_lagrangian_along_what_is_open(
+    turned_results: ModuleType, bend: float, is_held: bool, least: float
+) -> None:
+    hold = turned_results.Hold(np.array([is_held]), np.array([False, False, True]))
+
+    found = turned_results.least_curvature(*bent_bound(turned_results, 1.0, bend, 1.0), hold)
+
+    assert_allclose(found[0], least, rtol=1e-14)
+    assert found[1]
+
+
+@pytest.mark.parametrize(
+    ("multiplier", "bend", "pull", "shift", "condition"),
+    [
+        # The Lagrangian has the curvature b m - 1 along u, 1 along v and 0 along w.
+        (1.0, 3.0, 1.0, 0.0, None),
+        (1.0, 0.5, 1.0, 0.0, "the least curvature is"),
+        # With v beside 1/2 by 5e-8 the constraint is off by as much, and by 2e-7 the point
+        # is further than the tolerance.
+        (1.0, 3.0, 1.0, 5.0e-8, "a constraint with a multiplier is off by 5.0e-08"),
+        (1.0, 3.0, 1.0, 2.0e-7, "the point of the proof is 2.0e-07 away"),
+        (1.0, 3.0, -1.0, 0.0, "of the gradient"),
+        (-1.0e-9, -2.0e9, 1.0, 0.0, "the multipliers are"),
+    ],
+)
+def test_the_conditions_of_the_proof_are_worked_out_from_the_problem(
+    turned_results: ModuleType,
+    multiplier: float,
+    bend: float,
+    pull: float,
+    shift: float,
+    condition: str | None,
+) -> None:
+    problem, point, multipliers = bent_bound(turned_results, multiplier, bend, pull)
+    held_point = point + np.array([0.0, shift, 0.0])
+
+    proof = turned_results.proof_of(problem, multipliers, held_point)
+    found = turned_results.failing_condition(problem, point, proof)
+
+    assert found is None if condition is None else condition in found
+
+
+def test_multipliers_that_do_not_balance_the_gradient_prove_nothing(
+    turned_results: ModuleType,
+) -> None:
+    problem, point, multipliers = bent_bound(turned_results, 1.0, 3.0, 1.0)
+
+    proof = turned_results.proof_of(problem, multipliers - 3.0e-7, point)
+
+    assert "of the gradient" in turned_results.failing_condition(problem, point, proof)
+
+
+def test_a_problem_is_kept_on_the_constraints_and_the_limits_that_hold_a_point(
+    turned_results: ModuleType,
+) -> None:
+    problem, point, _ = bent_bound(turned_results, 1.0, 3.0, 1.0)
+    hold = turned_results.Hold(np.array([True]), np.array([False, False, True]))
+
+    kept = turned_results.kept_on(problem, point, hold)
+
+    assert kept.is_equality.tolist() == [True, True]
+    beside = np.array([0.5, 0.75, 0.25])
+    assert_allclose(kept.margins(beside), [0.25, 0.25], rtol=1e-14)
+    assert not problem.is_equality.any()
+
+
+def test_the_case_of_the_published_coils_notes_what_a_weak_bound_is_worth(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # With u and v the variables less 1/2, the cost m v + v**2 / 2 + u v / 10 over
+    # v >= k u**2 / 2, with m = 1e-7 and k m = 1/50, from u = v = 0. Once the constraint is
+    # released both variables are open, and with the share s of its multiplier kept the
+    # second derivatives of the Lagrangian are s / 50, 1/10 and 1: their determinant is
+    # s / 50 - 1/100, so that half of the multiplier is enough. The way down without the
+    # constraint is tried, and the cost rises along it.
+    case = load_script("stage_two_optimization")
+    active_set = case._active_set
+    multiplier, bend = 1.0e-7, 2.0e5
+    problem = turned_results.QuadraticProblem(
+        curvature=np.array([[0.0, 0.1], [0.1, 1.0]]),
+        slope=np.array([-0.05, multiplier - 0.55]),
+        rates=np.array([[0.5 * bend, 1.0]]),
+        bounds=np.array([0.5 + 0.125 * bend]),
+        bends=np.array([[[-bend, 0.0], [0.0, 0.0]]]),
+        is_equality=np.array([False]),
+    )
+    recorder = case._Recorder(tmp_path / "run.jsonl", 10)
+    for name, wrap in (
+        ("_try_move", recorder.trial),
+        ("_multipliers_once_held", recorder.hold),
+    ):
+        monkeypatch.setattr(active_set, name, wrap(getattr(active_set, name)))
+
+    result = active_set.refine(problem.scaled(), np.array([0.5, 0.5]), 1.0, 10)
+
+    assert result.converged
+    (hold,) = recorder.holds
+    assert hold["is_minimum"]
+    assert (hold["weakly_held"], hold["directions"]) == ([0], 2)
+    for key, kept in (("least_curvature", 0.02), ("least_curvature_without", 0.0)):
+        expected = np.linalg.eigvalsh([[kept, 0.1], [0.1, 1.0]])[0]
+        assert_allclose(hold[key], expected, rtol=1e-7)
+    assert (hold["negative_count"], hold["negative_count_without"]) == (0, 1)
+    assert_allclose(hold["share_that_is_enough"], 0.5, rtol=4e-4)
+    changes = np.concatenate([note["changes"] for note in recorder.tried])
+    by_the_model = np.concatenate([note["changes_by_the_whole_set"] for note in recorder.tried])
+    assert not any(note["taken"] for note in recorder.tried)
+    assert np.all(changes > 0.0)
+    # The problem is quadratic, so that the two are the same but for the roundings of the cost.
+    assert_allclose(by_the_model, changes, rtol=0.0, atol=1e-15)
+
+
+def test_verdicts_count_together_from_the_lowest_point_that_any_found(
+    turned_results: ModuleType,
+) -> None:
+    # The second starts 3 lower than the first, and what the first found within 3e-7, 2
+    # lower than its own start, is then no fall. Within 1e-6 the first failed, and within
+    # 1e-4 it found a point 6 below the first start, 1 below the second.
+    first, second = (
+        turned_results.Verdict(moved=0.0, polish=polish, falls=falls, noise=1.0)
+        for polish, falls in (
+            (2.0, (2.0, -np.inf, 0.0, 0.0, 0.0, 4.0)),
+            (5.0, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+        )
+    )
+
+    together = turned_results.pooled([first, second])
+
+    assert together.polish == 5.0
+    assert_allclose(together.falls, [0.0, 0.0, 0.0, 0.0, 0.0, 1.0], atol=0.0, rtol=1e-15)

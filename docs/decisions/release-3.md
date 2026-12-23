@@ -2584,3 +2584,226 @@ every release.
   (<https://github.com/SoldierSacha/BForge/issues/105>), linked from issue 39, with the two
   problems of section 20.6 as its test cases. Its fix is for a later pull request. Damping
   the loop and a trust region are candidates, and how to fix it is for the plan of that issue.
+- Decided 2026-12-15, by the maintainer, with issue 84: both of its routes are taken. The
+  refinement is changed in what it concludes of a point that a bound holds weakly, section
+  13.7 of `docs/validation.md`, and the case of section 19.2 is then run again with it. The
+  same case with equalities on the parameter of each coil, in the place of the bound on
+  `speed_variance`, is recorded beside the approved one and not in its place, in a pull
+  request of its own.
+- Added 2026-12-15, with issue 84: the rule that the maintainer chose for the refinement was
+  found unsound before its bar was run, and the maintainer approved another in its place.
+  It set a refused move aside where the model rises along it for more than 4e-7 before it
+  falls, which says nothing of the directions between the moves that are tried, and it
+  verified saddles on problems made by hand. No battery had shown it, because they draw
+  gradients of whole numbers. The rule taken asks instead that no multiplier is negative
+  and that the Lagrangian, with the multipliers as they are, curves downward along no
+  direction that the release of the weakly held bounds opens. For a quadratic problem that
+  is a proof. It is asked only of a point that the refinement does not verify otherwise, so
+  that no result verified before can change.
+- Added 2026-12-15, with issue 84: two conditions were added to that rule after its
+  approval and before its bar was committed, and each makes it refuse more. The proof needs
+  every bound that has a multiplier to be met with equality at the point it is made at. So
+  the refinement takes its model to that point, and asks that it is within 1e-7: a third
+  reader had found an inequality that counted as holding the point and was 1e-4 away along
+  the variables that were free to reach it. And a bound that holds the point clearly only
+  as long as another is kept is released with that other. A slope along a level direction,
+  which the refinement otherwise takes for none where a move of 1e-7 could cancel it, makes
+  the rule refuse too.
+- Decided 2026-12-15, by the maintainer, with issue 84: an inequality whose multiplier is
+  positive beyond its rounding error, and no more, is still released. Not releasing it
+  verifies the case of section 19.2 as well, and 608 of the 48,000 results of the fuzz of
+  section 13.4 with a lower point within 3e-7, and it stops at the saddle of
+  `test_a_saddle_on_a_curved_constraint_beside_a_limit_all_but_reached`.
+- Added 2026-12-15, with issue 84: section 19.2 called the moves that stopped its run moves
+  along directions of negative curvature. The curvature of the model along them is below
+  zero, the refinement counts it as none, and it follows their slope. The curvatures are no
+  rounding either, so that issue 77 is not what stops that run. The 7.9 GB that the process
+  holds before its first evaluation, which issue 80 asks about, are reached in
+  `_margin_sizes`, which takes the first derivatives of every constraint at once. Both were
+  measured on 2026-12-12 with scratch scripts.
+- Added 2026-12-15, with issue 84: the refinement, before this change and after it, verifies
+  some points from which the cost falls, where a curved inequality holds them with a small
+  multiplier that counts as clearly positive. The curvature with the inequality held is
+  below zero by less than a move of 1e-7 could cancel, and counts as none. It is issue 101
+  (<https://github.com/SoldierSacha/BForge/issues/101>), which the maintainer wants fixed
+  before release 3 closes.
+- Added 2026-12-15, with issue 84: the bar of section 13.7 of `docs/validation.md` was run at
+  the commit that holds it, and every case meets it. 3,031 results turn from not converged to
+  converged, 3,026 of them in the two families that were drawn to reach the rule, and the
+  judge finds none with a lower point within 3e-7. Like seed 7097, 10 have a lower point
+  further out: 8 past a bound that clearly holds them, and 2 along a curved constraint, which
+  are no saddles. Like seed 1259, 6 are judged with the constraints moved to them. Four of
+  the 8 are a near miss, with a fall of 7.2 times the noise where one of 8 times would have
+  failed them, and by hand each of the four is a minimum.
+- Added 2026-12-15, with issue 84: the case of section 19.2 was run again from the published
+  start, and `optimize` verifies its minimum and returns its multipliers, -4.727798e-06 m²
+  per m for the length and -6.737177e-04 m² for the variance of the speed. The point and
+  every value on it are those of 2026-12-11. The minimum is verified because the multiplier
+  of the variance is positive, and not because of its size: with it at zero 41 curvatures
+  are below zero, and 0.30% of it is enough for none to be. Section 19.2 has what says that
+  it is positive without the refinement.
+- Added 2026-12-16, with issue 84: the reviews of the pull request, and the searches that they
+  led to, found six ways in which the rule of section 13.7 of `docs/validation.md` verified a
+  point that its proof does not cover, one of them a saddle with a curvature of -1. The proof
+  is as it was. How its conditions are asked is corrected, and every counterexample is a test.
+  The bar had been met in its first run because none of its families is drawn to give such a
+  problem. Two families were added that are.
+- Decided 2026-12-16, by the maintainer, with issue 84: the slope and the curvature are
+  measured along directions that cover everything that the release of the weakly held bounds
+  opens, each measurement with a bound on its error, in the place of tests with blind spots.
+  Where the bounds cannot decide, the point is not verified, and no further special case is
+  added. Section 13.7 has why no direction goes untested.
+- Added 2026-12-16, with issue 84: a reader who was asked to break that measurement found
+  errors that it did not count, and the third run of the bar was stopped for it after nine
+  minutes, with no result seen. Those errors are counted since. The fall that counts as none is
+  held to the rounding error of the value alone, which is stricter than line 5 of the bar: that
+  of the margins times their multipliers hid a saddle beside a constraint with large terms.
+  That a point is on its constraints only to the rounding of their margins is a stated limit.
+- Added 2026-12-16, with issue 84: the fourth run of the bar ended in its first case, on five
+  results of one problem, with a limit that held the point the wrong way. The condition that no
+  pull on a limit is negative had been replaced that morning by how far the cost can fall for
+  it. It is back as approved, and the bar is unchanged.
+- Added 2026-12-16, with issue 84: the fifth run of the bar met its first case and ended in the
+  second, on a right result that the judge took for infeasible by a rounding error. The script
+  had not moved the constraint to it, as the bar says, and does so now.
+- Added 2026-12-16, with issue 84: the maintainer amended line 3 of the bar, after a scan of
+  24,977 verified results outside it had given 13 false alarms. The script measures what holds a
+  point clearly by the proof's own definition: at the point of the proof, where a limit that
+  pulls with nothing holds nothing. The maintainer asked that the script be shown to flag every
+  result known to be wrong, as a permanent test. It did not flag them all before the amendment
+  either, so that line 3 has one more condition: that the Lagrangian falls by no more than
+  rounding along what is open, in rational arithmetic. The bar is run only after every case has
+  been rehearsed at its full size on other seeds.
+- Added 2026-12-16, with issue 84: the maintainer amended lines 4 to 6 of the bar, after two
+  rehearsals at the full size of the cases had given 6 failures among 9,033 results, all of them
+  right. Line 4 compares the multipliers at the point of the proof, as line 3 does. Lines 5 and 6
+  ask whether lower ground exists, and an exact proof that none exists beyond rounding within
+  the radius of the line settles a result that the search cannot, so that the bar is not amended
+  seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
+  stands in for them. A lower point that the search found is not explained away, and a saddle
+  still fails line 6.
+- Added 2026-12-23, with issue 84: on four of the five test jobs of the pull request, on Linux
+  at `0c73c4c`, the refinement of seed 4001408, start 2, of `tangled` ended after nine steps at
+  another point than on the machine of the bar and did not verify it, and the two cases of one
+  test of the script that begin from that result failed. The two results of that test are now
+  kept as the machine of the bar gave them, as six of `coupled` are. Nothing of the library or
+  of the script is changed by it, and the bar is not run again for it.
+- Added 2026-12-23, with issue 84: the bar of section 13.7 is met by the rule, the script and
+  the bar as they are. Its eighth run, at `0c73c4c` and after the rehearsal of the entry
+  below, made every case to its end, and none failed, so that nothing was left for the
+  amendment of that entry to settle: 4,527 results turn on 370,800 starts, one call of
+  16,830 of the batteries, and the case of section 19.2, which `optimize` verifies with the
+  multipliers -4.727798e-06 m² per m and -6.737177e-04 m². Every count and every fall that
+  the script prints is that of the seventh run. One result is settled by exact arithmetic at
+  any distance, seed 16300, start 0, of `weak`. One has a lower point within the first radius
+  of 3e-7, seed 38, start 2, of `tangled`, and it is proven that within 2e-7 no feasible point
+  is lower by as much as counts as a fall. Section 13.7 has the table.
+- Decided 2026-12-23, by the maintainer, for issue 84: a result that fails the bar of section
+  13.7 is worked in exact arithmetic twice, by whoever runs the bar and by a reader who has none
+  of the scripts of the first working. If both show that no feasible point within 1e-4 is lower
+  than the result by more than the rounding of its constraints can buy at their multipliers, it
+  counts as meeting the bar and is listed by name with the calculation. Otherwise it stays a
+  failure and goes to the maintainer. Seed 8008992, start 4, of `weak` is settled so: of 4,520
+  results that turned in the rehearsal on seeds from 8,000,000 on it alone failed, and no
+  feasible point is lower than it by more than 1.84e-20, where one rounding error of its
+  constraint buys 2.2e-19. The judge takes a point for feasible where its margins as computed
+  are not negative, and the script counts the room that this leaves only for a constraint to
+  which the proof gives a multiplier. The rule and the judge stay as they are for this pull
+  request, and that weakness is corrected with issue 101, before its first rehearsal.
+- Decided 2026-12-22, by the maintainer, for issue 84: the script of the bar of section 13.7
+  looks from up to ten other random starts of the search for their multipliers for the two
+  proofs that a result can fail without. Whether that search finds them depends on the machine:
+  on Linux the maintainer found the proof for seed 4001408, start 2, of `tangled` within 1.02e-5
+  from 7 of 20 starts and not from the one of the script. A proof is worked out in rational
+  arithmetic whatever the start, so that this passes no result that is wrong. Three tests that
+  failed on Linux alone were made independent of how the machine rounds its sums.
+- Decided 2026-12-22, by the maintainer, after the fifth review, for issue 84: three changes to
+  the script of the bar of section 13.7, and one test over 93,312 paths of its judging. The list
+  of results with a lower point within the first radius has one label, and no longer says which
+  of them line 5 would have passed before 2026-12-22. A result that violates a constraint is
+  judged again on the problem with its constraints moved to it where it fails, as before, and
+  also where the first judging finds a lower point within any radius and no feasible point is
+  at hand beside the result. And a lower point that the search of the kept problem found counts
+  where that search failed within another radius, once a proof has settled every such radius,
+  which it has to wherever either problem has a lower point. The last two can only fail more.
+  The test has lines 5 and 6 written out apart from the script and compares the two on 93,312
+  paths.
+- Decided 2026-12-22, by the maintainer, after the fourth review, for issue 84: `converged` says
+  that the result passed the test of `optimize`: every constraint holds to within 1e-7 of its
+  scale, and no move is left of those that the test tries. The test looks for the first- and
+  second-order conditions of a local minimum and cannot prove them. The sentence of the entry
+  of the same day on `converged`, further down, that those conditions hold at a point within
+  1e-7, is false of the results of issue 101
+  and is taken out, and with it "a minimum is kept however small the region around it in which
+  nothing is lower". The notes of `optimize` say that a saddle can be reported as converged
+  where a very small coupling hides its curvature. `message` still says of such a result that
+  the second-order conditions hold. It is not changed, since line 1 of the bar compares it, and
+  its docstring says that it is the verdict of the test. Both are to be looked at again once
+  issue 101 is fixed.
+- Decided 2026-12-22, by the maintainer, after the fourth review, for issue 84: line 5 of the
+  bar fails no result for want of a radius, which the entry of the same day on line 5, further
+  down, had it do. The radius within
+  which nothing is proven to be lower is listed where there is one, and "none down to 1e-8"
+  otherwise: the reviewer's strict local minimum on a curved constraint has a lower point 1e-8
+  away. If line 5 lists more than ten results of the run apart, the maintainer sees the list
+  before the pull request is opened.
+- Decided 2026-12-22, by the maintainer, for issue 84: `converged` says that at a point within
+  1e-7 of the result the first- and second-order conditions for a local minimum hold, within
+  the tolerances that the notes of `optimize` list, and it says nothing of how near a lower
+  point can be. This replaces the decision of 2026-12-17 below. The statement of that day, that
+  nothing is lower within 2e-7, is false, and so is the "down to 1e-7" that the docstring had
+  before it: the third review of the pull request and the maintainer found three strict local
+  minima that `optimize` reports as converged, with the library of `main` too, with a lower
+  point that meets every limit and constraint 6.3e-8 to 1.5e-7 away. Every such distance is
+  removed from `optimize`, from `OptimizationResult` and from section 13 of
+  `docs/validation.md`, and three tests of `optimize` hold the three results.
+- Decided 2026-12-22, by the maintainer, for issue 84: line 5 of the bar of section 13.7 judges
+  the first radius of the judge as every other. A lower point within 3e-7 passes only past a
+  bound that clearly holds the result, or along a curved constraint that does where the result
+  is shown to be no saddle. Each such result is listed apart with the largest radius, from 2e-7
+  down to 1e-8, within which it is proven in rational arithmetic that nothing is lower by as
+  much as counts as a fall, and fails if there is none. It is the fifth amendment of the bar,
+  made because no distance follows from the conditions of the rule. The rule is not changed by
+  it. The bar is run again from its first case, every case to its end, after a rehearsal on
+  other seeds, and the review is finished before either.
+- Changed 2026-12-22, with issue 84, after the third review: the errors of the first derivatives
+  of the Lagrangian at the point `x` of a proof are those of their terms before the move to `x`,
+  which the move may cancel. They were counted from the terms after it, and the rule verified a
+  point whose Lagrangian falls, in rational arithmetic, by 14 times what counts as none. No
+  error is smaller than it was, so that the rule only refuses more. On the second derivatives
+  of the problem of section 19.2 that were kept on 2026-12-12 it verifies the point as before.
+- Added 2026-12-18, with issue 84: the bar of section 13.7 is met. Its seventh run, at `c4acd42`
+  and after a clean rehearsal of every seeded case at full size on other seeds, made every case
+  to its end, and none failed: 4,527 results turn on 370,800 starts, one call of 16,830 of the
+  batteries, and the case of section 19.2, which `optimize` verifies with the multipliers
+  -4.727798e-06 m² per m and -6.737177e-04 m². Two results are settled by exact arithmetic and
+  listed apart. Six runs before it ended early: two on results that are right and that the bar
+  could not tell, three on faults of the script or of the rule that were corrected, and one on a
+  distance that the rule and the bar did not share. Section 13.7 has each.
+- Decided 2026-12-17, by the maintainer, for issue 84: what `converged` says of lower ground is
+  stated once, in the notes of `optimize` and in section 13.7 of `docs/validation.md`. A point
+  within 1e-7 of the result meets every constraint, and no point that meets them within 2e-7 of
+  it is lower beyond rounding. Line 5 of the bar tests exactly that. It was amended after seed
+  38 of `tangled`, whose lower ground begins 2.1e-7 away past a bound that clearly holds it: the
+  distance of the rule, 2e-7, and that of line 5, 3e-7, were never the same. The rule is kept as
+  approved.
+- Decided 2026-12-17, by the maintainer, for issue 84: a run of the bar makes every case to its
+  end and reports all failures together, after a rehearsal at full size on other seeds, and
+  nothing goes forward unless every case passes.
+- Decided 2026-12-16, by the maintainer, for issue 84: an approved condition of the rule is kept
+  exactly as approved. If one seems wrong, the maintainer is asked before it is changed.
+- Added 2026-12-16, with issue 84: where the second derivatives mix level directions with the
+  others, the bounds are too wide to tell many minima from about 20 variables on with one such
+  direction, and from fewer with more of them. The rule refuses them, and the library did not
+  verify them before the change either. Section 13.7 has the figures.
+- Decided 2026-12-16, by the maintainer, with issue 84: the bar of section 13.7 is amended
+  after a failure. Its second run ended in its first case, with one result of 1,461, seed
+  16300 of `weak`, at which the random search of the judge fails. The result is right, as a
+  proof in rational arithmetic shows. Where a search fails and none has found a lower point,
+  the script now tries that proof: what it proves passes and is listed apart with its count,
+  and the rest fails as before. The proof is tested on cases with lower ground, which it
+  refuses. The whole bar is then run again from its first case, and the case of section 19.2
+  after it.
+- Added 2026-12-16, with issue 84: the library verifies saddles in the same way where it does
+  not need this rule: a coupling of 1e-8 can hide a curvature of -1 from `_tangent_moves`. It
+  is added to issue 101 and not changed here.
