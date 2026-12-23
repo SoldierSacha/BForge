@@ -1,4 +1,4 @@
-"""Measurements of the clearance of winding packs, for section 12.8 of ``docs/validation.md``.
+"""Measurements of the clearance of winding packs, for section 12 of ``docs/validation.md``.
 
 Run it with the project's interpreter, from the root of the repository::
 
@@ -7,6 +7,7 @@ Run it with the project's interpreter, from the root of the repository::
     uv run python validation/clearance_lines.py pinned
     uv run python validation/clearance_lines.py plus
     uv run python validation/clearance_lines.py finer
+    uv run python validation/clearance_lines.py corners
 
 ``cost`` prints the time and the memory of one compiled call of the clearance between
 winding packs and of its gradient with respect to the coefficients of the coils. The
@@ -43,6 +44,13 @@ along the axis. They are the pairs of
 
 ``finer`` prints the gap between the winding packs of the eighteen coils of section
 20.5, at the optimum of the plant around them, with 64, 128 and 256 points on a coil.
+
+``corners`` prints, for two winding packs that twist on a circle, the largest and the
+smallest gap from the corners of the winding pack itself to its pieces, with the bounds
+of section 12.1. The corners are those of 64 cross-sections to each step of the pieces.
+The first winding pack is that of section 12.3, of 0.2 m by 0.3 m on a circle of radius
+2 m with 64 points, turned by ``0.5 sin(4 phi)`` rad. The second is of 0.6 m by 0.1 m on
+a circle of radius 5 m with 256 points, turned by ``0.3 sin(15 phi)`` rad.
 """
 
 import hashlib
@@ -76,6 +84,10 @@ LARGEST_SHIFT = 0.62
 STAGE_TWO_CASE = Path(__file__).resolve().parent / "stage_two_optimization.py"
 FIDELITY_TESTS = Path(__file__).resolve().parents[1] / "tests" / "test_fidelity.py"
 PINNED_QUANTITIES = ("coil_coil_distance", "bend_radius")
+# Radius of the circle in m, harmonic and amplitude in rad of the rotation, the two sides
+# of the winding pack in m, and the number of points on the coil.
+CORNER_CASES = [(2.0, 4, 0.5, 0.2, 0.3, 64), (5.0, 15, 0.3, 0.6, 0.1, 256)]
+CROSS_SECTIONS_TO_A_STEP = 64
 
 
 def ring_of_circles(coil_count: int) -> np.ndarray:
@@ -340,6 +352,83 @@ def print_finer_grids() -> None:
         )
 
 
+def corner_gaps(
+    radius: float, harmonic: int, amplitude: float, width: float, height: float, point_count: int
+) -> np.ndarray:
+    """Return the gaps from the corners of a twisting winding pack to its pieces.
+
+    Parameters
+    ----------
+    radius : float
+        Radius of the circular coil, in m.
+    harmonic : int
+        Number of periods of the rotation around the coil.
+    amplitude : float
+        Largest rotation of the winding pack, in rad.
+    width : float
+        Side of the winding pack along its normal, in m.
+    height : float
+        Side of the winding pack along its binormal, in m.
+    point_count : int
+        Number of points on the coil, each the centre of one piece.
+
+    Returns
+    -------
+    np.ndarray
+        The gap from each corner of ``CROSS_SECTIONS_TO_A_STEP`` cross-sections of the
+        winding pack to each step of the pieces, in m. A corner is on the winding pack,
+        so the gap is what the pieces add to it or take from it.
+    """
+    coil = np.array([[0.0, 0.0, 0.0], [0.0, radius, 0.0], [radius, 0.0, 0.0]])
+    fine_count = CROSS_SECTIONS_TO_A_STEP * point_count
+    fine_rotation = amplitude * np.sin(harmonic * 2.0 * np.pi * np.arange(fine_count) / fine_count)
+    centre = np.asarray(bforge.curve_position(coil, fine_count))
+    normal = np.asarray(bforge.winding_pack_normal(coil, fine_count, fine_rotation))
+    binormal = np.asarray(bforge.winding_pack_binormal(coil, fine_count, fine_rotation))
+    corners = np.concatenate(
+        [
+            centre + 0.5 * side * width * normal + 0.5 * face * height * binormal
+            for side in (1.0, -1.0)
+            for face in (1.0, -1.0)
+        ]
+    )
+    rotation = amplitude * np.sin(harmonic * 2.0 * np.pi * np.arange(point_count) / point_count)
+    gap = jax.jit(
+        jax.vmap(
+            lambda corner: bforge.winding_pack_set_plasma_clearance(
+                coil[None, :, :],
+                point_count,
+                width,
+                width / height,
+                rotation[None, :],
+                corner[None, :],
+                1.0e-9,
+            )
+        )
+    )
+    return np.concatenate(
+        [np.asarray(gap(jnp.asarray(part))) for part in np.array_split(corners, 32)]
+    )
+
+
+def print_corners() -> None:
+    """Print how far the corners of twisting winding packs are from their pieces."""
+    for radius, harmonic, amplitude, width, height, point_count in CORNER_CASES:
+        gaps = corner_gaps(radius, harmonic, amplitude, width, height, point_count)
+        spacing = 2.0 * np.pi * radius / point_count
+        sagitta = spacing**2 / (8.0 * radius)
+        twist = amplitude * harmonic / radius * spacing / 4.0
+        half_diagonal = 0.5 * np.hypot(width, height)
+        longer, shorter = max(width, height), min(width, height)
+        sys.stdout.write(
+            f"radius {radius} m, {width} m by {height} m, {point_count} points: the gap of a "
+            f"corner is {np.max(gaps):.3e} m at the most and {np.min(gaps):.3e} m at the "
+            f"least. Too large by {sagitta + twist * longer:.3e} m at the most with the "
+            f"longer side, {sagitta + twist * shorter:.3e} m with the shorter, and too small "
+            f"by {sagitta * (1.0 + half_diagonal / radius) ** 2 + twist * longer:.3e} m\n"
+        )
+
+
 def print_costs() -> None:
     """Print the cost of every case, each measured in a process of its own."""
     for case in COST_CASES:
@@ -359,6 +448,7 @@ MODES = {
     "pinned": print_pinned,
     "plus": print_plus_signs,
     "finer": print_finer_grids,
+    "corners": print_corners,
 }
 
 

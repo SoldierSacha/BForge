@@ -2642,8 +2642,9 @@ every release.
   cross-section, which ends in the planes of the cross-sections half a step before and after it,
   where a box had a length from the curvature and ended at a right angle to its tangent. The
   planes need no curvature and no absolute value, so the clearance of a flat coil has no kink at
-  a rotation of zero, neighbouring pieces end in the same plane, and the bound stated for a
-  winding pack that twists holds, which the boxes exceeded by up to 1.67 times. The entry of
+  a rotation of zero, neighbouring pieces end in the same plane, and the bound stated for a gap
+  that is too small at a winding pack that twists holds, which the boxes exceeded by up to 1.67
+  times. The entry of
   2026-12-02 on the boxes is replaced by this one. Where the tangent of a coil turns by a right
   angle or more within half a step, and with one or two points on a coil, the planes bound no
   piece and both clearances are `nan`: the boxes gave a number there.
@@ -2655,8 +2656,9 @@ every release.
 - Added 2026-12-23, with issue 115: the clearance between winding packs also takes the straight
   line from each sampled place to the same place of the next cross-section, at the place on it
   that lies deepest in each piece of the other coil. Two winding packs that crossed between their
-  cross-sections had a positive clearance, 0.072 m for an overlap of 0.025 m, however many points
-  the coils had. A line counts with `max(exp(-g / l) - E_n - E_(n+1), 0)` in the sum of the smooth
+  cross-sections had a positive clearance where the cross-sections were farther apart than the
+  sides: 0.072 m for an overlap of 0.025 m, with 64 points on a coil and sides of 0.05 m. A line
+  counts with `max(exp(-g / l) - E_n - E_(n+1), 0)` in the sum of the smooth
   minimum, `E` being the terms of its two ends: nothing where it is no lower than its ends, so
   that every value that was right stays within the offset `l ln K`, and `K` grows from `4 S N^2`
   to `4 S N (N + 1)` for a pair of coils. Taken with its whole weight, a line would have lowered
@@ -2699,3 +2701,22 @@ every release.
   with 128 and with 256 points both give 1.033 m and 1.032 m, so the lines find what the places
   missed. The gap of the coils of W7-X in that section and the 0.0726 m of section 19.2 need
   files of `.reference/` and are still those of the boxes.
+- Added 2026-12-23, by the first review round of the pull request of issues 112 and 115: where
+  the frame of a winding pack twists, a gap is too large by up to `|omega| ds / 4` times the
+  longer side, and not the shorter, which the entry of 2026-12-02 on the boxes, section 12.1 of
+  `docs/validation.md` and the docstrings had. The shorter side holds in the plane midway between
+  two cross-sections alone. A little before that plane a corner of the winding pack is beyond its
+  own piece by the longer side's share and the next piece has not begun. The physics reviewer
+  measured corners of winding packs at 1.1 to 4.2 times the old bound, with the boxes as with the
+  pieces, and at 0.78 to 0.95 of the new one. No computed value changes. The test of the bound
+  took its points on a shell that does not come near the corners: two tests on the corners
+  themselves are added, one with a value derived by hand, 1.314e-2 m.
+- Added 2026-12-23, by the same review round: a limit of the fading of the depth. For a place
+  between the sides of a piece, the derivative of a clearance along the coil jumps in the plane in
+  which two pieces end, where the place is equally deep in both and the result is lower by
+  `l ln 2`. The jump does not fall with the smoothing length. It needs a place inside a winding
+  pack, so winding packs that are apart do not have it. The docstrings state it and a test holds
+  it. It was not removed: that would change the gap of a piece, which the plan fixed.
+- Added 2026-12-23, by the same review round: the test of a piece with tilted ends had both ends
+  2 m from the cross-section, so that the fading could take the length of the wrong end with
+  every test passing. The ends are 2 m and 1.5 m from it now.

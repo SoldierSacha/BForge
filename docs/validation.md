@@ -2345,11 +2345,15 @@ sections 12.3 and 12.8 test:
   reaches beyond them by up to `ds^2 kappa / 8`: a gap there is too large by up to
   that. On the outside the pieces reach beyond the pack by up to
   `(ds^2 kappa / 8) (1 + kappa D)^2`: a gap there is too small by up to that.
-- *Where the frame twists,* the cross-section midway between two samples is turned by
-  `omega ds / 2` from either. A corner of the pack then reaches beyond both pieces by up
-  to `|omega| ds / 4` times the shorter side, and the corners of the pieces reach beyond
-  the pack by up to `|omega| ds / 4` times the longer side: a gap at a corner is too
-  large or too small by up to that.
+- *Where the frame twists,* a cross-section of the pack between two samples is turned
+  by up to `omega ds / 2` from the nearer of them, and its corner reaches beyond the
+  piece of that sample by up to `|omega| ds / 4` times the longer side. The corners of
+  the pieces reach beyond the pack by as much: a gap at a corner is too large or too
+  small by up to that. In the plane midway between two samples, in which both pieces
+  end, a corner is `|omega| ds / 4` times the shorter side from one of them. A little
+  before that plane that piece is farther, because it ends there. Until the first review
+  round of the pull request of issues 112 and 115, this section and the docstrings gave
+  the shorter side for the gap that is too large.
 - *A line* is a chord of the surface of the pack. On the outside of a bend it lies
   inside the pack and on the inside of a bend outside it, by its sagitta, which is
   `(ds^2 kappa / 8) (1 + kappa D)` at most.
@@ -2465,12 +2469,20 @@ the pieces. These tolerances are the bounds themselves.
 | A circular coil of radius 2 m with 32 points, winding pack 0.3 m along the normal by 0.2 m, no rotation. A point in the plane of the coil, 0.05 m inside the inner face, midway between two cross-sections | 0.05 m, in closed form | above it, by at most `ds^2 kappa / 8 = 9.64e-3 m` |
 | The same coil. A point in its plane, 0.05 m outside the outer face, midway between two cross-sections | 0.05 m | below it, by at most `(ds^2 kappa / 8) (1 + kappa D)^2 = 1.145e-2 m` |
 | The same coil. The two points above, but facing a cross-section, and a point 0.05 m above the flat face, midway between two cross-sections | 0.05 m | equal to it, to 1e-12, less `l ln 2` for the last point, which is equally near two pieces |
-| A circular coil of radius 2 m with 64 points, winding pack 0.2 m by 0.3 m, turned by `0.5 sin(4 phi)` rad, so that `omega` reaches 1 rad/m. Points on a circle of radius 0.25 m about the centre line in 256 cross-sections, 16 to a cross-section | the smallest distance to 4096 cross-sections of the pack with 41 places on a side | above it by at most `ds^2 kappa / 8 + |omega| ds a / 4 = 2.41e-3 + 9.82e-3 m`, below it by at most `(ds^2 kappa / 8) (1 + kappa D)^2 + |omega| ds b / 4 = 2.86e-3 + 1.47e-2 m`, each with 2e-4 m more for the sampling of the pack |
+| A circular coil of radius 2 m with 64 points, winding pack 0.2 m by 0.3 m, turned by `0.5 sin(4 phi)` rad, so that `omega` reaches 1 rad/m. Points on a circle of radius 0.25 m about the centre line in 256 cross-sections, 16 to a cross-section | the smallest distance to 4096 cross-sections of the pack with 41 places on a side | above it by at most `ds^2 kappa / 8 + |omega| ds b / 4 = 2.41e-3 + 1.47e-2 m`, with `b` the longer side, below it by at most `(ds^2 kappa / 8) (1 + kappa D)^2 + |omega| ds b / 4 = 2.86e-3 + 1.47e-2 m`, each with 2e-4 m more for the sampling of the pack |
 | `GENERAL_CURVE` of `tests/test_tape.py` with 64 points, winding pack 0.1 m by 0.15 m, the rotation of section 8.1. Points on a circle of radius 0.15 m about the centre line, as above | as above | as above, with the largest `ds^2 kappa` and the largest `|omega| ds` of the coil |
+| The two coils above, and a circular coil of radius 5 m with 256 points, winding pack 0.6 m by 0.1 m, turned by `0.3 sin(15 phi)` rad, so that `omega` reaches 0.9 rad/m. The four corners of the pack itself in 16 cross-sections to each step of the pieces | zero: the corners are on the pack | above it and below it by at most the bounds of the two rows above, without the 2e-4 m |
+| The coil of radius 5 m. The corners of the pack in 512 cross-sections between two neighbouring cross-sections of the pieces, where `omega` is largest | zero | the largest gap is that of the first order of the twist, without the bend: at the arc length `e` before the plane midway between two samples, a corner is `omega (ds / 2 - e)` times half the longer side beyond its own piece and `hypot(omega (ds / 2 + e) c, e)` from the next, with `c` half the shorter side, and the smaller of the two is largest where they are equal, 1.314e-2 m at `e = 1.27e-2 m`. To 5%: the bend moves a corner by up to `ds^2 kappa / 8 = 3.8e-4 m`, 3% of it, and `omega` falls by 2% within the step |
 
-In the last two cases the largest curvature and the largest rate of twist are computed
-in the test, the first by `curve_curvature` and the second from differences of
-`winding_pack_normal` along the coil.
+For the two twisting winding packs with points on a circle about the centre line, and for
+the corners, the largest curvature and the largest rate of twist are computed in the test,
+the first by `curve_curvature` and the second from differences of `winding_pack_normal`
+along the coil.
+
+The last two rows are consistency checks. They were added in the first review round of the
+pull request of issues 112 and 115, after the reviewer had measured such corners at 0.78
+to 0.95 of the bound with the longer side and at 1.1 to 4.2 times the bound with the
+shorter side, which the section had until then.
 
 ### 12.4 The exact minimum on the same samples
 
@@ -2542,8 +2554,11 @@ after the functions existed. With the pieces, the first is
 `test_pieces_meet_at_the_outer_edge_where_the_binormal_side_lies_along_the_bend`, whose
 value is that of the edge in which two pieces meet, and the second is
 `test_depth_between_the_sides_of_a_piece_fades_beyond_its_end`, which takes the gap from
-the private function of one piece: on a closed coil the next piece is nearer than the
-end of this one, so no public function shows the fading.
+the private function of one piece, whose ends are set by hand.
+`test_piece_ends_in_the_planes_of_its_ends` has a piece whose two ends are at different
+distances from its cross-section, 2 m and 1.5 m: until the first review round of the pull
+request of issues 112 and 115 both were at 2 m, and the fading could take the length of
+the other end with every test passing.
 
 The pieces against the winding pack, section 12.3:
 
@@ -2552,13 +2567,25 @@ The pieces against the winding pack, section 12.3:
 | Circular coil, point inside the bend, midway | gap too large by 8.67e-3 | 9.64e-3 |
 | Circular coil, point outside the bend, midway | gap too small by 1.040e-2 | 1.145e-2 |
 | Circular coil, points facing a cross-section or above the flat face | equal to 1e-12 | 1e-12 |
-| Twisting winding pack on a circle | too large by 5.64e-3, too small by 1.389e-2 | 1.243e-2, 1.779e-2 |
-| Twisting winding pack on `GENERAL_CURVE` | too large by 2.34e-3, too small by 5.73e-3 | 5.55e-3, 8.32e-3 |
+| Twisting winding pack on a circle | too large by 5.64e-3, too small by 1.389e-2 | 1.734e-2, 1.779e-2 |
+| Twisting winding pack on `GENERAL_CURVE` | too large by 2.34e-3, too small by 5.73e-3 | 6.78e-3, 8.32e-3 |
+| The corners of that winding pack on a circle | too large by 1.418e-2, too small by 2.9e-4 | 1.714e-2, 1.759e-2 |
+| The corners of the winding pack of 0.6 m by 0.1 m on a circle of radius 5 m | too large by 1.289e-2, too small by 3.0e-4 | 1.694e-2, 1.699e-2 |
 
 The first two rows are closed forms, which the tests assert to 1e-9: the inner faces of
 the pieces are planes 1.85 m from the axis, which the point sees at the angle `pi / 32`,
 and the pieces meet on the outside in an edge `2.15 / cos(pi / 32)` m from the axis. With
 the boxes the rows were 8.67e-3, 1.033e-2, 4.90e-3 and 1.389e-2, and 1.98e-3 and 5.76e-3.
+
+The bounds of the two twisting rows on a gap that is too large had the shorter side until
+the first review round of the pull request of issues 112 and 115, 1.243e-2 and 5.55e-3 m.
+The points of those rows lie on a shell about the centre line and do not come near the
+corners of the pack, where the difference is largest. `validation/clearance_lines.py
+corners` prints the last two rows, from 64 cross-sections of the pack to each step of the
+pieces, with the bounds that the shorter side would give, 1.223e-2 and 3.14e-3 m: the
+corners are beyond those by 1.16 and 4.1 times. Between the first two cross-sections of
+the pieces of the second pack, the test finds the largest gap of a corner within 5% of the
+1.314e-2 m derived by hand, and on `GENERAL_CURVE` it asserts the two bounds.
 
 On `GENERAL_CURVE` with 64 points the largest curvature is 2.63 1/m, the largest rate of
 twist 0.78 rad/m and the largest spacing 0.186 m. The gap that is too small there, by
@@ -2795,6 +2822,20 @@ committed, and the gap of 0.647 m at the plant around the coils of W7-X in secti
   winding packs are apart. It is reported only, and no bar was set for it: 0.22 at
   `l = 1 cm` and 0.066 at `l = 1 mm`, of a slope of the order of 1, where `main` has
   0.006 and 0.067, and at the median of the steps 3e-5 with both.
+- *The derivative jumps where a place inside a winding pack passes the plane in which
+  two pieces end.* A place between the sides of a piece has minus its depth as its gap,
+  and beyond the end of the piece the depth fades. In the plane in which two pieces end
+  the place is equally deep in both: the result is lower by `l ln 2` there, and on either
+  side one of the two gaps rises, so that the slope along the coil jumps by
+  `(1 - e_s / h) / cos(x)`, with `e_s` the gap, `h` the length of the piece from its
+  centre and `x` the angle between the tangent of the piece and the normal of the plane.
+  The jump does not fall with `l`: the dip narrows to about `l` on either side of the
+  plane. It needs a place inside a winding pack, so it does not arise while winding packs
+  are apart. The physics reviewer of the pull request found it, and
+  `test_depth_in_a_winding_pack_has_a_kink_in_the_plane_in_which_two_pieces_end` holds
+  the value in the plane, to 1e-9, and the two slopes, to 1e-4, derived by hand for a
+  point 0.08 m inside a winding pack on a circle of radius 1 m with 16 points: slopes of
+  -0.7148 and 0.7148.
 - *A width of zero* does not give the distance of the centre lines exactly, as it did:
   the pieces end in planes and the tangent segments at half the spacing of the points,
   which differ in the third order of the step, and where a line is lower than its ends

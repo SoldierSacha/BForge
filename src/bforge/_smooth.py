@@ -66,8 +66,8 @@ def smooth_minimum(values: ArrayLike, smoothing_length: ArrayLike) -> Array:
     Parameters
     ----------
     values : ArrayLike
-        The values, of any shape and in any units. A value of ``inf`` has no weight,
-        in the result and in its derivatives.
+        The values, of any shape and in any units. A value of ``inf`` beside a finite
+        one has no weight, in the result and in its derivatives.
     smoothing_length : ArrayLike
         Length :math:`\ell` over which the values near the smallest share its weight,
         in the units of ``values``, a scalar. Zero gives ``nan``, and a negative value
@@ -78,8 +78,8 @@ def smooth_minimum(values: ArrayLike, smoothing_length: ArrayLike) -> Array:
     Array
         The smooth minimum, in the units of ``values``, a scalar. It is at most the
         smallest value and below it by at most :math:`\ell \ln K` for ``K`` values. No
-        value, or values that are all ``inf``, give ``inf``, and a value of ``nan``
-        gives ``nan``.
+        value, or values that are all ``inf``, give ``inf``, whose derivatives are
+        ``inf`` or ``nan``, and a value of ``nan`` gives ``nan``.
 
     Notes
     -----

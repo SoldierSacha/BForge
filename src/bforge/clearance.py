@@ -237,7 +237,7 @@ def winding_pack_set_coil_clearance(
     and `winding_pack_binormal`. The result is the ``coil_coil_clearance`` of the coil
     set: a smooth minimum, which an optimizer can differentiate, of the gaps from the
     surface of each winding pack to every other winding pack. It is negative where two
-    winding packs overlap.
+    winding packs overlap, within the limits that the Notes state.
 
     Parameters
     ----------
@@ -249,9 +249,10 @@ def winding_pack_set_coil_clearance(
         Number ``N`` of points of `curve_position` on each coil, each the centre of
         one cross-section. The gaps are taken from places on these cross-sections and
         from the lines between them, and each winding pack stands as ``N`` pieces
-        about them. A value below 1 gives ``inf``, and 1 or 2 give ``nan``: so few
-        cross-sections bound no pieces that stand for a closed coil. It must be a
-        Python integer and not a traced value when the function is compiled.
+        about them. A value below 1 gives ``inf``, and 1 or 2 give ``nan`` in a set of
+        two coils or more: so few cross-sections bound no pieces that stand for a
+        closed coil. It must be a Python integer and not a traced value when the
+        function is compiled.
     winding_pack_width : ArrayLike
         Length of the side of every cross-section along `winding_pack_normal`, in m, a
         scalar. The pieces stand for the winding pack where both sides are small
@@ -410,21 +411,27 @@ def winding_pack_set_coil_clearance(
     of the cross-section, so a gap there is too small. A line is a chord of the
     surface and stands off it by its sagitta. Where the frame turns about the tangent
     at the rate :math:`\omega` per length, a corner of the winding pack reaches beyond
-    the pieces by up to :math:`|\omega| \Delta s / 4` times the shorter side, and the
-    corners of the pieces beyond the winding pack by that times the longer side.
+    the pieces, and a corner of a piece beyond the winding pack, by up to
+    :math:`|\omega| \Delta s / 4` times the longer side.
     Across a side the sampled places miss the nearest place of a surface, which makes
     the result too large: by up to about the square of their spacing over eight times
     the gap, where an edge of one winding pack crosses the other, and by less where
     two faces run side by side. A larger ``point_count`` reduces all but the last,
     which a larger ``side_point_count`` reduces.
 
-    The derivative of the result jumps where a line begins to count. With sides of
-    zero the pieces are parts of the tangents, which end in those planes and not, as
-    the tangent segments of `curve_set_coil_distance`, half the spacing of the points
-    from them: the two lengths differ in the third order of the step. The result is
-    then `curve_set_coil_distance` less :math:`\ell \ln(4 S)`, for the places that
-    coincide, to that difference, and lower by up to :math:`\Delta s^2 / (8 g)` where
-    a line passes the other coil at the gap :math:`g` between its ends.
+    The derivative of the result jumps where a line begins to count. Where winding
+    packs overlap it also jumps as a place between the sides of a piece passes the
+    plane in which two pieces end: the place is equally deep in both there, which
+    lowers the result by :math:`\ell \ln 2` in the plane and by less within about
+    :math:`\ell` of it.
+
+    With sides of zero the pieces are parts of the tangents, which end in those planes
+    and not, as the tangent segments of `curve_set_coil_distance`, half the spacing of
+    the points from them: the two lengths differ in the third order of the step. The
+    result is then `curve_set_coil_distance` less :math:`\ell \ln(4 S)`, for the
+    places that coincide, to that difference, and lower by up to
+    :math:`\Delta s^2 / (8 g)` where a line passes the other coil at the gap :math:`g`
+    between its ends.
 
     The gap is that between winding packs. The insulation and the case of the plant's
     `coil_thickness` are not in it: a design asks for a clearance that leaves room for
@@ -491,9 +498,10 @@ def winding_pack_set_plasma_clearance(
     point_count : int
         Number ``N`` of points of `curve_position` on each coil, each the centre of
         one cross-section, about which each winding pack stands as ``N`` pieces. A
-        value below 1 gives ``inf``, and 1 or 2 give ``nan``: so few cross-sections
-        bound no pieces that stand for a closed coil. It must be a Python integer and
-        not a traced value when the function is compiled.
+        value below 1 gives ``inf``, and 1 or 2 give ``nan`` where there is a coil and
+        a point of the plasma: so few cross-sections bound no pieces that stand for a
+        closed coil. It must be a Python integer and not a traced value when the
+        function is compiled.
     winding_pack_width : ArrayLike
         Length of the side of every cross-section along `winding_pack_normal`, in m, a
         scalar. The pieces stand for the winding pack where both sides are small
@@ -562,13 +570,18 @@ def winding_pack_set_plasma_clearance(
     and :math:`\kappa` the curvature of the centre line: the gap is too large by up to
     that. Where the frame turns about the tangent at the rate :math:`\omega` per
     length, a corner of the winding pack reaches beyond the pieces by up to
-    :math:`|\omega| \Delta s / 4` times the shorter side of the cross-section. On the
+    :math:`|\omega| \Delta s / 4` times the longer side of the cross-section. On the
     outside of a bend, and at the corners of the pieces, the gap is too small, as
     `winding_pack_set_coil_clearance` states. A larger ``point_count`` reduces all of
     these. The points of the plasma also miss its nearest place, which makes the
     result too large: by up to :math:`s^2 / (4 g)` where they are :math:`s` apart on a
     flat part of the surface at the gap :math:`g`, and by more where the surface
     curves away from the coil.
+
+    For a point of the plasma inside a winding pack, the derivative of the result
+    jumps in the plane in which two pieces end: the point is equally deep in both
+    there, which lowers the result by :math:`\ell \ln 2` in the plane and by less
+    within about :math:`\ell` of it.
 
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_plasma_distance`, half the spacing
@@ -1041,8 +1054,10 @@ def _part_between_ends(
     tuple[Array, Array]
         The fractions of the way from the first end of each line to the other between
         which it lies between the two planes of each piece, dimensionless, each of
-        shape ``(..., N)`` and from 0 to 1. For a line that does not pass between the
-        planes both are the end of the line that is nearer to them.
+        shape ``(..., N)`` and from 0 to 1: the last at which it enters the side of a
+        plane on which the piece lies and the first at which it leaves one, held
+        within the line and in rising order. A line that leaves the side of one plane
+        before it enters that of the other has the part between the two crossings.
     """
     first = jnp.full_like(start[0], -jnp.inf)
     last = jnp.full_like(start[0], jnp.inf)

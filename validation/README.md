@@ -91,8 +91,9 @@ packs and its gradient, each case in a process of its own, scans the clearance o
 coil that is moved past another for the largest change of its derivative, prints the
 distance between the starting coils of section 19.2 and their bend radius with every
 bit, counts the winding packs that overlap like a plus sign and have a positive
-clearance, and prints the gap between the eighteen coils of section 20.5 with more
-points on a coil. Its `cost` calls a private function of `src/bforge/clearance.py`, so that
+clearance, prints the gap between the eighteen coils of section 20.5 with more points on
+a coil, and prints how far the corners of two twisting winding packs are from their
+pieces. Its `cost` calls a private function of `src/bforge/clearance.py`, so that
 the coils of a part of a set are taken against all of them, as `stellarator_coils` takes
 them. `cost`, `slope`, `pinned` and `finer` run on another revision of the package too,
 given with `PYTHONPATH`, which is how two revisions are compared. `cost` takes three
@@ -108,7 +109,7 @@ minutes, `finer` five and the other modes less.
 | `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them and against two sets of made-up coils at other winding packs, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, and the loop where that changes | 20.2, 20.4 to 20.6 |
 | `axis_from_circles.py` | `optimize` from circles to coils with a magnetic axis and a given field strength | 20.7 |
 | `axis_scan.py` | The magnetic axis and the field strength along it on 800 coil sets drawn at random, against closed field lines of SciPy | 20.8 |
-| `clearance_lines.py` | The time and the memory of a clearance between winding packs and of its gradient, the largest change of its derivative as one coil passes another, two quantities of the coils of section 19.2 bit for bit, the overlaps like a plus sign that have a positive clearance, and the gap between the eighteen coils with more points | 12.8, 20.5 |
+| `clearance_lines.py` | The time and the memory of a clearance between winding packs and of its gradient, the largest change of its derivative as one coil passes another, two quantities of the coils of section 19.2 bit for bit, the overlaps like a plus sign that have a positive clearance, the gap between the eighteen coils with more points, and the gaps from the corners of twisting winding packs to their pieces | 12.5, 12.8, 20.5 |
 
 ## Batteries of the optimizer
 

@@ -35,6 +35,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 from numpy.typing import ArrayLike, NDArray
+from scipy.optimize import brentq
 from scipy.spatial import cKDTree
 
 from bforge import (
@@ -735,8 +736,8 @@ def test_pieces_meet_at_the_outer_edge_where_the_binormal_side_lies_along_the_be
 
 
 # One straight piece along x about the origin, with its normal along y and its binormal
-# along z, which ends 2 m from its cross-section on either side: at a right angle to
-# its tangent, and in planes that are tilted about z.
+# along z. It ends 2 m from its cross-section on either side, at a right angle to its
+# tangent, or 2 m after it and 1.5 m before it, in planes that are tilted about z.
 STRAIGHT_PIECE = (
     jnp.zeros((1, 3)),
     jnp.asarray([[1.0, 0.0, 0.0]]),
@@ -744,7 +745,7 @@ STRAIGHT_PIECE = (
     jnp.asarray([[0.0, 0.0, 1.0]]),
 )
 SQUARE_ENDS = [2.0, 0.0, 0.0, 2.0, 0.0, 0.0]
-TILTED_ENDS = [2.0, 0.5, 0.0, 2.0, -0.25, 0.0]
+TILTED_ENDS = [2.0, 0.5, 0.0, 1.5, -0.25, 0.0]
 
 
 def gap_to_the_straight_piece(point: list[float], ends: list[float]) -> float:
@@ -765,8 +766,7 @@ def test_depth_between_the_sides_of_a_piece_fades_beyond_its_end(beyond_the_end:
     # A point on the axis of the piece, e beyond its end, is e from the piece and 0.1 m
     # from the nearest of its sides, between them, so its gap is
     # e - 0.1 max(1 - e / h, 0) with h = 2 m: the depth has faded out where e reaches
-    # h. No coil gives one piece alone, since the next piece of a closed coil is nearer
-    # than the end of this one, so the gap is taken from the function of one piece.
+    # h. The gap is taken from the function of one piece, whose ends are set by hand.
     expected = beyond_the_end - 0.1 * max(1.0 - beyond_the_end / 2.0, 0.0)
     for side in (1.0, -1.0):
         gap = gap_to_the_straight_piece([side * (2.0 + beyond_the_end), 0.0, 0.0], SQUARE_ENDS)
@@ -775,22 +775,28 @@ def test_depth_between_the_sides_of_a_piece_fades_beyond_its_end(beyond_the_end:
 
 def test_piece_ends_in_the_planes_of_its_ends() -> None:
     # The end after the cross-section is 2 + 0.5 y from it and the end before it
-    # 2 - 0.25 y, in m: the first is farther from the cross-section on the side of +y
+    # 1.5 - 0.25 y, in m: the first is farther from the cross-section on the side of +y
     # and the second nearer.
-    # Between the sides, at y = 0.1 m, the piece ends at x = 2.05 m and at x = -1.975 m,
+    # Between the sides, at y = 0.1 m, the piece ends at x = 2.05 m and at x = -1.475 m,
     # and a place 0.01 m short of either end is 0.05 m below the nearest side.
     assert_allclose(gap_to_the_straight_piece([2.04, 0.1, 0.0], TILTED_ENDS), -0.05, rtol=1e-12)
-    assert_allclose(gap_to_the_straight_piece([-1.965, 0.1, 0.0], TILTED_ENDS), -0.05, rtol=1e-12)
-    # 0.2 m beyond either end the depth of 0.05 m has faded by 0.2 / h, with h = 2 m the
-    # distance of that end from the cross-section along the centre line.
-    faded = 0.2 - 0.05 * (1.0 - 0.2 / 2.0)
-    assert_allclose(gap_to_the_straight_piece([2.25, 0.1, 0.0], TILTED_ENDS), faded, rtol=1e-12)
-    assert_allclose(gap_to_the_straight_piece([-2.175, 0.1, 0.0], TILTED_ENDS), faded, rtol=1e-12)
+    assert_allclose(gap_to_the_straight_piece([-1.465, 0.1, 0.0], TILTED_ENDS), -0.05, rtol=1e-12)
+    # 0.2 m beyond an end the depth of 0.05 m has faded by 0.2 / h, with h the distance
+    # of that end from the cross-section along the centre line: 2 m after it and 1.5 m
+    # before it. The two differ, so that the length of the other end does not pass.
+    faded_after = 0.2 - 0.05 * (1.0 - 0.2 / 2.0)
+    faded_before = 0.2 - 0.05 * (1.0 - 0.2 / 1.5)
+    assert_allclose(
+        gap_to_the_straight_piece([2.25, 0.1, 0.0], TILTED_ENDS), faded_after, rtol=1e-12
+    )
+    assert_allclose(
+        gap_to_the_straight_piece([-1.675, 0.1, 0.0], TILTED_ENDS), faded_before, rtol=1e-12
+    )
     # Beside the piece, 0.04 m beyond the side at y = 0.15 m, the ends are taken as they
-    # are at that edge, x = 2.075 m and x = -1.9625 m: a place 0.03 m beyond either is
+    # are at that edge, x = 2.075 m and x = -1.4625 m: a place 0.03 m beyond either is
     # 0.05 m from the edge, by the theorem of Pythagoras.
     assert_allclose(gap_to_the_straight_piece([2.105, 0.19, 0.0], TILTED_ENDS), 0.05, rtol=1e-12)
-    assert_allclose(gap_to_the_straight_piece([-1.9925, 0.19, 0.0], TILTED_ENDS), 0.05, rtol=1e-12)
+    assert_allclose(gap_to_the_straight_piece([-1.4925, 0.19, 0.0], TILTED_ENDS), 0.05, rtol=1e-12)
     # A place beside the piece and between its ends is at its distance from the side.
     assert_allclose(gap_to_the_straight_piece([2.0, 0.19, 0.0], TILTED_ENDS), 0.04, rtol=1e-12)
 
@@ -807,6 +813,12 @@ def section_rotation(parameter: FloatArray) -> FloatArray:
     return rotation
 
 
+def thin_pack_rotation(parameter: FloatArray) -> FloatArray:
+    """The rotation 0.3 sin(15 phi), in rad, which twists a winding pack on a circle."""
+    rotation: FloatArray = 0.3 * np.sin(15.0 * parameter)
+    return rotation
+
+
 class PieceCase(NamedTuple):
     """A coil whose pieces are compared with its winding pack: section 12.3."""
 
@@ -814,30 +826,102 @@ class PieceCase(NamedTuple):
     rotation: Callable[[FloatArray], FloatArray]
     winding_pack_width: float
     winding_pack_height: float
-    shell_radius: float
+    point_count: int
 
 
-PIECE_CASES = [
-    PieceCase(circle(2.0), twisting_rotation, 0.2, 0.3, 0.25),
-    PieceCase(GENERAL_CURVE, section_rotation, 0.1, 0.15, 0.15),
-]
+TWISTING_CIRCLE = PieceCase(circle(2.0), twisting_rotation, 0.2, 0.3, 64)
+TWISTING_CURVE = PieceCase(GENERAL_CURVE, section_rotation, 0.1, 0.15, 64)
+THIN_PACK = PieceCase(circle(5.0), thin_pack_rotation, 0.6, 0.1, 256)
 
 
-@pytest.mark.parametrize("case", PIECE_CASES)
-def test_gaps_to_the_pieces_are_within_the_bounds_of_the_gaps_to_the_pack(case: PieceCase) -> None:
-    point_count, fine_count, shell_count = 64, 4096, 256
-    width, height = case.winding_pack_width, case.winding_pack_height
-    ratio = width / height
+def gaps_to_the_pieces(case: PieceCase, points: FloatArray) -> FloatArray:
+    """Gap of each point to the pieces of the coil of a case, in m, of shape (n,)."""
+    rotation = case.rotation(angles(case.point_count))
+    gaps: FloatArray = np.asarray(
+        jax.vmap(
+            lambda point: winding_pack_set_plasma_clearance(
+                case.curve_coefficients[None, :, :],
+                case.point_count,
+                case.winding_pack_width,
+                case.winding_pack_width / case.winding_pack_height,
+                rotation[None, :],
+                point[None, :],
+                1e-9,
+            )
+        )(jnp.asarray(points))
+    )
+    return gaps
+
+
+def corners_of_the_pack(case: PieceCase, fine_count: int) -> FloatArray:
+    """The four corners of `fine_count` cross-sections of the winding pack, in m.
+
+    The result has the shape (fine_count, 8, 3): `surface_places` gives every corner
+    twice, once for each side that ends in it.
+    """
+    corners: FloatArray = surface_places(
+        case.curve_coefficients,
+        fine_count,
+        case.winding_pack_width,
+        case.winding_pack_width / case.winding_pack_height,
+        case.rotation(angles(fine_count)),
+        2,
+    ).reshape(fine_count, 8, 3)
+    return corners
+
+
+def stand_off_bounds(case: PieceCase, fine_count: int) -> tuple[float, float]:
+    """Bounds of section 12.1 on a gap to the pieces: too large by, and too small by, in m.
+
+    They take the largest ds^2 kappa and the largest |omega| ds of the coil on a grid
+    of `fine_count` points. The rate of twist is the derivative of the normal along
+    the coil, taken by central differences, along the binormal.
+    """
+    curve, width, height = (
+        case.curve_coefficients,
+        case.winding_pack_width,
+        case.winding_pack_height,
+    )
+    fine_rotation = case.rotation(angles(fine_count))
+    speed = np.linalg.norm(series(curve, angles(fine_count), 1), axis=-1)
+    spacing = 2.0 * np.pi * speed / case.point_count
+    curvature = np.asarray(curve_curvature(curve, fine_count))
+    normal = np.asarray(winding_pack_normal(curve, fine_count, fine_rotation))
+    binormal = np.asarray(winding_pack_binormal(curve, fine_count, fine_rotation))
+    normal_rate = (np.roll(normal, -1, axis=0) - np.roll(normal, 1, axis=0)) / (
+        4.0 * np.pi / fine_count
+    )
+    twist_rate = np.sum(normal_rate * binormal, axis=-1) / speed
+    sagitta = float(np.max(spacing**2 * curvature)) / 8.0
+    twist = float(np.max(np.abs(twist_rate) * spacing)) / 4.0 * max(width, height)
+    half_diagonal = 0.5 * math.hypot(width, height)
+    too_small = sagitta * (1.0 + float(np.max(curvature)) * half_diagonal) ** 2 + twist
+    return sagitta + twist, too_small
+
+
+@pytest.mark.parametrize(
+    ("case", "shell_radius"), [(TWISTING_CIRCLE, 0.25), (TWISTING_CURVE, 0.15)]
+)
+def test_gaps_to_the_pieces_are_within_the_bounds_of_the_gaps_to_the_pack(
+    case: PieceCase, shell_radius: float
+) -> None:
+    fine_count, shell_count = 4096, 256
     curve = case.curve_coefficients
     # The winding pack itself: 4096 cross-sections with 41 places on a side.
-    fine_rotation = case.rotation(angles(fine_count))
-    surface = surface_places(curve, fine_count, width, ratio, fine_rotation, 41)
+    surface = surface_places(
+        curve,
+        fine_count,
+        case.winding_pack_width,
+        case.winding_pack_width / case.winding_pack_height,
+        case.rotation(angles(fine_count)),
+        41,
+    )
     # Points on a circle about the centre line in each of 256 cross-sections, 16 to a
     # cross-section, in the centroid frame.
     around = angles(16)
     shell: FloatArray = (
         np.asarray(curve_position(curve, shell_count))[:, None, :]
-        + case.shell_radius
+        + shell_radius
         * (
             np.cos(around)[None, :, None]
             * np.asarray(winding_pack_normal(curve, shell_count, 0.0))[:, None, :]
@@ -848,55 +932,68 @@ def test_gaps_to_the_pieces_are_within_the_bounds_of_the_gaps_to_the_pack(case: 
     to_the_pack = cKDTree(surface).query(shell)[0]
     assert np.min(to_the_pack) > 0.05
 
-    rotation = case.rotation(angles(point_count))
-    to_the_pieces = np.asarray(
-        jax.vmap(
-            lambda point: winding_pack_set_plasma_clearance(
-                curve[None, :, :],
-                point_count,
-                width,
-                ratio,
-                rotation[None, :],
-                point[None, :],
-                1e-9,
-            )
-        )(jnp.asarray(shell))
-    )
-
-    # The largest ds^2 kappa and |omega| ds of the coil, on the fine grid. The rate of
-    # twist is the derivative of the normal along the coil, taken by central
-    # differences, along the binormal.
-    speed = np.linalg.norm(series(curve, angles(fine_count), 1), axis=-1)
-    spacing = 2.0 * np.pi * speed / point_count
-    curvature = np.asarray(curve_curvature(curve, fine_count))
-    normal = np.asarray(winding_pack_normal(curve, fine_count, fine_rotation))
-    binormal = np.asarray(winding_pack_binormal(curve, fine_count, fine_rotation))
-    normal_rate = (np.roll(normal, -1, axis=0) - np.roll(normal, 1, axis=0)) / (
-        4.0 * np.pi / fine_count
-    )
-    twist_rate = np.sum(normal_rate * binormal, axis=-1) / speed
-    sagitta = float(np.max(spacing**2 * curvature)) / 8.0
-    twist = float(np.max(np.abs(twist_rate) * spacing)) / 4.0
-    half_diagonal = 0.5 * math.hypot(width, height)
+    to_the_pieces = gaps_to_the_pieces(case, shell)
+    too_large, too_small = stand_off_bounds(case, fine_count)
     sampling = 2.0e-4
+    assert np.max(to_the_pieces - to_the_pack) <= too_large + sampling
+    assert np.max(to_the_pack - to_the_pieces) <= too_small + sampling
 
-    too_large = sagitta + twist * min(width, height) + sampling
-    too_small = (
-        sagitta * (1.0 + float(np.max(curvature)) * half_diagonal) ** 2
-        + twist * max(width, height)
-        + sampling
-    )
-    assert np.max(to_the_pieces - to_the_pack) <= too_large
-    assert np.max(to_the_pack - to_the_pieces) <= too_small
+
+@pytest.mark.parametrize("case", [TWISTING_CIRCLE, TWISTING_CURVE, THIN_PACK])
+def test_corners_of_a_twisting_winding_pack_are_off_its_pieces_by_the_bounds_at_most(
+    case: PieceCase,
+) -> None:
+    # Section 12.3, a consistency check. The corners of the winding pack itself, in 16
+    # cross-sections to each step of the pieces, are at no distance from the pack, so
+    # their gaps to the pieces are what the pieces add and take: at most the bounds of
+    # section 12.1, which have the longer side for the twist on both sides. A shell
+    # about the centre line, as in the test above, does not come near these corners.
+    fine_count = 16 * case.point_count
+    gaps = gaps_to_the_pieces(case, corners_of_the_pack(case, fine_count).reshape(-1, 3))
+    too_large, too_small = stand_off_bounds(case, fine_count)
+    assert np.max(gaps) <= too_large
+    assert np.min(gaps) >= -too_small
+
+
+def test_corner_of_a_thin_twisting_winding_pack_is_off_its_pieces_by_the_longer_side() -> None:
+    # Section 12.3, a consistency check, derived by hand to the first order of the twist
+    # and without the bend. The winding pack of 0.6 m by 0.1 m on a circle of radius 5 m
+    # twists by omega = 0.9 rad/m at phi = 0, and the 256 cross-sections of its pieces
+    # are ds apart. At the arc length e before the plane midway between two of them, a
+    # cross-section of the winding pack is turned by omega (ds / 2 - e) from the piece
+    # that it lies in, and its corner is that angle times half the longer side beyond
+    # the piece. The next piece is turned by omega (ds / 2 + e) the other way and begins
+    # e farther on, so the corner is hypot(omega (ds / 2 + e) c, e) from it, with c half
+    # the shorter side. The gap is the smaller of the two and largest where they are
+    # equal: 1.314e-2 m at e = 1.27e-2 m, four times the 3.1e-3 m that the shorter side
+    # would allow with the bend. The bend moves a corner by up to ds^2 kappa / 8 =
+    # 3.8e-4 m, 3% of the value, and omega falls by 2% within the step: 5% in all.
+    rate, spacing, half_longer, half_shorter = 0.9, 2.0 * math.pi * 5.0 / 256, 0.3, 0.05
+
+    def nearer_to_its_piece(before_the_plane: float) -> float:
+        beyond_its_piece = rate * (0.5 * spacing - before_the_plane) * half_longer
+        from_the_next = math.hypot(
+            rate * (0.5 * spacing + before_the_plane) * half_shorter, before_the_plane
+        )
+        return beyond_its_piece - from_the_next
+
+    before_the_plane = brentq(nearer_to_its_piece, 0.0, 0.5 * spacing)
+    expected = rate * (0.5 * spacing - before_the_plane) * half_longer
+    assert_allclose(before_the_plane, 1.27e-2, rtol=1e-3)
+    assert_allclose(expected, 1.314e-2, rtol=5e-4)
+    # The corners of 513 cross-sections of the winding pack, from the first
+    # cross-section of the pieces to the second.
+    corners = corners_of_the_pack(THIN_PACK, 512 * THIN_PACK.point_count)[:513]
+    largest = np.max(gaps_to_the_pieces(THIN_PACK, corners.reshape(-1, 3)))
+    assert_allclose(largest, expected, rtol=5e-2)
 
 
 def test_twisting_winding_pack_on_a_circle_twists_by_one_radian_per_metre() -> None:
     # The rotation 0.5 sin(4 phi) on a circle of radius 2 m changes by 2 cos(4 phi) per
     # rad of the curve parameter and so by cos(4 phi) per metre: the bounds of the table
-    # of section 12.3, 2.41e-3 + 9.82e-3 m and 2.86e-3 + 1.47e-2 m, are for 1 rad/m.
+    # of section 12.3, 2.41e-3 + 1.47e-2 m and 2.86e-3 + 1.47e-2 m, are for 1 rad/m.
     spacing = 2.0 * math.pi * 2.0 / 64
     assert_allclose(spacing**2 * 0.5 / 8.0, 2.41e-3, rtol=2e-3)
-    assert_allclose(1.0 * spacing * 0.2 / 4.0, 9.82e-3, rtol=1e-3)
     assert_allclose(
         spacing**2 * 0.5 / 8.0 * (1.0 + 0.5 * 0.5 * math.hypot(0.2, 0.3)) ** 2, 2.86e-3, rtol=2e-3
     )
@@ -1440,6 +1537,34 @@ def test_gap_has_its_whole_slope_where_it_is_zero(distance_from_axis: float) -> 
     gap = gap_to_a_touching_pack(2.0, 1.0e-6)
     assert_allclose(gap(1.9375), 0.0, atol=1e-12)
     assert_allclose(jax.grad(gap)(distance_from_axis), -1.0, rtol=1e-9)
+
+
+def test_depth_in_a_winding_pack_has_a_kink_in_the_plane_in_which_two_pieces_end() -> None:
+    # A limit that the docstrings state, derived by hand. A winding pack of 0.3 m along
+    # the radius by 0.2 m stands on a circle of radius 1 m with 16 points. A point of
+    # that circle 0.02 m above its plane is 0.08 m below a flat face of the winding
+    # pack. In the plane midway between two cross-sections, in which two pieces end, it
+    # is that deep in both, and the smooth minimum is lower by l ln 2. At the angle x
+    # past that plane it is still 0.08 m deep in the second piece, and beyond the end
+    # of the first by e = sin(x) / cos(pi / 16) along its tangent, where the depth has
+    # faded: the gap to the first piece is e - 0.08 (1 - e / h), with h = tan(pi / 16) m
+    # the length of the piece from its centre. To the first order of x the smooth
+    # minimum of the two is -0.08 - l ln(1 + exp(-k |x| / l)), with
+    # k = (1 + 0.08 / h) / cos(pi / 16): its slope is -k / 2 just before the plane and
+    # k / 2 just after it, however small l is.
+    half_step, length = math.pi / 16, 1.0e-2
+    coil = circle(1.0)[None, :, :]
+
+    def gap(past_the_plane: ArrayLike) -> jax.Array:
+        angle = half_step + jnp.asarray(past_the_plane)
+        point = jnp.stack([jnp.cos(angle), jnp.sin(angle), jnp.asarray(0.02)])[None, :]
+        return winding_pack_set_plasma_clearance(coil, 16, 0.3, 1.5, 0.0, point, length)
+
+    assert_allclose(gap(0.0), -0.08 - length * math.log(2.0), rtol=1e-9)
+    slope = (1.0 + 0.08 / math.tan(half_step)) / math.cos(half_step)
+    # At 1e-7 rad from the plane the exponential is 1 - 1.4e-5.
+    assert_allclose(jax.grad(gap)(-1.0e-7), -0.5 * slope, rtol=1e-4)
+    assert_allclose(jax.grad(gap)(1.0e-7), 0.5 * slope, rtol=1e-4)
 
 
 @pytest.mark.parametrize(
