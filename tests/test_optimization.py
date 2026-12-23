@@ -3019,3 +3019,35 @@ def test_converged_does_not_say_how_near_a_lower_point_is_along_a_curved_constra
     assert np.max(np.abs(other - point)) < 2.0e-7
     assert_allclose(float(change), -5.625e-16, rtol=0.05)
     assert float(change) < -5.0 * what_counts(curvature, slope, point)
+
+
+def test_a_saddle_that_a_very_small_coupling_hides_is_reported_as_converged() -> None:
+    # The first example of issue 101, which the notes of `optimize` give: the test of the
+    # second-order conditions does not see the curvature -1 along b behind the coupling of
+    # 1e-9 to a. From the middle, where q >= 0 holds q with the multiplier 1, the result is
+    # converged with the cost 0, and from b = -1/4 the same problem ends at b = -1/2, where
+    # the cost is -1/8 less 1e-9 / 4 for a = 1/2. The sentence in the notes and this test go
+    # once the issue is fixed.
+    saddle = assemble(
+        {
+            "cost": lambda a, b, q: -(b**2) / 2 + 1.0e-9 * a * b + q + a * q,
+            "held": lambda q: q,
+        }
+    )
+
+    limits = {name: (-0.5, 0.5) for name in ("a", "b", "q")}
+    held = [at_least("held", 0.0)]
+
+    result = optimize(
+        saddle, "cost", limits, constraints=held, start={"a": 0.0, "b": 0.0, "q": 0.0}
+    )
+    lower = optimize(
+        saddle, "cost", limits, constraints=held, start={"a": 0.0, "b": -0.25, "q": 0.0}
+    )
+
+    assert result.converged
+    assert result.message == active_set.MESSAGE_VERIFIED
+    assert_allclose([result.values[name] for name in ("a", "b", "q")], 0.0, rtol=0.0, atol=1e-12)
+    assert_allclose(result.values["cost"], 0.0, rtol=0.0, atol=1e-12)
+    assert lower.converged
+    assert_allclose(lower.values["cost"], -0.125, rtol=1e-8)

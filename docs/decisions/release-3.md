@@ -2682,6 +2682,23 @@ every release.
   seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
   stands in for them. A lower point that the search found is not explained away, and a saddle
   still fails line 6.
+- Decided 2026-12-22, by the maintainer, after the fourth review, for issue 84: `converged` says
+  that the result passed the test of `optimize`: every constraint holds to within 1e-7 of its
+  scale, and no move is left of those that the test tries. The test looks for the first- and
+  second-order conditions of a local minimum and cannot prove them. The sentence of the entry
+  below, that those conditions hold at a point within 1e-7, is false of the results of issue 101
+  and is taken out, and with it "a minimum is kept however small the region around it in which
+  nothing is lower". The notes of `optimize` say that a saddle can be reported as converged
+  where a very small coupling hides its curvature. `message` still says of such a result that
+  the second-order conditions hold. It is not changed, since line 1 of the bar compares it, and
+  its docstring says that it is the verdict of the test. Both are to be looked at again once
+  issue 101 is fixed.
+- Decided 2026-12-22, by the maintainer, after the fourth review, for issue 84: line 5 of the
+  bar fails no result for want of a radius, which the entry below had it do. The radius within
+  which nothing is proven to be lower is listed where there is one, and "none down to 1e-8"
+  otherwise: the reviewer's strict local minimum on a curved constraint has a lower point 1e-8
+  away. If line 5 lists more than ten results of the run apart, the maintainer sees the list
+  before the pull request is opened.
 - Decided 2026-12-22, by the maintainer, for issue 84: `converged` says that at a point within
   1e-7 of the result the first- and second-order conditions for a local minimum hold, within
   the tolerances that the notes of `optimize` list, and it says nothing of how near a lower

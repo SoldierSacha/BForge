@@ -57,7 +57,10 @@ radius as within every other:
 Where a lower point is within the first radius, 3e-7, the script looks for the largest of
 `PROVEN_RADII` within which it is proven in rational arithmetic that no feasible point is
 lower than the feasible point beside the result by as much as counts as a fall
-(`proven_radius`). The result is listed apart with that radius, and fails if there is none.
+(`proven_radius`). The result is listed apart with that radius, or with "none down to 1e-8":
+no distance follows from the conditions of a proof, and none is asked. The list tells a result
+that line 5 passed before it was amended on 2026-12-22, a lower point of the whole problem
+alone with none proven within 2e-7, from one that passes only as amended.
 
 A search that finds nothing as low as the point it starts from has failed, and says
 nothing. Where one has failed, and where a lower point is found, the judge is asked again
@@ -132,6 +135,7 @@ RADII = (3.0e-7, 1.0e-6, 3.0e-6, 1.0e-5, 3.0e-5, 1.0e-4)
 # Where the judge finds a lower point within its first radius, the radii within which a proof
 # is tried that none is nearer. The first is twice the tolerance on a step.
 PROVEN_RADII = (2.0e-7, 1.0e-7, 5.0e-8, 2.0e-8, 1.0e-8)
+NO_RADIUS = "none down to 1e-8"
 START_COUNT = 40
 SAMPLE_COUNT = 3000
 EFFORTS = (1, 4, 16)
@@ -157,7 +161,6 @@ CLEAN = "turned, nothing lower within 1e-4"
 PROVEN = "turned, the search failed and exact arithmetic proves that nothing is lower"
 PAST_A_HOLD = "turned, a lower point past a limit or a constraint that clearly holds it"
 HIGHER_ORDER = "turned, a lower point along a curved constraint, and no saddle"
-NO_RADIUS = "FAILS: turned, a lower point within 3e-7, and none is proven not to be within 1e-8"
 UNHELD = "FAILS: turned, a lower point with everything kept that clearly holds it"
 SHALLOW = "FAILS: turned, a lower point that a shallow saddle may explain"
 NOT_SEARCHED = "FAILS: turned, the judge found nothing as low as the point it started from"
@@ -169,7 +172,8 @@ MOVED = "FAILS: turned at another point or after other steps"
 MOVED_TO_IT = ", with the constraints moved to it"
 BY_PROOF = ", by exact arithmetic where the search could not tell"
 NOT_NEAR = ", from within 3e-7 on, and by exact arithmetic not within 2e-7"
-NEARER = ", from within 3e-7 on, and by exact arithmetic not within a smaller radius"
+AMENDED = ", from within 3e-7 on, which passes line 5 only as amended on 2026-12-22"
+UNPROVEN = AMENDED + ", with no radius proven"
 BESIDE_A_SADDLE = ", beside a saddle of the numbers drawn"
 NOT_TURNED = (UNCHANGED, CHANGED)
 
@@ -808,11 +812,15 @@ def found_by_judge(
         by_proof = "" if kind == NOT_SEARCHED else BY_PROOF
     if kind == SHALLOW and is_proven_no_saddle(problem, proof, kept):
         kind, by_proof = HIGHER_ORDER, by_proof + BY_PROOF
-    if not kind.startswith(FAILS) and 0 in (first_fall(whole), first_fall(kept)):
+    has_lower_point = kind.startswith((PAST_A_HOLD, HIGHER_ORDER))
+    if has_lower_point and 0 in (first_fall(whole), first_fall(kept)):
         radius = proven_radius(problem, point, proof, whole.noise)
         if radius is None:
-            return NO_RADIUS, found
-        by_proof += NOT_NEAR if radius == PROVEN_RADII[0] else NEARER
+            return kind + by_proof + UNPROVEN, f"{found}; no radius is proven: {NO_RADIUS}"
+        # Line 5 as it was passed a lower point of the whole problem alone, with none proven
+        # within the first of the radii.
+        passed_before = radius == PROVEN_RADII[0] and first_fall(kept) != 0
+        by_proof += NOT_NEAR if passed_before else AMENDED
         found += f"; by exact arithmetic nothing is lower within {radius:.0e}"
     return kind + by_proof, found
 

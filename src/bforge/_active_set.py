@@ -333,7 +333,7 @@ class _Assessment:
     multipliers: NDArray[np.float64]
     """The multiplier of each constraint for the scaled problem, if the point is verified."""
     message: str
-    """Why the point is not left: `MESSAGE_VERIFIED` if it was shown to be a minimum.
+    """Why the point is not left: `MESSAGE_VERIFIED` if it passed the test for a minimum.
 
     With a point to move to, `MESSAGE_LIMIT`, which is what the refinement reports if
     no step is left to take.
@@ -453,8 +453,8 @@ def refine(
     If no step is taken at all, the point is converged if some group of its limits
     and constraints balances the gradient with no wrong sign, and the model has no
     way down on that group, nor with its weakly held members released (see
-    `_verified_multipliers`): the second-order conditions [1]_ then hold to within
-    `POINT_TOLERANCE`. It is converged as well if such a group is met with equality
+    `_verified_multipliers`): that is the test of the second-order conditions [1]_, to
+    within `POINT_TOLERANCE`. It is converged as well if such a group is met with equality
     within that tolerance, at a point where the Lagrangian is stationary and none of its
     multipliers is negative, and if the Lagrangian cannot fall along any direction that
     is open once its weakly held members are released, whatever way down the model

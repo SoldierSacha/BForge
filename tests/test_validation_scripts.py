@@ -1558,8 +1558,8 @@ def held_with_a_coupling(turned_results: ModuleType, ratio: float) -> tuple[Any,
     [
         (2.5, 2.0e-7, "NOT_NEAR"),
         (2.05, 2.0e-7, "NOT_NEAR"),
-        (1.9, 1.0e-7, "NEARER"),
-        (0.63, 5.0e-8, "NEARER"),
+        (1.9, 1.0e-7, "AMENDED"),
+        (0.63, 5.0e-8, "AMENDED"),
     ],
 )
 def test_a_lower_point_within_the_first_radius_past_a_hold_is_listed_with_a_proven_radius(
@@ -1612,15 +1612,16 @@ def test_a_proven_radius_is_about_the_feasible_point_beside_the_result(
 
     kind, detail = turned_results.found_by_judge(problem, result, moved._replace(clear=held), 0)
 
-    assert kind == turned_results.PAST_A_HOLD + turned_results.NEARER
+    assert kind == turned_results.PAST_A_HOLD + turned_results.AMENDED
     assert detail.endswith("by exact arithmetic nothing is lower within 1e-07")
 
 
-def test_a_lower_point_within_the_first_radius_fails_where_no_radius_is_proven(
+def test_a_lower_point_within_the_first_radius_is_listed_where_no_radius_is_proven(
     turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # With the multiplier 5e-10 the cost is lower from 5e-10 on, and within 1e-8 by 9.5e-17,
-    # which counts where the judge has the noise 1e-18: no radius is left.
+    # which counts where the judge has the noise 1e-18: no radius is left. No distance follows
+    # from the conditions of a proof, so that the result passes and is listed as that.
     problem, proof = held_with_a_coupling(turned_results, 5.0e-3)
     held = turned_results.Hold(np.array([True]), np.zeros(2, dtype=bool))
     proof = proof._replace(clear=held)
@@ -1629,9 +1630,11 @@ def test_a_lower_point_within_the_first_radius_fails_where_no_radius_is_proven(
     verdicts = iter([found, nothing])
     monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
 
-    kind, _ = turned_results.found_by_judge(problem, proof.point, proof, 0)
+    kind, detail = turned_results.found_by_judge(problem, proof.point, proof, 0)
 
-    assert kind == turned_results.NO_RADIUS
+    assert kind == turned_results.PAST_A_HOLD + turned_results.UNPROVEN
+    assert not kind.startswith(turned_results.FAILS)
+    assert detail.endswith("no radius is proven: none down to 1e-8")
 
 
 def test_a_lower_point_along_what_holds_the_result_is_none_past_it(
@@ -1647,9 +1650,21 @@ def test_a_lower_point_along_what_holds_the_result_is_none_past_it(
     assert turned_results.found_by_judge(problem, proof.point, proof, 0)[0] == turned_results.UNHELD
 
 
-@pytest.mark.parametrize("first", [9.0e-15, 0.0])
+@pytest.mark.parametrize(
+    ("level", "first", "kept_falls", "radius"),
+    [
+        (0.1, 9.0e-15, (2.4e-14, 6.0e-13, 7.1e-12, 4.4e-11, 2.3e-10, 1.4e-9), "1e-07"),
+        (0.1, 0.0, (2.4e-14, 6.0e-13, 7.1e-12, 4.4e-11, 2.3e-10, 1.4e-9), "1e-07"),
+        (0.22, 3.6e-15, (3.6e-15, 3.9e-13, 1.3e-11, 4.9e-10, 1.3e-8, 5.0e-7), "2e-07"),
+    ],
+)
 def test_a_minimum_with_lower_ground_along_the_curved_constraint_that_holds_it_passes(
-    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch, first: float
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    level: float,
+    first: float,
+    kept_falls: tuple[float, ...],
+    radius: str,
 ) -> None:
     # A result that passes line 5 only since the first radius is judged as every other, from
     # the review of 2026-12-22. With u, v the first two variables less 0.02 and s, w the others
@@ -1661,8 +1676,10 @@ def test_a_minimum_with_lower_ground_along_the_curved_constraint_that_holds_it_p
     # -1.5e-7 and 2e-15 at -2e-7, where 1.7e-16 counts. The falls are those that the judge
     # found. The Lagrangian curves upward along what is open, and it is proven that nothing is
     # lower within 1e-7. That is asked as well where only the search of the kept problem came
-    # to the lower point within the first radius.
-    weak, weak_bend, multiplier, bend, level = 1.0e-7, 2.0e5, 1.0e-6, 1.0e6, 0.1
+    # to the lower point within the first radius. With e = 0.22 the cost is lower from -2.2e-7
+    # on, by r**2 (k r - e) / 2 within r, and nothing is lower within 2e-7: line 5 as it was
+    # failed that result too, for a lower point of the kept problem within the first radius.
+    weak, weak_bend, multiplier, bend = 1.0e-7, 2.0e5, 1.0e-6, 1.0e6
     minimum = np.array([0.02, 0.02, 0.05, 0.05])
     curvature = np.zeros((4, 4))
     curvature[0, 1] = curvature[1, 0] = 0.1
@@ -1681,12 +1698,8 @@ def test_a_minimum_with_lower_ground_along_the_curved_constraint_that_holds_it_p
         is_equality=np.array([False, False]),
     )
     proof = turned_results.proof_of(problem, np.array([weak, multiplier]), minimum)
-    whole = turned_results.Verdict(
-        0.0, 0.0, (first, 4.5e-13, 7.0e-12, 4.4e-11, 2.3e-10, 1.4e-9), 2.15e-17
-    )
-    kept = turned_results.Verdict(
-        0.0, 0.0, (2.4e-14, 6.0e-13, 7.1e-12, 4.4e-11, 2.3e-10, 1.4e-9), 2.15e-17
-    )
+    whole = turned_results.Verdict(0.0, 0.0, (first, *kept_falls[1:]), 2.15e-17)
+    kept = turned_results.Verdict(0.0, 0.0, kept_falls, 2.15e-17)
     verdicts = iter([whole, kept])
     monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
 
@@ -1695,8 +1708,22 @@ def test_a_minimum_with_lower_ground_along_the_curved_constraint_that_holds_it_p
     assert turned_results.failing_condition(problem, minimum, proof) is None
     assert proof.clear.constraints.tolist() == [False, True]
     assert proof.least_curvature > 1.0e-3
-    assert kind == turned_results.HIGHER_ORDER + turned_results.NEARER
-    assert detail.endswith("by exact arithmetic nothing is lower within 1e-07")
+    assert kind == turned_results.HIGHER_ORDER + turned_results.AMENDED
+    assert detail.endswith(f"by exact arithmetic nothing is lower within {radius}")
+
+
+def test_no_radius_is_asked_where_the_search_of_the_kept_problem_failed(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The whole problem has nothing lower, and the search of the kept one failed within the
+    # third radius: it says nothing, of its first radius either, and the result is clean.
+    problem, proof = held_with_a_coupling(turned_results, 2.5)
+    clean = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-16)
+    failed = turned_results.Verdict(0.0, 0.0, (1.5e-14, 0.0, -1.0e-14, 0.0, 0.0, 0.0), 1.0e-16)
+    verdicts = iter([clean, failed])
+    monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+
+    assert turned_results.found_by_judge(problem, proof.point, proof, 0)[0] == turned_results.CLEAN
 
 
 def test_the_result_at_which_the_sixth_run_ended_is_listed_with_its_radius(
