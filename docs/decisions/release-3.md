@@ -2629,3 +2629,12 @@ every release.
   It missed 1 of the 230 axes of section 20.8. The margin gives up an axis whose transform is within
   `1.6e-4 Np` of a multiple of `Np`, 0 among them. Two axes that are the image of each other are not
   looked for. No finite strength without an axis is known.
+- Added 2026-12-23, with issue 112: the exponent `-g / l` of the smooth minimum has a derivative
+  rule of its own, which takes a value of `inf` as zero in the term `g / l^2` of the derivative in
+  the smoothing length. Such a value has no weight, and zero times `inf` made the derivative in
+  `smoothing_length` `nan`: that of the distance and of the clearance between coils, in which a
+  coil has the value `inf` for itself, and that of the bend radius of a coil with a straight
+  point. The value and the derivative in the values are those of the formula in every bit, so no
+  result of the release changes. A second mask on the values was tried first and not taken: it
+  changed the gradient of `bend_radius` by 9e-14 of itself, and the run of issue 84 goes on from
+  those numbers.
