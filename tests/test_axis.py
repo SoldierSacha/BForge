@@ -2,7 +2,7 @@
 
 The line is found by `bforge._axis`, which `stellarator_coils` takes the field strength and
 the residue from. Section 20.1 of ``docs/validation.md`` has the cases and the tolerances.
-Expected values come from four places, and none from the module:
+Expected values come from five places, and none from the module:
 
 - a field line that SciPy follows through a Biot-Savart sum written out here. By the
   symmetry of a stellarator a line that crosses the half line ``phi = 0``, ``Z = 0`` and
@@ -15,6 +15,8 @@ Expected values come from four places, and none from the module:
   integrals;
 - symmetry: where the plane of each coil is a mirror plane of all of them, every line closes,
   and in a vertical field of one sign none does;
+- the Legendre series of a sine, for the ripple of coils that the points of a line are too few
+  for;
 - polynomials, for the sums over the points of a line, and `surface_position`, for the line
   that the search starts from.
 
@@ -38,7 +40,7 @@ from numpy.testing import assert_allclose
 from numpy.typing import ArrayLike, NDArray
 from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
-from scipy.special import ellipe, ellipk
+from scipy.special import ellipe, ellipk, spherical_jn
 
 from bforge import (
     MU_0,
@@ -517,6 +519,22 @@ def test_line_on_too_few_points_is_none(monkeypatch: pytest.MonkeyPatch) -> None
     assert np.isnan(axis_of_case(TWO_COILS).residue)
     monkeypatch.setattr(_axis, "_HALF_TURN_POINTS", 48)
     assert_allclose(axis_of_case(TWO_COILS).residue, residue, rtol=1e-8, equal_nan=False)
+
+
+def test_line_whose_points_do_not_resolve_a_ripple_is_none() -> None:
+    # Between 84 even circles every line closes, and the derivatives of its slopes are the
+    # ripple of the coils alone, which goes as sin(84 phi). Over half a turn that is
+    # sin(42 pi x), with x from -1 to 1, whose Legendre coefficient of the odd order n is
+    # (2 n + 1) j_n(42 pi) but for its sign. The last quarter of the orders of 192 points has
+    # 7.3e-3 of the largest coefficient. That is above the 1e-3 that a line may have, however
+    # small the ripple is: 1e-10 here.
+    order = np.arange(1, 192, 2)
+    size = np.abs((2 * order + 1) * spherical_jn(order, 42.0 * np.pi))
+    assert_allclose(np.max(size[order >= 144]) / np.max(size), 7.3e-3, rtol=0.01)
+
+    axis = axis_of_case(CoilCase(even_circles(42, 1, 0.4), np.full(42, 1.0e5), 1))
+    assert np.isnan(axis.residue)
+    assert not is_axis(axis)
 
 
 # ----------------------------------------------------------------------------------

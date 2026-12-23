@@ -87,7 +87,7 @@ def magnetic_axis(
 
     Newton's method goes from the line given to a closed field line near it. That line is
     the magnetic axis if the lines beside it turn about it. It is none if they run away
-    from it, or if every one of them closes too, as they do without rotational transform.
+    from it. A residue of zero does not tell, and no axis is given then.
 
     Parameters
     ----------
