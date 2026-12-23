@@ -5941,7 +5941,9 @@ def test_products_that_cancel_count_with_their_rounding_off_the_constraints() ->
     # digits, by which w itself may be off the constraints: by sqrt(2) R, as the gradient of
     # y - z has two components. What that leaves is twice sqrt(2) R times the rounding
     # sqrt(2) R K of the products, and 2 R**2 times the sum 4 K of the second derivatives:
-    # 12 R**2 K in all. Half of it counts times the square of the share, which is 2.
+    # 12 R**2 K in all. Half of it counts times the square of the share, which is 2. Where a
+    # product with K is fused with the sum, it leaves its own rounding error in the place of the
+    # zero, half a last digit of K / sqrt(2) at the most, which adds up to R**2 K / 4.
     stiffness, rounding = 1.0e20, 4.0 * np.finfo(np.float64).eps
     second = np.zeros((3, 3))
     second[2, :2] = second[:2, 2] = [stiffness, -stiffness]
@@ -5955,7 +5957,8 @@ def test_products_that_cancel_count_with_their_rounding_off_the_constraints() ->
 
     fall = _largest_fall(exact, direction, np.array([np.sqrt(2.0)]), 1.0e-15)
 
-    assert_allclose(fall, 12.0 * rounding**2 * stiffness, rtol=1e-9)
+    assert_allclose(fall, 12.0 * rounding**2 * stiffness, rtol=1.0 / 48.0)
+    assert fall >= 12.0 * rounding**2 * stiffness * (1.0 - 1.0e-9)
 
 
 def test_a_direction_across_what_is_open_bounds_nothing() -> None:

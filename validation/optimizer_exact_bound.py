@@ -265,33 +265,17 @@ def _best_shift(
     return best[0], np.array(best[1])
 
 
-def is_proven_within(
-    problem: QuadraticProblem,
-    point: NDArray[np.float64],
-    multipliers: NDArray[np.float64],
-    hold: Hold,
-    radius: float,
-    limit: float,
-    is_kept: bool,
+def _is_proven_from(
+    steps: _Steps, searched: NDArray[np.intp], radius: float, limit: float, start: int
 ) -> bool:
-    """Tell whether no feasible point near a point is proven to be lower by more than a limit.
+    """Tell whether a proof is found from one start of the search for its multipliers.
 
-    The feasible points are those within ``radius`` of ``point`` in every variable. With
-    ``is_kept`` they are also on every constraint and limit of ``hold``. The multipliers are
-    those of a proof of the point, from which the search begins. A problem that has such a
-    point is never proven, and one that has none may not be: the proof is given up after
-    `MOST_BOXES` boxes.
+    ``start`` seeds the random places from which that search begins for each box. A bound that
+    is found is worked out in rational arithmetic, whatever the start.
     """
-    if limit < 0.0:
-        return False
-    steps = _Steps(problem, point, multipliers, hold, radius, is_kept)
-    is_curved = np.any(problem.bends != 0.0, axis=(1, 2))
-    searched = np.flatnonzero(is_curved | ~steps.is_equality)
-    if searched.size == 0:
-        return steps.exact_bound(np.zeros(multipliers.size), steps.box) >= -Fraction(limit)
-    generator = np.random.default_rng(0)
+    generator = np.random.default_rng(start)
     goal = -0.9 * limit
-    nothing = np.zeros(multipliers.size)
+    nothing = np.zeros(steps.multipliers.size)
     bound, shift = _best_shift(steps, steps.box, nothing, searched, goal, FIRST_STARTS, generator)
     order = itertools.count()
     boxes = [(bound, next(order), steps.box, shift)]
@@ -319,3 +303,35 @@ def is_proven_within(
             value, found = _best_shift(steps, half, shift, searched, goal, LATER_STARTS, generator)
             heapq.heappush(boxes, (value, next(order), half, found))
     return False
+
+
+def is_proven_within(
+    problem: QuadraticProblem,
+    point: NDArray[np.float64],
+    multipliers: NDArray[np.float64],
+    hold: Hold,
+    radius: float,
+    limit: float,
+    is_kept: bool,
+    other_starts: int = 0,
+) -> bool:
+    """Tell whether no feasible point near a point is proven to be lower by more than a limit.
+
+    The feasible points are those within ``radius`` of ``point`` in every variable. With
+    ``is_kept`` they are also on every constraint and limit of ``hold``. The multipliers are
+    those of a proof of the point, from which the search begins. A problem that has such a
+    point is never proven, and one that has none may not be: the proof is given up after
+    `MOST_BOXES` boxes. Whether the search finds the multipliers depends on the random places
+    that it begins from, and on how the machine rounds its sums. It is made with the seed 0 of
+    those places and, where that finds none, with the seeds 1 to ``other_starts``.
+    """
+    if limit < 0.0:
+        return False
+    steps = _Steps(problem, point, multipliers, hold, radius, is_kept)
+    is_curved = np.any(problem.bends != 0.0, axis=(1, 2))
+    searched = np.flatnonzero(is_curved | ~steps.is_equality)
+    if searched.size == 0:
+        return steps.exact_bound(np.zeros(multipliers.size), steps.box) >= -Fraction(limit)
+    return any(
+        _is_proven_from(steps, searched, radius, limit, start) for start in range(1 + other_starts)
+    )

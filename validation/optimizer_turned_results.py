@@ -69,9 +69,10 @@ point of the problem is lower, at any distance (`is_proven`). Where that fails, 
 search has failed at some radius only, it tries to prove it within each such radius
 (`settled_by_proof`). It does the same for a lower point along a curved constraint that the
 search cannot tell from a saddle (`is_proven_no_saddle`). What a proof has settled is listed
-apart, and a result that none settles fails. A search of the kept problem that failed is asked
-about where either problem has a lower point. A lower point that the search found is never
-explained away.
+apart, and a result that none settles fails. Those two proofs are looked for from one start of
+the search for their multipliers and, where that finds none, from ten others (`OTHER_STARTS`).
+A search of the kept problem that failed is asked about where either problem has a lower
+point. A lower point that the search found is never explained away.
 
 A result may violate a constraint by up to the tolerance of 1e-7. The judge then has no
 exactly feasible point to measure from, or one whose cost is that of the violation and not
@@ -136,6 +137,9 @@ RADII = (3.0e-7, 1.0e-6, 3.0e-6, 1.0e-5, 3.0e-5, 1.0e-4)
 # is tried that none is nearer. The first is twice the tolerance on a step.
 PROVEN_RADII = (2.0e-7, 1.0e-7, 5.0e-8, 2.0e-8, 1.0e-8)
 NO_RADIUS = "none down to 1e-8"
+# Where a result fails unless a proof is found, the other seeds from which the search for the
+# multipliers of that proof is made again.
+OTHER_STARTS = 10
 START_COUNT = 40
 SAMPLE_COUNT = 3000
 EFFORTS = (1, 4, 16)
@@ -726,6 +730,7 @@ def settled_by_proof(
             distance_from_the_proof(radius, verdict),
             limit,
             is_kept,
+            OTHER_STARTS,
         )
         else fall
         for radius, fall in zip(RADII, verdict.falls, strict=True)
@@ -788,6 +793,7 @@ def is_proven_no_saddle(problem: QuadraticProblem, proof: Proof, kept: Verdict) 
         distance_from_the_proof(before, kept),
         limit,
         is_kept=True,
+        other_starts=OTHER_STARTS,
     )
 
 

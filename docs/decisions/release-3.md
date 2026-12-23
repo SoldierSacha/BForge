@@ -2682,6 +2682,13 @@ every release.
   seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
   stands in for them. A lower point that the search found is not explained away, and a saddle
   still fails line 6.
+- Decided 2026-12-22, by the maintainer, for issue 84: the script of the bar of section 13.7
+  looks from up to ten other random starts of the search for their multipliers for the two
+  proofs that a result can fail without. Whether that search finds them depends on the machine:
+  on Linux the maintainer found the proof for seed 4001408, start 2, of `tangled` within 1.02e-5
+  from 7 of 20 starts and not from the one of the script. A proof is worked out in rational
+  arithmetic whatever the start, so that this passes no result that is wrong. Three tests that
+  failed on Linux alone were made independent of how the machine rounds its sums.
 - Decided 2026-12-22, by the maintainer, after the fifth review, for issue 84: three changes to
   the script of the bar of section 13.7, and one test over 93,312 paths of its judging. The list
   of results with a lower point within the first radius has one label, and no longer says which

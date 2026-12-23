@@ -4951,8 +4951,7 @@ asked for a radius and failed a result without one.
 **What the fifth review found.** The review of `42013c5` found no fault in the library, which
 that commit changes in its docstrings alone. It found three faults in the script of the bar,
 and sentences that said too much.
-The maintainer decided the first three on 2026-12-22, and had a test written over every path of the
-judging.
+The maintainer decided the first three on 2026-12-22.
 
 - *The labels of the list.* Where the search of the kept problem had failed and a proof settled
   it, the list said that the result had passed line 5 before the amendment, and the script of
@@ -4992,6 +4991,33 @@ judging.
   point within 1e-7. That sentence is taken out by the sixth review, which found it false of a
   basin between 2.8e-7 and 3e-7 wide. And five passages in docstrings of the refinement said
   that a point is shown to be a minimum, or that the conditions hold, where the test passes.
+
+**The tests on Linux, and the other starts of a proof.** On 2026-12-22 the whole suite was run
+on Linux at `a59c43f`, and the three files of tests of the optimizer at `7c622dc`, where sums
+are rounded otherwise than on the machine of the bar. Three tests of this section failed there and nowhere else, each through its own
+arithmetic and none through a fault of the rule. A product that cancels to zero on the machine
+of the bar leaves its rounding error there, which the test of the count now allows for. The refinement of seed 401,
+start 0, of `coupled` ends at another point, and the six results of that test are now kept as
+the machine of the bar gave them. And the proof for seed 4001408, start 2, of `tangled` within
+1.02e-5, which takes 23 boxes on the machine of the bar, is not found there: the test now asks
+for it within 3.2e-6, where the first box does.
+
+The last of these is a fact about the bar and not only about a test: whether a proof is found
+depends on the machine. The maintainer tried that proof on Linux from 20 random starts of the
+search for its multipliers, of which 7 found it and the one of the script did not, and found in
+a few tries that 200 boxes in the place of 60, and more places to begin each box from, did not
+help. On
+2026-12-22 the maintainer therefore had the script look from up to ten other starts for the two
+proofs that a result can fail without: that nothing is lower within a radius at which a search
+failed, and that a fall along a curved constraint is none of a saddle. The first start is the
+one that every run before had. The radius that line 5 lists for a lower point within the first
+radius fails no result, and is looked for from the first start alone. A proof is worked out in
+rational arithmetic whatever the start, so that this passes no result that is wrong. A result
+that failed for want of such a proof alone can pass by it. Four tests hold it:
+`test_a_proof_is_looked_for_from_other_starts_where_the_first_finds_none`,
+`test_a_proof_is_looked_for_from_the_first_start_alone_unless_others_are_asked_for`,
+`test_each_start_of_a_proof_draws_the_places_of_its_search_from_its_own_seed` and
+`test_the_other_starts_are_for_the_two_proofs_that_a_result_can_fail_without`.
 
 The whole bar is run again from its first case with this amendment, every case to its end,
 after a rehearsal of every seeded case at its full size on other seeds.
@@ -5044,7 +5070,8 @@ the change, and is converged with the change.
    the Lagrangian of line 3 curving upward shows that. Such a result is listed apart, with the
    largest radius of 2e-7, 1e-7, 5e-8, 2e-8 and 1e-8 within which it is proven in rational
    arithmetic that no feasible point is lower than the feasible one beside the result by as
-   much as counts as a fall (`proven_radius`), or with "none down to 1e-8". A fall counts where it is more than eight
+   much as counts as a fall (`proven_radius`), or with "none down to 1e-8". That radius is
+   looked for from the first start of the search alone. A fall counts where it is more than eight
    times the rounding error that the judge gives the cost, its noise, to which the script
    adds that of the margins times their multipliers. A search that does not find even the point it starts from again has
    failed. Where one has, and where one finds a lower point, the judge is asked again with
@@ -5055,7 +5082,10 @@ the change, and is converged with the change.
    feasible one within 1e-7 of the result, by as much as counts as a fall, at any distance
    (`is_proven`). The result passes if it is proven, and is listed apart. If not, the script
    tries to prove the same within each radius at which the search failed, of this line and of
-   the next, and for the kept problem as well as for the whole (`settled_by_proof`). A radius
+   the next, and for the kept problem as well as for the whole (`settled_by_proof`). Whether
+   such a proof is found depends on the random places from which the search for its multipliers
+   begins. Where none is found from the first start, the search is made again from up to ten
+   others. What it finds is worked out in rational arithmetic all the same. A radius
    for which that is proven counts as one at which nothing lower was found, and the result is
    listed apart. It fails if a radius is left. Where the search of the kept problem has failed,
    that is asked only if either problem has a lower point. A lower point that such a search
@@ -5090,7 +5120,8 @@ decided here, before the runs.
     `r` the radius before, must be more than eight times the noise, so that the fall
     beside a saddle of second order would have been seen within `r`. Or it is proven in
     rational arithmetic that nothing is lower by that much within `r`
-    (`is_proven_no_saddle`), and it is listed apart. Otherwise it fails.
+    (`is_proven_no_saddle`), from the starts of line 5, and it is listed apart. Otherwise it
+    fails.
   - If the lower point is only there once a limit or a constraint is left that clearly
     holds the result, the result passes and is listed. `optimize` does not say how near a
     lower point can be.
