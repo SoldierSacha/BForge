@@ -15,8 +15,8 @@ Expected values come from five places, and none from the module:
   integrals;
 - symmetry: where the plane of each coil is a mirror plane of all of them, every line closes,
   and in a vertical field of one sign none does;
-- the Legendre series of a sine, for the ripple of coils that the points of a line are too few
-  for;
+- the Legendre series of a sine, for the ripple of coils that the rule on the points of a line
+  refuses;
 - polynomials, for the sums over the points of a line, and `surface_position`, for the line
   that the search starts from.
 
@@ -525,9 +525,9 @@ def test_line_whose_points_do_not_resolve_a_ripple_is_none() -> None:
     # Between 84 even circles every line closes, and the derivatives of its slopes are the
     # ripple of the coils alone, which goes as sin(84 phi). Over half a turn that is
     # sin(42 pi x), with x from -1 to 1, whose Legendre coefficient of the odd order n is
-    # (2 n + 1) j_n(42 pi) but for its sign. The last quarter of the orders of 192 points has
-    # 7.3e-3 of the largest coefficient. That is above the 1e-3 that a line may have, however
-    # small the ripple is: 1e-10 here.
+    # (2 n + 1) j_n(42 pi) but for its sign, by the imaginary part of DLMF Eq. 10.60.7. The
+    # last quarter of the orders of 192 points has 7.3e-3 of the largest coefficient. That is
+    # above the 1e-3 that a line may have, however small the ripple is: 1e-10 here.
     order = np.arange(1, 192, 2)
     size = np.abs((2 * order + 1) * spherical_jn(order, 42.0 * np.pi))
     assert_allclose(np.max(size[order >= 144]) / np.max(size), 7.3e-3, rtol=0.01)

@@ -6861,8 +6861,9 @@ none.
 
       trace M = 2 (p s + q r) / (p s - q r),    residue = -q r / (p s - q r).
 
-  This is derived here and in no source. Between circles, where every line closes, `q` and `r` are
-  both zero, so that the residue is zero to rounding, and its first derivatives are zero too.
+  This is derived here and in no source. Where every line closes, as between circles in planes
+  through the `z` axis with their centres at the height zero, `q` and `r` are both zero, so that the
+  residue is zero to rounding, and its first derivatives are zero too.
 - *The solver.* Newton's method on the two equations at the Gauss-Legendre points of half a
   field period, 192 of them in half a turn about the `z` axis and at least 48, from the centre
   line of the boundary, the terms of the poloidal order 0. Each pass solves the equations,
