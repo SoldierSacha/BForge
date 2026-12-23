@@ -2827,14 +2827,16 @@ committed, and the gap of 0.647 m at the plant around the coils of W7-X in secti
   winding packs are apart. It is reported only, and no bar was set for it: 0.22 at
   `l = 1 cm` and 0.066 at `l = 1 mm`, of a slope of the order of 1, where `main` has
   0.006 and 0.067, and at the median of the steps 3e-5 with both.
-- *The derivative jumps where a place on or inside a winding pack passes the plane in
-  which a piece ends.* A place on a side of a piece or between its sides has minus its
+- *The derivative jumps where a place on or inside a piece passes the plane in which
+  that piece ends.* A place on a side of a piece or between its sides has minus its
   depth as its gap to that piece, and beyond the end of the piece the depth fades. The
   slope of that gap, for each metre along the normal of the plane in which the piece
   ends, therefore jumps there by `(1 - e_s / h) / cos(x)`, with `e_s` the gap, `h` the
   length of the piece from its centre and `x` the angle between the tangent of the piece
   and the normal of the plane. The jump does not fall with `l`. It needs a place on or
-  inside a winding pack, so the derivative does not jump while winding packs are apart.
+  inside a piece. The pieces reach beyond the winding pack by up to the bounds of
+  section 12.1, so such a place is on or inside the winding pack or outside it by no
+  more than that: winding packs that are apart by less can have the jump.
   Where the place is equally deep in the two pieces that end in the plane, as in a
   winding pack on a circle that does not twist, each of the two gaps has half the
   weight: the result is lower by `l ln 2` in the plane, and its slope is minus half the

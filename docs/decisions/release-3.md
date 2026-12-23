@@ -2716,10 +2716,9 @@ every release.
   on a side of a piece or between its sides, the derivative of a clearance along the coil jumps
   as the place passes the plane in which that piece ends: on one side of the plane the gap to
   the piece is minus the depth, and on the other the depth fades. The jump does not fall with the
-  smoothing length. It needs a place on or inside a winding pack, so winding packs that are apart
-  do not have it. The docstrings state it, and a test holds it for a winding pack on a circle
-  that does not twist. It was not removed: that would change the gap of a piece, which the plan
-  fixed.
+  smoothing length. It needs a place on or inside a piece. The docstrings state it, and a test
+  holds it for a winding pack on a circle that does not twist. It was not removed: that would
+  change the gap of a piece, which the plan fixed.
 - Added 2026-12-23, by the same review round: the test of a piece with tilted ends had both ends
   2 m from the cross-section, so that the fading could take the length of the wrong end with
   every test passing. The ends are 2 m and 1.5 m from it now.
@@ -2733,3 +2732,12 @@ every release.
   pack. The docstrings, section 12.8 of `docs/validation.md` and the entry above are corrected.
   The first entry of that round also quoted ranges of the reviewer's measurements that the
   committed script does not print: it has the numbers of the script now.
+- Added 2026-12-23, by the third review round of that pull request: the sentences on that jump
+  said that it needs a place on or inside a winding pack, so that winding packs that are apart
+  do not have it. It needs a place on or inside a piece, and the pieces reach beyond the winding
+  pack on the outside of a bend and where the frame twists. The checker of that round took the
+  winding pack of the test and a point 0.010 m outside it, on the outside of the bend, in the
+  plane in which two pieces end: the point is 0.0123 m inside both pieces, and the derivative
+  jumps. Winding packs that are apart by less than the pieces reach beyond them can have the
+  jump. The docstrings, section 12.8 of `docs/validation.md` and the entry of the first round
+  are corrected.

@@ -419,11 +419,12 @@ def winding_pack_set_coil_clearance(
     two faces run side by side. A larger ``point_count`` reduces all but the last,
     which a larger ``side_point_count`` reduces.
 
-    The derivative of the result jumps where a line begins to count. Where winding
-    packs touch or overlap it also jumps as a place on a side of a piece, or between
-    its sides, passes the plane in which that piece ends: on one side of the plane
-    the gap to the piece is minus the depth of the place, and on the other the depth
-    fades. Where the place is as deep in the next piece, as in a winding pack on a
+    The derivative of the result jumps where a line begins to count. It also jumps
+    as a place on a side of a piece, or between its sides, passes the plane in which
+    that piece ends: on one side of the plane the gap to the piece is minus the depth
+    of the place, and on the other the depth fades. Such a place is on or inside the
+    winding pack of the piece, or outside it by no more than the pieces reach beyond
+    it. Where the place is as deep in the next piece, as in a winding pack on a
     circle that does not twist, the result is also lower by :math:`\ell \ln 2` in
     the plane, and by less within about :math:`\ell` of it.
 
@@ -580,10 +581,11 @@ def winding_pack_set_plasma_clearance(
     flat part of the surface at the gap :math:`g`, and by more where the surface
     curves away from the coil.
 
-    For a point of the plasma on a side of a piece or between its sides, so on or
-    inside a winding pack, the derivative of the result jumps as the point passes the
-    plane in which that piece ends: on one side of the plane the gap to the piece is
-    minus the depth of the point, and on the other the depth fades. Where the point
+    For a point of the plasma on a side of a piece or between its sides, the
+    derivative of the result jumps as the point passes the plane in which that piece
+    ends: on one side of the plane the gap to the piece is minus the depth of the
+    point, and on the other the depth fades. Such a point is on or inside the winding
+    pack, or outside it by no more than the pieces reach beyond it. Where the point
     is as deep in the next piece, as in a winding pack on a circle that does not
     twist, the result is also lower by :math:`\ell \ln 2` in the plane, and by less
     within about :math:`\ell` of it.
