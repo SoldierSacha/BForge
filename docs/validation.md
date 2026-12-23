@@ -2658,7 +2658,8 @@ since a constraint counts as holding a point from within the tolerance on a step
 falls are measured from there. This judge can show that a point is no minimum. It
 cannot prove that one is: it sees the candidates that SLSQP and a random sample give.
 And a fall within 3e-7 is a flag and not a verdict, since a minimum whose basin is
-narrower than that has one too.
+narrower than that, and wider than the 1e-7 within which the judge takes the point that it
+measures from, has one too.
 
 ### 13.2 The iteration limit: SLSQP is given half
 
@@ -4868,9 +4869,8 @@ from `9b9d366` to `a59c43f`, on 2026-12-22, had three findings, and each was rep
   where none of that is curved. Each result with a lower point within the first radius is
   listed apart, with the largest radius of 2e-7, 1e-7, 5e-8, 2e-8 and 1e-8 within which it is
   proven in rational arithmetic that no feasible point is lower by as much as counts as a fall,
-  or with "none down to 1e-8". One whose lower point is in the whole problem alone and that is
-  proven within 2e-7 passed line 5 as it was. Any other passes only because of this amendment,
-  and the list of the script says which. The reason is that no distance follows from the
+  or with "none down to 1e-8". The list is of every such result, whether line 5 as it was
+  would have passed it or not. The reason is that no distance follows from the
   conditions of the rule, so that a bar which asks for one fails results that are right. The
   rule is not changed by it. With what counts as a fall allowed, a proof within so small a
   radius `r` does not exclude a shallow saddle, beside which the cost falls by a curvature times
@@ -4904,7 +4904,7 @@ from `9b9d366` to `a59c43f`, on 2026-12-22, had three findings, and each was rep
 Two sentences were corrected with it. Of seed 38 this section said that nothing is lower within
 2.2e-7, where the proof is of nothing lower by as much as counts as a fall. And the point `x` of
 a proof may itself be past a limit, by less than the tolerance: by 2.7e-11 at seed 240, start 4,
-of `tangled`. The notes of `optimize` now say so.
+of `tangled`.
 
 **What the fourth review found.** The review of `895a140`, on 2026-12-22 and before any case
 was run with the fifth amendment, found no fault in what that commit computes. It found
@@ -4938,14 +4938,58 @@ asked for a radius and failed a result without one.
   apart, the maintainer sees the list before the pull request is opened.
 - *The list did not tell which results pass only because of the amendment.* A lower point of
   the kept problem within the first radius failed line 5 as it was, whatever was proven, and
-  was listed like one that had passed. The script now says of each result which it is.
+  was listed like one that had passed. The script was made to say of each result which it is,
+  which the fifth review found wrong on another path, and the distinction was then taken out.
 - *Where the search of the kept problem had failed and the whole problem had nothing lower*, the
-  new part of the script looked at the failed search all the same. It no longer does
-  (`test_no_radius_is_asked_where_the_search_of_the_kept_problem_failed`).
+  new part of the script looked at the failed search all the same. It no longer does. The
+  fifth review found what lay behind it, which is told below.
 - *The note on the point of a proof* that came with the third review had the limit wrong. At
   seed 240, start 4, of `tangled` the set that verifies the result leaves the limit of one
-  variable out, and `x` is 2.7e-11 past that limit. `x` meets every constraint of the set that
-  has a multiplier, and may pass a limit that the set leaves out.
+  variable out, and `x` is 2.7e-11 past that limit. The fifth review found an inequality that
+  the set leaves out violated at `x` as well, by 1.5e-7 at seed 12018, start 3, of `weak`. The
+  note is taken out: the notes say that `x` meets every constraint of the set that has a
+  multiplier, and no more.
+
+**What the fifth review found.** The review of `42013c5` found no fault in the library, which
+that commit changes in its docstrings alone. It found three faults in the script of the bar,
+each in what the list says or in a path that no run had taken, and sentences that said too much.
+The maintainer decided the first three on 2026-12-22, and had a test written over every path of the
+judging.
+
+- *The labels of the list.* Where the search of the kept problem had failed and a proof settled
+  it, the list said that the result had passed line 5 before the amendment, and the script of
+  then failed it. The distinction is taken out: a result with a lower point within the first
+  radius has one label, with its radius or "none down to 1e-8".
+- *A lower point that is none, of a result that violates a constraint.* Seed 112, start 0, of
+  `sloped` violates a constraint by 1e-17, and no feasible point is at hand beside it. The judge
+  begins 6.5e-7 away and finds its way back, as a fall of 1.2e-13 within 3e-7. Before the fifth
+  amendment that failed the first judging, and the result was judged again with the constraints
+  moved to it, where nothing is lower. With the amendment the first judging passed, and listed
+  a lower point that is not there. A result that violates a constraint is now judged again also
+  where the first judging finds a lower point within any radius and no feasible point is at
+  hand. Where one is at hand the first judging stands, since a fall that is real may be smaller
+  on the moved problem and drop from the list.
+  `test_a_result_that_violates_a_constraint_is_judged_again_where_the_first_judging_may_mislead`
+  holds it.
+- *A lower point that the search of the kept problem found was dropped* where that search had
+  failed within another radius and the whole problem had nothing lower, in the script as it was
+  at `a59c43f` too. By lines 5 and 6 a lower point of the kept problem fails the result where
+  nothing kept is curved. It now counts, and wherever either problem has a lower point a proof
+  has first to settle every radius at which the search of the kept problem failed, or the
+  result fails. Line 5 says so.
+  `test_a_failed_search_of_the_kept_problem_is_settled_where_it_found_a_lower_point` holds it.
+- *Every path of the judging* is now in one test. With three radii, at each of which either
+  search finds nothing lower, a lower point or fails, a kept constraint that is curved or not, a
+  Lagrangian that curves upward or not, and five proofs that succeed or not, there are 93,312.
+  The test has lines 5 and 6 written out apart from the script, and the script says of every
+  path what they say (`test_every_path_of_the_judging_gives_what_lines_5_and_6_say`).
+- *Sentences.* "The list below says what it cannot tell" promised a list that is complete, and a
+  slope of 9e-8 that is left along a variable off its limits is in no item of it. The promise is
+  taken out. So is the note on the point of a proof, as said above. The sentence on a basin
+  narrower than the first radius, in the docstring of the judge and in section 13.1, had lost
+  "and wider than 1e-7", without which it is false, since the judge measures from the lowest
+  point within 1e-7. And five docstrings of the refinement said that a point is shown to be a
+  minimum, or that the conditions hold, where the test passes.
 
 The whole bar is run again from its first case with this amendment, every case to its end,
 after a rehearsal of every seeded case at its full size on other seeds.
@@ -5012,7 +5056,8 @@ the change, and is converged with the change.
    the next, and for the kept problem as well as for the whole (`settled_by_proof`). A radius
    for which that is proven counts as one at which nothing lower was found, and the result is
    listed apart. It fails if a radius is left. Where the search of the kept problem has failed,
-   that is asked only if the whole problem has a lower point.
+   that is asked only if either problem has a lower point. A lower point that such a search
+   found within another radius counts, once every radius at which it failed is settled.
 6. It looks on within 1e-6, 3e-6, 1e-5, 3e-5 and 1e-4. What it may find there is decided
    below, at seed 7097.
 7. In the families `weak`, `coupled`, `sloped` and `tangled` the multipliers are known from
@@ -5050,10 +5095,12 @@ decided here, before the runs.
 - *Like seed 1259, start 3*: the result violates its constraints within the tolerance of
   1e-7, and no exactly feasible point lies within 1e-6 of it, so that the judge has
   nothing to measure from. Or there is one, and what the judge finds is the cost of the
-  violation. Where a result that violates a constraint fails line 5 or 6, it is judged by
-  them once more on the problem in which every constraint that it violates is moved to
-  where it stands, which it then meets, and is listed apart. If it fails there too, it
-  fails. The library has converged results of this kind already: section 13.5 counts 79.
+  violation. Where a result that violates a constraint fails line 5 or 6, or the judge finds
+  a lower point within any radius and has no feasible point at hand beside the result to
+  measure from, it is judged by them once more on the problem in which every constraint that
+  it violates is moved to where it stands, which it then meets, and is listed apart. If it
+  fails there, it fails. Where a feasible point is at hand, the first judging stands. The
+  library has converged results of this kind already: section 13.5 counts 79.
 
 **The cases**, and what was known of each when this was written. "The first rule" is the
 one that was replaced, as its prototype ran it on 2026-12-12, "the first run" is that of

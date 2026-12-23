@@ -58,9 +58,7 @@ Where a lower point is within the first radius, 3e-7, the script looks for the l
 `PROVEN_RADII` within which it is proven in rational arithmetic that no feasible point is
 lower than the feasible point beside the result by as much as counts as a fall
 (`proven_radius`). The result is listed apart with that radius, or with "none down to 1e-8":
-no distance follows from the conditions of a proof, and none is asked. The list tells a result
-that line 5 passed before it was amended on 2026-12-22, a lower point of the whole problem
-alone with none proven within 2e-7, from one that passes only as amended.
+no distance follows from the conditions of a proof, and none is asked.
 
 A search that finds nothing as low as the point it starts from has failed, and says
 nothing. Where one has failed, and where a lower point is found, the judge is asked again
@@ -69,16 +67,19 @@ count together (`pooled`). Where a radius is left at which each of them failed, 
 found a lower point, the script tries to prove in rational arithmetic that no feasible
 point of the problem is lower, at any distance (`is_proven`). Where that fails, and where a
 search has failed at some radius only, it tries to prove it within each such radius
-(`settled_by_proof`). It does the same for a lower point along a curved constraint that the
+(`settled_by_proof`). A search of the kept problem that failed is asked about where either
+problem has a lower point, and a radius that no proof settles then fails the result. It does
+the same for a lower point along a curved constraint that the
 search cannot tell from a saddle (`is_proven_no_saddle`). What a proof has settled is listed
 apart, and a result that none settles fails. A lower point that the search found is never
 explained away.
 
 A result may violate a constraint by up to the tolerance of 1e-7. The judge then has no
 exactly feasible point to measure from, or one whose cost is that of the violation and not
-of the point. Where a result that violates a constraint fails the judge, it is judged once
-more, on the problem with every constraint that it violates moved to where it stands, so
-that it meets them all, and is listed apart.
+of the point. Where a result that violates a constraint fails the judge, or the judge finds
+a lower point and had no feasible point at hand beside the result to measure from
+(`feasible_beside`), it is judged once more, on the problem with every constraint that it
+violates moved to where it stands, so that it meets them all, and is listed apart.
 
 In the families that only this script has the multipliers are known from the numbers drawn.
 Where a result is the nice point of its problem, and the gradients of what holds that point
@@ -171,9 +172,7 @@ CHANGED = "FAILS: not turned, and not the same in every number"
 MOVED = "FAILS: turned at another point or after other steps"
 MOVED_TO_IT = ", with the constraints moved to it"
 BY_PROOF = ", by exact arithmetic where the search could not tell"
-NOT_NEAR = ", from within 3e-7 on, and by exact arithmetic not within 2e-7"
-AMENDED = ", from within 3e-7 on, which passes line 5 only as amended on 2026-12-22"
-UNPROVEN = AMENDED + ", with no radius proven"
+WITHIN_FIRST = ", from within 3e-7 on"
 BESIDE_A_SADDLE = ", beside a saddle of the numbers drawn"
 NOT_TURNED = (UNCHANGED, CHANGED)
 
@@ -459,10 +458,11 @@ def standing(whole: Verdict, kept: Verdict, is_curved: bool, has_upward_curvatur
         return NOT_FEASIBLE
     if not has_searched(whole):
         return NOT_SEARCHED
-    further = first_fall(whole)
+    further, along = first_fall(whole), first_fall(kept)
     if not has_searched(kept):
-        return CLEAN if further is None else NOT_SEARCHED
-    along = first_fall(kept)
+        # A search of the kept problem that failed matters where either problem has a lower
+        # point: a radius at which it failed is then one that nothing is known of.
+        return CLEAN if further is None and along is None else NOT_SEARCHED
     if along is None:
         return CLEAN if further is None else PAST_A_HOLD
     if not is_curved:
@@ -804,25 +804,20 @@ def found_by_judge(
     found_lower = first_fall(whole) is not None or first_fall(kept) is not None
     if kind == NOT_SEARCHED and not found_lower and is_proven(problem, point, proof, whole.noise):
         return PROVEN, found
-    by_proof = ""
+    is_settled = False
     if kind == NOT_SEARCHED:
         whole = settled_by_proof(problem, point, proof, whole, is_kept=False)
         kept = settled_by_proof(problem, point, proof, kept, is_kept=True)
         kind = standing(whole, kept, is_curved, proof.least_curvature > CURVATURE_ROUNDING)
-        by_proof = "" if kind == NOT_SEARCHED else BY_PROOF
+        is_settled = kind != NOT_SEARCHED
     if kind == SHALLOW and is_proven_no_saddle(problem, proof, kept):
-        kind, by_proof = HIGHER_ORDER, by_proof + BY_PROOF
-    has_lower_point = kind.startswith((PAST_A_HOLD, HIGHER_ORDER))
-    if has_lower_point and 0 in (first_fall(whole), first_fall(kept)):
+        kind, is_settled = HIGHER_ORDER, True
+    label = kind + BY_PROOF if is_settled else kind
+    if kind in (PAST_A_HOLD, HIGHER_ORDER) and 0 in (first_fall(whole), first_fall(kept)):
         radius = proven_radius(problem, point, proof, whole.noise)
-        if radius is None:
-            return kind + by_proof + UNPROVEN, f"{found}; no radius is proven: {NO_RADIUS}"
-        # Line 5 as it was passed a lower point of the whole problem alone, with none proven
-        # within the first of the radii.
-        passed_before = radius == PROVEN_RADII[0] and first_fall(kept) != 0
-        by_proof += NOT_NEAR if passed_before else AMENDED
-        found += f"; by exact arithmetic nothing is lower within {radius:.0e}"
-    return kind + by_proof, found
+        within = NO_RADIUS if radius is None else f"{radius:.0e}"
+        return label + WITHIN_FIRST, f"{found}; radius proven to hold nothing lower: {within}"
+    return label, found
 
 
 def judged(
@@ -835,7 +830,11 @@ def judged(
     beside = BESIDE_A_SADDLE if is_beside_a_saddle(case, result.point) else ""
     kind, why = found_by_judge(case.problem, result.point, proof, seed)
     violation = case.problem.violation(result.point)
-    if violation == 0.0 or not kind.startswith(FAILS):
+    # With no feasible point at hand the judge measures from one that it had to look for, and
+    # what it then finds lower may be the way back from there.
+    has_lower_point = kind.startswith((PAST_A_HOLD, HIGHER_ORDER))
+    is_adrift = has_lower_point and feasible_beside(case.problem, result.point, proof) is None
+    if violation == 0.0 or not (kind.startswith(FAILS) or is_adrift):
         return kind + beside, why
     after, found = found_by_judge(moved_to(case.problem, result.point), result.point, proof, seed)
     return (

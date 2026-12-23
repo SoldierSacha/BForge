@@ -2682,11 +2682,23 @@ every release.
   seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
   stands in for them. A lower point that the search found is not explained away, and a saddle
   still fails line 6.
+- Decided 2026-12-22, by the maintainer, after the fifth review, for issue 84: three changes to
+  the script of the bar of section 13.7, and one test over every path of its judging. The list
+  of results with a lower point within the first radius has one label, and no longer says which
+  of them line 5 would have passed before 2026-12-22. A result that violates a constraint is
+  judged again on the problem with its constraints moved to it where it fails, as before, and
+  also where the first judging finds a lower point within any radius and no feasible point is
+  at hand beside the result. And a lower point that the search of the kept problem found counts
+  where that search failed within another radius, once a proof has settled every such radius,
+  which it has to wherever either problem has a lower point. The last two can only fail more.
+  The test has lines 5 and 6 written out apart from the script and compares the two on 93,312
+  paths.
 - Decided 2026-12-22, by the maintainer, after the fourth review, for issue 84: `converged` says
   that the result passed the test of `optimize`: every constraint holds to within 1e-7 of its
   scale, and no move is left of those that the test tries. The test looks for the first- and
   second-order conditions of a local minimum and cannot prove them. The sentence of the entry
-  below, that those conditions hold at a point within 1e-7, is false of the results of issue 101
+  of the same day on `converged`, further down, that those conditions hold at a point within
+  1e-7, is false of the results of issue 101
   and is taken out, and with it "a minimum is kept however small the region around it in which
   nothing is lower". The notes of `optimize` say that a saddle can be reported as converged
   where a very small coupling hides its curvature. `message` still says of such a result that
@@ -2694,7 +2706,8 @@ every release.
   its docstring says that it is the verdict of the test. Both are to be looked at again once
   issue 101 is fixed.
 - Decided 2026-12-22, by the maintainer, after the fourth review, for issue 84: line 5 of the
-  bar fails no result for want of a radius, which the entry below had it do. The radius within
+  bar fails no result for want of a radius, which the entry of the same day on line 5, further
+  down, had it do. The radius within
   which nothing is proven to be lower is listed where there is one, and "none down to 1e-8"
   otherwise: the reviewer's strict local minimum on a curved constraint has a lower point 1e-8
   away. If line 5 lists more than ten results of the run apart, the maintainer sees the list

@@ -388,7 +388,7 @@ def refine(
     Returns
     -------
     Refinement
-        The final point, whether it is feasible and satisfies the second-order
+        The final point, whether it is feasible and passed the test of the second-order
         conditions for a local minimum, and the multipliers of the constraints there.
 
     Notes
@@ -1125,8 +1125,8 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
     _Assessment
         The point a move led to, with `MESSAGE_LIMIT`: only the limit on the number
         of steps keeps such a point from being left. If no move was taken, the
-        multipliers of the constraints and `MESSAGE_VERIFIED` where the point is
-        shown to be a minimum, `MESSAGE_NO_DECREASE` where the model has a way down
+        multipliers of the constraints and `MESSAGE_VERIFIED` where the point
+        passed the test for a minimum, `MESSAGE_NO_DECREASE` where the model has a way down
         that the minimized quantity does not confirm, and `MESSAGE_UNVERIFIED`
         otherwise.
 
@@ -1141,8 +1141,8 @@ def _assess(expansion: _Expansion, try_move: _MoveTrial, is_exploring: bool) -> 
     can be, the first part found is the step. If none is taken, the rescued moves are
     tried (see `_rescue`), then the steps that put on its limit a variable that stops
     a move at once, then the moves along which the model does not change. If none of
-    those is taken either, `_multipliers_of_a_minimum` says whether the second-order
-    conditions hold.
+    those is taken either, `_multipliers_of_a_minimum` says whether the test of the
+    second-order conditions passes.
     """
     working = _working_set(expansion)
     nothing = np.zeros(expansion.margins.size)
@@ -1934,7 +1934,7 @@ def _subgroups(group: int) -> Iterator[int]:
 def _verified_multipliers(
     candidates: list[_Candidate], records: dict[int, _Record], is_exhaustive: bool
 ) -> NDArray[np.float64] | None:
-    """Find multipliers for which the second-order conditions were examined and hold.
+    """Find multipliers with which the test of the second-order conditions passes.
 
     Parameters
     ----------
@@ -1987,7 +1987,7 @@ def _multipliers_of_a_minimum(
     records: dict[int, _Record],
     is_exhaustive: bool,
 ) -> NDArray[np.float64] | None:
-    """Find multipliers for which a point that no move leaves is a minimum.
+    """Find multipliers with which a point that no move leaves passes the test for a minimum.
 
     Parameters
     ----------

@@ -124,9 +124,9 @@ class OptimizationResult:
         Whether the final point passed the test of `optimize`: every constraint holds
         to within 1e-7 of its scale, and no move is left of those that the test tries.
         The test looks for the first- and second-order conditions of a constrained
-        local minimum and cannot prove them: the notes of `optimize` list what it
-        cannot tell. It does not say how near a lower point can be. If false,
-        ``values`` is the last point tried and has not passed the test.
+        local minimum and cannot prove them: see the notes of `optimize`. It does not
+        say how near a lower point can be. If false, ``values`` is the last point
+        tried and has not passed the test.
     multipliers : tuple of float
         For each constraint, in the order given, the derivative of the minimized
         quantity at the optimum with respect to that constraint's bound, in the units
@@ -185,7 +185,7 @@ class OptimizationResult:
     message : str
         Why the optimization stopped. Where ``converged`` is true it says that the
         second-order conditions for a local minimum hold: that is the verdict of the
-        test, with the limits of the test that the notes of `optimize` list.
+        test, with the limits of the test. See the notes of `optimize`.
     """
 
     values: dict[str, Array]
@@ -337,7 +337,7 @@ def optimize(
     What ``converged`` says is that the result passed this test: every constraint
     holds to within 1e-7 of its scale, and no move is left of those that the test
     tries. The test looks for the first- and second-order conditions of a local
-    minimum, and it cannot prove them: the list below says what it cannot tell.
+    minimum, and it cannot prove them.
     ``message`` then gives the verdict of the same test, with the same limits. Nor
     does ``converged`` say how near a lower point can be: past a limit or a constraint
     that holds the point, or along a constraint that curves, a point that meets every
@@ -380,8 +380,7 @@ def optimize(
       balances the gradient, a point within that 1e-7 is stationary on the set and meets
       every constraint of it that has a multiplier, and the Lagrangian, with the
       multipliers at that point as they are, cannot fall along any of the directions that
-      open. A limit that the set leaves out may be passed at that point, by less than
-      that 1e-7. Where rounding errors leave that undecided, the result is not converged;
+      open. Where rounding errors leave that undecided, the result is not converged;
     - a limit or a constraint counts as holding the point from within that 1e-7,
       but several of them only if they are all met within it of the point: beside
       the place where two constraints touch, the point is not taken for a corner of

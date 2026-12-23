@@ -7,6 +7,7 @@ so none of the invariants CLAUDE.md lists applies.
 """
 
 import importlib.util
+import itertools
 import json
 import subprocess
 import sys
@@ -830,6 +831,9 @@ FAILED = [0.0, 0.0, -np.inf, 0.0, 0.0, 0.0]
         ([0.0, 0.0, 0.0, 0.0, -9e-15, 1e-9], CLEAR, False, False, "NOT_SEARCHED"),
         (FAR, FAILED, False, False, "NOT_SEARCHED"),
         (CLEAR, FAILED, False, False, "CLEAN"),
+        # A search of the kept problem that failed and found a lower point says nothing of
+        # the radius at which it failed.
+        (CLEAR, [9e-15, 0.0, -np.inf, 0.0, 0.0, 0.0], False, False, "NOT_SEARCHED"),
         # No exactly feasible point beside it.
         (None, CLEAR, False, False, "NOT_FEASIBLE"),
         (FAR, None, False, False, "NOT_SEARCHED"),
@@ -1554,20 +1558,13 @@ def held_with_a_coupling(turned_results: ModuleType, ratio: float) -> tuple[Any,
 
 @pytest.mark.parametrize("further", [1.0e-12, 0.0])
 @pytest.mark.parametrize(
-    ("ratio", "radius", "near"),
-    [
-        (2.5, 2.0e-7, "NOT_NEAR"),
-        (2.05, 2.0e-7, "NOT_NEAR"),
-        (1.9, 1.0e-7, "AMENDED"),
-        (0.63, 5.0e-8, "AMENDED"),
-    ],
+    ("ratio", "radius"), [(2.5, 2.0e-7), (2.05, 2.0e-7), (1.9, 1.0e-7), (0.63, 5.0e-8)]
 )
 def test_a_lower_point_within_the_first_radius_past_a_hold_is_listed_with_a_proven_radius(
     turned_results: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     ratio: float,
     radius: float,
-    near: str,
     further: float,
 ) -> None:
     # Past the bound the cost is lower from ``ratio`` times 1e-7 on, and within r by
@@ -1588,8 +1585,8 @@ def test_a_lower_point_within_the_first_radius_past_a_hold_is_listed_with_a_prov
     kind, detail = turned_results.found_by_judge(problem, proof.point, proof, 0)
 
     assert lower > 8.0e-16
-    assert kind == turned_results.PAST_A_HOLD + getattr(turned_results, near)
-    assert detail.endswith(f"by exact arithmetic nothing is lower within {radius:.0e}")
+    assert kind == turned_results.PAST_A_HOLD + turned_results.WITHIN_FIRST
+    assert detail.endswith(f"radius proven to hold nothing lower: {radius:.0e}")
 
 
 def test_a_proven_radius_is_about_the_feasible_point_beside_the_result(
@@ -1612,8 +1609,8 @@ def test_a_proven_radius_is_about_the_feasible_point_beside_the_result(
 
     kind, detail = turned_results.found_by_judge(problem, result, moved._replace(clear=held), 0)
 
-    assert kind == turned_results.PAST_A_HOLD + turned_results.AMENDED
-    assert detail.endswith("by exact arithmetic nothing is lower within 1e-07")
+    assert kind == turned_results.PAST_A_HOLD + turned_results.WITHIN_FIRST
+    assert detail.endswith("radius proven to hold nothing lower: 1e-07")
 
 
 def test_a_lower_point_within_the_first_radius_is_listed_where_no_radius_is_proven(
@@ -1632,9 +1629,9 @@ def test_a_lower_point_within_the_first_radius_is_listed_where_no_radius_is_prov
 
     kind, detail = turned_results.found_by_judge(problem, proof.point, proof, 0)
 
-    assert kind == turned_results.PAST_A_HOLD + turned_results.UNPROVEN
+    assert kind == turned_results.PAST_A_HOLD + turned_results.WITHIN_FIRST
     assert not kind.startswith(turned_results.FAILS)
-    assert detail.endswith("no radius is proven: none down to 1e-8")
+    assert detail.endswith("radius proven to hold nothing lower: none down to 1e-8")
 
 
 def test_a_lower_point_along_what_holds_the_result_is_none_past_it(
@@ -1655,7 +1652,7 @@ def test_a_lower_point_along_what_holds_the_result_is_none_past_it(
     [
         (0.1, 9.0e-15, (2.4e-14, 6.0e-13, 7.1e-12, 4.4e-11, 2.3e-10, 1.4e-9), "1e-07"),
         (0.1, 0.0, (2.4e-14, 6.0e-13, 7.1e-12, 4.4e-11, 2.3e-10, 1.4e-9), "1e-07"),
-        (0.22, 3.6e-15, (3.6e-15, 3.9e-13, 1.3e-11, 4.9e-10, 1.3e-8, 5.0e-7), "2e-07"),
+        (0.22, 3.6e-15, (3.6e-15, 3.9e-13, 6.7e-12, 4.3e-11, 2.3e-10, 1.4e-9), "2e-07"),
     ],
 )
 def test_a_minimum_with_lower_ground_along_the_curved_constraint_that_holds_it_passes(
@@ -1677,8 +1674,8 @@ def test_a_minimum_with_lower_ground_along_the_curved_constraint_that_holds_it_p
     # found. The Lagrangian curves upward along what is open, and it is proven that nothing is
     # lower within 1e-7. That is asked as well where only the search of the kept problem came
     # to the lower point within the first radius. With e = 0.22 the cost is lower from -2.2e-7
-    # on, by r**2 (k r - e) / 2 within r, and nothing is lower within 2e-7: line 5 as it was
-    # failed that result too, for a lower point of the kept problem within the first radius.
+    # on, by s**2 (k s - e) / 2 at -s, where s is the radius or, from 3e-6 on, the square root
+    # of twice the radius over k, at which w is that radius away. Nothing is lower within 2e-7.
     weak, weak_bend, multiplier, bend = 1.0e-7, 2.0e5, 1.0e-6, 1.0e6
     minimum = np.array([0.02, 0.02, 0.05, 0.05])
     curvature = np.zeros((4, 4))
@@ -1708,22 +1705,202 @@ def test_a_minimum_with_lower_ground_along_the_curved_constraint_that_holds_it_p
     assert turned_results.failing_condition(problem, minimum, proof) is None
     assert proof.clear.constraints.tolist() == [False, True]
     assert proof.least_curvature > 1.0e-3
-    assert kind == turned_results.HIGHER_ORDER + turned_results.AMENDED
-    assert detail.endswith(f"by exact arithmetic nothing is lower within {radius}")
+    assert kind == turned_results.HIGHER_ORDER + turned_results.WITHIN_FIRST
+    assert detail.endswith(f"radius proven to hold nothing lower: {radius}")
 
 
-def test_no_radius_is_asked_where_the_search_of_the_kept_problem_failed(
-    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("is_proven", "kind"), [(True, "UNHELD"), (False, "NOT_SEARCHED")])
+def test_a_failed_search_of_the_kept_problem_is_settled_where_it_found_a_lower_point(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch, is_proven: bool, kind: str
 ) -> None:
-    # The whole problem has nothing lower, and the search of the kept one failed within the
-    # third radius: it says nothing, of its first radius either, and the result is clean.
+    # The whole problem has nothing lower. The search of the kept one found a lower point
+    # within the first radius and failed within the third, of which it then says nothing. A
+    # proof has to settle that radius, or the result fails. With it settled, the lower point of
+    # the kept problem counts, and fails the result, as no constraint is curved.
     problem, proof = held_with_a_coupling(turned_results, 2.5)
     clean = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 1.0e-16)
     failed = turned_results.Verdict(0.0, 0.0, (1.5e-14, 0.0, -1.0e-14, 0.0, 0.0, 0.0), 1.0e-16)
     verdicts = iter([clean, failed])
     monkeypatch.setattr(turned_results, "searched", lambda *_: next(verdicts))
+    monkeypatch.setattr(turned_results, "is_proven_within", lambda *_, **__: is_proven)
 
-    assert turned_results.found_by_judge(problem, proof.point, proof, 0)[0] == turned_results.CLEAN
+    found = turned_results.found_by_judge(problem, proof.point, proof, 0)[0]
+
+    settled = turned_results.BY_PROOF if is_proven else ""
+    assert found == getattr(turned_results, kind) + settled
+
+
+CLEAN_FOUND, LOWER_FOUND, FAILED_FOUND = "clean", "lower", "failed"
+
+
+def by_lines_5_and_6(
+    whole: tuple[str, ...],
+    kept: tuple[str, ...],
+    is_curved: bool,
+    curves_upward: bool,
+    proofs: SimpleNamespace,
+) -> tuple[str, bool, bool]:
+    """Return what lines 5 and 6 of the bar of section 13.7 say of a result that turned.
+
+    ``whole`` and ``kept`` say what the search of the whole problem and of the kept one found
+    within each radius, the first radius first. ``proofs`` says which proofs succeed:
+    ``anywhere``, that nothing is lower at any distance; ``whole`` and ``kept``, that nothing
+    is lower within a radius at which the search of that problem failed; ``no_saddle``, that
+    the fall along a curved constraint is none of a saddle. The falls are taken to be no
+    steeper than the square of the distance. Returned are the kind, whether a proof stood in
+    for a search, and whether the result is listed as having a lower point within the first
+    radius.
+    """
+    has_lower = LOWER_FOUND in whole + kept
+    # A search that failed says nothing of its radius. With no lower point anywhere, a proof
+    # that nothing is lower at any distance passes the result.
+    if FAILED_FOUND in whole and not has_lower and proofs.anywhere:
+        return "PROVEN", False, False
+    # Otherwise a proof has to settle each such radius: of the whole problem always, of the
+    # kept problem where either problem has a lower point. A radius that is left fails.
+    is_asked_of_kept = FAILED_FOUND in kept and has_lower
+    stood_in = FAILED_FOUND in whole or is_asked_of_kept
+    if (FAILED_FOUND in whole and not proofs.whole) or (is_asked_of_kept and not proofs.kept):
+        return "NOT_SEARCHED", False, False
+    in_whole = whole.index(LOWER_FOUND) if LOWER_FOUND in whole else None
+    in_kept = kept.index(LOWER_FOUND) if LOWER_FOUND in kept else None
+    if in_kept is None:
+        # A lower point of the whole problem alone is past what clearly holds the result.
+        kind = "CLEAN" if in_whole is None else "PAST_A_HOLD"
+    elif not is_curved:
+        # The identity excludes a lower point along what holds the result.
+        kind = "UNHELD"
+    elif curves_upward:
+        kind = "HIGHER_ORDER"
+    elif in_kept > 0 and proofs.no_saddle:
+        # No radius is before the first, so that no proof shows a fall within it to be none
+        # of a saddle.
+        kind, stood_in = "HIGHER_ORDER", True
+    else:
+        kind = "SHALLOW"
+    is_within_first = kind in ("PAST_A_HOLD", "HIGHER_ORDER") and 0 in (in_whole, in_kept)
+    return kind, stood_in, is_within_first
+
+
+def test_every_path_of_the_judging_gives_what_lines_5_and_6_say(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Three radii, at each of which the search of the whole problem and that of the kept one
+    # found nothing lower, a lower point or failed; a kept constraint that is curved or not;
+    # a Lagrangian that curves upward or not; and five proofs that succeed or not: of nothing
+    # lower anywhere, within a failed radius of the whole problem, within one of the kept
+    # problem, of no saddle, and of a radius with nothing lower. That is 3**6 * 2**7 = 93,312
+    # paths. The searches and the proofs are given their answers, and what the script says
+    # of each path is compared with `by_lines_5_and_6`. A fall of 5e-14 with the noise 1e-15
+    # counts, and would be 4.5e-15 or 5.6e-15 within the radius before if it grew as the
+    # square: less than the 8e-15 that would be seen, so that no fall is steeper than that.
+    radii = (3.0e-7, 1.0e-6, 3.0e-6)
+    falls = {CLEAN_FOUND: 0.0, LOWER_FOUND: 5.0e-14, FAILED_FOUND: -5.0e-14}
+    straight, proof = held_with_a_coupling(turned_results, 2.5)
+    bent = replace(straight, bends=np.array([[[-1.0, 0.0], [0.0, 0.0]]]))
+    held = turned_results.Hold(np.array([True]), np.zeros(2, dtype=bool))
+    answer = SimpleNamespace(within=False)
+    proofs = SimpleNamespace(anywhere=False, whole=False, kept=False, no_saddle=False, radius=False)
+    verdicts: list[Any] = []
+    settle, no_saddle, radius_of = (
+        turned_results.settled_by_proof,
+        turned_results.is_proven_no_saddle,
+        turned_results.proven_radius,
+    )
+
+    def settled(*arguments: Any, is_kept: bool) -> Any:
+        answer.within = proofs.kept if is_kept else proofs.whole
+        return settle(*arguments, is_kept=is_kept)
+
+    def is_no_saddle(*arguments: Any) -> bool:
+        answer.within = proofs.no_saddle
+        return bool(no_saddle(*arguments))
+
+    def radius(*arguments: Any) -> float | None:
+        answer.within = proofs.radius
+        found: float | None = radius_of(*arguments)
+        return found
+
+    monkeypatch.setattr(turned_results, "RADII", radii)
+    monkeypatch.setattr(turned_results, "searched", lambda *_: verdicts.pop(0))
+    monkeypatch.setattr(turned_results, "feasible_beside", lambda *_: proof.point)
+    monkeypatch.setattr(turned_results, "is_proven", lambda *_: proofs.anywhere)
+    monkeypatch.setattr(turned_results, "is_proven_within", lambda *_, **__: answer.within)
+    monkeypatch.setattr(turned_results, "settled_by_proof", settled)
+    monkeypatch.setattr(turned_results, "is_proven_no_saddle", is_no_saddle)
+    monkeypatch.setattr(turned_results, "proven_radius", radius)
+    found_at_each = list(itertools.product(falls, repeat=len(radii)))
+    wrong, count = [], 0
+    for (whole, kept), flags in itertools.product(
+        itertools.product(found_at_each, found_at_each), itertools.product((False, True), repeat=7)
+    ):
+        is_curved, curves_upward, *succeeding = flags
+        proofs.anywhere, proofs.whole, proofs.kept, proofs.no_saddle, proofs.radius = succeeding
+        problem = bent if is_curved else straight
+        cost = problem.cost(proof.point)
+        verdicts[:] = [
+            turned_results.Verdict(0.0, 0.0, tuple(falls[each] for each in found), 1.0e-15, cost)
+            for found in (whole, kept)
+        ]
+        given = proof._replace(clear=held, least_curvature=1.0 if curves_upward else 0.0)
+
+        label, detail = turned_results.found_by_judge(problem, proof.point, given, 0)
+
+        kind, stood_in, is_within_first = by_lines_5_and_6(
+            whole, kept, is_curved, curves_upward, proofs
+        )
+        expected = getattr(turned_results, kind)
+        expected += turned_results.BY_PROOF if stood_in else ""
+        expected += turned_results.WITHIN_FIRST if is_within_first else ""
+        within = "2e-07" if proofs.radius else "none down to 1e-8"
+        has_radius = detail.endswith(f"radius proven to hold nothing lower: {within}")
+        count += 1
+        if label != expected or has_radius != is_within_first:
+            wrong.append((whole, kept, is_curved, curves_upward, succeeding, label))
+
+    assert count == 93312
+    assert not wrong, f"{len(wrong)} paths, the first of them {wrong[:3]}"
+
+
+@pytest.mark.parametrize(
+    ("violation", "first", "has_point", "is_judged_again"),
+    [
+        # A result that meets every constraint is judged once.
+        (0.0, "UNHELD", False, False),
+        # One that violates a constraint and fails is judged again, as before.
+        (1.0e-17, "UNHELD", True, True),
+        # So is one with a lower point within any radius where the judge had no feasible point
+        # at hand to measure from: what it found may be the way back from where it began.
+        (1.0e-17, "PAST_A_HOLD", False, True),
+        (1.0e-17, "HIGHER_ORDER", False, True),
+        # With a feasible point at hand the first judging stands, and with nothing lower too.
+        (1.0e-17, "PAST_A_HOLD", True, False),
+        (1.0e-17, "CLEAN", False, False),
+    ],
+)
+def test_a_result_that_violates_a_constraint_is_judged_again_where_the_first_judging_may_mislead(
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    violation: float,
+    first: str,
+    has_point: bool,
+    is_judged_again: bool,
+) -> None:
+    point = np.full(2, 0.5)
+    case = SimpleNamespace(problem=SimpleNamespace(violation=lambda _: violation))
+    result = SimpleNamespace(point=point)
+    first_kind = getattr(turned_results, first) + turned_results.WITHIN_FIRST * (first != "CLEAN")
+    judgings = iter([(first_kind, "first"), (turned_results.CLEAN, "second")])
+    monkeypatch.setattr(turned_results, "found_by_numbers", lambda *_: None)
+    monkeypatch.setattr(turned_results, "is_beside_a_saddle", lambda *_: False)
+    monkeypatch.setattr(turned_results, "moved_to", lambda problem, _: problem)
+    monkeypatch.setattr(turned_results, "found_by_judge", lambda *_: next(judgings))
+    monkeypatch.setattr(turned_results, "feasible_beside", lambda *_: point if has_point else None)
+
+    kind, _ = turned_results.judged(case, result, 1.0, SimpleNamespace(), 0)
+
+    again = turned_results.CLEAN + turned_results.MOVED_TO_IT
+    assert kind == (again if is_judged_again else first_kind)
 
 
 def test_the_result_at_which_the_sixth_run_ended_is_listed_with_its_radius(
@@ -1748,8 +1925,8 @@ def test_the_result_at_which_the_sixth_run_ended_is_listed_with_its_radius(
     kind, detail = turned_results.found_by_judge(problem, point, proof, 0)
 
     assert_allclose(proof.multipliers / changes, [2.11], rtol=2e-3)
-    assert kind == turned_results.HIGHER_ORDER + turned_results.NOT_NEAR
-    assert detail.endswith("by exact arithmetic nothing is lower within 2e-07")
+    assert kind == turned_results.HIGHER_ORDER + turned_results.WITHIN_FIRST
+    assert detail.endswith("radius proven to hold nothing lower: 2e-07")
     assert not turned_results.is_proven_within(
         problem, proof.point, proof.multipliers, proof.clear, 3.0e-7, 2.4e-15, is_kept=False
     )
