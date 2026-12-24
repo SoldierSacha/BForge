@@ -1,0 +1,46 @@
+# The pages of the reference by topic, in the order in which the site lists them.
+#
+# A page holds the public names that `bforge` takes from the modules listed for it.
+# `tools/reference_topics.py` writes the pages from this file when the site is built, and
+# its check, which the tests run, fails where a public name is on no page or on two. So a
+# new module from which the package takes a public name is added to one topic here.
+
+[[topic]]
+page = "fields"
+title = "Magnetic fields and field lines"
+modules = ["loop", "filament", "field_line"]
+
+[[topic]]
+page = "coil-geometry"
+title = "Coil geometry"
+modules = ["curve", "winding_pack", "bend_radius", "clearance"]
+
+[[topic]]
+page = "coil-forces"
+title = "Coil forces and energy"
+modules = ["coil_force", "inductance"]
+
+[[topic]]
+page = "coil-sets"
+title = "Coil sets and the plasma boundary"
+modules = ["coil_set", "symmetry", "surface", "flux", "deviation", "makegrid"]
+
+[[topic]]
+page = "superconductor"
+title = "Superconductor and quench"
+modules = ["tape", "conductor", "quench"]
+
+[[topic]]
+page = "plant"
+title = "Plant models"
+modules = ["plasma", "fusion", "geometry", "build", "magnets", "neutronics", "power", "cost"]
+
+[[topic]]
+page = "assemblies"
+title = "Assemblies and optimization"
+modules = ["assembly", "optimization", "fidelity", "plant", "coils"]
+
+[[topic]]
+page = "constants"
+title = "Constants"
+modules = ["constants"]
