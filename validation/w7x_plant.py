@@ -31,7 +31,7 @@ the cheapest plant around the coils with ``optimize_with_corrections``, prints t
 neighbouring winding packs at that optimum (section 20.5) and keeps the design in
 ``output/w7x_plant/``.
 ``direct`` finds the same optimum with ``optimize`` and the results of the coils in the
-plant, and prints how far apart the two are. It takes the most time, and needs ``loop`` first.
+plant, and prints how far apart the two are. It takes about 17 minutes, and needs ``loop`` first.
 ``optima`` prints the gap at the other optima of the loop, those of section 20.3 on coils that
 are made up. Both say which coil bears the largest force and which has the largest field, how
 far below the next coil is, and at which other width another coil or another place leads

@@ -2530,9 +2530,9 @@ every release.
 - Added 2026-12-15, with the ten quantities of `stellarator_coils` that pull request 10 adds:
   - The magnetic axis is solved for in a private module, `bforge._axis`, and is no public
     function: `stellarator_coils` gives the mean field strength along it. Newton's method is
-    damped by 1e-7 of the size of its matrix. Without rotational transform every line near the
-    axis closes and the matrix is singular, and the damping then keeps the line whose mean
-    distance from the `z` axis is that of the centre line of the boundary.
+    damped by 1e-7 of the size of its matrix. Where every line near the axis closes, the
+    matrix is singular, and the damping then keeps the line whose mean distance from the `z`
+    axis is that of the centre line of the boundary.
   - `coil_current` is the largest current of any coil. The plant has one current for all its
     coils, and the largest is the one whose field and force it limits. Where the currents
     differ, the inductance is defined so that the plant stores the energy of the coil set.
@@ -2852,3 +2852,186 @@ every release.
   It missed 1 of the 230 axes of section 20.8. The margin gives up an axis whose transform is within
   `1.6e-4 Np` of a multiple of `Np`, 0 among them. Two axes that are the image of each other are not
   looked for. No finite strength without an axis is known.
+- Added 2026-12-23, with issue 112: the exponent `-g / l` of the smooth minimum has a derivative
+  rule of its own, which takes a value of `inf` as zero in the term `g / l^2` of the derivative in
+  the smoothing length. Such a value has no weight, and zero times `inf` made the derivative in
+  `smoothing_length` `nan`: that of the distance and of the clearance between coils, in which a
+  coil has the value `inf` for itself, and that of the bend radius of a coil with a straight
+  point. The value and the derivative in the values are those of the formula in every bit, so no
+  result of the release changes. A second mask on the values was tried first and not taken: it
+  changed the gradient of `bend_radius` by 9e-14 of itself, and the run of issue 84 goes on from
+  those numbers.
+- Added 2026-12-23, with issue 115: a winding pack stands as one straight piece for each
+  cross-section, which ends in the planes of the cross-sections half a step before and after it,
+  where a box had a length from the curvature and ended at a right angle to its tangent. The
+  planes need no curvature and no absolute value, so the clearance of a flat coil has no kink at
+  a rotation of zero, neighbouring pieces end in the same plane, and the bound stated for a gap
+  that is too small at a winding pack that twists holds, which the boxes exceeded by up to 1.67
+  times. The entry of
+  2026-12-02 on the boxes is replaced by this one. Where the tangent of a coil turns by a right
+  angle or more within half a step, and with one or two points on a coil, the planes bound no
+  piece and both clearances are `nan`: the boxes gave a number there.
+- Added 2026-12-23, with issue 115: the gap to a piece is one of two expressions, chosen by whether
+  the point is beside the piece. For a piece with the ends of a box it has the values of the gap
+  of pull request 8. Written as a root plus a minimum with zero, the derivative of that gap on a
+  side was half the slope, and the multiplier that `optimize` reports for a clearance of zero
+  twice too large.
+- Added 2026-12-23, with issue 115: the clearance between winding packs also takes the straight
+  line from each sampled place to the same place of the next cross-section, at the place on it
+  that lies deepest in each piece of the other coil. Two winding packs that crossed between their
+  cross-sections had a positive clearance where the cross-sections were farther apart than the
+  sides: 0.072 m for an overlap of 0.025 m, with 64 points on a coil and sides of 0.05 m. A line
+  counts with `max(exp(-g / l) - E_n - E_(n+1), 0)` in the sum of the smooth
+  minimum, `E` being the terms of its two ends: nothing where it is no lower than its ends, so
+  that every value that was right stays within the offset `l ln K`, and `K` grows from `4 S N^2`
+  to `4 S N (N + 1)` for a pair of coils. Taken with its whole weight, a line would have lowered
+  every clearance by up to `l ln 2`. The lines were not given to the clearance to the plasma,
+  which is known at its points alone, nor to `curve_set_coil_distance`, whose values the run of
+  issue 84 uses: that it misses a crossing between points is left to an issue of its own.
+- Added 2026-12-23, with issue 115: what the lines leave open, each stated in the docstring. An
+  overlap shallower than the sagitta of a line or of a piece can have a positive clearance.
+  Winding packs that are turned against each other and overlap like a plus sign are found for
+  certain only with `side_point_count` of at least 1 plus the longer side over the shorter, which
+  the maintainer found in the check of the plan: lines across a side were not added for it,
+  since they would be as many gaps again. The derivative of a clearance jumps where a line begins
+  to count. A width of zero gives the distance of the centre lines only to the second order of
+  the step where a line counts and to the third elsewhere, where the plan said the third.
+- Added 2026-12-23, at the approval of the plan of issues 112 and 115: the gaps from one coil to
+  one other coil, and from the plasma to one coil, are worked out again in the backward pass of a
+  gradient with `jax.checkpoint` and not kept for every pair of coils, in the two clearances
+  alone. It changes no value. The maintainer measured it on `main` first: for the first 5 of 50
+  coils with 128 points the memory of a gradient fell from 8.75 to 0.50 GB.
+- Added 2026-12-23, with issue 115: the bars of the cost were fixed before the build, against
+  `main` on one machine: a call and a gradient may each take 2.5 times as long at the most, and a
+  gradient of the first 5 of 50 coils with 128 points 1 GB. Measured after it, with
+  `validation/clearance_lines.py cost`: a call takes 1.1 to 1.4 times as long, a gradient 1.7 to
+  1.85 times, and that gradient 0.50 GB where `main` takes 8.85 GB (section 12.8 of
+  `docs/validation.md`). The first build took 2.1 to 2.5 times as long for a call. Two changes
+  that alter no result beyond rounding brought it down: the three numbers of an end plane are kept
+  as three arrays, and the exponentials of the gaps from a place to the pieces are taken once.
+- Added 2026-12-23, with issue 115: what the build found. `coil_coil_distance` and `bend_radius`
+  on the starting coils of section 19.2, and their gradients, are the same in every bit as on
+  `main`, by `validation/clearance_lines.py pinned`. One expected value of a test, derived by
+  hand before the build, was wrong and was not kept: the clearance of winding packs that overlap
+  like a plus sign with their centres 0.075 m apart, for which the derivation had left out the
+  lines, 0.025 m where the line from an outer corner passes the other winding pack at 0.0044 m.
+  The test has another case, with centres 0.065 m and 0.06 m apart, whose value was derived by
+  hand with the lines and which the function matches to 1e-6. Of the twelve overlaps of that
+  test, 5 have a positive clearance with 3 places on a side and none with 4 or 5. The derivative
+  of a clearance changes by up to 0.22 between two steps of 0.2 mm where a line begins to count,
+  at a smoothing length of 1 cm, where `main` has 0.006. The gap between the winding packs of the
+  eighteen coils of section 20.5 is 1.033 m where the boxes gave 1.044 m with the same 64 points:
+  with 128 and with 256 points both give 1.033 m and 1.032 m, so the lines find what the places
+  missed. The gap of the coils of W7-X in that section and the 0.0726 m of section 19.2 need
+  files of `.reference/` and are still those of the boxes.
+- Added 2026-12-23, by the first review round of the pull request of issues 112 and 115: where
+  the frame of a winding pack twists, a gap is too large by up to `|omega| ds / 4` times the
+  longer side, and not the shorter, which the entry of 2026-12-02 on the boxes, section 12.1 of
+  `docs/validation.md` and the docstrings had. The shorter side holds in the plane midway between
+  two cross-sections alone. A little before that plane a corner of the winding pack is beyond its
+  own piece by the longer side's share and the next piece has not begun. The physics reviewer
+  measured corners of winding packs beyond the old bound. `validation/clearance_lines.py corners`
+  prints two such winding packs: their corners are 1.16 and 4.1 times the old bound from the
+  pieces, and 1.03 and 4.1 times from the boxes of `main`. No computed value changes. The test
+  of the bound took its points on a shell that does not come near the corners: two tests on the
+  corners themselves are added, one with a value derived by hand, 1.314e-2 m.
+- Added 2026-12-23, by the same review round: a limit of the fading of the depth. For a place
+  on a side of a piece or between its sides, the derivative of a clearance along the coil jumps
+  as the place passes the plane in which that piece ends: on one side of the plane the gap to
+  the piece is minus the depth, and on the other the depth fades. The jump does not fall with the
+  smoothing length. It needs a place on or inside a piece. The docstrings state it, and a test
+  holds it for a winding pack on a circle that does not twist. It was not removed: that would
+  change the gap of a piece, which the plan fixed.
+- Added 2026-12-23, by the same review round: the test of a piece with tilted ends had both ends
+  2 m from the cross-section, so that the fading could take the length of the wrong end with
+  every test passing. The ends are 2 m and 1.5 m from it now.
+- Added 2026-12-23, by the second review round of that pull request: the sentences on that jump
+  gave as its cause that a place is equally deep in the two pieces that end in a plane, and said
+  that the result is lower by `l ln 2` there. Both hold on a circle without a twist, which is the
+  case of the test. Where a frame twists, the two depths differ: the physics reviewer measured
+  0.0379 m and 0.0474 m at one place of a winding pack of 0.2 m by 0.3 m on a circle of radius
+  2 m, with no dip and with the jump that the deeper of the two gives, 1.484 for each metre. A
+  place on a side has the jump too, where the sentences named only a place inside a winding
+  pack. The docstrings, section 12.8 of `docs/validation.md` and the entry above are corrected.
+  The first entry of that round also quoted ranges of the reviewer's measurements that the
+  committed script does not print: it has the numbers of the script now.
+- Added 2026-12-23, by the third review round of that pull request: the sentences on that jump
+  said that it needs a place on or inside a winding pack, so that winding packs that are apart
+  do not have it. It needs a place on or inside a piece, and the pieces reach beyond the winding
+  pack on the outside of a bend and where the frame twists. The checker of that round took the
+  winding pack of the test and a point 0.010 m outside it, on the outside of the bend, in the
+  plane in which two pieces end: the point is 0.0123 m inside both pieces, and the derivative
+  jumps. Winding packs that are apart by less than the pieces reach beyond them can have the
+  jump. The docstrings, section 12.8 of `docs/validation.md` and the entry of the first round
+  are corrected.
+- Added 2026-12-24, at the approval of two changes to the plan of issues 112 and 115: a piece
+  turns about its tangent with the winding pack. The maintainer found the clearance of the first
+  version 0.4 to 1.8 cm too small at 13 twisting packs, and the check of section 21.4 of pull
+  request 125 outside its tolerance with it. The frame turns from one cross-section to the next
+  by the angle from the normal, carried over by the least turn that takes one tangent to the
+  next, to the next normal, and each of the two pieces that meet there gets half. Along a piece
+  the angle follows the parabola through zero at its cross-section and those values at its ends,
+  and the cosine and the sine are taken from the tangent of half the angle without a
+  trigonometric function. A corner then stands off a twisting pack in the second order of the
+  spacing, by `|d^2 theta / d phi^2| (2 pi / N)^2 / 16` times the longer side. Section 12.1 of
+  `docs/validation.md` has the bounds, which are derived there and have no source.
+- Added 2026-12-24, at the same approval: a line adds `max(X - E, 0)^2 / X` to the sum of the
+  smooth minimum, where it added `max(X - E, 0)`. The clearance has no kink where a line begins
+  to count, at which `optimize` had stopped in 2 of 7 cases of the maintainer. The result is then
+  above the gap of the place that the search finds on a line by `l ln(4 / 3)` at the most, so
+  winding packs that only a line passes through, less deep than that, can have a positive result.
+  The docstring states it.
+- Added 2026-12-24, with those changes, and not in the approval: the search of the lowest place
+  of a line takes the line as the straight line that touches its path in the turning frame in
+  the middle of the part of the line between the ends of the piece. The approval had the line as
+  it lies in the frame of the middle. A scan of lines past a corner of a twisting pack found
+  that search above the lowest place in the first order of the spacing, 3.3e-3 m with 256
+  points where this one has 3.2e-4 m, and a line along a piece was found at an end. Across a
+  piece the search of the approval is the nearer one: the four crossings of the test are found
+  within 6e-5 m with it and within 2.2e-4 m with this one. Section 12.8 has both, and the
+  maintainer decides at the pull request.
+- Added 2026-12-24, with those changes: the derivative of the lowest gap of a line is taken
+  through the one piece that holds it, with a rule of its own, so that a gradient does not
+  differentiate the search in every piece. Where two pieces hold it, the later one is taken.
+- Added 2026-12-24, with those changes: four statements of the first version are corrected. The
+  bound on the outside of a bend carries the distance from the centre line, `(ds^2 kappa / 8)
+  (1 + kappa D)` to leading order, where the sagitta alone was stated. Beside a twisting pack a
+  gap is too large by the factor `sqrt(1 + (omega D / (1 - kappa D))^2)`, which more points do
+  not reduce. A line stands off a twisting pack by the twist as well as by the bend. The
+  derivatives of a result of `inf` are zero in the coils, the winding pack and the plasma, and
+  `nan` or `inf` in the smoothing length. `side_point_count` of one or less counts as one place on a
+  side, which is the four corners.
+- Added 2026-12-24, with those changes: what the validations found. With SIMSOPT 1.11.1 the
+  clearances of 13 pairs of the coils of NCSX, HSX and W7-X that it ships, with twisting packs,
+  are 3e-5 to 1.9e-3 m below the distances between the swept packs with 128 points and at most
+  2.9e-4 m with 256, within tolerances written before the run. `coil_coil_distance` and
+  `bend_radius` on the coils of section 19.2 are the same in every bit. The case of the
+  maintainer converges with the multiplier 0.2255, which is the change of the least cost with
+  the bound. The time and the memory are within the bars of 2026-12-23, which stay. Section 12.8
+  of `docs/validation.md` has the numbers.
+- Added 2026-12-24, before the merge of the pull request of issues 112 and 115: the two
+  recorded values that need files of `.reference/` were taken on the maintainer's Mac, on the
+  branch with `main` merged into it, and by the same commands with the functions of `main`.
+  `validation/stage_two_coils.py compare` gives a `coil_coil_clearance` of 0.072616 m at the
+  coils of section 19.2, where the boxes give 0.072608 m, so the recorded 0.0726 m stands.
+  `validation/w7x_plant.py loop` gives a gap of 0.6595 m at the plant around the coils of W7-X,
+  where the boxes give 0.6471 m, and section 20.5 has the new one. The only other number that
+  either command prints differently is `coil_plasma_clearance` at the coils of section 19.2,
+  which no section records.
+- Added 2026-12-24, at the maintainer's word before that merge: the docstring of
+  `winding_pack_set_coil_clearance` names one more kind of jump of the derivative. Where a place
+  of one winding pack is equally deep below two sides of a piece of another, the nearest side
+  changes and the slope of the gap with it: midway between the longer sides, at a depth of half
+  the shorter side, and on the diagonals from the corners, at every smaller depth. The physics
+  reviewer of the pull request had reported a jump of 0.19 to 0.22 where a line passed the
+  middle of the other winding pack, outside the commit of its round. Two readings by the
+  fix-checker changed the first wording. It left out the diagonals. And it named the place found
+  on a line, whose gap the second reading measured on one piece: its slope does not jump while
+  that place stays equally deep below two sides. The docstring gives no figure for the size.
+  Section 12.8 of `docs/validation.md` has it among the limits.
+- Corrected 2026-12-24, at the maintainer's word: three sentences of pull request 108 that the
+  reviewers of pull request 124 saw outside its commits. The entry of 2026-12-15 on the solver
+  of the axis said that every line near the axis closes without rotational transform, which
+  says too much: it now names the case in which the matrix is singular. Section 20.4 of
+  `docs/validation.md` gave the loop 41 s, where the log of that day has 43 s. The docstring of
+  `validation/w7x_plant.py` said that `direct` takes the most time, where `grids` takes longer.
