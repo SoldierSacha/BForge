@@ -2988,9 +2988,14 @@ coils they are higher by 7.8e-6 m and 4.8e-5 m, at 0.077043 m and 0.085519 m: wi
 pieces of the first version the moved coils had 0.077044 m and 0.085520 m. The gap
 between the eighteen coils of section
 20.5 is 1.033 m where it was 1.044 m, which is nearer to what finer grids give, as that
-section says. Two recorded values could not be taken again in the session of the
-change, which had no `.reference/`: the 0.0726 m of section 19.2, at coils that are not
-committed, and the gap of 0.647 m at the plant around the coils of W7-X in section 20.5.
+section says. Two recorded values need files of `.reference/`, which the session of the
+change did not have. They were taken on the maintainer's Mac on 2026-12-24, on the branch
+of the change with `main` merged into it, and by the same commands with the functions of
+`main`. `coil_coil_clearance` of section 19.2, at coils that are not committed, is higher
+by 8.9e-6 m, at 0.072616 m, so its recorded 0.0726 m stands. The gap at the plant around
+the coils of W7-X in section 20.5 is 0.6595 m where it was 0.6471 m. The only other
+number that either command prints differently is `coil_plasma_clearance` at the coils of
+section 19.2, 0.23779 m where it was 0.23777 m, which no section records.
 
 **Limits.** The docstring of `winding_pack_set_coil_clearance` states each.
 
@@ -9113,7 +9118,7 @@ loops, which have neither, where it is below zero.
 | Two loops, the least width | 0.043 m | 1.571 m | None |
 | Two loops, the free optimum | 0.069 m | 1.554 m | None |
 | The plant around the eighteen coils | 0.647 m | 1.033 m | 0.156 m |
-| The plant around the coils of W7-X | 0.575 m | 0.647 m | 0.156 m |
+| The plant around the coils of W7-X | 0.575 m | 0.6595 m | 0.156 m |
 
 The gap is above what the insulation and the case take at every optimum, so the limit that the
 plant does not have affects none of these results.
@@ -9124,8 +9129,9 @@ nearest places lie between two of the 64 cross-sections of a coil, where the pla
 1.2 cm too far. `validation/clearance_lines.py finer` prints that gap with 64, 128 and 256
 points on a coil: 1.0327, 1.0330 and 1.0323 m with the pieces that turn, of 2026-12-24, and
 1.0325, 1.0330 and 1.0323 m with those of the day before, where the functions before the
-change give 1.0445, 1.0330 and 1.0323 m. The row of W7-X is that of the functions before the
-change: the session that changed them had no `.reference/`.
+change give 1.0445, 1.0330 and 1.0323 m. The row of W7-X was taken on 2026-12-24 with the
+pieces that turn, on the maintainer's Mac, because the session that changed the functions had no
+`.reference/`: the functions before the change give 0.6471 m there.
 
 ### 20.6 Which coil bears the most at every optimum, and the loop where that changes
 

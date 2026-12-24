@@ -3009,3 +3009,12 @@ every release.
   maintainer converges with the multiplier 0.2255, which is the change of the least cost with
   the bound. The time and the memory are within the bars of 2026-12-23, which stay. Section 12.8
   of `docs/validation.md` has the numbers.
+- Added 2026-12-24, before the merge of the pull request of issues 112 and 115: the two
+  recorded values that need files of `.reference/` were taken on the maintainer's Mac, on the
+  branch with `main` merged into it, and by the same commands with the functions of `main`.
+  `validation/stage_two_coils.py compare` gives a `coil_coil_clearance` of 0.072616 m at the
+  coils of section 19.2, where the boxes give 0.072608 m, so the recorded 0.0726 m stands.
+  `validation/w7x_plant.py loop` gives a gap of 0.6595 m at the plant around the coils of W7-X,
+  where the boxes give 0.6471 m, and section 20.5 has the new one. The only other number that
+  either command prints differently is `coil_plasma_clearance` at the coils of section 19.2,
+  which no section records.
