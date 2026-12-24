@@ -3087,16 +3087,15 @@ section 19.2, 0.23779 m where it was 0.23777 m, which no section records.
   halves of the jump. With the pieces of the first version,
   which kept the frame of their cross-section, the two depths differed there. No test
   holds a twisting case.
-- *The derivative jumps where a place or a line is equally deep below two sides of a
-  winding pack that it is inside.* A place between the sides of a piece has minus its
-  depth below the nearest side as its gap, and the nearest side changes where two sides
-  are equally far: midway between the longer sides, at a depth of half the shorter side,
-  and on the diagonals from the four corners, at every smaller depth. The slope of the
-  gap changes there by 2 across the middle and by `sqrt(2)` across a diagonal, or by
-  less beyond an end of the piece. A line has the gap of the place that is found on it,
-  whose slope changes by up to as much in the same way. The derivative of the result
+- *The derivative jumps where a place is equally deep below two sides of a winding pack
+  that it is inside.* A place between the sides of a piece has minus its depth below
+  the nearest side as its gap, and the nearest side changes where two sides are equally
+  far: midway between the longer sides, at a depth of half the shorter side, and on the
+  diagonals from the four corners, at every smaller depth. On a piece that does not
+  turn, the slope of the gap changes there by 2 across the middle and by `sqrt(2)`
+  across a diagonal, or by less beyond an end of the piece. The derivative of the result
   changes by that times the weight of the gap in the smooth minimum. The physics
-  reviewer of the pull request reported the jump at the middle, outside the commit of
+  reviewer of the pull request reported a jump at the middle, outside the commit of
   its round: the slope of the clearance jumped by 0.19 to 0.22 where a line passed the
   middle of the other winding pack, at a depth of 0.1 m, half the shorter side, and
   with the winding packs apart the same scan had no jump. The fix-checker of the
@@ -3104,8 +3103,12 @@ section 19.2, 0.23779 m where it was 0.23777 m, which no section records.
   0.2 m along the radius by 0.3 m, with 256 points, the corners alone and `l = 1e-6 m`,
   overlap by 0.05 m along the axis: the slope of the clearance in the radius of one
   coil goes from 0 to 1 where the overlap along the radius falls below 0.05 m, and the
-  same at an overlap of 0.02 m. No script of the repository prints these jumps and no
-  test holds them.
+  same at an overlap of 0.02 m. A line has the gap of the place that is found on it,
+  and the sentence does not name it: the fix-checker of the sentence on the diagonals
+  measured the slope of that gap on one piece of 0.6 m by 0.4 m. It is zero while the
+  line crosses the middle, where the place found is equally deep below the two longer
+  sides, and jumps to 0.5 where the line passes an end of the middle. No script of the
+  repository prints these jumps and no test holds them.
 - *A width of zero* does not give the distance of the centre lines exactly, as it did:
   the pieces end in planes and the tangent segments at half the spacing of the points,
   which differ in the third order of the step, and where a line is lower than its ends

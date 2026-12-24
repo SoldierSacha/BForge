@@ -3020,14 +3020,15 @@ every release.
   which no section records.
 - Added 2026-12-24, at the maintainer's word before that merge: the docstring of
   `winding_pack_set_coil_clearance` names one more kind of jump of the derivative. Where a place
-  of one winding pack, or the place found on a line, is equally deep below two sides of a piece
-  of another, the nearest side changes and the slope of the gap with it. That is midway between
-  the longer sides, at a depth of half the shorter side, where the physics reviewer of the pull
-  request had reported it outside the commit of its round, with a jump of 0.19 to 0.22. It is
-  also on the diagonals from the corners, at every smaller depth, which the first wording left
-  out and the fix-checker found. The size is that of the weight of the gap in the smooth
-  minimum, so the docstring gives no figure for the result. Section 12.8 of
-  `docs/validation.md` has it among the limits.
+  of one winding pack is equally deep below two sides of a piece of another, the nearest side
+  changes and the slope of the gap with it: midway between the longer sides, at a depth of half
+  the shorter side, and on the diagonals from the corners, at every smaller depth. The physics
+  reviewer of the pull request had reported a jump of 0.19 to 0.22 where a line passed the
+  middle of the other winding pack, outside the commit of its round. Two readings by the
+  fix-checker changed the first wording. It left out the diagonals. And it named the place found
+  on a line, whose gap the second reading measured on one piece: its slope does not jump while
+  that place stays equally deep below two sides. The docstring gives no figure for the size.
+  Section 12.8 of `docs/validation.md` has it among the limits.
 - Corrected 2026-12-24, at the maintainer's word: three sentences of pull request 108 that the
   reviewers of pull request 124 saw outside its commits. The entry of 2026-12-15 on the solver
   of the axis said that every line near the axis closes without rotational transform, which
