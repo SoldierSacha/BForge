@@ -3080,6 +3080,21 @@ def test_a_point_found_beside_one_end_counts_beside_the_other_within_the_toleran
 
     lowest = min(new_found, old_found + 1.0e-9) if is_near else new_found
     assert_allclose(apart, (old_found + 1.0e-9) - lowest - 2.0, rtol=0.0, atol=1e-15)
+    # With the cost of the old result's problem twice that of the new end's, a point that
+    # counts beside the old result has the cost of that problem there: twice 3/4 and its
+    # place. The point that the judge ends at beside the new end is the lowest of what it
+    # finds and what it is given, and counts beside the old result within 1e-7 of it.
+    doubled = replace(problem, slope=2.0 * problem.slope)
+    old = left_results.Ground(
+        left_results.NOTHING, doubled.cost(beside_the_old), 0.0, 0.0, beside_the_old
+    )
+    old_end = left_results.End(doubled, on_the_bound(0.0))
+
+    twice = left_results.fall_between(old, old_end, left_results.End(problem, new_point), 3)
+
+    ended_at = min(new_found, old_found) if is_near else new_found
+    beside_old = min(old_found, ended_at) if abs(ended_at) <= 1.0e-7 else old_found
+    assert_allclose(twice, 2.0 * (0.75 + beside_old) - (0.75 + ended_at), rtol=1e-14)
 
 
 def test_a_new_end_with_no_feasible_point_beside_it_has_no_fall_to_measure(
@@ -3253,23 +3268,66 @@ def test_the_judge_is_asked_of_an_old_result_once_where_the_new_end_is_lower_by_
     assert higher == max(new_cost, 0.0)
 
 
+def test_a_violation_is_of_rounding_up_to_what_the_spacing_of_the_variables_changes(
+    left_results: ModuleType, turned_results: ModuleType
+) -> None:
+    # x0 + x1 over x1 / 128 >= 1 / 512, at x1 below 1/4. One rounding error of x1 changes the
+    # margin by x1 / 128 of it, and the margin has the terms |x1| / 128 + 1 / 512: together
+    # (1 + 16) / 512 rounding errors, which is 7.4e-18. A violation of two spacings of x1,
+    # 1.1e-16 / 128, is within that. One of 1e-9 is not, and neither is no violation.
+    problem = replace(
+        bound_on_one_variable(turned_results),
+        rates=np.array([[0.0, 1.0 / 128.0]]),
+        bounds=np.array([1.0 / 512.0]),
+    )
+    spacing = np.spacing(0.25)
+
+    def is_off(below: float) -> bool:
+        return bool(left_results.is_off_by_rounding(problem, np.array([0.5, 0.25 - below])))
+
+    assert_allclose(17.0 / 512.0 * np.finfo(np.float64).eps, 7.4e-18, rtol=1e-2)
+    assert is_off(2.0 * spacing)
+    assert not is_off(1.0e-9)
+    assert not is_off(0.0)
+    assert not is_off(-2.0 * spacing)
+    # An equality is off from either side, and by its terms alone it would be met within four
+    # rounding errors: a point two spacings above it is off by rounding as well.
+    equality = replace(problem, is_equality=np.array([True]))
+    assert left_results.is_off_by_rounding(equality, np.array([0.5, 0.25 + 2.0 * spacing]))
+    # A problem that counts its variables from the point, as the four families of issue 101
+    # do: the margin x1 - 1/2 has no terms there but a floor of 1e-8, of which eight rounding
+    # errors are 1.8e-23. The variable is stored as 1/2, whose rounding changes the margin by
+    # 1.1e-16, which is all the rest. A point one spacing of the variable below the bound,
+    # 5.6e-17, is off by rounding for that alone.
+    centred = replace(
+        bound_on_one_variable(turned_results),
+        bounds=np.array([0.0]),
+        centre=np.array([0.5, 0.5]),
+        margin_floors=np.array([1.0e-8]),
+    )
+    assert left_results.is_off_by_rounding(centred, np.array([0.5, 0.5 - spacing]))
+    assert not left_results.is_off_by_rounding(centred, np.array([0.5, 0.5 - 4.0 * spacing]))
+
+
 @pytest.mark.parametrize(
     ("below", "is_found", "is_old_moved", "label"),
     [
-        # 3e-8 below the bound, within the tolerance, and the judge finds no feasible point
-        # beside the new end: the bound is moved to that end, for both ends.
-        (3.0e-8, False, False, "MOVED_TO_END"),
-        (3.0e-8, False, True, "MOVED_TO_BOTH"),
+        # Two spacings below the bound, which is rounding, and the judge finds no feasible
+        # point beside the new end: the bound is moved to that end, for both ends.
+        (2.0 * np.spacing(0.25), False, False, "MOVED_TO_END"),
+        (2.0 * np.spacing(0.25), False, True, "MOVED_TO_BOTH"),
         # The judge finds one: nothing more is moved.
-        (3.0e-8, True, False, None),
-        (3.0e-8, True, True, "MOVED_TO_IT"),
-        # 3e-7 below, which is no violation within the tolerance, and on the bound, which is
-        # none at all: nothing is moved, and the end has no feasible point to measure from.
-        (3.0e-7, False, False, None),
+        (2.0 * np.spacing(0.25), True, False, None),
+        (2.0 * np.spacing(0.25), True, True, "MOVED_TO_IT"),
+        # 3e-8 below, which is within the tolerance of the refinement and far more than
+        # rounding: moving the bound there would credit the end with what the violation buys.
+        # And on the bound, where nothing is violated. Nothing is moved, and the end has no
+        # feasible point to measure from.
+        (3.0e-8, False, False, None),
         (0.0, False, False, None),
     ],
 )
-def test_both_ends_are_measured_with_the_constraints_moved_to_a_new_end_that_has_no_point(
+def test_the_ends_are_compared_with_the_constraints_moved_to_a_new_end_that_is_off_by_rounding(
     left_results: ModuleType,
     turned_results: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
@@ -3278,40 +3336,63 @@ def test_both_ends_are_measured_with_the_constraints_moved_to_a_new_end_that_has
     is_old_moved: bool,
     label: str | None,
 ) -> None:
-    # x0 + x1 over x1 >= 1/4, with the old result at (1/2, 1/4) and the new end below the
-    # bound. What the judge finds is made by hand: beside the old result nothing lower, on
-    # the problem or on the problem with a bound that was moved to that result, and beside
-    # the new end a feasible point or none.
+    # x0 + x1 over x1 >= 1/4, with the old result at (1/2, 1/4). What the judge finds is
+    # made by hand: beside the old result nothing lower, from a feasible point of cost 3/4,
+    # on the problem or on the problem with a bound that was moved 1e-9 to that result, and
+    # beside the new end a feasible point or none. The new end is below the bound of that
+    # problem. On a problem whose bound was moved to the new end the judge finds a point of
+    # cost 5/8 beside the old result.
     problem = bound_on_one_variable(turned_results)
     for_the_old = replace(problem, bounds=problem.bounds - 1.0e-9) if is_old_moved else problem
-    ends = (np.array([0.5, 0.25]), np.array([0.25, 0.25 - below]))
-    judged_again: list[Any] = []
+    ends = (np.array([0.5, 0.25]), np.array([0.25, float(for_the_old.bounds[0]) - below]))
+    asked: list[tuple[Any, Any]] = []
 
     def old_ground(*_: Any) -> Any:
         return left_results.Ground(left_results.NOTHING, 0.75, 0.0, 0.0, ends[0]), for_the_old
 
-    def ground_of(target: Any, *_: Any) -> Any:
-        judged_again.append(target)
-        return left_results.Ground(left_results.LOWER, 0.5, 1.0e-3, 0.0)
+    def lowest_beside(target: Any, point: Any, *_: Any) -> Any:
+        asked.append((target, point))
+        if point is ends[0]:
+            return 0.625, np.array([0.375, 0.25])
+        return (0.5, ends[1]) if is_found else (np.nan, None)
 
     monkeypatch.setattr(left_results, "old_ground", old_ground)
-    monkeypatch.setattr(left_results, "ground_of", ground_of)
-    monkeypatch.setattr(
-        left_results, "lowest_beside", lambda *_: (0.5, ends[1]) if is_found else (np.nan, None)
-    )
+    monkeypatch.setattr(left_results, "lowest_beside", lowest_beside)
 
-    old, judged_on, moved = left_results.measured_on(problem, ends, None, 0, (1,))
+    old, judged_on, beside_new, moved = left_results.measured_on(problem, ends, None, 0, (1,))
 
     is_moved = label in ("MOVED_TO_END", "MOVED_TO_BOTH")
     assert moved == ("" if label is None else getattr(left_results, label))
     assert (judged_on is for_the_old) == (not is_moved)
-    assert old.kind == (left_results.LOWER if is_moved else left_results.NOTHING)
+    assert beside_new is judged_on
+    # What is beside the old result is as it was judged, on the problem before the move. Its
+    # feasible point is the one of the moved problem, which the two ends are compared on.
+    assert old.kind == left_results.NOTHING
+    assert old.cost == (0.625 if is_moved else 0.75)
     if is_moved:
-        # The new end meets the bound that was moved to it, and the old result is judged on
-        # that problem: both ends are measured on one.
         assert judged_on.margins(ends[1])[0] >= 0.0
         assert judged_on.margins(ends[1])[0] < 1.0e-12
-        assert judged_again == [judged_on]
+        assert asked[-1][0] is judged_on
+        assert asked[-1][1] is ends[0]
+        assert_allclose(old.measured_from, [0.375, 0.25], rtol=0.0, atol=0.0)
+
+    # Where the new end is measured on a problem of its own, the model at that end of a
+    # problem that is not quadratic, its bound is moved as far as the old result's was, and
+    # where it is moved to the new end, the old result's is moved as far again.
+    at_the_end = replace(problem, slope=np.array([2.0, 3.0]))
+
+    old, judged_on, beside_new, moved = left_results.measured_on(
+        problem, ends, None, 0, (1,), at_the_end
+    )
+
+    assert moved == ("" if label is None else getattr(left_results, label))
+    assert_allclose(beside_new.slope, [2.0, 3.0], rtol=0.0, atol=0.0)
+    assert_allclose(judged_on.slope, problem.slope, rtol=0.0, atol=0.0)
+    assert_allclose(beside_new.bounds, judged_on.bounds, rtol=0.0, atol=0.0)
+    # It is moved by what the new end violates it by, and by two rounding errors of the terms
+    # of the margin, 1/2, more.
+    further = below + np.finfo(np.float64).eps if is_moved else 0.0
+    assert_allclose(judged_on.bounds - for_the_old.bounds, [-further], rtol=1e-9, atol=0.0)
 
 
 @pytest.mark.parametrize(("fall", "kind"), [(1.0e-3, "HAD_LOWER"), (-1.0e-3, "HIGHER")])
@@ -3331,7 +3412,7 @@ def test_a_result_that_is_measured_on_a_moved_problem_says_so_unless_it_fails(
     after = refinement([0.25, 0.25], [0.0], converged=False)
     beside = left_results.Ground(left_results.LOWER, 0.0, 1.0e-3, 0.0)
     moved = left_results.MOVED_TO_END
-    monkeypatch.setattr(left_results, "measured_on", lambda *_: (beside, problem, moved))
+    monkeypatch.setattr(left_results, "measured_on", lambda *_: (beside, problem, problem, moved))
     monkeypatch.setattr(left_results, "fall_between", lambda *_: fall)
     monkeypatch.setattr(left_results, "counted_between", lambda *_: 1.0e-6)
 
@@ -3598,10 +3679,16 @@ def test_a_call_that_left_is_judged_on_the_models_of_its_problem_at_its_two_ends
         judged_on.append(model)
         return left_results.Ground(left_results.NOTHING, 0.0, 0.0, 0.0)
 
+    counted: list[tuple[Any, Any]] = []
+
+    def what_counts(_largest: Any, ends: list[tuple[Any, Any]]) -> float:
+        counted.extend(ends)
+        return 1.0e-6
+
     monkeypatch.setattr(left_results, "old_ground", old_ground)
     monkeypatch.setattr(left_results, "lowest_beside", lowest_beside)
     monkeypatch.setattr(left_results, "new_ground", new_ground)
-    monkeypatch.setattr(left_results, "what_counts", lambda *_: 1.0e-6)
+    monkeypatch.setattr(left_results, "what_counts", what_counts)
 
     kind, detail = left_results.judged_call(problem, before, after, 4.0, 0)
 
@@ -3612,6 +3699,13 @@ def test_a_call_that_left_is_judged_on_the_models_of_its_problem_at_its_two_ends
     assert_allclose(judged_on[0].centre, [0.5, 0.25], rtol=0.0, atol=0.0)
     at_the_new_end = [0.5, 0.25] if cubic == 0.0 else [0.25, 0.5]
     assert_allclose(judged_on[1].centre, at_the_new_end, rtol=0.0, atol=0.0)
+    # What counts as a fall has the noise of both ends, each on the problem that it is
+    # measured on.
+    (old_problem, old_place), (new_problem, new_place) = counted
+    assert old_problem is judged_on[0]
+    assert new_problem is judged_on[1]
+    assert_allclose(old_place, [0.5, 0.25], rtol=0.0, atol=0.0)
+    assert_allclose(new_place, [0.25, 0.5], rtol=0.0, atol=0.0)
     assert len(judged_on) == (3 if is_converged else 2)
     if is_converged:
         assert_allclose(judged_on[2].centre, [0.25, 0.5], rtol=0.0, atol=0.0)
@@ -3706,6 +3800,56 @@ def test_a_call_judged_with_its_constraints_moved_has_them_moved_at_its_new_end_
 
     assert found == left_results.HIGHER
     assert "the new end is lower by -6.0e-09, where" in detail
+
+
+@pytest.mark.parametrize(
+    ("below", "kind"), [(2.0 * np.spacing(0.5), "MOVED"), (1.0e-8, "UNMEASURED")]
+)
+def test_a_call_is_measured_with_the_constraints_moved_to_a_new_end_as_a_result_is(
+    left_results: ModuleType, monkeypatch: pytest.MonkeyPatch, below: float, kind: str
+) -> None:
+    # x1 over x1 >= 1/2 and x1 <= 1/2 - d + 1e-7 (x0 - 0.6)**2, after a problem that the
+    # review of the script made: the old result is at (0, 1/2), and the new end, at
+    # (0.6, 1/2 - d), is on the second bound and d below the first, with no point that meets
+    # both within 4e-5 of it. With d two spacings of the variable, which is rounding, the
+    # first bound is moved to the new end for the comparison, as for a result of a family:
+    # on that problem the feasible points beside the two ends are as low as each other. With
+    # d = 1e-8, within the tolerance of the refinement, nothing is moved: the end has no
+    # feasible point to be measured from, and the call fails for that.
+    def cost(x: jax.Array) -> jax.Array:
+        return x[1]
+
+    def margins(x: jax.Array) -> jax.Array:
+        return jnp.stack([x[1] - 0.5, 0.5 - below + 1.0e-7 * (x[0] - 0.6) ** 2 - x[1]])
+
+    problem = _active_set.ScaledProblem(
+        objective_and_gradient=jax.value_and_grad(cost),
+        objective_hessian=jax.hessian(cost),
+        margins=margins,
+        margins_jacobian=jax.jacfwd(margins),
+        margins_hessian=jax.jacfwd(jax.jacfwd(margins)),
+        is_equality=np.array([False, False]),
+        offsets=np.zeros(2),
+    )
+    before = refinement([0.0, 0.5], [1.0, 0.0])
+    after = refinement([0.6, 0.5 - below], [1.0, 0.0])
+    nothing = left_results.NOTHING
+
+    def old_ground(model: Any, point: Any, *_: Any) -> Any:
+        return left_results.Ground(nothing, float(model.cost(point)), 0.0, 0.0, point), model
+
+    monkeypatch.setattr(left_results, "old_ground", old_ground)
+    monkeypatch.setattr(
+        left_results, "new_ground", lambda *_: left_results.Ground(nothing, 0.0, 0.0, 0.0)
+    )
+
+    found, detail = left_results.judged_call(problem, before, after, 1.0, 1)
+
+    if kind == "MOVED":
+        assert found == left_results.FOR_AS_GOOD + left_results.MOVED_TO_END
+    else:
+        assert found == left_results.UNMEASURED
+    assert detail.endswith("the problem is quadratic")
 
 
 EXAMPLE_RESULTS = [

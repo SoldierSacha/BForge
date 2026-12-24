@@ -2951,3 +2951,22 @@ every release.
   already does for an old result that violates one. Three results of the family `box` failed
   as not to be measured, each with a new end that violates a bound by 2e-17 or less. No line
   of the bar changes.
+- Changed 2026-12-24, by the second review of the change for issue 101 and before any case of
+  its bar was run: the script moves the constraints to a new end only where that end violates
+  them by no more than rounding, one rounding error of each variable times the gradient of the
+  margin and eight of its terms (`is_off_by_rounding` of
+  `validation/optimizer_left_results.py`). As the entry above had it, any violation within
+  1e-7 was moved to, which credited a new end below a weak bound with what its violation
+  buys. What is beside the old result is taken from the problem before the move, and a call
+  of the batteries is measured as a result is (`measured_on`). A new end that violates a
+  constraint by more than rounding and has no feasible point beside it fails as not to be
+  measured, and is worked by hand.
+- Added 2026-12-24, with issue 101: what the second review found and the change does not
+  settle. The first move of a search that gives a lower point is taken, however little lower,
+  and on problems that the review made the refinement then takes steps that each lower the
+  cost by rounding, to its limit of steps: taking the lowest point over all moves, or the
+  steps to the least first, would end those runs, and is proposed to the maintainer with a
+  limit on the steps that come from a search. A search ends with its first part where the
+  start of the move itself is not restored, which the review counted in an eighth to three
+  quarters of the searches of five seeded families. And the second example of the issue is
+  left only where its variables are zero at the start.

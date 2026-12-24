@@ -5615,10 +5615,12 @@ verified the start of the last.
 
 **The bar.** Written on 2026-12-24 and committed, with the change, its tests and the scripts
 that hold results to it, before any of its cases was run. The plan of the change and seven
-changes to it were approved by the maintainer on that day. The review of the change, of the
-same day, corrected the rule in two places and, in three, how the script measures the two
-ends of a result, which "What the review of the change found" has, below: also before any
-case was run, and with no line of the seven changed. Every case compares the refinement
+changes to it were approved by the maintainer on that day. On the same day the review of
+the change corrected the rule in two places and how the script judges a call of the
+batteries, and the samples that were then made again led to two corrections of how the script
+measures the two ends of a result. "What the review of the change found" has them, below:
+all were made before any case was run, and no line of the seven changed. Every case compares
+the refinement
 that is checked out with that of `b879d2a`, which is the one before the change, start by start.
 A result *leaves* if it was converged at `b879d2a` and is not the same in every number now.
 
@@ -5677,7 +5679,15 @@ here, before the runs:
   drawn it was no right result.
 - *The rounding of the four families.* Their problems are centred on the start, where every
   term of the cost and of the margins is zero, and the judge compares points up to 1e-4 away,
-  where none is. The noise of the judge is taken from the terms at that distance.
+  where none is. The noise of the judge is taken from the terms at that distance. That noise,
+  of 1e-22 or so, is far below what the searches of the judge are precise to: two searches
+  for the lowest feasible point within 1e-7 of one result end 1e-17 to 1e-21 apart in cost,
+  and a wider search that ends lower then shows as a lower point "within 1e-4" which is
+  within 1e-7.
+  Beside the new end of seed 100665 of `box` the judge found one 5.7e-20 lower, 2e-10 from
+  where it measured. In these four families the counts of line 7 are therefore upper bounds,
+  and a result "that had a lower point" may have had none beyond 1e-7. This sentence was
+  added on 2026-12-24, before any case was run, and changes nothing that the script does.
 - *A start from which `refine` raises an error.* That is issue 109, an error of SciPy where a
   start violates a constraint, before any step. A start that raises it with both modules is
   listed and left out, as in section 13.7. One that raises with one of them alone fails.
@@ -5693,13 +5703,19 @@ here, before the runs:
   which violates a constraint within the tolerance was then credited with the fall that the
   violation buys, which line 2 does not allow. The script and this paragraph were corrected on
   2026-12-24, before any case was run.
-- *A new end that violates a constraint within the tolerance.* Where the judge finds no
-  exactly feasible point beside it, every constraint that it violates is moved to it as well,
-  and both ends are measured on that problem, as for an old result that violates one. It is
-  listed with that said. The judge brings a point onto a constraint by steps, and in the four
-  families a step that is shorter than the rounding of the variables changes nothing: a new
-  end that violates a bound by 2e-17 or less then had no feasible point by it. Added on
-  2026-12-24, before any case was run, with the next paragraph.
+- *A new end that violates a constraint by rounding.* The judge brings a point onto a
+  constraint by steps, and a step that is shorter than the spacing of the variables changes
+  nothing: in the four families a new end that violates a bound by 2e-17 or less had no
+  feasible point by it. Where a new end violates no constraint by more than one rounding
+  error of each variable changes its margin by, with eight of the terms of the margin, and
+  the judge finds no exactly feasible point beside it, every constraint that it violates is
+  moved to it, and the two ends are compared on that problem. What is beside the old result
+  stays as it was judged before the move. The result is listed with that said. A new end
+  that violates a constraint by more, within the tolerance of the refinement, is not moved
+  to: the move would credit it with what the violation buys, and with no feasible point
+  beside it the result fails as not to be measured. Added on 2026-12-24, before any case
+  was run, with the next paragraph, and narrowed to rounding on the same day by the second
+  review, below.
 - *Two ends in one neighbourhood.* The judge finds the lowest exactly feasible point beside
   each end by a search. Two searches of one neighbourhood end at two points, and their costs
   differ by more than counts as a fall where the cost has next to no rounding: that
@@ -5832,7 +5848,40 @@ of the rule before that.
   steps onto the bound were shorter than the rounding of the variables. The script failed
   them as not to be measured. They left already as the rule was first committed, and the
   sample of "What had been run" had not been judged by the script as a whole. With the bound
-  moved to the new end, as the bar now has it, each is a result that had a lower point.
+  moved to the new end, as the bar now has it, two are results that had a lower point and the
+  third, seed 100648, is of kind A: 9.9e-21 lower, where 1e-22 counts.
+
+*The second review*, of the two commits of those corrections and on the same day, by the
+same three. It confirmed the two corrections of the rule independently, on 12,800 starts of
+its own seeds from 31,000,000 on: 49 results change with them, of which 44 end with a lower
+feasible point beside them in rational arithmetic and 5 within 1e-11 of where they were. What
+it found is corrected in the commits that follow.
+
+- *The move of a constraint to a new end credited a violation.* As it was first written the
+  script moved the constraints to any new end that violates one within 1e-7 and has no
+  feasible point beside it. The review gave it `x0 + x1` over `x1 / 128 >= 1 / 512` with the
+  least, `(0, 1/4)`, as the old result and `(0, 1/4 - 5e-6)` as the new end, which violates
+  the bound by 3.9e-8 and has a cost that is lower by the multiplier, 128, times that. The
+  script passed it as a result that had a lower point, where a right result is lost. The
+  constraints are now moved only for a violation of rounding, as the paragraph of the bar
+  has it, and what is beside the old result is taken from the problem before the move.
+- *A call of the batteries was not measured so.* `judged_call` now takes the same steps as
+  `judged_leaving`, for a problem that is not quadratic in the models at both ends.
+- *Tests that passed with a part changed*: of the rule, the sign of the step together and
+  the eight errors between 8 and 9, and of the script, five parts of how the two ends are
+  measured. Each is now held by a test.
+- *Numbers of two comments of tests* and *the example of a result that ends not converged*,
+  which this section gave as one of kind A: by the script it is a result that had a lower
+  point, as "What the rule does not do" now says.
+- *What it found again on problems of its own* is in "What the rule does not do", below: the
+  second example in two other forms, steps that each lower the cost by rounding, and a result
+  that ends a little higher in its own cost. It also counted, on its seeds, the searches that
+  end with their first part because the start of the move itself is not restored: 500 of
+  701 of `weak`, 252 of 478 of `shared`, 157 of 1,354 of `tangled`, 155 of 206 of `curved`
+  and 137 of 188 of `mixed`. Of 508 that it looked at, one has a later part that is a lower
+  point, 5.7e-8 lower and 2.2e-6 away, and that result stays converged. The rule is left as
+  it is there: it ends a search with the first part at which the constraints are not
+  restored.
 
 With the corrections the samples of "What had been run" were made again, and judged by the
 script as it now is. No result fails a line.
@@ -5903,10 +5952,40 @@ the number of steps that come from a search but that limit.
   along `b1` with the curvature -1, to -1/8 at `b1 = 1/2`. The principal directions are along
   `b1 + b2` and `b1 - b2`. A move along either, each way, violates one of the two
   inequalities at once, and no part of it is a trial.
-- *A result that was right can end lower and not converged.* Kind A of line 3 allows it. The
-  review found one on problems of its own: a result that was converged within 7.1e-8 of the
-  lowest feasible point that the review found near it is left for a point 4.5e-8 away that is
-  1.2e-17 lower, and ends there with the message that no step lowers the minimized quantity.
+- *A result that was right can end not converged.* The review found one on problems of its
+  own: a result that was converged within 7.1e-8 of the lowest feasible point that the review
+  found near it is left for a point 4.5e-8 away whose own cost is 1.2e-17 lower, and ends
+  there with the message that no step lowers the minimized quantity. The second review ran
+  the script on it: by the feasible points beside them the two ends are as good as each
+  other, and the result passes as one that had a lower point. A fall counts from 3e-28 on
+  there, and the judge finds a point beside the old result that is lower by more. Where the
+  judge found none, such a result would fail line 3 as lost.
+- *The second example is left only as the table has it.* The second review of the change
+  found two forms of it that are still converged at the saddle. Written with each variable
+  from 0 to 1 and the saddle at 1/2, its start is converged, through `optimize` as well: the
+  largest fall that a search sees before the Lagrangian rises is 1.6e-16, and 64 rounding
+  errors of a cost with terms of 1/2 are 7.1e-15. And from a start 1e-8 or 9e-8 outside its
+  bound, within the tolerance, the refinement converges as before, 1e-6 from the saddle. For
+  the first of them the violation buys the point a cost of -4.4e-15, about the multiplier
+  times 1e-8, which counts as the lowest that a feasible point has had, and no trial on the
+  bound comes below it.
+- *The first move that gives a lower point is taken, however little lower.* The second
+  review made a family of problems with three to five directions that curve upward with a
+  slope behind a small coupling. By its count the refinement goes to its limit of steps on
+  29 of 660 of their starts. In the one that it traced every step is one of the search along
+  a level direction, of 2**-18 of its range, and lowers the cost by 2.7e-20: the smallest
+  components of the move are lost in the rounding of the variables, and what is left of it
+  falls. The step to the least together, which is a later move of the same search, would
+  end it. `b879d2a` verifies that start, 7.2e-7 above a feasible point, and the first stage
+  of `optimize` solves the problem. On the seeds of the samples no such run was seen: of
+  7,800 starts of the seven older families none takes 100 steps or more where it took
+  fewer at `b879d2a`, and the 22 of 8,000 problems of the four families that take 50 or
+  more took as many there.
+- *A result can end a little higher in its own cost.* A step of the search can be followed by
+  an ordinary step that puts a variable back on a limit which it had left by less than 1e-7.
+  The second review found a result that ends converged 3.8e-8 from where it was, at a cost
+  of 4.0e-22 where it had 6.9e-23. Two ends that near are in one neighbourhood, and the bar
+  compares them by the feasible points beside both.
 - *A new end can have a lower point close by.* Line 7 counts them. In the sample of `tangled`
   above they are of the two kinds that section 13.7 lists and passes: a lower point past a
   bound that clearly holds the end, and one along a constraint that curves, where the fall is

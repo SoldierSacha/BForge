@@ -33,9 +33,9 @@ The old result is judged on the problem. Where it violates a constraint, within 
 tolerance, and the judge fails or finds a lower point without a feasible point at hand
 beside the result, it is judged on the problem with every constraint that it violates moved
 to it, as in section 13.7, and both ends are then measured on that problem. Where the new
-end violates a constraint within the tolerance and the judge finds no exactly feasible point
-beside it, the constraints that it violates are moved to it as well, for both ends. Where
-the new end
+end violates a constraint by no more than rounding, and the judge finds no exactly feasible
+point beside it, the constraints that it violates are moved to it for the comparison of the
+two ends (`measured_on`). Where the new end
 is lower than the old by as much as counts, the result passes whatever is beside the old one,
 and the judge is asked once, which tells the two kinds apart. Otherwise it is asked up to
 three times, as in section 13.7. A search that fails and finds no lower point is taken to
@@ -339,31 +339,64 @@ def rise_of(fall: float) -> float:
     return -fall if fall < 0.0 else 0.0
 
 
+def is_off_by_rounding(problem: QuadraticProblem, point: NDArray[np.float64]) -> bool:
+    """Tell whether a point violates a constraint, and none by more than rounding.
+
+    That is one rounding error of each variable times the gradient of the margin, and eight
+    of the terms of the margin, which is how far inside a bound the judge puts a point
+    (`onto_constraints`). A step of the judge onto a constraint that is violated by less is
+    shorter than the spacing of the variables, and changes nothing.
+    """
+    margins = problem.margins(point)
+    violations = np.where(problem.is_equality, np.abs(margins), np.maximum(-margins, 0.0))
+    of_the_variables = EPSILON * (np.abs(problem.jacobian(point)) @ np.abs(point))
+    rounding = of_the_variables + 8.0 * EPSILON * margin_terms(problem, point)
+    return bool(np.any(violations > 0.0) and np.all(violations <= rounding))
+
+
 def measured_on(
     problem: QuadraticProblem,
     ends: tuple[NDArray[np.float64], NDArray[np.float64]],
     proof: Proof,
     seed: int,
     efforts: tuple[int, ...],
-) -> tuple[Ground, QuadraticProblem, str]:
-    """Return what is beside an old result, the problem for both ends, and how it was moved.
+    at_the_end: QuadraticProblem | None = None,
+) -> tuple[Ground, QuadraticProblem, QuadraticProblem, str]:
+    """Return what is beside an old result, the problems for its two ends, and how they moved.
 
-    The ends are the old result and the new end. The problem is the one that the old result
-    is judged on (`old_ground`). Where the new end violates a constraint of it within the
-    tolerance on a step, and the judge finds no exactly feasible point beside that end, every
-    constraint that the new end violates is moved to it as well, and the old result is
-    judged on that problem: both ends are measured on one problem, as for an old result
-    that violates a constraint.
+    The ends are the old result and the new end. The first problem is the one that the old
+    result is judged on (`old_ground`), and the new end is measured on the same one.
+
+    Where the new end violates a constraint of it by no more than rounding
+    (`is_off_by_rounding`), and the judge finds no exactly feasible point beside that end,
+    every constraint that the new end violates is moved to it, in the problem of either end,
+    and the two ends are compared on that. What is beside the old result stays as it was
+    judged, and its feasible point is looked for again on the moved problem. A new end that
+    violates a constraint by more is not moved to: with no feasible point beside it, it is
+    not to be measured, since the move would credit it with what the violation buys.
+
+    ``at_the_end`` is the problem that the new end is measured on where that is another: the
+    model at that end of a problem that is not quadratic, with the same constraints. Each
+    of them is then moved as far in the one problem as in the other.
     """
     old_point, new_point = ends
     old, judged_on = old_ground(problem, old_point, proof, seed, efforts)
     moved = MOVED_TO_IT if judged_on is not problem else ""
-    is_within = 0.0 < judged_on.violation(new_point) <= TOLERANCE_ON_A_STEP
-    if is_within and np.isnan(lowest_beside(judged_on, new_point, seed, old.measured_from)[0]):
-        judged_on = moved_to(judged_on, new_point)
-        old = ground_of(judged_on, old_point, proof, seed, efforts)
-        moved = MOVED_TO_BOTH if moved else MOVED_TO_END
-    return old, judged_on, moved
+    beside_new = judged_on
+    if at_the_end is not None:
+        to_the_old = judged_on.bounds - problem.bounds
+        beside_new = replace(at_the_end, bounds=at_the_end.bounds + to_the_old)
+    if not is_off_by_rounding(beside_new, new_point):
+        return old, judged_on, beside_new, moved
+    if not np.isnan(lowest_beside(beside_new, new_point, seed, old.measured_from)[0]):
+        return old, judged_on, beside_new, moved
+    to_the_new = moved_to(beside_new, new_point).bounds - beside_new.bounds
+    judged_on = replace(judged_on, bounds=judged_on.bounds + to_the_new)
+    beside_new = replace(beside_new, bounds=beside_new.bounds + to_the_new)
+    beside_new = judged_on if at_the_end is None else beside_new
+    cost, found = lowest_beside(judged_on, old_point, seed, old.measured_from)
+    old = old._replace(cost=cost, measured_from=found)
+    return old, judged_on, beside_new, MOVED_TO_BOTH if moved else MOVED_TO_END
 
 
 def kind_of_leaving(old: Ground, fall: float, counts: float, new: Ground | None) -> str:
@@ -401,11 +434,11 @@ def judged_leaving(
     old_point, new_point = np.asarray(before.point), np.asarray(after.point)
     ends = (old_point, new_point)
     proof = proof_of(problem, np.asarray(before.multipliers) * objective_scale, old_point)
-    old, judged_on, moved = measured_on(problem, ends, proof, seed, EFFORTS[:1])
+    old, judged_on, _, moved = measured_on(problem, ends, proof, seed, EFFORTS[:1])
     fall = fall_between(old, End(judged_on, old_point), End(judged_on, new_point), seed)
     counts = counted_between(judged_on, proof, old_point, new_point)
     if not fall > counts:
-        old, judged_on, moved = measured_on(problem, ends, proof, seed, EFFORTS)
+        old, judged_on, _, moved = measured_on(problem, ends, proof, seed, EFFORTS)
         fall = fall_between(old, End(judged_on, old_point), End(judged_on, new_point), seed)
         counts = counted_between(judged_on, proof, old_point, new_point)
     new = new_ground(problem, after, objective_scale, seed) if after.converged else None
@@ -557,27 +590,31 @@ def judged_call(
     the problem there. For a quadratic problem that model is the problem, the new end is
     measured on it too, and this is what `judged_leaving` does. For any other the lowest
     exactly feasible point within 1e-7 of the new end, which is what line 2 of the bar
-    compares, is looked for on the model at that end, with the constraints moved as far as
-    they were moved to the old result, and the cost between the two ends, which may be far
-    apart, is taken from the problem itself. A fall of third order within 1e-4 is then not
-    judged, and the detail says that the problem is not quadratic.
+    compares, is looked for on the model at that end, and the cost between the two ends,
+    which may be far apart, is taken from the problem itself. A fall of third order within
+    1e-4 is then not judged, and the detail says that the problem is not quadratic. The
+    constraints are moved to an end that violates them as `measured_on` has it, in either
+    case, and the kind says so.
     """
     old_point, new_point = np.asarray(before.point), np.asarray(after.point)
     model = model_at(problem, old_point, objective_scale)
     proof = proof_of(model, np.asarray(before.multipliers) * objective_scale, old_point)
-    old, judged_on = old_ground(model, old_point, proof, seed, EFFORTS)
     at_the_end = model_at(problem, new_point, objective_scale)
     is_quadratic = is_the_model(problem, model, new_point, objective_scale)
+    old, judged_on, beside_new, moved = measured_on(
+        model, (old_point, new_point), proof, seed, EFFORTS, None if is_quadratic else at_the_end
+    )
     old_end = End(judged_on, old_point, cost_of(problem, old_point) - judged_on.cost(old_point))
-    new_end = replace_end(old_end, new_point)
+    new_end = old_end._replace(point=new_point)
     if not is_quadratic:
-        moved = replace(at_the_end, bounds=at_the_end.bounds + judged_on.bounds - model.bounds)
-        new_end = End(moved, new_point, cost_of(problem, new_point) - moved.cost(new_point))
+        level = cost_of(problem, new_point) - beside_new.cost(new_point)
+        new_end = End(beside_new, new_point, level)
     fall = fall_between(old, old_end, new_end, seed)
     largest = largest_multipliers(judged_on, proof)
     counts = what_counts(largest, [(judged_on, old_point), (new_end.problem, new_point)])
     new = new_ground(at_the_end, after, objective_scale, seed) if after.converged else None
     kind = kind_of_leaving(old, fall, counts, new)
+    kind += "" if kind.startswith(FAILS) else moved
     detail = (
         f"the old result has {old.kind}, and the new end is lower by {fall:.1e}, where "
         f"{counts:.0e} counts; the problem is {'quadratic' if is_quadratic else 'not quadratic'}"
@@ -588,11 +625,6 @@ def judged_call(
 def cost_of(problem: Any, point: NDArray[np.float64]) -> float:
     """Return the minimized quantity of a problem of ``refine`` at a point, in its units."""
     return float(problem.objective_and_gradient(jnp.asarray(point))[0])
-
-
-def replace_end(end: End, point: NDArray[np.float64]) -> End:
-    """Return another point as an end that is measured on the same problem."""
-    return End(end.problem, point, end.level)
 
 
 def is_the_model(
