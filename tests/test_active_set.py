@@ -6289,6 +6289,13 @@ def centred_problem(
     return replace(problem, offsets=np.full(variable_count, -0.5))
 
 
+def hidden_saddle() -> ScaledProblem:
+    """Return the first example of issue 101, whose middle passes the test for a minimum."""
+    return centred_problem(
+        3, lambda a, b, q: -(b**2) / 2 + 1.0e-9 * a * b + q + a * q, [lambda _a, _b, q: q]
+    )
+
+
 def whole_set(problem: ScaledProblem, point: Any) -> tuple[Any, Any, _Candidate]:
     """Return the expansion at a point, its working set and that set as a candidate."""
     expansion = _expand(problem, np.asarray(point, dtype=np.float64), 1.0)
@@ -6297,7 +6304,7 @@ def whole_set(problem: ScaledProblem, point: Any) -> tuple[Any, Any, _Candidate]
     return expansion, working, candidate
 
 
-def descent_of(problem: ScaledProblem, point: Any, **changed: Any) -> tuple[Any, _Descent]:
+def descent_of(problem: ScaledProblem, point: Any) -> tuple[Any, _Descent]:
     """Return the expansion at a point and a descent from it that keeps to nothing."""
     expansion = _expand(problem, np.asarray(point, dtype=np.float64), 1.0)
     is_free = np.ones(expansion.point.size, dtype=bool)
@@ -6311,7 +6318,34 @@ def descent_of(problem: ScaledProblem, point: Any, **changed: Any) -> tuple[Any,
         pulls=np.zeros(expansion.point.size),
         solution=_solve(expansion, is_free, nothing),
     )
-    return expansion, replace(descent, **changed)
+    return expansion, descent
+
+
+def keeping_to_the_constraint(expansion: Any, descent: _Descent) -> _Descent:
+    """Return a descent that keeps to the one constraint there is, with the multiplier 1."""
+    is_active = np.ones(1, dtype=bool)
+    return replace(
+        descent,
+        is_kept=is_active,
+        multipliers=np.array([1.0]),
+        solution=_solve(expansion, descent.is_free, is_active),
+    )
+
+
+def height_over_a_parabola() -> ScaledProblem:
+    """Return the cost v = p1 - 1/2 over v + (p0 - 1/2)**2 >= 0."""
+    return scaled_problem(
+        2,
+        lambda point: point[1] - 0.5,
+        [lambda point: point[1] - 0.5 + (point[0] - 0.5) ** 2],
+        [False],
+    )
+
+
+def model_moves(problem: ScaledProblem, expansion: Any) -> Callable[..., Any]:
+    """Return what tries the moves of the model at a point, where a step may get nowhere."""
+    leeway = _Leeway(*_kept_ranges(expansion, None), True)
+    return partial(_try_move, problem, expansion, 1.0, leeway)
 
 
 def any_step() -> _Leeway:
@@ -6329,11 +6363,7 @@ def test_a_saddle_that_a_very_small_coupling_hides_is_left(start: float) -> None
     # limit and a on the opposite one: -1/8 - 1e-9 / 4, with the multiplier 1 + a. From
     # b = -1/4 the cost falls towards b = -1/2, so that a ends at 1/2. From the middle either
     # end is as good, and which one is found is left open.
-    problem = centred_problem(
-        3, lambda a, b, q: -(b**2) / 2 + 1.0e-9 * a * b + q + a * q, [lambda _a, _b, q: q]
-    )
-
-    result = refine(problem, 0.5 + np.array([0.0, start, 0.0]), 1.0, 50)
+    result = refine(hidden_saddle(), 0.5 + np.array([0.0, start, 0.0]), 1.0, 50)
 
     a, b, q = result.point - 0.5
     assert result.converged
@@ -6471,10 +6501,7 @@ def test_the_moves_of_a_lagrangian_that_curves_downward_go_both_ways() -> None:
     # [1e-9, -1]]: -1 along (-1e-9, 1), all but exactly, and 1e-18 across it, which is no
     # curvature beside its error. There is no slope. The one direction that falls is the
     # first, either way, as far as the limits of b: 1/2.
-    problem = centred_problem(
-        3, lambda a, b, q: -(b**2) / 2 + 1.0e-9 * a * b + q + a * q, [lambda _a, _b, q: q]
-    )
-    expansion, working, candidate = whole_set(problem, np.full(3, 0.5))
+    expansion, working, candidate = whole_set(hidden_saddle(), np.full(3, 0.5))
 
     descent = _falling_moves(expansion, working.limit_sign, candidate)
 
@@ -6662,26 +6689,12 @@ def test_what_the_rounding_of_a_kept_constraint_buys_is_added_to_the_value() -> 
     # violation times the multiplier, and the price adds that and what the rounding of the
     # margin itself could hide: the price is not below zero. The Lagrangian, which takes the
     # multiplier times the margin off the value, is zero.
-    problem = scaled_problem(
-        2,
-        lambda point: point[1] - 0.5,
-        [lambda point: point[1] - 0.5 + (point[0] - 0.5) ** 2],
-        [False],
-    )
-    expansion = _expand(problem, np.array([0.5, 0.5]), 1.0)
-    is_free, is_active = np.ones(2, dtype=bool), np.ones(1, dtype=bool)
+    problem = height_over_a_parabola()
+    expansion, descent = descent_of(problem, [0.5, 0.5])
     below = np.array([0.5, 0.5 - 2.0e-15])
-    descent = _Descent(
-        origin=below,
-        moves=[],
-        is_free=is_free,
-        is_kept=is_active,
-        multipliers=np.array([1.0]),
-        pulls=np.zeros(2),
-        solution=_solve(expansion, is_free, is_active),
-    )
+    kept = replace(keeping_to_the_constraint(expansion, descent), origin=below)
 
-    trial = _trial(problem, expansion, 1.0, descent, np.array([0.5, 0.0]), 0.0)
+    trial = _trial(problem, expansion, 1.0, kept, np.array([0.5, 0.0]), 0.0)
 
     (allowance,) = allowance_of(expansion, np.zeros(2))
     (of_the_terms,) = _margin_allowances(expansion, np.zeros(2))
@@ -6855,13 +6868,6 @@ def test_a_search_does_not_jump_a_stretch_that_violates_a_constraint() -> None:
     assert 0.549 < found[0] < 0.55
 
 
-def hidden_saddle() -> ScaledProblem:
-    """Return the first example of issue 101, whose middle passes the test for a minimum."""
-    return centred_problem(
-        3, lambda a, b, q: -(b**2) / 2 + 1.0e-9 * a * b + q + a * q, [lambda _a, _b, q: q]
-    )
-
-
 def test_a_lower_point_is_looked_for_only_where_the_proof_does_not_hold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -6905,8 +6911,7 @@ def test_a_point_that_passes_the_test_is_left_only_with_a_lower_one_in_hand() ->
     # was before the search was there, with the same multiplier.
     problem = hidden_saddle()
     expansion = _expand(problem, np.full(3, 0.5), 1.0)
-    leeway = _Leeway(*_kept_ranges(expansion, None), True)
-    try_move = partial(_try_move, problem, expansion, 1.0, leeway)
+    try_move = model_moves(problem, expansion)
     lower = np.array([0.5, 0.25, 0.5])
 
     left = _assess(expansion, try_move, lambda *_: lower, True)
@@ -6927,8 +6932,7 @@ def test_a_point_that_only_the_proof_verifies_is_not_searched() -> None:
     # no working set passed the test for which a lower point could be looked for.
     problem, start = weakly_held_minimum(1.0e-7, 2.0e5)
     expansion = _expand(problem, start, 1.0)
-    leeway = _Leeway(*_kept_ranges(expansion, None), True)
-    try_move = partial(_try_move, problem, expansion, 1.0, leeway)
+    try_move = model_moves(problem, expansion)
 
     def never(*_: Any) -> None:
         raise AssertionError("searched although no working set passed the test")
@@ -6947,20 +6951,9 @@ def test_a_trial_brings_a_constraint_that_the_move_keeps_to_back_to_zero() -> No
     # off, and not left inside as another inequality would be. On it the cost is
     # -(p0 - 1/2)**2, which the Lagrangian, the cost less the multiplier times the margin,
     # is to that rounding.
-    problem = scaled_problem(
-        2,
-        lambda point: point[1] - 0.5,
-        [lambda point: point[1] - 0.5 + (point[0] - 0.5) ** 2],
-        [False],
-    )
+    problem = height_over_a_parabola()
     expansion, descent = descent_of(problem, [0.5, 0.5])
-    is_active = np.ones(1, dtype=bool)
-    kept = replace(
-        descent,
-        is_kept=is_active,
-        multipliers=np.array([1.0]),
-        solution=_solve(expansion, descent.is_free, is_active),
-    )
+    kept = keeping_to_the_constraint(expansion, descent)
     move = np.array([0.25, 0.0])
 
     trial = _trial(problem, expansion, 1.0, kept, move, 1.0)
@@ -6989,13 +6982,7 @@ def test_the_multiplier_of_a_kept_constraint_counts_as_it_changes_along_the_move
         [False],
     )
     expansion, descent = descent_of(problem, [0.5, 0.5])
-    is_active = np.ones(1, dtype=bool)
-    kept = replace(
-        descent,
-        is_kept=is_active,
-        multipliers=np.array([1.0]),
-        solution=_solve(expansion, descent.is_free, is_active),
-    )
+    kept = keeping_to_the_constraint(expansion, descent)
 
     trial = _trial(problem, expansion, 1.0, kept, np.array([0.25, 0.0]), 1.0)
 

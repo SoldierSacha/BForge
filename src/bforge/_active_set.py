@@ -1259,8 +1259,9 @@ def _lower_point(
             break
         is_far = bool(np.max(np.abs(trial.point - expansion.point)) > POINT_TOLERANCE)
         is_lower = trial.priced < lowest - trial.noise
-        if is_lower and (is_far or leeway.is_idle_allowed):
-            best = trial if best is None or trial.priced < best.priced else best
+        is_lowest = best is None or trial.priced < best.priced
+        if is_lower and is_lowest and (is_far or leeway.is_idle_allowed):
+            best = trial
     return None if best is None else best.point
 
 
@@ -2307,11 +2308,11 @@ def _multipliers_of_a_minimum(
     """
     if verifying is not None:
         return verifying.multipliers
-    multipliers = None
     for candidate in candidates:
-        if multipliers is None:
-            multipliers = _multipliers_once_held(expansion, limit_sign, candidate)
-    return multipliers
+        multipliers = _multipliers_once_held(expansion, limit_sign, candidate)
+        if multipliers is not None:
+            return multipliers
+    return None
 
 
 def _point_below(
@@ -2386,8 +2387,67 @@ def _falling_moves(
     -----
     The Lagrangian is that of `_open_lagrangian`, with one difference: a multiplier of an
     inequality or a pull on a limit that is negative counts as zero, and what it then
-    leaves of the gradient is a slope as any other. The moves are along the eigenvectors
-    of its second derivatives among the directions that are open:
+    leaves of the gradient is a slope as any other. The moves are those that
+    `_principal_moves` makes of it.
+    """
+    held = _held_point(expansion, candidate)
+    if held is None:
+        held = (expansion, _solve(expansion, candidate.is_free, candidate.is_active))
+    model, solution = held
+    free, closing, _ = _open_directions(model, limit_sign, candidate, solution)
+    lagrangian = _open_lagrangian(model, limit_sign, candidate, solution, expansion)
+    raw = solution.multiplier_map @ model.gradient
+    is_wrong = ~expansion.is_equality & (raw < 0.0)
+    pull = limit_sign * solution.slope
+    is_pulled_inward = ~candidate.is_free & (pull < 0.0)
+    # With the wrong signs counted as zero, the gradients of their constraints are left of
+    # the slope, and so is what pulls a variable off its limit. `_open_lagrangian` counts
+    # such a pull with the error of the slope, where it is none here.
+    left = solution.slope + np.where(is_wrong, raw, 0.0) @ model.jacobian
+    slope = np.where(candidate.is_free | is_pulled_inward, left, 0.0)[free]
+    slope_errors = lagrangian.slope_errors + np.where(is_pulled_inward, pull, 0.0)[free]
+
+    origin = np.clip(model.point, 0.0, 1.0)
+    is_free = np.zeros(origin.size, dtype=bool)
+    is_free[free] = True
+    is_kept = expansion.is_equality.copy()
+    is_kept[closing] = True
+    return _Descent(
+        origin=origin,
+        moves=_principal_moves(
+            origin, free, replace(lagrangian, slope=slope, slope_errors=slope_errors)
+        ),
+        is_free=is_free,
+        is_kept=is_kept,
+        multipliers=np.where(expansion.is_equality, raw, np.maximum(raw, 0.0)),
+        pulls=np.where(candidate.is_free, 0.0, np.maximum(pull, 0.0)),
+        solution=solution,
+    )
+
+
+def _principal_moves(
+    origin: NDArray[np.float64], free: NDArray[np.intp], lagrangian: _OpenLagrangian
+) -> list[NDArray[np.float64]]:
+    """Make the moves along the principal directions in which a Lagrangian falls.
+
+    Parameters
+    ----------
+    origin : NDArray[np.float64]
+        The scaled variables that the moves start from, dimensionless, within the limits.
+    free : NDArray[np.intp]
+        The variables that the derivatives of the Lagrangian are for.
+    lagrangian : _OpenLagrangian
+        Its derivatives and the open directions.
+
+    Returns
+    -------
+    list of NDArray[np.float64]
+        The moves, in scaled variables, without those of which the limits leave nothing.
+
+    Notes
+    -----
+    The moves are along the eigenvectors of the second derivatives among the directions
+    that are open:
 
     - where the curvature is below zero by more than its error, a move each way;
     - where it is no more than eight times its error, and the slope is more than its
@@ -2402,23 +2462,8 @@ def _falling_moves(
     `_largest_fall`, without what the directions are off the constraints: a move is only
     tried, and whether a point along it is lower is for `_lower_point` to find.
     """
-    held = _held_point(expansion, candidate)
-    if held is None:
-        held = (expansion, _solve(expansion, candidate.is_free, candidate.is_active))
-    model, solution = held
-    free, closing, tangent = _open_directions(model, limit_sign, candidate, solution)
-    lagrangian = _open_lagrangian(model, limit_sign, candidate, solution, expansion)
-    raw = solution.multiplier_map @ model.gradient
-    is_wrong = ~expansion.is_equality & (raw < 0.0)
-    pull = limit_sign * solution.slope
-    is_pulled_inward = ~candidate.is_free & (pull < 0.0)
-    # With the wrong signs counted as zero, the gradients of their constraints are left of
-    # the slope, and so is what pulls a variable off its limit. `_open_lagrangian` counts
-    # such a pull with the error of the slope, where it is none here.
-    left = solution.slope + np.where(is_wrong, raw, 0.0) @ model.jacobian
-    slope = np.where(candidate.is_free | is_pulled_inward, left, 0.0)[free]
-    slope_errors = lagrangian.slope_errors + np.where(is_pulled_inward, pull, 0.0)[free]
-
+    slope, slope_errors = lagrangian.slope, lagrangian.slope_errors
+    tangent = lagrangian.tangent
     _, vectors = np.linalg.eigh(tangent.T @ lagrangian.second @ tangent)
     directions = tangent @ vectors
     sizes = np.abs(directions)
@@ -2434,7 +2479,6 @@ def _falling_moves(
     is_sloping = ~is_downward & (np.abs(slopes) > slope_doubts + taken_off)
     to_the_least = np.abs(slopes) / np.where(is_upward, curvatures, 1.0)
 
-    origin = np.clip(model.point, 0.0, 1.0)
     moves = []
     for index in np.flatnonzero(is_downward | is_sloping):
         direction = np.zeros(origin.size)
@@ -2442,19 +2486,7 @@ def _falling_moves(
         ways = (1.0, -1.0) if is_downward[index] else (-float(np.sign(slopes[index])),)
         length = float(to_the_least[index]) if is_upward[index] else None
         moves += [_within_limits(origin, way * direction, length) for way in ways]
-    is_free = np.zeros(origin.size, dtype=bool)
-    is_free[free] = True
-    is_kept = expansion.is_equality.copy()
-    is_kept[closing] = True
-    return _Descent(
-        origin=origin,
-        moves=[move for move in moves if move.any()],
-        is_free=is_free,
-        is_kept=is_kept,
-        multipliers=np.where(expansion.is_equality, raw, np.maximum(raw, 0.0)),
-        pulls=np.where(candidate.is_free, 0.0, np.maximum(pull, 0.0)),
-        solution=solution,
-    )
+    return [move for move in moves if move.any()]
 
 
 def _within_limits(

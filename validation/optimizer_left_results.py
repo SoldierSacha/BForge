@@ -358,8 +358,8 @@ def finding_of(
     if case.is_saddle and np.array_equal(before.point, point):
         new = new_ground(case.problem, after, objective_scale, seed) if after.converged else None
         return Finding(SADDLE_LEFT, name, "", new)
-    judged = judged_leaving(case.problem, before, after, objective_scale, seed)
-    return Finding(judged[0], name, *judged[1:3], counted_as_none=judged[3])
+    kind, detail, new, counts = judged_leaving(case.problem, before, after, objective_scale, seed)
+    return Finding(kind, name, detail, new, counted_as_none=counts)
 
 
 def findings(arguments: tuple[str, str, int, bool]) -> list[Finding]:
@@ -389,6 +389,22 @@ def counted(grounds: list[Ground]) -> str:
         f"{unsure} more have a search that failed or no feasible point; "
         f"the largest fall that counted as none is {as_none:.1e}"
     )
+
+
+def listed(finding: Finding) -> str:
+    """Return the line of a finding, or nothing where the finding is only counted.
+
+    A result that is unchanged, that left a saddle or that had a lower point is only counted,
+    unless its new end is converged and the judge does not show that nothing is lower there.
+    """
+    ground = finding.new_ground
+    is_counted = finding.kind in (UNCHANGED, SADDLE_LEFT, HAD_LOWER)
+    if is_counted and (ground is None or ground.kind == NOTHING):
+        return ""
+    beside = ""
+    if ground is not None:
+        beside = f" Beside the new end: {ground.kind}, by {ground.fall:.1e}."
+    return f"{finding.case}: {finding.kind}: {finding.detail}{beside}\n"
 
 
 def model_at(problem: Any, point: NDArray[np.float64], objective_scale: float) -> QuadraticProblem:
@@ -472,9 +488,9 @@ def main() -> None:
         examples()
         return
     revision, family, first, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
-    if family not in (*FAMILIES, *SMALL_MULTIPLIER_FAMILIES):
-        known = ", ".join((*FAMILIES, *SMALL_MULTIPLIER_FAMILIES))
-        raise SystemExit(f"no family {family!r}: one of {known}")
+    families = (*FAMILIES, *SMALL_MULTIPLIER_FAMILIES)
+    if family not in families:
+        raise SystemExit(f"no family {family!r}: one of {', '.join(families)}")
     load(f"git:{revision}")
     counts: collections.Counter[str] = collections.Counter()
     new_grounds: list[Ground] = []
@@ -488,18 +504,11 @@ def main() -> None:
             for finding in found:
                 counts[finding.kind] += 1
                 as_none = max(as_none, finding.counted_as_none)
-                new_grounds += [] if finding.new_ground is None else [finding.new_ground]
-                stayed_grounds += [] if finding.stayed_ground is None else [finding.stayed_ground]
-                is_listed = finding.kind not in (UNCHANGED, SADDLE_LEFT, HAD_LOWER)
-                has_lower_end = (
-                    finding.new_ground is not None and finding.new_ground.kind != NOTHING
-                )
-                if is_listed or has_lower_end:
-                    beside = ""
-                    if finding.new_ground is not None:
-                        ground = finding.new_ground
-                        beside = f" Beside the new end: {ground.kind}, by {ground.fall:.1e}."
-                    sys.stdout.write(f"{finding.case}: {finding.kind}: {finding.detail}{beside}\n")
+                if finding.new_ground is not None:
+                    new_grounds.append(finding.new_ground)
+                if finding.stayed_ground is not None:
+                    stayed_grounds.append(finding.stayed_ground)
+                sys.stdout.write(listed(finding))
     sys.stdout.write(f"{family}, seeds {first} to {last - 1}, against {revision}:\n")
     for kind, number in counts.most_common():
         sys.stdout.write(f"{number:7d}  {kind}\n")
