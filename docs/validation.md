@@ -4425,7 +4425,9 @@ moves along which its model falls, tries each, and takes none: the flux is highe
 all of them. With the change that follows it verifies the point. The
 maintainer had the two routes of issue 84 tested on that problem on 2026-12-12 and
 decided on 2026-12-15 for both: the change of the library that this section holds, and
-equalities on the parameter of the coils as a second case, in a pull request of its own.
+equalities on the parameter of each coil as a second case, in a pull request of its own.
+On 2026-12-23 the maintainer moved that second case from a pull request of its own to
+issue 123, as one of the large cases that the issue asks for. Nothing of it is committed.
 
 **The rule.** Every move is found and tried as before, and a point that was verified
 before is verified as before. Where a point is not, because a move that a release opened
@@ -4848,9 +4850,10 @@ from the lowest exactly feasible point within 1e-7. The judge is given that poin
 what it finds still counts where it is lower
 (`test_the_judge_measures_from_the_feasible_point_that_is_at_hand`).
 
-Five problems of the 120,000 of `shared` in the rehearsals made `refine` raise an error of
-SciPy, on `main` as well: seeds 3002787, 5012781, 6013035, 6014534 and 6021825, each from one of
-its six starts. It is issue 109, and the problems were left out.
+Six problems of the 200,000 of `shared` in the rehearsals, 40,000 from each of the seeds
+3,000,000, 5,000,000, 6,000,000, 7,000,000 and 8,000,000 on, made `refine` raise an error of
+SciPy, on `main` as well: seeds 3002787, 5012781, 6013035, 6014534, 6021825 and 7002108, each
+from one of its six starts. It is issue 109, and the problems were left out.
 
 **What the third review found, and the fifth amendment of the bar.** The review of the commits
 from `9b9d366` to `a59c43f`, on 2026-12-22, had three findings, and each was reproduced.
