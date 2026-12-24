@@ -103,9 +103,9 @@ NCSX, HSX and W7-X beside the distances between their swept winding packs, which
 call private functions of `src/bforge/clearance.py`, the first so that
 the coils of a part of a set are taken against all of them, as `stellarator_coils` takes
 them, and the second for the pieces of one coil and the gap of a place to them. `cost`,
-`slope`, `pinned`, `finer`, `corners` and `beside` run on another revision of the
-package too, given with `PYTHONPATH`, which is how two revisions are compared. `cost`
-takes three minutes, `finer` five, `swept` four and the other modes less.
+`slope`, `pinned`, `finer`, `corners`, `beside` and `swept` run on another revision of
+the package too, given with `PYTHONPATH`, which is how two revisions are compared. `cost`
+takes three minutes, `finer` five and the other modes less.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|

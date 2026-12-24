@@ -2441,7 +2441,7 @@ length:
   `delta (1 - kappa D)` away at the least: the gap in the plane is at most the
   distance to the pack times `sqrt(1 + (omega D / (1 - kappa D))^2)`, to the leading
   order of `delta`. A gap beside a twisting pack is too large by up to that factor,
-  which is one at a gap of zero and does not fall with more points. The depth of a
+  which does not depend on the gap and does not fall with more points. The depth of a
   point inside the pack is too large by the same factor.
 - *A line* is a chord of the path of its place along the pack. That path bends with
   the centre line, by up to `kappa (1 + kappa D)`, and with the twist, by up to
@@ -2768,7 +2768,7 @@ so that its nearest point lies midway between two points of its grid, and `l = 1
 | Centre lines, 64 points, 0.1 m apart | 4.01e-2 | 4.82e-2 + 2.4e-3 |
 | Centre lines, 64 points, 0.3 m apart | 1.56e-2 | 1.61e-2 + 2.4e-3 |
 | Centre lines, 64 points, 1 m apart | 4.81e-3 | 4.82e-3 + 2.4e-3 |
-| Winding packs of 0.1 m by 0.1 m, 64 points, 3 places on a side, 0.05 m apart | -3.0e-6 | below the gap, by 2.7e-3 at most |
+| Winding packs of 0.1 m by 0.1 m, 64 points, 3 places on a side, 0.05 m apart | -3.0e-6 | below the gap, by 2.5e-3 at most |
 | The same, 0.1 m apart | -3.0e-6 | the same |
 | The same, 0.3 m apart | -3.0e-6 | the same |
 
@@ -2782,7 +2782,8 @@ the middles of two outer sides is a chord of the outer face, `2.05 cos(x)` m fro
 centre of its coil, and the pieces of the other coil meet in an edge `2.05 / cos(x)` m
 from the centre of theirs. The chord and the edge run side by side, the gap less
 `2.05 (1 / cos(x) + cos(x) - 2) = 3.0e-6 m` apart, and the test asserts that value to
-1e-9. The bound is that of the bend, `(ds^2 kappa / 8) (1 + kappa D)^2`.
+1e-9. The bound is that of the outside of a bend in section 12.1,
+`(1 / kappa + D) (sec(ds kappa / 2) - 1)`, which is 2.50e-3 m here.
 
 Reported only: with 128 and with 256 points the centre lines are too far by 1.14e-2
 and 2.97e-3 m at 0.1 m, 0.28 and 0.07 times as much, and on the torus of section 12.2
@@ -3073,8 +3074,9 @@ committed, and the gap of 0.647 m at the plant around the coils of W7-X in secti
   hand for a point 0.08 m inside a winding pack on a circle of radius 1 m with 16
   points, slopes of -0.7148 and 0.7148. Where a frame twists, the two pieces are turned
   alike in the plane in which they meet, each by half the turn of the frame between
-  their cross-sections, to `Theta^3 / 48`: the two depths agree there as on a circle,
-  with the dip and the two halves of the jump. With the pieces of the first version,
+  their cross-sections, to the third order of the spacing, and on a circle to
+  `Theta^3 / 48`: the two depths agree there to that order, with the dip and the two
+  halves of the jump. With the pieces of the first version,
   which kept the frame of their cross-section, the two depths differed there. No test
   holds a twisting case.
 - *A width of zero* does not give the distance of the centre lines exactly, as it did:

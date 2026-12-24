@@ -289,8 +289,8 @@ def winding_pack_set_coil_clearance(
         smallest gap of a sampled place, above the lowest place of a line by at most
         :math:`\ell \ln(4 / 3)`, and below the smallest of them all by at most
         :math:`\ell \ln K`. A set of fewer than two coils gives ``inf``, whose
-        derivatives are zero in the coils and in the winding packs and ``nan`` in
-        ``smoothing_length``. A coil with a cross-section at which
+        derivatives are zero in the coils and in the winding packs and ``nan`` or
+        ``inf`` in ``smoothing_length``. A coil with a cross-section at which
         `winding_pack_normal` is ``nan`` gives ``nan``, and so does a coil whose
         tangent turns by a right angle or more within half a step of the curve
         parameter.
@@ -463,8 +463,9 @@ def winding_pack_set_coil_clearance(
     corners on the sides of each other: the result is minus the depth of the overlap
     from 3 places on a side, and can be nearer to zero with fewer.
 
-    The result is a lower bound of the smallest gap of the sampled places and lines
-    to the pieces, and not of the gap between the winding packs themselves. Where the
+    The result is no larger than the smallest gap of the sampled places to the
+    pieces, and above the lowest gap of a line by :math:`\ell \ln(4 / 3)` at the most.
+    It is no bound of the gap between the winding packs themselves. Where the
     centre line bends, with the curvature :math:`\kappa` and the spacing
     :math:`\Delta s = 2 \pi |\mathbf{r}'| / N` of the cross-sections, the winding pack
     reaches beyond the pieces on the inside of the bend by up to
@@ -486,7 +487,7 @@ def winding_pack_set_coil_clearance(
     is taken in the plane of the cross-section through the point, and beside a
     winding pack that twists the nearest place of the pack can lie in another
     cross-section: a gap there is too large by up to the factor
-    :math:`\sqrt{1 + (\omega D / (1 - \kappa D))^2}`, which is one at a gap of zero.
+    :math:`\sqrt{1 + (\omega D / (1 - \kappa D))^2}`, at every gap, however small.
     Across a side the sampled places miss the nearest place of a surface, which makes
     the result too large: by up to about the square of their spacing over eight times
     the gap, where an edge of one winding pack crosses the other, and by less where

@@ -2998,7 +2998,7 @@ every release.
   gap is too large by the factor `sqrt(1 + (omega D / (1 - kappa D))^2)`, which more points do
   not reduce. A line stands off a twisting pack by the twist as well as by the bend. The
   derivatives of a result of `inf` are zero in the coils, the winding pack and the plasma, and
-  `nan` in the smoothing length. `side_point_count` of one or less counts as one place on a
+  `nan` or `inf` in the smoothing length. `side_point_count` of one or less counts as one place on a
   side, which is the four corners.
 - Added 2026-12-24, with those changes: what the validations found. With SIMSOPT 1.11.1 the
   clearances of 13 pairs of the coils of NCSX, HSX and W7-X that it ships, with twisting packs,
