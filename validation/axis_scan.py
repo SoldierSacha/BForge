@@ -529,16 +529,19 @@ def show(rows: list[dict[str, float]]) -> None:
     write(f"{len(rows)} sets, {len(finite)} with a finite strength")
     wrong = [row for row in finite if not row.get("is right", 0.0)]
     write(f"  without an axis within the minor radius by SciPy: {count(wrong)}")
-    for name, off in (
-        ("residue", column("residue", finite) - column("residue of SciPy", finite)),
-        ("strength", column("strength", finite) / column("strength of SciPy", finite) - 1.0),
-        ("derivative", column("slope", finite) / column("difference", finite) - 1.0),
-    ):
-        worst = int(np.argmax(np.abs(off)))
-        write(
-            f"  {name} off by at most {abs(off[worst]):.1e} (seed {finite[worst]['seed']}), "
-            f"median {np.median(np.abs(off)):.1e}"
-        )
+    if finite:
+        for name, off in (
+            ("residue", column("residue", finite) - column("residue of SciPy", finite)),
+            ("strength", column("strength", finite) / column("strength of SciPy", finite) - 1.0),
+            ("derivative", column("slope", finite) / column("difference", finite) - 1.0),
+        ):
+            worst = int(np.argmax(np.abs(off)))
+            write(
+                f"  {name} off by at most {abs(off[worst]):.1e} (seed {finite[worst]['seed']}), "
+                f"median {np.median(np.abs(off)):.1e}"
+            )
+    else:
+        write("  no set has a finite strength: no residue, strength or derivative to compare")
 
     others = [row for row in rows if not np.isfinite(row["strength"])]
     no_line = [row for row in others if not row["closed lines"]]
