@@ -9057,8 +9057,11 @@ it is in section 20.6.
 
 **The loop and its direct counterpart.** The loop ended after 3 passes and 41 s, and `optimize`
 with the results of the coils in the plant took 17 minutes, on a machine that had other work.
-The solver of issue 114 gives these coils the same field strength to 1e-14, and the loop has been
-run again with it: three passes, to the same optimum. The direct optimum has not.
+The solver of issue 114 gives these coils the same field strength to 1e-14. Both runs were
+repeated on 2026-12-23, with that solver and with the `optimize` of issue 84 (section 13.7). Each
+ended at the same values and multipliers as before, to every digit printed of them, and the loop
+again after three passes. The largest difference of a variable between the two is still the
+1.6e-11 of the table of results.
 Four constraints hold the optimum: the plasma beta, the room between the plasma and the coils,
 the stress and the wall load.
 

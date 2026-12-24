@@ -396,7 +396,7 @@ def _newton_pass(
     distance_by_distance, distance_by_height = end[0, 1:]
     end_height, height_by_distance, height_by_height = end[1]
 
-    # Without rotational transform every start closes as well as the next.
+    # Where every start closes as well as the next, the start stays where it is.
     is_level = jnp.abs(height_by_distance) < _LEVEL_HEIGHT
     shift = jnp.where(is_level, 0.0, -end_height / jnp.where(is_level, 1.0, height_by_distance))
     step = jnp.concatenate(
