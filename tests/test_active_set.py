@@ -6572,6 +6572,18 @@ def test_slopes_along_several_upward_directions_give_the_step_to_the_least_toget
     assert_allclose(descent.moves[1], [0.5, 0.0], rtol=1e-12, atol=1e-18)
     assert_allclose(descent.moves[2], [0.0, 0.03], rtol=1e-12, atol=1e-18)
 
+    # With the least along b at -1/100 the slope along b is upward, and each step with b in it
+    # goes the other way: every step is downhill, whatever the signs of the slopes.
+    back = centred_problem(2, lambda b, c: (b + 0.01) ** 2 / 2 + 2.0 * (c - 0.03) ** 2)
+    expansion, working, candidate = whole_set(back, np.full(2, 0.5))
+
+    descent = _falling_moves(expansion, working.limit_sign, candidate)
+
+    assert len(descent.moves) == 3
+    assert_allclose(descent.moves[0], [-0.01, 0.03], rtol=1e-12, atol=1e-18)
+    assert_allclose(descent.moves[1], [-0.01, 0.0], rtol=1e-12, atol=1e-18)
+    assert_allclose(descent.moves[2], [0.0, 0.03], rtol=1e-12, atol=1e-18)
+
 
 def test_only_the_steps_to_the_least_are_taken_together_and_after_the_other_moves() -> None:
     # -a**2 / 2 + 9e-8 z + (b - 1/100)**2 / 2 + 2 (c - 3/100)**2 at the middle. The curvature
@@ -6841,10 +6853,12 @@ def test_a_slope_is_followed_beside_an_inequality_whose_margin_is_known_coarsely
     # The third example of issue 101, 9e-8 z + q + z q over q >= 0, with one more inequality
     # that holds nothing and is not in the cost: r + 1e6 w**2 / 2 >= 0, found by the review
     # of the change. In variables that are 1/2 at the start, the terms of that margin are
-    # of 1e5, and it is known to 1.4e-8. A trial meets it from inside by twice that, which
-    # moves the start of every move 2.8e-8: more than the shortest parts are long. Charged
-    # to them, it ended every search before it began, and the start was converged. The least
-    # is that of the example, -4.5e-8 at z = -1/2, with the multipliers 1/2 and 0.
+    # of 1.25e5, its second derivative of 1e6 times 1/2 squared and halved, and it is known
+    # to 64 rounding errors of them, 1.8e-9. A trial meets it from inside by twice that,
+    # which moves the start of every move 3.6e-9: more than the shortest part of a move of
+    # 1/2 is long, 4.7e-10. Charged to the parts, it ended every search before it began,
+    # and the start was converged. The least is that of the example, -4.5e-8 at z = -1/2,
+    # with the multipliers 1/2 and 0.
     problem = scaled_problem(
         4,
         lambda point: 9.0e-8 * (point[0] - 0.5) + (point[1] - 0.5) * (point[0] + 0.5),
@@ -7279,20 +7293,21 @@ def test_a_curvature_below_zero_within_its_error_gives_no_move() -> None:
 
 
 @pytest.mark.parametrize(
-    ("steps_below_one", "errors", "move"),
-    [(36, 6.0, 0.5), (45, 7.5, 0.5), (60, 10.0, 0.15)],
+    ("steps_below_one", "errors"), [(36, 6.0), (45, 7.5), (51, 8.5), (60, 10.0)]
 )
 def test_a_slope_along_a_curvature_within_eight_of_its_errors_is_followed_to_the_limit(
-    steps_below_one: int, errors: float, move: float
+    steps_below_one: int, errors: float
 ) -> None:
     # Minimize m q + 1e6 a**2 / 2 - 1e-9 a over q + 1e6 a**2 / 2 >= 0, with m a number of
     # steps of half a rounding error below 1. Along a the Lagrangian has the curvature
     # 1e6 (1 - m), and its error is that of its two terms of 1e6: 1.5 rounding errors of
-    # each, so that 36 steps leave six times the error, 45 leave 7.5 times and 60 leave ten
-    # times. Up to eight times, that is not known to be a curvature upward, and the slope
-    # of -1e-9 is followed to the limit of a. Beyond eight, the move is the step to where
-    # the model is least: 1e-9 over the curvature, which is 0.15 for the 6.7e-9 of 60 steps.
+    # each, so that 36 steps leave six times the error, 45 leave 7.5 times, 51 leave 8.5
+    # times and 60 leave ten times. Up to eight times, that is not known to be a curvature
+    # upward, and the slope of -1e-9 is followed to the limit of a. Beyond eight, the move
+    # is the step to where the model is least: 1e-9 over the curvature, which is 0.18 for
+    # the 5.7e-9 of 51 steps and 0.15 for the 6.7e-9 of 60.
     multiplier = 1.0 - steps_below_one * 0.5 * EPSILON
+    move = 0.5 if errors <= 8.0 else 1.0e-9 / (1.0e6 * steps_below_one * 0.5 * EPSILON)
     problem = centred_problem(
         2,
         lambda a, q: multiplier * q + 0.5e6 * a**2 - 1.0e-9 * a,
@@ -7316,7 +7331,7 @@ def test_the_rounding_of_the_products_counts_in_the_error_of_a_curvature() -> No
     # of those four products three more: together 4 rounding errors of 2e6, or 1.8e-9. The
     # curvature is four times that, which is not known to be one upward, and the slope is
     # followed to the limits. With the error of the second derivatives alone it would be 16
-    # times its error, and the move would be the step to the least of the model, 0.2 along
+    # times its error, and the move would be the step to the least of the model, 0.14 along
     # each variable.
     stiffness = 3.55e-9
     problem = centred_problem(
