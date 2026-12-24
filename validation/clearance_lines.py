@@ -8,6 +8,9 @@ Run it with the project's interpreter, from the root of the repository::
     uv run python validation/clearance_lines.py plus
     uv run python validation/clearance_lines.py finer
     uv run python validation/clearance_lines.py corners
+    uv run python validation/clearance_lines.py beside
+    uv run python validation/clearance_lines.py swept
+    uv run python validation/clearance_lines.py search
 
 ``cost`` prints the time and the memory of one compiled call of the clearance between
 winding packs and of its gradient with respect to the coefficients of the coils. The
@@ -47,14 +50,36 @@ along the axis. They are the pairs of
 
 ``corners`` prints, for two winding packs that twist on a circle, the largest and the
 smallest gap from the corners of the winding pack itself to its pieces, with the bounds
-of section 12.1. The corners are those of 64 cross-sections to each step of the pieces.
-The first winding pack is that of section 12.3, of 0.2 m by 0.3 m on a circle of radius
-2 m with 64 points, turned by ``0.5 sin(4 phi)`` rad. The second is of 0.6 m by 0.1 m on
-a circle of radius 5 m with 256 points, turned by ``0.3 sin(15 phi)`` rad.
+of section 12.1, and the largest gap with twice the points. The corners are those of 64
+cross-sections to each step of the pieces. The first winding pack is that of section
+12.3, of 0.2 m by 0.3 m on a circle of radius 2 m with 64 points, turned by
+``0.5 sin(4 phi)`` rad. The second is of 0.6 m by 0.1 m on a circle of radius 5 m with
+256 points, turned by ``0.3 sin(15 phi)`` rad.
+
+``beside`` prints, for the same two winding packs, how much larger the gap to the pieces
+is than the distance to the winding pack itself, for points on circles about the centre
+line at 0.1 m, 0.4 m and 1 m beyond the corners, with the factor of section 12.1. The
+winding pack itself is sampled on 8192 cross-sections with 81 places on a side.
+
+``swept`` reads ``output/simsopt_swept_packs.json``, which
+``validation/simsopt_swept_packs.py`` writes, and prints the clearance between the
+winding packs of each pair of neighbouring coils of NCSX, HSX and W7-X with 128 and with
+256 points, beside the distance between the swept winding packs and the bounds of
+section 12.8.
+
+``search`` prints how far the place that the search of a line finds in the pieces of a
+twisting winding pack is above the lowest place of the line. The winding pack is the
+first of ``corners``, with 64, 128 and 256 points. 4000 straight lines pass a corner of
+it within 0.03 m, inside or outside, in random directions, half a spacing of the points
+to one and a half long. The lowest place of a line is taken over 4001 places of it and
+4001 more about the lowest of those. It prints the same for a search that takes the
+line as it lies in the frame of the piece in the middle of its part, without the motion
+of that frame along the line, which the functions do not use.
 """
 
 import hashlib
 import importlib.util
+import json
 import resource
 import subprocess
 import sys
@@ -66,8 +91,10 @@ from types import ModuleType
 import jax
 import jax.numpy as jnp
 import numpy as np
+from scipy.spatial import cKDTree
 
 import bforge
+from bforge import clearance
 from bforge.clearance import _first_coils_clearance
 
 MAJOR_RADIUS = 5.5
@@ -88,6 +115,14 @@ PINNED_QUANTITIES = ("coil_coil_distance", "bend_radius")
 # of the winding pack in m, and the number of points on the coil.
 CORNER_CASES = [(2.0, 4, 0.5, 0.2, 0.3, 64), (5.0, 15, 0.3, 0.6, 0.1, 256)]
 CROSS_SECTIONS_TO_A_STEP = 64
+BESIDE_DISTANCES = (0.1, 0.4, 1.0)
+SWEPT_PACKS = Path(__file__).resolve().parents[1] / "output" / "simsopt_swept_packs.json"
+SWEPT_POINT_COUNTS = (128, 256)
+SEARCH_POINT_COUNTS = (64, 128, 256)
+SEARCH_LINE_COUNT = 4000
+SEARCH_PLACE_COUNT = 4001
+SWEPT_SIDE_POINT_COUNT = 5
+BOUND_GRID = 4096
 
 
 def ring_of_circles(coil_count: int) -> np.ndarray:
@@ -352,6 +387,53 @@ def print_finer_grids() -> None:
         )
 
 
+def gaps_to_the_pieces(
+    coil: np.ndarray,
+    point_count: int,
+    sides: tuple[float, float],
+    rotation: np.ndarray,
+    points: np.ndarray,
+) -> np.ndarray:
+    """Return the gap from each point to the pieces of one winding pack.
+
+    Parameters
+    ----------
+    coil : np.ndarray
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    point_count : int
+        Number of points on the coil, each the centre of one piece.
+    sides : tuple[float, float]
+        Side of the winding pack along its normal and along its binormal, in m.
+    rotation : np.ndarray
+        Rotation of the winding pack at each point of the coil, in rad.
+    points : np.ndarray
+        The points, in m, of shape ``(n, 3)``.
+
+    Returns
+    -------
+    np.ndarray
+        The gap from each point to the pieces, in m, of shape ``(n,)``: the clearance
+        of the point as a plasma of one point, with a smoothing length of 1e-9 m.
+    """
+    width, height = sides
+    gap = jax.jit(
+        jax.vmap(
+            lambda point: bforge.winding_pack_set_plasma_clearance(
+                coil[None, :, :],
+                point_count,
+                width,
+                width / height,
+                rotation[None, :],
+                point[None, :],
+                1.0e-9,
+            )
+        )
+    )
+    return np.concatenate(
+        [np.asarray(gap(jnp.asarray(part))) for part in np.array_split(points, 32)]
+    )
+
+
 def corner_gaps(
     radius: float, harmonic: int, amplitude: float, width: float, height: float, point_count: int
 ) -> np.ndarray:
@@ -393,40 +475,224 @@ def corner_gaps(
         ]
     )
     rotation = amplitude * np.sin(harmonic * 2.0 * np.pi * np.arange(point_count) / point_count)
-    gap = jax.jit(
-        jax.vmap(
-            lambda corner: bforge.winding_pack_set_plasma_clearance(
-                coil[None, :, :],
-                point_count,
-                width,
-                width / height,
-                rotation[None, :],
-                corner[None, :],
-                1.0e-9,
-            )
-        )
-    )
-    return np.concatenate(
-        [np.asarray(gap(jnp.asarray(part))) for part in np.array_split(corners, 32)]
-    )
+    return gaps_to_the_pieces(coil, point_count, (width, height), rotation, corners)
+
+
+def circle_bounds(
+    radius: float, harmonic: int, amplitude: float, sides: tuple[float, float], point_count: int
+) -> tuple[float, float, float]:
+    """Return the bounds of section 12.1 for a winding pack that twists on a circle.
+
+    Parameters
+    ----------
+    radius : float
+        Radius of the circular coil, in m.
+    harmonic : int
+        Number of periods of the rotation around the coil.
+    amplitude : float
+        Largest rotation of the winding pack, in rad.
+    sides : tuple[float, float]
+        The two sides of the winding pack, in m.
+    point_count : int
+        Number of points on the coil.
+
+    Returns
+    -------
+    tuple[float, float, float]
+        The distance by which a gap is too large at the most and the distance by which
+        it is too small at the most, in m, and the factor by which a gap beside the
+        winding pack is too large at the most, dimensionless.
+    """
+    half_diagonal = 0.5 * float(np.hypot(*sides))
+    half_step = np.pi / point_count
+    twist = amplitude * harmonic**2 * (2.0 * half_step) ** 2 / 16.0 * max(sides)
+    inside = (2.0 * half_step * radius) ** 2 / (8.0 * radius)
+    outside = (radius + half_diagonal) * (1.0 / np.cos(half_step) - 1.0)
+    rate = amplitude * harmonic / radius
+    beside = float(np.hypot(1.0, rate * half_diagonal / (1.0 - half_diagonal / radius)))
+    return inside + twist, outside + twist, beside
 
 
 def print_corners() -> None:
     """Print how far the corners of twisting winding packs are from their pieces."""
     for radius, harmonic, amplitude, width, height, point_count in CORNER_CASES:
         gaps = corner_gaps(radius, harmonic, amplitude, width, height, point_count)
-        spacing = 2.0 * np.pi * radius / point_count
-        sagitta = spacing**2 / (8.0 * radius)
-        twist = amplitude * harmonic / radius * spacing / 4.0
-        half_diagonal = 0.5 * np.hypot(width, height)
-        longer, shorter = max(width, height), min(width, height)
+        finer = corner_gaps(radius, harmonic, amplitude, width, height, 2 * point_count)
+        too_large, too_small, _ = circle_bounds(
+            radius, harmonic, amplitude, (width, height), point_count
+        )
+        first_order = (
+            amplitude * harmonic / radius * (2.0 * np.pi * radius / point_count) / 4.0
+        ) * max(width, height)
         sys.stdout.write(
             f"radius {radius} m, {width} m by {height} m, {point_count} points: the gap of a "
             f"corner is {np.max(gaps):.3e} m at the most and {np.min(gaps):.3e} m at the "
-            f"least. Too large by {sagitta + twist * longer:.3e} m at the most with the "
-            f"longer side, {sagitta + twist * shorter:.3e} m with the shorter, and too small "
-            f"by {sagitta * (1.0 + half_diagonal / radius) ** 2 + twist * longer:.3e} m\n"
+            f"least. Too large by {too_large:.3e} m at the most and too small by "
+            f"{too_small:.3e} m. With {2 * point_count} points it is {np.max(finer):.3e} m at "
+            f"the most, {np.max(gaps) / np.max(finer):.2f} times nearer. |omega| ds / 4 times "
+            f"the longer side is {first_order:.3e} m\n"
         )
+
+
+def print_beside() -> None:
+    """Print how much too large a gap beside a twisting winding pack is."""
+    around = 2.0 * np.pi * np.arange(12) / 12
+    for radius, harmonic, amplitude, width, height, point_count in CORNER_CASES:
+        coil = np.array([[0.0, 0.0, 0.0], [0.0, radius, 0.0], [radius, 0.0, 0.0]])
+        fine_count, side_count = 8192, 81
+        fine_rotation = amplitude * np.sin(
+            harmonic * 2.0 * np.pi * np.arange(fine_count) / fine_count
+        )
+        along, edge = np.linspace(-1.0, 1.0, side_count), np.ones(side_count)
+        across_normal = 0.5 * width * np.concatenate([along, along, edge, -edge])
+        across_binormal = 0.5 * height * np.concatenate([edge, -edge, along, along])
+        pack = cKDTree(
+            (
+                np.asarray(bforge.curve_position(coil, fine_count))[:, None, :]
+                + across_normal[None, :, None]
+                * np.asarray(bforge.winding_pack_normal(coil, fine_count, fine_rotation))[
+                    :, None, :
+                ]
+                + across_binormal[None, :, None]
+                * np.asarray(bforge.winding_pack_binormal(coil, fine_count, fine_rotation))[
+                    :, None, :
+                ]
+            ).reshape(-1, 3)
+        )
+        half_diagonal = 0.5 * float(np.hypot(width, height))
+        _, _, factor = circle_bounds(radius, harmonic, amplitude, (width, height), point_count)
+        for beyond_the_corners in BESIDE_DISTANCES:
+            shell_radius = half_diagonal + beyond_the_corners
+            centre = np.asarray(bforge.curve_position(coil, 331))
+            points = (
+                centre[:, None, :]
+                + shell_radius
+                * (
+                    np.cos(around)[None, :, None]
+                    * np.asarray(bforge.winding_pack_normal(coil, 331, 0.0))[:, None, :]
+                    + np.sin(around)[None, :, None]
+                    * np.asarray(bforge.winding_pack_binormal(coil, 331, 0.0))[:, None, :]
+                )
+            ).reshape(-1, 3)
+            to_the_pack = pack.query(points)[0]
+            ratios = []
+            for count in (point_count, 4 * point_count):
+                rotation = amplitude * np.sin(harmonic * 2.0 * np.pi * np.arange(count) / count)
+                gaps = gaps_to_the_pieces(coil, count, (width, height), rotation, points)
+                ratios.append(float(np.max(gaps / to_the_pack)))
+            sys.stdout.write(
+                f"radius {radius} m, {width} m by {height} m, points {beyond_the_corners} m "
+                f"beyond the corners: the gap is at most {ratios[0]:.4f} times the distance to "
+                f"the pack with {point_count} points and {ratios[1]:.4f} times with "
+                f"{4 * point_count}, where the factor is {factor:.4f}\n"
+            )
+
+
+def swept_bounds(
+    coil: np.ndarray,
+    rotation: tuple[float, int, float],
+    sides: tuple[float, float],
+    point_count: int,
+) -> tuple[float, float, float, float]:
+    """Return the bounds of section 12.1 for one coil of the comparison of section 12.8.
+
+    Parameters
+    ----------
+    coil : np.ndarray
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    rotation : tuple[float, int, float]
+        Amplitude, in rad, number of periods and phase, in rad, of the rotation of the
+        winding pack around the coil.
+    sides : tuple[float, float]
+        The two sides of the winding pack, in m.
+    point_count : int
+        Number of points on the coil.
+
+    Returns
+    -------
+    tuple[float, float, float, float]
+        The largest of each over ``BOUND_GRID`` points of the coil: the bound on the
+        bend, on the twist and on a line, in m, and the factor beside the winding pack,
+        dimensionless.
+    """
+    amplitude, harmonic, phase = rotation
+    step = 2.0 * np.pi / BOUND_GRID
+    parameter = step * np.arange(BOUND_GRID)
+    fine_rotation = amplitude * np.sin(harmonic * parameter + phase)
+
+    def along_the_coil(values: np.ndarray) -> np.ndarray:
+        """Return the derivative in the curve parameter, by central differences."""
+        return (np.roll(values, -1, axis=0) - np.roll(values, 1, axis=0)) / (2.0 * step)
+
+    speed = np.linalg.norm(
+        along_the_coil(np.asarray(bforge.curve_position(coil, BOUND_GRID))), axis=-1
+    )
+    curvature = np.asarray(bforge.curve_curvature(coil, BOUND_GRID))
+    normal = np.asarray(bforge.winding_pack_normal(coil, BOUND_GRID, fine_rotation))
+    binormal = np.asarray(bforge.winding_pack_binormal(coil, BOUND_GRID, fine_rotation))
+    turn_rate = np.sum(along_the_coil(normal) * binormal, axis=-1)
+    turn_change = along_the_coil(turn_rate)
+    rate_per_length = turn_rate / speed
+    rate_change_per_length = along_the_coil(rate_per_length) / speed
+    half_diagonal = 0.5 * float(np.hypot(*sides))
+    spacing = 2.0 * np.pi * speed / point_count
+    bend = spacing**2 * curvature / 8.0 * (1.0 + curvature * half_diagonal)
+    twist = np.abs(turn_change) * (2.0 * np.pi / point_count) ** 2 / 16.0 * max(sides)
+    line = (
+        spacing**2
+        / 8.0
+        * (
+            curvature * (1.0 + curvature * half_diagonal)
+            + (np.abs(rate_change_per_length) + rate_per_length**2) * half_diagonal
+        )
+    )
+    beside = np.hypot(1.0, rate_per_length * half_diagonal / (1.0 - curvature * half_diagonal))
+    return float(np.max(bend)), float(np.max(twist)), float(np.max(line)), float(np.max(beside))
+
+
+def print_swept() -> None:
+    """Print the clearances of published coils beside the distances of their swept packs."""
+    for case in json.loads(SWEPT_PACKS.read_text()):
+        width, ratio = case["winding_pack_width"], case["winding_pack_ratio"]
+        amplitude, harmonic, phase = case["rotation"]
+        coils = [np.array(coil) for coil in case["coefficients"]]
+        length = 1.0e-3 * width
+        for index, swept in enumerate(case["distances"]):
+            pair = np.stack(coils[index : index + 2])
+            for point_count in SWEPT_POINT_COUNTS:
+                rotation = amplitude * np.sin(
+                    harmonic * 2.0 * np.pi * np.arange(point_count) / point_count + phase
+                )
+                clearance = float(
+                    bforge.winding_pack_set_coil_clearance(
+                        pair, point_count, width, ratio, rotation, SWEPT_SIDE_POINT_COUNT, length
+                    )
+                )
+                bounds = [
+                    swept_bounds(
+                        coil, (amplitude, harmonic, phase), (width, width / ratio), point_count
+                    )
+                    for coil in pair
+                ]
+                bend, twist, line, beside = (max(part) for part in zip(*bounds, strict=True))
+                count = 8 * SWEPT_SIDE_POINT_COUNT * point_count * (point_count + 1)
+                lowest = swept - bend - twist - line - length * np.log(count) - 1.0e-4 * width
+                highest = (
+                    beside * swept
+                    + bend
+                    + twist
+                    + line
+                    + (0.25 * width) ** 2 / (8.0 * swept)
+                    + 1.0e-4 * width
+                )
+                verdict = "within" if lowest <= clearance <= highest else "OUTSIDE"
+                sys.stdout.write(
+                    f"{case['name']} coils {index + 1} and {index + 2}, {point_count} points: "
+                    f"swept {swept:.6f} m, clearance {clearance:.6f} m, difference "
+                    f"{clearance - swept:+.2e} m, allowed {lowest - swept:+.2e} to "
+                    f"{highest - swept:+.2e} m ({verdict}): bend {bend:.2e}, twist {twist:.2e}, "
+                    f"line {line:.2e} m, factor {beside:.4f}\n"
+                )
 
 
 def print_costs() -> None:
@@ -442,6 +708,150 @@ def print_slopes() -> None:
         sys.stdout.write(largest_change_of_slope(smoothing_length))
 
 
+def lines_past_a_corner(
+    coil: np.ndarray, point_count: int, case: tuple[int, float, float, float]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the two ends of random straight lines that pass a corner of a winding pack.
+
+    Parameters
+    ----------
+    coil : np.ndarray
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    point_count : int
+        Number of points on the coil, which sets the length of the lines.
+    case : tuple[int, float, float, float]
+        Number of periods and amplitude, in rad, of the rotation of the winding pack,
+        and its two sides, in m.
+
+    Returns
+    -------
+    tuple[np.ndarray, np.ndarray]
+        The first end and the other end of each of ``SEARCH_LINE_COUNT`` lines, in m,
+        each of shape ``(SEARCH_LINE_COUNT, 3)``. Each line passes through a point up
+        to 0.03 m inside or outside each of the two sides that meet in a corner, in a
+        cross-section chosen at random, in a direction chosen at random, and is 0.5 to
+        1.5 spacings of the points long.
+    """
+    harmonic, amplitude, width, height = case
+    random = np.random.default_rng(0)
+    fine_count = 16384
+    chosen = random.integers(0, fine_count, SEARCH_LINE_COUNT)
+    fine_rotation = amplitude * np.sin(harmonic * 2.0 * np.pi * np.arange(fine_count) / fine_count)
+    centre = np.asarray(bforge.curve_position(coil, fine_count))[chosen]
+    normal = np.asarray(bforge.winding_pack_normal(coil, fine_count, fine_rotation))[chosen]
+    binormal = np.asarray(bforge.winding_pack_binormal(coil, fine_count, fine_rotation))[chosen]
+    corner = random.choice([-1.0, 1.0], (SEARCH_LINE_COUNT, 2))
+    depth = random.uniform(-0.03, 0.03, (SEARCH_LINE_COUNT, 2))
+    through = (
+        centre
+        + corner[:, :1] * (0.5 * width - depth[:, :1]) * normal
+        + corner[:, 1:] * (0.5 * height - depth[:, 1:]) * binormal
+    )
+    direction = random.normal(size=(SEARCH_LINE_COUNT, 3))
+    direction /= np.linalg.norm(direction, axis=1, keepdims=True)
+    spacing = 2.0 * np.pi * float(coil[2, 0]) / point_count
+    length = spacing * random.uniform(0.5, 1.5, (SEARCH_LINE_COUNT, 1))
+    before = random.uniform(0.0, 1.0, (SEARCH_LINE_COUNT, 1))
+    return through - before * length * direction, through + (1.0 - before) * length * direction
+
+
+def print_search() -> None:
+    """Print how far above the lowest place of a line the place of the search is."""
+    radius, harmonic, amplitude, width, height, _ = CORNER_CASES[0]
+    coil = np.array([[0.0, 0.0, 0.0], [0.0, radius, 0.0], [radius, 0.0, 0.0]])
+    half_sides = (jnp.asarray(0.5 * width), jnp.asarray(0.5 * height))
+    for point_count in SEARCH_POINT_COUNTS:
+        rotation = amplitude * np.sin(harmonic * 2.0 * np.pi * np.arange(point_count) / point_count)
+        pieces = tuple(
+            part[0]
+            for part in clearance._winding_pack_pieces(
+                jnp.asarray(coil)[None], point_count, jnp.asarray(rotation)[None]
+            )
+        )
+        numbers = pieces[4:]
+
+        def gap_of(position: jax.Array, pieces=pieces, numbers=numbers) -> jax.Array:
+            """Return the smallest gap from each point to the pieces."""
+            frames = clearance._in_frames(position, pieces)
+            return jnp.min(clearance._piece_gaps(frames, numbers, half_sides), axis=-1)
+
+        def lowest_of(first: jax.Array, last: jax.Array, gap_of=gap_of) -> jax.Array:
+            """Return the lowest gap over the places of one line."""
+            fraction = jnp.linspace(0.0, 1.0, SEARCH_PLACE_COUNT)
+            gaps = gap_of(first + fraction[:, None] * (last - first))
+            about = jnp.clip(
+                fraction[jnp.argmin(gaps)]
+                + jnp.linspace(-1.0, 1.0, SEARCH_PLACE_COUNT) / (SEARCH_PLACE_COUNT - 1),
+                0.0,
+                1.0,
+            )
+            return jnp.minimum(
+                jnp.min(gaps), jnp.min(gap_of(first + about[:, None] * (last - first)))
+            )
+
+        def found(
+            first: jax.Array,
+            last: jax.Array,
+            in_the_frame_of_the_middle: bool,
+            pieces=pieces,
+            numbers=numbers,
+            gap_of=gap_of,
+        ) -> jax.Array:
+            """Return the lowest gap that a search finds for each line."""
+            start = clearance._in_frames(first, pieces)
+            end = clearance._in_frames(last, pieces)
+            if in_the_frame_of_the_middle:
+                step = tuple(end[axis] - start[axis] for axis in range(3))
+                low, high = clearance._part_between_ends(start, end, numbers)
+                middle = 0.5 * (low + high)
+                turn = clearance._turn(
+                    tuple(start[axis] + middle * step[axis] for axis in range(3)), numbers
+                )
+                fraction = jnp.clip(
+                    clearance._nearest_to_cross_section(
+                        clearance._turned(start[1:], turn),
+                        clearance._turned(step[1:], turn),
+                        half_sides,
+                    ),
+                    low,
+                    high,
+                )
+                place = tuple(start[axis] + fraction * step[axis] for axis in range(3))
+                gaps = clearance._piece_gaps(place, numbers, half_sides)
+            else:
+                gaps = clearance._lowest_gaps_of_lines(start, end, numbers, half_sides)
+            return jnp.minimum(jnp.min(gaps, axis=-1), jnp.minimum(gap_of(first), gap_of(last)))
+
+        first, last = (
+            jnp.asarray(end)
+            for end in lines_past_a_corner(coil, point_count, (harmonic, amplitude, width, height))
+        )
+        lowest = np.asarray(
+            jax.lax.map(lambda ends: lowest_of(*ends), (first, last), batch_size=50)
+        )
+        for name, in_the_frame_of_the_middle in (
+            ("the search of the functions", False),
+            ("a search in the frame of the middle", True),
+        ):
+            above = (
+                np.asarray(
+                    jax.jit(partial(found, in_the_frame_of_the_middle=in_the_frame_of_the_middle))(
+                        first, last
+                    )
+                )
+                - lowest
+            )
+            cut = lowest < 0.0
+            missed = cut & (above + lowest > 0.0)
+            deepest = float(-np.min(lowest[missed])) if np.any(missed) else 0.0
+            sys.stdout.write(
+                f"{point_count} points, {name}: above the lowest place by {np.max(above):.2e} m "
+                f"at the most and {np.quantile(above, 0.99):.2e} m at 99 of 100 lines. Of "
+                f"{int(np.sum(cut))} lines that cut the winding pack, {int(np.sum(missed))} "
+                f"have a positive gap, the deepest of them {deepest:.2e} m inside\n"
+            )
+
+
 MODES = {
     "cost": print_costs,
     "slope": print_slopes,
@@ -449,6 +859,9 @@ MODES = {
     "plus": print_plus_signs,
     "finer": print_finer_grids,
     "corners": print_corners,
+    "beside": print_beside,
+    "swept": print_swept,
+    "search": print_search,
 }
 
 

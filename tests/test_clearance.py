@@ -1,23 +1,26 @@
 """Tests of the clearances between the coils of a set and from the coils to the plasma.
 
 Each result is the smooth minimum of G. A. Wrenn, NASA Contractor Report 4220 (1989),
-Eqs. (3), (4) and (6), over the gaps from sampled points to straight pieces, one for
-each cross-section of a coil, and for the winding packs of two coils also over the
-lowest gap of the straight line from each sampled place to the same place of the next
-cross-section. Section 12 of ``docs/validation.md`` defines the gap, the pieces and
-the lines. Its sections 12.2 to 12.4 fix the cases and the tolerances of the tests that
-cite them, and were committed before this file and the functions existed. The tests
-that its sections 12.5, 12.6 and 12.7 name have values and bounds that were written
-after the functions existed. Section 12.8 has the cases and the tolerances of the
-tests of the lines, of the slope at a gap of zero, of a flat coil and of a twisting
-winding pack, which were written before the pieces and the lines were built, with what
-a prototype gave already known.
+Eqs. (3), (4) and (6), over the gaps from sampled points to pieces with a straight
+axis, one for each cross-section of a coil, which turn about that axis with the winding
+pack, and for the winding packs of two coils also over the lowest gap of the straight
+line from each sampled place to the same place of the next cross-section. Section 12 of
+``docs/validation.md`` defines the gap, the pieces and the lines. Its sections 12.2 to
+12.4 fix the cases and the tolerances of the tests that cite them, and were committed
+before this file and the functions existed. The tests that its sections 12.5, 12.6 and
+12.7 name have values and bounds that were written after the functions existed. Section
+12.8 has the cases and the tolerances of the tests of the lines, of the slope at a gap
+of zero, of a flat coil and of a twisting winding pack, which were written before the
+pieces and the lines were built, with what a prototype gave already known, and those of
+the tests of the turn of a piece, of the share of a line and of its search, which were
+written before those were built.
 
 Expected values come from closed forms that are stated beside each test, from NumPy
 over the points, the pieces and the lines that is written here from the definitions of
-that section, and from dense samplings of the surface of a winding pack built with
+that section, from dense samplings of the surface of a winding pack built with
 ``curve_position``, ``winding_pack_normal`` and ``winding_pack_binormal``, which pull
-requests 1 and 3 validated. None comes from the code under test.
+requests 1 and 3 validated, and from what SIMSOPT printed for the swept winding packs
+of the coils of NCSX. None comes from the code under test.
 
 Of the invariants CLAUDE.md lists, symmetry applies and is tested: rotation, translation,
 reflection, scaling, reversal of the direction of a coil and the order of the coils. Zero
@@ -25,8 +28,10 @@ divergence, linearity in ``coil_current`` and the far-field limit do not apply, 
 clearance is a property of the shape of the coils and no field.
 """
 
+import hashlib
 import math
 from collections.abc import Callable
+from pathlib import Path
 from typing import NamedTuple
 
 import jax
@@ -35,10 +40,10 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 from numpy.typing import ArrayLike, NDArray
-from scipy.optimize import brentq
 from scipy.spatial import cKDTree
 
 from bforge import (
+    OptimizationResult,
     assemble,
     at_least,
     curve_curvature,
@@ -51,7 +56,7 @@ from bforge import (
     winding_pack_set_coil_clearance,
     winding_pack_set_plasma_clearance,
 )
-from bforge.clearance import _in_frames, _piece_gaps
+from bforge.clearance import _in_frames, _lowest_gaps_of_lines, _piece_gaps, _smallest_pack_gap
 
 FloatArray = NDArray[np.float64]
 
@@ -200,9 +205,11 @@ def series(
 class Pieces(NamedTuple):
     """The pieces that stand for a coil, as section 12.1 defines them.
 
-    The last two fields have the shape (2, N, 3): the point of the centre line half a step
-    after each cross-section, with the unit tangent there, and then the same half a step
-    before it.
+    The fields `end_point` and `end_tangent` have the shape (2, N, 3): the point of the
+    centre line half a step after each cross-section, with the unit tangent there, and
+    then the same half a step before it. The field `turn` has the shape (2, N): the angle
+    by which the frame turns about the tangent from each cross-section to the next, in
+    rad, and then the angle by which it has turned from the one before.
     """
 
     centre: FloatArray
@@ -211,6 +218,32 @@ class Pieces(NamedTuple):
     binormal: FloatArray
     end_point: FloatArray
     end_tangent: FloatArray
+    turn: FloatArray
+
+
+def turn_to_the_next(tangent: FloatArray, normal: FloatArray) -> FloatArray:
+    """Angle by which a frame turns about the tangent from each cross-section to the next.
+
+    Section 12.1: the normal is carried to the next cross-section by the least turn that
+    takes one tangent t to the next t', which is the turn about t x t' by the angle
+    between the two, here by the formula of Rodrigues. The result is the angle from the
+    carried normal to the next normal about the next tangent, in rad, of shape (N,).
+    """
+    next_tangent, next_normal = np.roll(tangent, -1, axis=0), np.roll(normal, -1, axis=0)
+    axis = np.cross(tangent, next_tangent)
+    sine = np.linalg.norm(axis, axis=-1, keepdims=True)
+    cosine = np.sum(tangent * next_tangent, axis=-1, keepdims=True)
+    unit_axis = axis / np.where(sine > 0.0, sine, 1.0)
+    carried = (
+        cosine * normal
+        + sine * np.cross(unit_axis, normal)
+        + (1.0 - cosine) * np.sum(unit_axis * normal, axis=-1, keepdims=True) * unit_axis
+    )
+    turn: FloatArray = np.arctan2(
+        np.sum(np.cross(carried, next_normal) * next_tangent, axis=-1),
+        np.sum(carried * next_normal, axis=-1),
+    )
+    return turn
 
 
 def pieces_of(
@@ -221,13 +254,17 @@ def pieces_of(
     velocity = series(curve_coefficients, parameter, 1)
     ends = [parameter + math.pi / point_count, parameter - math.pi / point_count]
     end_velocity = np.stack([series(curve_coefficients, end, 1) for end in ends])
+    tangent = velocity / np.linalg.norm(velocity, axis=-1, keepdims=True)
+    normal = np.asarray(winding_pack_normal(curve_coefficients, point_count, winding_pack_rotation))
+    to_the_next = turn_to_the_next(tangent, normal)
     return Pieces(
         series(curve_coefficients, parameter, 0),
-        velocity / np.linalg.norm(velocity, axis=-1, keepdims=True),
-        np.asarray(winding_pack_normal(curve_coefficients, point_count, winding_pack_rotation)),
+        tangent,
+        normal,
         np.asarray(winding_pack_binormal(curve_coefficients, point_count, winding_pack_rotation)),
         np.stack([series(curve_coefficients, end, 0) for end in ends]),
         end_velocity / np.linalg.norm(end_velocity, axis=-1, keepdims=True),
+        np.stack([to_the_next, np.roll(to_the_next, 1)]),
     )
 
 
@@ -282,6 +319,67 @@ def lengths_from_the_centre(pieces: Pieces) -> FloatArray:
     return -beyond_the_ends(at_the_centre, at_the_centre, at_the_centre, pieces)
 
 
+def angle_of_the_parabola(
+    offsets: tuple[FloatArray, FloatArray, FloatArray],
+    steps: tuple[FloatArray, FloatArray, FloatArray],
+    pieces: Pieces,
+) -> tuple[FloatArray, FloatArray]:
+    """Angle of the parabola of each piece at the given places, and its rate along a line.
+
+    Section 12.1. A place with the offsets (w, u, v) in the frame of a piece lies at
+    w / mu along it, where mu is the mean of the two ratios of the lengths of the piece at
+    (u, v), after and before its cross-section, to those on its centre line, and is
+    mu + max(1 / 2 - mu, 0)^2 below one half. The angle there is that of the parabola
+    through (-h_-, -Theta_- / 2), (0, 0) and (h_+, Theta_+ / 2), in the form of Lagrange,
+    with h the two lengths on the centre line and Theta the two turns of the frame.
+
+    The rate is the derivative of that angle along the straight line through the place
+    whose offsets change by ``steps``, per unit of that change, taken by hand: mu is
+    linear in u and v, the place changes by (dw - s dmu) / mu, and the parabola by its
+    slope times that.
+    """
+    along, across_normal, across_binormal = offsets
+    on_the_centre_line = np.zeros_like(along)
+    length_after, length_before = lengths_from_the_centre(pieces)
+
+    def stretch_at(normal_offset: FloatArray, binormal_offset: FloatArray) -> FloatArray:
+        """Mean ratio of the two lengths of a piece at the offsets to those on its centre line."""
+        longer_after, longer_before = -beyond_the_ends(
+            on_the_centre_line, normal_offset, binormal_offset, pieces
+        )
+        mean: FloatArray = 0.5 * (longer_after / length_after + longer_before / length_before)
+        return mean
+
+    stretch = stretch_at(across_normal, across_binormal)
+    stretch_rate = stretch_at(across_normal + steps[1], across_binormal + steps[2]) - stretch
+    below_one_half = np.maximum(0.5 - stretch, 0.0)
+    factor = stretch + below_one_half**2
+    place = along / factor
+    place_rate = (steps[0] - place * stretch_rate * (1.0 - 2.0 * below_one_half)) / factor
+    to_the_next, from_the_last = pieces.turn
+    whole_length = length_after + length_before
+    rise = 0.5 * to_the_next / (length_after * whole_length)
+    fall = 0.5 * from_the_last / (length_before * whole_length)
+    angle = rise * place * (place + length_before) - fall * place * (place - length_after)
+    angle_rate = (
+        rise * (2.0 * place + length_before) - fall * (2.0 * place - length_after)
+    ) * place_rate
+    return angle, angle_rate
+
+
+def turn_at(
+    offsets: tuple[FloatArray, FloatArray, FloatArray], pieces: Pieces
+) -> tuple[FloatArray, FloatArray]:
+    """Cosine and sine of the angle by which each piece is turned at the given places.
+
+    Section 12.1: the rational cosine and sine of half the angle of the parabola.
+    """
+    no_step = np.zeros_like(offsets[0])
+    angle, _ = angle_of_the_parabola(offsets, (no_step, no_step, no_step), pieces)
+    half = 0.5 * angle
+    return (1.0 - half**2) / (1.0 + half**2), 2.0 * half / (1.0 + half**2)
+
+
 def gaps_in_frames(
     offsets: tuple[FloatArray, FloatArray, FloatArray],
     pieces: Pieces,
@@ -289,11 +387,17 @@ def gaps_in_frames(
     half_height: float,
 ) -> FloatArray:
     """Gap of places, given by their offsets in the frame of each piece: section 12.1."""
-    along, across_normal, across_binormal = offsets
+    along = offsets[0]
+    cosine, sine = turn_at(offsets, pieces)
+    across_normal = cosine * offsets[1] + sine * offsets[2]
+    across_binormal = cosine * offsets[2] - sine * offsets[1]
+    # The nearest place of the turned cross-section, in the frame that is not turned.
+    held_normal = np.clip(across_normal, -half_width, half_width)
+    held_binormal = np.clip(across_binormal, -half_height, half_height)
     beyond_after, beyond_before = beyond_the_ends(
         along,
-        np.clip(across_normal, -half_width, half_width),
-        np.clip(across_binormal, -half_height, half_height),
+        cosine * held_normal - sine * held_binormal,
+        cosine * held_binormal + sine * held_normal,
         pieces,
     )
     excess_along = np.maximum(np.maximum(beyond_after, beyond_before), 0.0)
@@ -377,17 +481,38 @@ def lowest_gaps_of_lines(
     The lines run from the points ``start`` to the points ``end``, each of shape
     (lines, 3), and the result has the shape (lines, pieces). The lowest place is the one
     between the two ends of the piece at which the distance to its cross-section, in the
-    plane of the cross-section, is least. That distance is convex along the line and made
-    of straight parts and of the distances to the four corners, so it is least at an end
-    of the part, where the line crosses an axis of the cross-section or the line of one
-    of its sides, where two sides are equally far, or at the foot of a corner. Every such
-    place is tried here. The code under test finds the place otherwise, from the side
-    of the line on which the centre lies.
+    plane of the cross-section, is least, with the cross-section turned as it is in the
+    middle of that part of the line, and with the line taken as the straight line that
+    touches its path in the frame that turns with the piece: in the middle it has the
+    velocity of the line across the piece and, since the frame turns along the line by
+    the rate of the angle 2 atan(alpha / 2) of the rational cosine and sine, that of a
+    turn about the axis against it. That distance is convex along the straight line and
+    made of straight parts and of the distances to the four corners, so it is least at
+    an end of the part, where the line crosses an axis of the cross-section or the line
+    of one of its sides, where two sides are equally far, or at the foot of a corner.
+    Every such place is tried here. The code under test finds the place otherwise, from
+    the side of the line on which the centre lies, and takes the rate of the angle by
+    `jax.jvp` where it is taken by hand here.
     """
     first, last = in_frames(start, pieces), in_frames(end, pieces)
     low, high = part_between_the_ends(first, last, pieces)
-    _, start_normal, start_binormal = first
-    step_normal, step_binormal = last[1] - first[1], last[2] - first[2]
+    middle = 0.5 * (low + high)
+    steps = (last[0] - first[0], last[1] - first[1], last[2] - first[2])
+    at_the_middle = (
+        first[0] + middle * steps[0],
+        first[1] + middle * steps[1],
+        first[2] + middle * steps[2],
+    )
+    angle, angle_rate = angle_of_the_parabola(at_the_middle, steps, pieces)
+    half = 0.5 * angle
+    cosine, sine = (1.0 - half**2) / (1.0 + half**2), 2.0 * half / (1.0 + half**2)
+    turn_rate = angle_rate / (1.0 + half**2)
+    middle_normal = cosine * at_the_middle[1] + sine * at_the_middle[2]
+    middle_binormal = cosine * at_the_middle[2] - sine * at_the_middle[1]
+    step_normal = cosine * steps[1] + sine * steps[2] + turn_rate * middle_binormal
+    step_binormal = cosine * steps[2] - sine * steps[1] - turn_rate * middle_normal
+    start_normal = middle_normal - middle * step_normal
+    start_binormal = middle_binormal - middle * step_binormal
     fractions = [low, high]
     for offset in (0.0, half_width, -half_width):
         fractions.append(quotient_or(offset - start_normal, step_normal, low))
@@ -671,12 +796,14 @@ def test_gap_on_the_inside_of_a_bend_is_too_large_by_the_sagitta_at_most() -> No
 
 def test_gap_on_the_outside_of_a_bend_is_too_small_by_the_sagitta_at_most() -> None:
     # The point is 0.05 m outside the outer face, at the radius 2.2 m, midway between
-    # two cross-sections. Bound of section 12.3: (ds^2 kappa / 8) (1 + kappa D)^2 =
-    # 1.145e-2 m, with D half the diagonal of the cross-section.
-    bound = BENT_SAGITTA * (1.0 + 0.5 * math.hypot(0.5 * BENT_WIDTH, 0.5 * BENT_HEIGHT)) ** 2
-    # Half a unit of the last digit that is printed: 1.146e-2, which section 12.4 once
-    # had, does not pass.
-    assert_allclose(bound, 1.145e-2, rtol=4e-4)
+    # two cross-sections. Bound of section 12.3, which is exact on a circle:
+    # (1 / kappa + D) (sec(ds kappa / 2) - 1) = 1.055e-2 m, with D half the diagonal of
+    # the cross-section.
+    bound = (2.0 + 0.5 * math.hypot(BENT_WIDTH, BENT_HEIGHT)) * (
+        1.0 / math.cos(BENT_HALF_STEP) - 1.0
+    )
+    # Half a unit of the last digit that is printed.
+    assert_allclose(bound, 1.055e-2, rtol=4e-4)
     gap = gap_beside_the_bent_coil(2.2, BENT_HALF_STEP, 0.0)
     assert 0.0 <= BENT_GAP - gap <= bound
     # Derived by hand: the outer face of a piece is a plane 2.15 m from the axis, and
@@ -746,18 +873,32 @@ STRAIGHT_PIECE = (
 )
 SQUARE_ENDS = [2.0, 0.0, 0.0, 2.0, 0.0, 0.0]
 TILTED_ENDS = [2.0, 0.5, 0.0, 1.5, -0.25, 0.0]
+NO_TURN = [0.0, 0.0, 0.0, 0.0]
+STRAIGHT_HALF_SIDES = (jnp.asarray(0.15), jnp.asarray(0.1))
 
 
-def gap_to_the_straight_piece(point: list[float], ends: list[float]) -> float:
+def numbers_of_a_piece(ends: list[float], turn: list[float]) -> tuple[jax.Array, ...]:
+    """The numbers of the ends and of the turn of one piece, each of shape (1,)."""
+    return tuple(jnp.asarray([number]) for number in (*ends, *turn))
+
+
+def gap_to_the_straight_piece(
+    point: list[float], ends: list[float], turn: list[float] = NO_TURN
+) -> float:
     """Gap from a point to the piece, whose cross-section is 0.3 m along y by 0.2 m.
 
     The ends are given by the three numbers of the plane after the cross-section and
     the three of the plane before it: its distance from the cross-section along the
-    centre line, in m, and the change of that distance per m along y and along z.
+    centre line, in m, and the change of that distance per m along y and along z. The
+    turn is given by four numbers: the change of the place along the piece per m along
+    y and along z, in 1/m, and half the angle by which the piece is turned at a place,
+    per m along it, in rad/m, with the change of that rate per m, in rad/m^2.
     """
-    pieces = (*STRAIGHT_PIECE, *(jnp.asarray([number]) for number in ends))
-    half_sides = (jnp.asarray(0.15), jnp.asarray(0.1))
-    gap = _piece_gaps(_in_frames(jnp.asarray([point]), pieces), pieces, half_sides)
+    gap = _piece_gaps(
+        _in_frames(jnp.asarray([point]), STRAIGHT_PIECE),
+        numbers_of_a_piece(ends, turn),
+        STRAIGHT_HALF_SIDES,
+    )
     return float(gap[0, 0])
 
 
@@ -799,6 +940,183 @@ def test_piece_ends_in_the_planes_of_its_ends() -> None:
     assert_allclose(gap_to_the_straight_piece([-1.4925, 0.19, 0.0], TILTED_ENDS), 0.05, rtol=1e-12)
     # A place beside the piece and between its ends is at its distance from the side.
     assert_allclose(gap_to_the_straight_piece([2.0, 0.19, 0.0], TILTED_ENDS), 0.04, rtol=1e-12)
+
+
+def turned_about_x(offsets: tuple[float, float], angle: float) -> list[float]:
+    """The point at x = 1 m with the given offsets in the frame turned about x by an angle."""
+    across_normal, across_binormal = offsets
+    return [
+        1.0,
+        across_normal * math.cos(angle) - across_binormal * math.sin(angle),
+        across_normal * math.sin(angle) + across_binormal * math.cos(angle),
+    ]
+
+
+def test_piece_turns_about_its_tangent_along_its_length() -> None:
+    # Derived by hand. Half the angle of the turn is t = w (A + B w) at the place w
+    # along the piece, and the cosine and the sine of the turn are (1 - t^2) / (1 + t^2)
+    # and 2 t / (1 + t^2), which are those of the angle 2 atan(t). With A = 0.05 rad/m
+    # the piece is turned by 2 atan(0.05) at w = 1 m and by the opposite angle at
+    # w = -1 m: a point at the offsets (0.18, 0.14) m in the turned frame is 0.03 m and
+    # 0.04 m beyond the two sides that meet in a corner, 0.05 m from it.
+    steady = [0.0, 0.0, 0.05, 0.0]
+    angle = 2.0 * math.atan(0.05)
+    point = turned_about_x((0.18, 0.14), angle)
+    assert_allclose(gap_to_the_straight_piece(point, SQUARE_ENDS, steady), 0.05, rtol=1e-12)
+    mirrored = [-1.0, point[1], -point[2]]
+    assert_allclose(gap_to_the_straight_piece(mirrored, SQUARE_ENDS, steady), 0.05, rtol=1e-12)
+    # A piece that is not turned has the corner 0.009 m farther from the first point.
+    unturned = math.hypot(point[1] - 0.15, point[2] - 0.1)
+    assert_allclose(gap_to_the_straight_piece(point, SQUARE_ENDS), unturned, rtol=1e-12)
+    assert unturned > 0.059
+    # With B = 0.01 rad/m^2 half the angle is 0.06 rad at w = 1 m and -0.04 rad at
+    # w = -1 m.
+    changing = [0.0, 0.0, 0.05, 0.01]
+    point = turned_about_x((0.18, 0.14), 2.0 * math.atan(0.06))
+    assert_allclose(gap_to_the_straight_piece(point, SQUARE_ENDS, changing), 0.05, rtol=1e-12)
+    point = turned_about_x((0.18, 0.14), 2.0 * math.atan(-0.04))
+    point[0] = -1.0
+    assert_allclose(gap_to_the_straight_piece(point, SQUARE_ENDS, changing), 0.05, rtol=1e-12)
+
+
+def test_place_along_a_piece_follows_the_length_of_the_piece_at_the_place() -> None:
+    # Derived by hand. A piece that is longer by the factor mu = 1 + 0.5 u at the
+    # offset u along its normal has the place w / mu along it: the point at w = 1 m and
+    # u = 0.2 m, on the normal, is at 1 / 1.1 m, where the piece is turned by
+    # a = 2 atan(0.05 / 1.1). Its offsets in the turned frame are 0.2 cos(a) and
+    # -0.2 sin(a), so it is 0.2 cos(a) - 0.15 m beyond the side.
+    stretched = [0.5, 0.0, 0.05, 0.0]
+    angle = 2.0 * math.atan(0.05 / 1.1)
+    assert_allclose(
+        gap_to_the_straight_piece([1.0, 0.2, 0.0], SQUARE_ENDS, stretched),
+        0.2 * math.cos(angle) - 0.15,
+        rtol=1e-12,
+    )
+    # Below one half the factor is mu + (1 / 2 - mu)^2, which stays above one quarter:
+    # at u = -1.2 m it is 0.4 + 0.01. The point is then 1.2 cos(a) - 0.15 m beyond one
+    # side and 1.2 sin(a) - 0.1 m beyond the other, with a = 2 atan(0.05 / 0.41).
+    angle = 2.0 * math.atan(0.05 / 0.41)
+    assert_allclose(
+        gap_to_the_straight_piece([1.0, -1.2, 0.0], SQUARE_ENDS, stretched),
+        math.hypot(1.2 * math.cos(angle) - 0.15, 1.2 * math.sin(angle) - 0.1),
+        rtol=1e-12,
+    )
+    # At u = -3 m, beyond the line on which the piece has no length, mu is -0.5 and the
+    # factor 0.5: the place stays finite and has the sign of w.
+    angle = 2.0 * math.atan(0.05 / 0.5)
+    assert_allclose(
+        gap_to_the_straight_piece([1.0, -3.0, 0.0], SQUARE_ENDS, stretched),
+        math.hypot(3.0 * math.cos(angle) - 0.15, 3.0 * math.sin(angle) - 0.1),
+        rtol=1e-12,
+    )
+
+
+LINE_RADIUS = 0.17
+# The direction from the axis of the straight piece, from its normal, in which a place
+# 0.17 m from the axis is equally deep below the two sides that meet in the corner at
+# (0.15, 0.1) m: 0.17 (cos(x) - sin(x)) = 0.05.
+DEEPEST_DIRECTION = math.acos(0.05 / (LINE_RADIUS * math.sqrt(2.0))) - 0.25 * math.pi
+
+
+def lowest_gap_of_a_line_along_the_turning_piece(first_direction: float) -> float:
+    """Lowest gap that is found for a line along a piece that turns, in m.
+
+    The line is parallel to the axis of the straight piece, 0.17 m from it in the given
+    direction from the normal of the cross-section, in rad, and runs from 1 m before the
+    cross-section to 1 m after it. Half the angle of the turn of the piece is 0.1 rad/m
+    times the place along it.
+    """
+    across = (LINE_RADIUS * math.cos(first_direction), LINE_RADIUS * math.sin(first_direction))
+    start = tuple(jnp.asarray([[coordinate]]) for coordinate in (-1.0, *across))
+    end = tuple(jnp.asarray([[coordinate]]) for coordinate in (1.0, *across))
+    lowest = _lowest_gaps_of_lines(
+        (start[0], start[1], start[2]),
+        (end[0], end[1], end[2]),
+        numbers_of_a_piece(SQUARE_ENDS, [0.0, 0.0, 0.1, 0.0]),
+        STRAIGHT_HALF_SIDES,
+    )
+    return float(lowest[0, 0])
+
+
+def test_line_along_a_piece_that_turns_a_corner_into_it_has_the_depth_of_its_lowest_place() -> None:
+    # Derived by hand. A line along a piece keeps its offsets across the piece, and in
+    # the frame that turns with the piece it moves on a circle about the axis, of the
+    # radius r = 0.17 m here, against the turn. The corner of the cross-section is
+    # hypot(0.15, 0.1) = 0.180 m from the axis, so the line is inside the piece where it
+    # passes the corner, and deepest in the direction x of DEEPEST_DIRECTION, by
+    # 0.15 - r cos(x) = 7.42e-3 m. The piece is turned by 2 atan(0.1 w) at the place w
+    # along it. A line that lies in the direction x in the cross-section itself is
+    # deepest there, in the middle of its part between the two ends of the piece, and
+    # the search from that middle finds the place to rounding. At its two ends, turned
+    # by 0.199 rad, it is 0.019 m outside the piece: a search that took the line as it
+    # lies in the frame of the middle, in which it does not move, found an end.
+    depth = 0.15 - LINE_RADIUS * math.cos(DEEPEST_DIRECTION)
+    assert_allclose(depth, 7.42e-3, rtol=1e-3)
+    assert_allclose(
+        lowest_gap_of_a_line_along_the_turning_piece(DEEPEST_DIRECTION), -depth, rtol=1e-12
+    )
+    # A line that lies 2 atan(0.05) = 0.0999 rad beyond that direction is deepest at
+    # w = 0.5 m, by the same depth. The search takes its path in the turning frame as
+    # the straight line that touches the circle in the middle of the part, which the
+    # circle leaves by r (1 - cos(d)) at the angle d from the middle: the place that is
+    # found is above the lowest by no more than that at the two places, r d^2 in all,
+    # 1.7e-3 m.
+    off_the_middle = 2.0 * math.atan(0.05)
+    found = lowest_gap_of_a_line_along_the_turning_piece(DEEPEST_DIRECTION + off_the_middle)
+    assert -depth - 1.0e-12 <= found <= -depth + LINE_RADIUS * off_the_middle**2
+    assert_allclose(LINE_RADIUS * off_the_middle**2, 1.7e-3, rtol=2e-3)
+
+
+def gap_of_a_line_over_a_corner(towards_the_piece: float) -> tuple[float, float]:
+    """Smooth minimum of the gaps of one line over a corner of the straight piece.
+
+    The line lies in the plane of the cross-section, 0.3 m along y by 0.2 m, and runs
+    from 0.1 m beyond one side that ends in the corner at (0.15, 0.1) m to 0.1 m
+    beyond the other, at 45 degrees to both. Its middle is 0.02 m beyond the corner
+    along both, less the given shift of the line towards the piece, in m. Returns the
+    result, in m, for the smoothing length at which the exponential of each end is a
+    quarter of that of the lowest place, and that smoothing length, in m.
+    """
+    middle = 0.02 - towards_the_piece
+    lowest = math.sqrt(2.0) * middle if middle > 0.0 else middle
+    at_an_end = 0.1 - towards_the_piece
+    smoothing_length = (at_an_end - lowest) / math.log(4.0)
+    # A third place, 5 m from the piece, closes the round of lines: the two lines to it
+    # are lowest at their other ends.
+    places = jnp.asarray(
+        [
+            [
+                [0.0, 0.25 - towards_the_piece, 0.04 - towards_the_piece],
+                [0.0, 0.09 - towards_the_piece, 0.2 - towards_the_piece],
+                [0.0, 5.15, 5.1],
+            ]
+        ]
+    )
+    pieces = (*STRAIGHT_PIECE, *numbers_of_a_piece(SQUARE_ENDS, NO_TURN))
+    result = _smallest_pack_gap(places, pieces, STRAIGHT_HALF_SIDES, smoothing_length)
+    return float(result), smoothing_length
+
+
+def test_line_is_counted_without_a_kink_and_lies_above_its_lowest_place_by_the_bound() -> None:
+    # Section 12.1, derived by hand. With X the exponential exp(-g* / l) of the lowest
+    # place of a line and E the sum of those of its two ends, the line adds
+    # (X - E)^2 / X to the sum of the smooth minimum, which is then X (1 - r + r^2) with
+    # r = E / X. That is least at r = 1 / 2, where it is 3 X / 4: the result is
+    # g* + l ln(4 / 3). The line passes the corner at g* = 0.02 sqrt(2) m and its ends
+    # are 0.1 m beyond the sides, so r = 2 exp(-(0.1 - g*) / l) is one half for
+    # l = (0.1 - g*) / ln 4.
+    result, smoothing_length = gap_of_a_line_over_a_corner(0.0)
+    lowest = 0.02 * math.sqrt(2.0)
+    assert_allclose(smoothing_length, (0.1 - lowest) / math.log(4.0), rtol=1e-12)
+    assert_allclose(result, lowest + smoothing_length * math.log(4.0 / 3.0), rtol=1e-12)
+    # The limit that the docstring states: moved by 0.025 m towards the piece, the line
+    # passes 0.005 m below both sides at its middle, with its ends 0.075 m beyond them.
+    # The result is positive, 0.0116 m, for a winding pack that the line passes through
+    # less deep than l ln(4 / 3) = 0.0166 m.
+    result, smoothing_length = gap_of_a_line_over_a_corner(0.025)
+    assert_allclose(smoothing_length, 0.08 / math.log(4.0), rtol=1e-12)
+    assert_allclose(result, -0.005 + smoothing_length * math.log(4.0 / 3.0), rtol=1e-12)
+    assert result > 0.011
 
 
 def twisting_rotation(parameter: FloatArray) -> FloatArray:
@@ -870,12 +1188,25 @@ def corners_of_the_pack(case: PieceCase, fine_count: int) -> FloatArray:
     return corners
 
 
-def stand_off_bounds(case: PieceCase, fine_count: int) -> tuple[float, float]:
-    """Bounds of section 12.1 on a gap to the pieces: too large by, and too small by, in m.
+class StandOff(NamedTuple):
+    """Bounds of section 12.1 on a gap to the pieces of a coil.
 
-    They take the largest ds^2 kappa and the largest |omega| ds of the coil on a grid
-    of `fine_count` points. The rate of twist is the derivative of the normal along
-    the coil, taken by central differences, along the binormal.
+    A gap is too large by `too_large` at most and too small by `too_small` at most, in
+    m, and beside a twisting winding pack it is too large by the factor `beside` at most.
+    """
+
+    too_large: float
+    too_small: float
+    beside: float
+
+
+def stand_off_bounds(case: PieceCase, fine_count: int) -> StandOff:
+    """Bounds of section 12.1 for the coil of a case, from a grid of `fine_count` points.
+
+    The frame turns about the tangent by the derivative of the normal along the
+    binormal, per rad of the curve parameter, taken by central differences, and the
+    derivative of that rate by central differences again. The bend takes the largest
+    curvature with the largest spacing.
     """
     curve, width, height = (
         case.curve_coefficients,
@@ -883,24 +1214,39 @@ def stand_off_bounds(case: PieceCase, fine_count: int) -> tuple[float, float]:
         case.winding_pack_height,
     )
     fine_rotation = case.rotation(angles(fine_count))
+    fine_step = 2.0 * np.pi / fine_count
     speed = np.linalg.norm(series(curve, angles(fine_count), 1), axis=-1)
     spacing = 2.0 * np.pi * speed / case.point_count
     curvature = np.asarray(curve_curvature(curve, fine_count))
     normal = np.asarray(winding_pack_normal(curve, fine_count, fine_rotation))
     binormal = np.asarray(winding_pack_binormal(curve, fine_count, fine_rotation))
-    normal_rate = (np.roll(normal, -1, axis=0) - np.roll(normal, 1, axis=0)) / (
-        4.0 * np.pi / fine_count
-    )
-    twist_rate = np.sum(normal_rate * binormal, axis=-1) / speed
-    sagitta = float(np.max(spacing**2 * curvature)) / 8.0
-    twist = float(np.max(np.abs(twist_rate) * spacing)) / 4.0 * max(width, height)
+    normal_rate = (np.roll(normal, -1, axis=0) - np.roll(normal, 1, axis=0)) / (2.0 * fine_step)
+    turn_rate = np.sum(normal_rate * binormal, axis=-1)
+    turn_change = (np.roll(turn_rate, -1) - np.roll(turn_rate, 1)) / (2.0 * fine_step)
     half_diagonal = 0.5 * math.hypot(width, height)
-    too_small = sagitta * (1.0 + float(np.max(curvature)) * half_diagonal) ** 2 + twist
-    return sagitta + twist, too_small
+    largest_curvature = float(np.max(curvature))
+    sagitta = float(np.max(spacing**2 * curvature)) / 8.0
+    twist = (
+        float(np.max(np.abs(turn_change)))
+        * (2.0 * math.pi / case.point_count) ** 2
+        / 16.0
+        * max(width, height)
+    )
+    outside = (1.0 / largest_curvature + half_diagonal) * (
+        1.0 / math.cos(0.5 * float(np.max(spacing)) * largest_curvature) - 1.0
+    )
+    beside = math.hypot(
+        1.0,
+        float(np.max(np.abs(turn_rate) / speed))
+        * half_diagonal
+        / (1.0 - largest_curvature * half_diagonal),
+    )
+    return StandOff(sagitta + twist, outside + twist, beside)
 
 
 @pytest.mark.parametrize(
-    ("case", "shell_radius"), [(TWISTING_CIRCLE, 0.25), (TWISTING_CURVE, 0.15)]
+    ("case", "shell_radius"),
+    [(TWISTING_CIRCLE, 0.25), (TWISTING_CURVE, 0.15), (TWISTING_CIRCLE, 1.0)],
 )
 def test_gaps_to_the_pieces_are_within_the_bounds_of_the_gaps_to_the_pack(
     case: PieceCase, shell_radius: float
@@ -933,76 +1279,111 @@ def test_gaps_to_the_pieces_are_within_the_bounds_of_the_gaps_to_the_pack(
     assert np.min(to_the_pack) > 0.05
 
     to_the_pieces = gaps_to_the_pieces(case, shell)
-    too_large, too_small = stand_off_bounds(case, fine_count)
+    bounds = stand_off_bounds(case, fine_count)
     sampling = 2.0e-4
-    assert np.max(to_the_pieces - to_the_pack) <= too_large + sampling
-    assert np.max(to_the_pack - to_the_pieces) <= too_small + sampling
+    largest = bounds.beside * (to_the_pack + bounds.too_large) + sampling
+    assert np.all(to_the_pieces <= largest)
+    assert np.max(to_the_pack - to_the_pieces) <= bounds.too_small + sampling
+    # The factor is needed: 0.8 m and more from the twisting winding pack on the circle
+    # a gap is too large by more than the bend and the twist allow.
+    if shell_radius == 1.0:
+        assert np.max(to_the_pieces - to_the_pack) > bounds.too_large + sampling
+
+
+def largest_corner_gaps(case: PieceCase) -> tuple[float, float]:
+    """Largest and smallest gap of the corners of the winding pack of a case, in m.
+
+    The corners are those of the pack itself in 16 cross-sections to each step of the
+    pieces. They are at no distance from the pack, so their gaps to the pieces are what
+    the pieces add and take.
+    """
+    fine_count = 16 * case.point_count
+    gaps = gaps_to_the_pieces(case, corners_of_the_pack(case, fine_count).reshape(-1, 3))
+    return float(np.max(gaps)), float(np.min(gaps))
 
 
 @pytest.mark.parametrize("case", [TWISTING_CIRCLE, TWISTING_CURVE, THIN_PACK])
 def test_corners_of_a_twisting_winding_pack_are_off_its_pieces_by_the_bounds_at_most(
     case: PieceCase,
 ) -> None:
-    # Section 12.3, a consistency check. The corners of the winding pack itself, in 16
-    # cross-sections to each step of the pieces, are at no distance from the pack, so
-    # their gaps to the pieces are what the pieces add and take: at most the bounds of
-    # section 12.1, which have the longer side for the twist on both sides. A shell
-    # about the centre line, as in the test above, does not come near these corners.
-    # The corners on the circle and those of the thin winding pack are beyond the bound
-    # that the shorter side would give, and those on the general curve are not. No
-    # corner is deeper in a piece than 1.9e-3 m, so the bound on a gap that is too
-    # small is held by the test above, and not here.
-    fine_count = 16 * case.point_count
-    gaps = gaps_to_the_pieces(case, corners_of_the_pack(case, fine_count).reshape(-1, 3))
-    too_large, too_small = stand_off_bounds(case, fine_count)
-    assert np.max(gaps) <= too_large
-    assert np.min(gaps) >= -too_small
+    # Section 12.3, a consistency check: the gaps of the corners of the winding pack
+    # itself are within the bounds of section 12.1, which are of the second order in
+    # the spacing. A shell about the centre line, as in the test above, does not come
+    # near these corners.
+    largest, smallest = largest_corner_gaps(case)
+    bounds = stand_off_bounds(case, 16 * case.point_count)
+    assert largest <= bounds.too_large
+    assert smallest >= -bounds.too_small
+    # The bounds are not slack: the corners reach beyond half of the first.
+    assert largest > 0.5 * bounds.too_large
 
 
-def test_corner_of_a_thin_twisting_winding_pack_is_off_its_pieces_by_the_longer_side() -> None:
-    # Section 12.3, a consistency check, derived by hand to the first order of the twist
-    # and without the bend. The winding pack of 0.6 m by 0.1 m on a circle of radius 5 m
-    # twists by omega = 0.9 rad/m at phi = 0, and the 256 cross-sections of its pieces
-    # are ds apart. At the arc length e before the plane midway between two of them, a
-    # cross-section of the winding pack is turned by omega (ds / 2 - e) from the piece
-    # that it lies in, and its corner is that angle times half the longer side beyond
-    # the piece. The next piece is turned by omega (ds / 2 + e) the other way and begins
-    # e farther on, so the corner is hypot(omega (ds / 2 + e) c, e) from it, with c half
-    # the shorter side. The gap is the smaller of the two and largest where they are
-    # equal: 1.314e-2 m at e = 1.27e-2 m, four times the 3.1e-3 m that the shorter side
-    # would allow with the bend. The bend moves a corner by up to ds^2 kappa / 8 =
-    # 3.8e-4 m, 3% of the value, and omega falls by 2% up to the plane midway between
-    # the two cross-sections, before which the gap is largest: 5% in all.
-    rate, spacing, half_longer, half_shorter = 0.9, 2.0 * math.pi * 5.0 / 256, 0.3, 0.05
-
-    def nearer_to_its_piece(before_the_plane: float) -> float:
-        beyond_its_piece = rate * (0.5 * spacing - before_the_plane) * half_longer
-        from_the_next = math.hypot(
-            rate * (0.5 * spacing + before_the_plane) * half_shorter, before_the_plane
-        )
-        return beyond_its_piece - from_the_next
-
-    before_the_plane = brentq(nearer_to_its_piece, 0.0, 0.5 * spacing)
-    expected = rate * (0.5 * spacing - before_the_plane) * half_longer
-    assert_allclose(before_the_plane, 1.27e-2, rtol=1e-3)
-    assert_allclose(expected, 1.314e-2, rtol=5e-4)
-    # The corners of 513 cross-sections of the winding pack, from the first
-    # cross-section of the pieces to the second.
-    corners = corners_of_the_pack(THIN_PACK, 512 * THIN_PACK.point_count)[:513]
-    largest = np.max(gaps_to_the_pieces(THIN_PACK, corners.reshape(-1, 3)))
-    assert_allclose(largest, expected, rtol=5e-2)
+@pytest.mark.parametrize("case", [TWISTING_CIRCLE, TWISTING_CURVE, THIN_PACK])
+def test_corners_of_a_twisting_winding_pack_are_four_times_nearer_with_twice_the_points(
+    case: PieceCase,
+) -> None:
+    # The pieces turn with the winding pack, so the error at a twisting pack is of the
+    # second order in the spacing of the points: twice the points bring the corners of
+    # the pack four times nearer to the pieces. Pieces that kept the frame of their
+    # cross-section left the corners off by |omega| ds / 4 times the longer side, which
+    # halves with twice the points.
+    largest, _ = largest_corner_gaps(case)
+    largest_of_finer, _ = largest_corner_gaps(case._replace(point_count=2 * case.point_count))
+    assert_allclose(largest / largest_of_finer, 4.0, rtol=0.1)
 
 
-def test_twisting_winding_pack_on_a_circle_twists_by_one_radian_per_metre() -> None:
+def test_corner_of_a_thin_twisting_winding_pack_is_off_its_pieces_by_the_change_of_its_twist() -> (
+    None
+):
+    # Section 12.3, a consistency check, derived by hand. The winding pack of 0.6 m by
+    # 0.1 m on a circle of radius 5 m is turned by 0.3 sin(15 phi) rad, and the centroid
+    # frame of a plane circle does not turn about the tangent. In the plane midway
+    # between two of the 256 cross-sections, at phi_m, both pieces that end there are
+    # turned by the mean of the rotations of their two cross-sections, which differs
+    # from the rotation of the pack there by
+    # delta = 0.3 sin(15 phi_m) (1 - cos(15 pi / 256)):
+    # the mean of a sine over two places is the sine midway times the cosine of half
+    # their difference. A corner of the pack is then delta times half the longer side
+    # beyond the flat face of the pieces, to the first order of delta. The bend adds to
+    # it: the pieces are straight, so their centre is R (sec(pi / 256) - 1) outside the
+    # centre line in that plane, which lifts the face that is turned towards the axis of
+    # the circle off the pack by the sine of the rotation times that. The plane with
+    # the largest sum is the one beside phi = pi / 30, where the rotation is largest:
+    # 1.515e-3 + 1.11e-4 = 1.626e-3 m. The bar of a piece is also wider across that
+    # plane by sec(pi / 256), which moves a corner by 2e-5 m along the radius: 1% in all.
+    step = 2.0 * math.pi / 256
+    midway = (round(math.pi / 30.0 / step - 0.5) + 0.5) * step
+    rotation = 0.3 * math.sin(15.0 * midway)
+    off_by_the_twist = rotation * (1.0 - math.cos(15.0 * math.pi / 256)) * 0.3
+    off_by_the_bend = 5.0 * (1.0 / math.cos(math.pi / 256) - 1.0) * math.sin(rotation)
+    assert_allclose(off_by_the_twist, 1.515e-3, rtol=5e-4)
+    assert_allclose(off_by_the_bend, 1.11e-4, rtol=5e-3)
+    largest, _ = largest_corner_gaps(THIN_PACK)
+    assert_allclose(largest, off_by_the_twist + off_by_the_bend, rtol=1e-2)
+
+
+def test_bounds_of_the_twisting_winding_pack_on_a_circle_are_those_of_the_table() -> None:
     # The rotation 0.5 sin(4 phi) on a circle of radius 2 m changes by 2 cos(4 phi) per
-    # rad of the curve parameter and so by cos(4 phi) per metre: the bounds of the table
-    # of section 12.3, 2.41e-3 + 1.47e-2 m and 2.86e-3 + 1.47e-2 m, are for 1 rad/m.
-    spacing = 2.0 * math.pi * 2.0 / 64
-    assert_allclose(spacing**2 * 0.5 / 8.0, 2.41e-3, rtol=2e-3)
+    # rad of the curve parameter, so by cos(4 phi) rad/m, and that rate by -8 sin(4 phi)
+    # per rad squared. The bounds of the table of section 12.3 for 64 points: the bend
+    # 2.41e-3 m inside and (2 + D) (sec(pi / 64) - 1) = 2.63e-3 m outside, with D half
+    # the diagonal of 0.2 m by 0.3 m, the twist 8 (2 pi / 64)^2 / 16 times the longer
+    # side, 1.446e-3 m, and the factor sqrt(1 + (D / (1 - D / 2))^2) = 1.0194 beside the
+    # pack, for 1 rad/m.
+    bounds = stand_off_bounds(TWISTING_CIRCLE, 4096)
+    half_diagonal = 0.5 * math.hypot(0.2, 0.3)
+    bend_inside = (2.0 * math.pi * 2.0 / 64) ** 2 * 0.5 / 8.0
+    bend_outside = (2.0 + half_diagonal) * (1.0 / math.cos(math.pi / 64) - 1.0)
+    twist = 8.0 * (2.0 * math.pi / 64) ** 2 / 16.0 * 0.3
+    assert_allclose(bend_inside, 2.41e-3, rtol=2e-3)
+    assert_allclose(bend_outside, 2.63e-3, rtol=2e-3)
+    assert_allclose(twist, 1.446e-3, rtol=5e-4)
+    assert_allclose(bounds.too_large, bend_inside + twist, rtol=1e-4)
+    assert_allclose(bounds.too_small, bend_outside + twist, rtol=1e-4)
     assert_allclose(
-        spacing**2 * 0.5 / 8.0 * (1.0 + 0.5 * 0.5 * math.hypot(0.2, 0.3)) ** 2, 2.86e-3, rtol=2e-3
+        bounds.beside, math.hypot(1.0, half_diagonal / (1.0 - 0.5 * half_diagonal)), rtol=1e-5
     )
-    assert_allclose(1.0 * spacing * 0.3 / 4.0, 1.47e-2, rtol=2e-3)
+    assert_allclose(bounds.beside, 1.0194, rtol=1e-4)
 
 
 # The exact minimum on the same samples: section 12.4 of docs/validation.md.
@@ -1038,12 +1419,12 @@ def three_sets_of_pieces() -> list[Pieces]:
     ]
 
 
-def winding_pack_gaps(side_point_count: int) -> FloatArray:
+def winding_pack_gaps(side_point_count: int, with_lines: bool = True) -> FloatArray:
     """Every gap that `winding_pack_set_coil_clearance` samples on the three coils.
 
     For each coil and each other coil these are the gap from every place to every piece,
     and the lowest gap to a piece of the line from every place to the same place of the
-    next cross-section.
+    next cross-section. Without the lines they are the gaps of the places alone.
     """
     pieces = three_sets_of_pieces()
     half_width = 0.5 * WINDING_PACK_WIDTH
@@ -1064,7 +1445,8 @@ def winding_pack_gaps(side_point_count: int) -> FloatArray:
             if first != second:
                 sides = (pieces[second], half_width, half_width / WINDING_PACK_RATIO)
                 gaps.append(piece_gaps(places, *sides).ravel())
-                gaps.append(np.min(lowest_gaps_of_lines(places, next_places, *sides), axis=1))
+                if with_lines:
+                    gaps.append(np.min(lowest_gaps_of_lines(places, next_places, *sides), axis=1))
     sampled: FloatArray = np.concatenate(gaps)
     return sampled
 
@@ -1144,10 +1526,24 @@ def test_number_of_sampled_gaps_is_that_of_the_table() -> None:
 def test_results_lie_below_the_smallest_sampled_gap_by_the_bound_at_most(
     smoothing_length: float,
 ) -> None:
-    # Eq. (6) of Wrenn: 0 <= g_min - result <= l ln K, to a rounding of 1e-12 m.
-    for result, gaps in results_on_three_coils(smoothing_length):
+    # Eq. (6) of Wrenn: 0 <= g_min - result <= l ln K, to a rounding of 1e-12 m. Between
+    # winding packs a line enters the sum otherwise than a gap, section 12.1: the result
+    # is not above the smallest gap of a place, and above the lowest place of a line by
+    # l ln(4 / 3) at the most.
+    results = results_on_three_coils(smoothing_length)
+    for result, gaps in results:
         below = float(np.min(gaps)) - result
-        assert -1.0e-12 <= below <= smoothing_length * math.log(gaps.size) + 1.0e-12
+        assert below <= smoothing_length * math.log(gaps.size) + 1.0e-12
+    for index in (0, 1, 3):
+        result, gaps = results[index]
+        assert result <= float(np.min(gaps)) + 1.0e-12
+    between_packs, gaps_and_lines = results[2]
+    of_places = winding_pack_gaps(SIDE_POINT_COUNT, with_lines=False)
+    assert between_packs <= float(np.min(of_places)) + 1.0e-12
+    assert (
+        between_packs
+        <= float(np.min(gaps_and_lines)) + smoothing_length * math.log(4.0 / 3.0) + 1.0e-12
+    )
 
 
 def test_small_smoothing_length_gives_the_smallest_sampled_gap() -> None:
@@ -1277,9 +1673,8 @@ def test_clearance_of_crossing_winding_packs_is_that_of_a_line_and_an_edge(gap: 
     between_line_and_edge = gap - 2.05 * (1.0 / math.cos(half_step) + math.cos(half_step) - 2.0)
     assert_allclose(clearance, between_line_and_edge - smoothing_length * math.log(2.0), rtol=1e-9)
     # The bound of the docstring for the bend: the pieces reach beyond the outer face by
-    # (ds^2 kappa / 8) (1 + kappa D)^2 at most.
-    spacing = 2.0 * math.pi * 2.05 / point_count
-    too_small = spacing**2 * 0.5 / 8.0 * (1.0 + 0.5 * 0.5 * math.hypot(side, side)) ** 2
+    # (1 / kappa + D) (sec(ds kappa / 2) - 1) at most.
+    too_small = (2.0 + 0.5 * math.hypot(side, side)) * (1.0 / math.cos(half_step) - 1.0)
     assert -too_small <= clearance - gap <= 0.0
 
 
@@ -1437,17 +1832,28 @@ def lowest_place_on_the_lines(
     return at_places, on_lines, longest
 
 
+@pytest.mark.parametrize("smoothing_length", [1.0e-9, 1.0e-3])
 @pytest.mark.parametrize("seed", [0, 1, 2, 3])
-def test_clearance_is_that_of_the_deepest_place_of_a_line_through_a_winding_pack(seed: int) -> None:
+def test_clearance_is_that_of_the_deepest_place_of_a_line_through_a_winding_pack(
+    seed: int, smoothing_length: float
+) -> None:
     # Two circles of radius 2 m with twelve points each, whose centre lines cross
     # anywhere between the points at 30 to 90 degrees, with winding packs that twist.
     # The points are 1 m apart, so that the winding packs pass through each other
     # between the sampled places. The gap of 2001 places on every line is taken here from
-    # the definition of section 12.1, and the result is at most the lowest of them, to a
-    # rounding of 1e-12 m. A gap changes by less than twice the distance between two
-    # places, for a depth below half the length of a piece, so the result is below the
-    # lowest of them by less than twice the spacing of the 2001 places, and by l ln K.
-    point_count, sample_count, smoothing_length = 12, 2001, 1.0e-9
+    # the definition of section 12.1. The result is above the lowest of them by
+    # l ln(4 / 3) at most, and by what the search of a line leaves: the lowest place of a
+    # line in a piece is searched on the straight line that touches the path of the line
+    # in the frame that turns with the piece, in the middle of the part of the line in
+    # that piece, so it can be higher than the lowest place of the line. The bound of
+    # section 12.1 on that is no use as a tolerance here: with lines 1 m long, across
+    # pieces that turn by 0.155 rad, it is of the order of the depth itself. As a
+    # consistency check, which section 12.8 records, the place found is above the lowest
+    # by less than 3e-4 m in these cases, of a depth of 0.1 m. A gap changes by less than twice
+    # the distance between two places, for a depth below half the length of a piece, so
+    # the result is below the lowest of them by less than twice the spacing of the 2001
+    # places, and by l ln K.
+    point_count, sample_count = 12, 2001
     generator = np.random.default_rng(seed)
     coil_set = circles_crossing_at_a_point(
         point_count,
@@ -1470,8 +1876,39 @@ def test_clearance_is_that_of_the_deepest_place_of_a_line_through_a_winding_pack
     )
     between_samples = 2.0 * longest / (sample_count - 1)
     count = 4 * 3 * 2 * point_count * (point_count + 1)
-    assert clearance <= on_lines + 1.0e-12
+    higher_by_the_search = 3.0e-4
+    assert clearance <= on_lines + smoothing_length * math.log(4.0 / 3.0) + higher_by_the_search
     assert clearance >= on_lines - between_samples - smoothing_length * math.log(count)
+
+
+def test_gradient_through_a_line_matches_a_finite_difference() -> None:
+    # The winding packs of the test above with the seed 0, which pass through each
+    # other between the sampled places, so that a line holds the result. The derivative
+    # of the lowest gap of a line is taken through the one piece in which it is lowest:
+    # the gradient and the second derivative along a direction in which both coils
+    # move, turn and change their shape are compared with central differences.
+    generator = np.random.default_rng(0)
+    coil_set = jnp.asarray(
+        circles_crossing_at_a_point(
+            12, generator.random(), generator.random(), math.radians(generator.uniform(30.0, 90.0))
+        )
+    )
+    rotation = jnp.asarray(
+        generator.uniform(-0.5, 0.5, (2, 1))
+        + 0.3 * np.sin(angles(12)[None, :] + generator.uniform(0.0, 6.0, (2, 1)))
+    )
+    direction = jnp.asarray(generator.normal(size=coil_set.shape))
+    turning = jnp.asarray(generator.normal(size=rotation.shape))
+
+    def clearance(along: float | jax.Array) -> jax.Array:
+        return winding_pack_set_coil_clearance(
+            coil_set + along * direction, 12, 0.3, 1.5, rotation + along * turning, 3, 1.0e-3
+        )
+
+    slope = jax.grad(clearance)
+    assert_allclose(slope(0.0), (clearance(1e-6) - clearance(-1e-6)) / 2e-6, rtol=1e-6)
+    assert_allclose(jax.grad(slope)(0.0), (slope(1e-6) - slope(-1e-6)) / 2e-6, rtol=1e-5)
+    assert_allclose(jax.jacfwd(clearance)(0.0), slope(0.0), rtol=1e-12)
 
 
 def plus_sign_clearance(radial_offset: float, axial_offset: float, side_point_count: int) -> float:
@@ -1683,6 +2120,93 @@ def test_optimizer_converges_where_the_optimum_is_a_flat_coil_at_a_rotation_of_z
     )
 
 
+# Two coils of three harmonics that touch between their sampled places: issue 115, part 3.
+TOUCHING_FIRST = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
+TOUCHING_SECOND = np.array(
+    [[0.575, 1.929, 0.522], [0.542, 0.425, -0.955], [-0.096, -1.051, -0.522]]
+)
+
+
+def least_cost_with_a_clearance(lowest_clearance: float) -> OptimizationResult:
+    """The second coil, moved and turned to the least cost at which it keeps a clearance.
+
+    The coil is moved by a displacement, in m, and its two harmonics are turned by the
+    rotation with the Rodrigues vector (turn_x, turn_y, 0) / 2, dimensionless. The
+    cost is a quadratic bowl whose lowest place has a smaller clearance than the bound,
+    in m. The winding packs are 0.113 m by 0.108 m, with 24 points on a coil and a
+    smoothing length of 0.01 m.
+    """
+
+    def clearance(
+        shift_x: ArrayLike,
+        shift_y: ArrayLike,
+        shift_z: ArrayLike,
+        turn_x: ArrayLike,
+        turn_y: ArrayLike,
+    ) -> jax.Array:
+        half_turn = 0.5 * jnp.stack([jnp.asarray(turn_x), jnp.asarray(turn_y), jnp.asarray(0.0)])
+        harmonics = jnp.asarray(TOUCHING_SECOND[1:])
+        turned = harmonics + 2.0 * jnp.cross(
+            half_turn, harmonics + jnp.cross(half_turn, harmonics)
+        ) / (1.0 + half_turn @ half_turn)
+        centre = jnp.asarray(TOUCHING_SECOND[:1]) + jnp.stack(
+            [jnp.asarray(shift_x), jnp.asarray(shift_y), jnp.asarray(shift_z)]
+        )
+        coil_set = jnp.stack([jnp.asarray(TOUCHING_FIRST), jnp.concatenate([centre, turned])])
+        return winding_pack_set_coil_clearance(coil_set, 24, 0.113, 1.05, 0.0, 3, 0.01)
+
+    def cost(
+        shift_x: ArrayLike,
+        shift_y: ArrayLike,
+        shift_z: ArrayLike,
+        turn_x: ArrayLike,
+        turn_y: ArrayLike,
+    ) -> jax.Array:
+        from_the_lowest = (
+            (jnp.asarray(shift_x) - 0.034) ** 2
+            + (jnp.asarray(shift_y) - 0.05) ** 2
+            + (jnp.asarray(shift_z) - 0.009) ** 2
+        )
+        turned_from_the_lowest = (jnp.asarray(turn_x) + 0.108) ** 2 + (
+            jnp.asarray(turn_y) + 0.231
+        ) ** 2
+        return 0.5 * from_the_lowest + 0.1 * turned_from_the_lowest
+
+    return optimize(
+        assemble({"clearance": clearance, "cost": cost}),
+        "cost",
+        {
+            "shift_x": (-0.8, 0.8),
+            "shift_y": (-0.8, 0.8),
+            "shift_z": (-0.8, 0.8),
+            "turn_x": (-0.6, 0.6),
+            "turn_y": (-0.6, 0.6),
+        },
+        start={"shift_x": -0.12, "shift_y": -0.22, "shift_z": -0.166, "turn_x": 0.0, "turn_y": 0.0},
+        constraints=[at_least("clearance", lowest_clearance)],
+    )
+
+
+def test_optimizer_converges_where_a_line_begins_to_count() -> None:
+    # Issue 115, part 3, a case of the maintainer. On the way to the optimum a line
+    # between two cross-sections begins to count in the clearance. While a line was
+    # added as max(X - E, 0), the clearance had a kink there, at which `optimize`
+    # stopped with `converged` false and a multiplier of zero. A line is added as
+    # (X - E)^2 / X, without a kink.
+    best = least_cost_with_a_clearance(0.016)
+    assert best.converged
+    assert_allclose(best.values["clearance"], 0.016, rtol=1e-6)
+    # The multiplier is the change of the least cost per m by which the bound moves,
+    # taken here from the least costs with the bound 0.5 mm higher and lower.
+    higher = least_cost_with_a_clearance(0.0165)
+    lower = least_cost_with_a_clearance(0.0155)
+    assert higher.converged
+    assert lower.converged
+    per_metre = (higher.values["cost"] - lower.values["cost"]) / 1.0e-3
+    assert per_metre > 0.1
+    assert_allclose(best.multipliers[0], per_metre, rtol=1e-3)
+
+
 TWISTING_FINE_COUNT = 2**15
 
 
@@ -1719,18 +2243,29 @@ def gap_to_the_twisting_pack(point: FloatArray, width: float, height: float) -> 
 
 @pytest.mark.parametrize(("width", "height"), [(0.6, 0.3), (0.3, 0.2)])
 @pytest.mark.parametrize("point_count", [128, 512, 2048])
-def test_gap_to_a_twisting_winding_pack_is_too_small_by_the_stated_bound_at_most(
+def test_gap_to_a_twisting_winding_pack_is_within_the_stated_bounds(
     width: float, height: float, point_count: int
 ) -> None:
     # Issue 115, part 4. Points 0.02 m above the four corners of the winding pack, about
     # where the first piece ends on the outside of the bend, are compared with the
     # winding pack itself. The docstring bounds the gap from below: too small by up to
-    # |omega| ds / 4 times the longer side, for the twist, and by
-    # (ds^2 kappa / 8) (1 + kappa D)^2, for the bend, with omega = 0.9 rad/m.
+    # |d^2 theta / d phi^2| (2 pi / N)^2 / 16 times the longer side, for the twist, and
+    # by (1 / kappa + D) (sec(ds kappa / 2) - 1), for the bend. The rotation
+    # 0.3 sin(3 phi) changes by up to 0.9 rad per rad, which is omega = 0.9 rad/m on the
+    # circle of radius 1 m, and that rate by up to 2.7 rad per rad squared. From above
+    # it bounds the gap by the factor sqrt(1 + (omega D / (1 - kappa D))^2) beside the
+    # winding pack, with the bend ds^2 kappa / 8 and the twist. The 32,768
+    # cross-sections of the pack itself are 1.9e-4 m apart, which leaves its gap too
+    # large by 2.5e-7 m at most.
     rotation, _, normal, binormal = twisting_frame(point_count)
     spacing = 2.0 * math.pi / point_count
     end = 0.5 * spacing * (1.0 + 0.5 * width)
-    too_small = []
+    half_diagonal = 0.5 * math.hypot(width, height)
+    twist = 2.7 * spacing**2 / 16.0 * max(width, height)
+    too_small = (1.0 + half_diagonal) * (1.0 / math.cos(0.5 * spacing) - 1.0) + twist
+    too_large = spacing**2 / 8.0 + twist
+    beside = math.hypot(1.0, 0.9 * half_diagonal / (1.0 - half_diagonal))
+    sampling = 2.5e-7
     for side in (-1.0, 1.0):
         for face in (-1.0, 1.0):
             point = (
@@ -1738,20 +2273,20 @@ def test_gap_to_a_twisting_winding_pack_is_too_small_by_the_stated_bound_at_most
                 + side * 0.5 * width * normal[0]
                 + face * (0.5 * height + 0.02) * binormal[0]
             )
-            gap = winding_pack_set_plasma_clearance(
-                circle(1.0)[None, :, :],
-                point_count,
-                width,
-                width / height,
-                rotation[None, :],
-                point[None, :],
-                1.0e-9,
+            gap = float(
+                winding_pack_set_plasma_clearance(
+                    circle(1.0)[None, :, :],
+                    point_count,
+                    width,
+                    width / height,
+                    rotation[None, :],
+                    point[None, :],
+                    1.0e-9,
+                )
             )
-            too_small.append(gap_to_the_twisting_pack(point, width, height) - float(gap))
-    twist = 0.9 * spacing / 4.0 * max(width, height)
-    bend = spacing**2 / 8.0 * (1.0 + 0.5 * math.hypot(width, height)) ** 2
-    assert max(too_small) > 0.5 * (twist + bend)
-    assert max(too_small) <= twist + bend
+            to_the_pack = gap_to_the_twisting_pack(point, width, height)
+            assert gap >= to_the_pack - too_small - sampling
+            assert gap <= beside * (to_the_pack + too_large)
 
 
 # Symmetry.
@@ -1995,6 +2530,52 @@ def test_one_coil_is_at_infinity_from_the_other_coils() -> None:
     assert winding_pack_set_coil_clearance(THREE_COILS[:1], 8, 0.1, 1.0, 0.0, 2, 1.0e-3) == jnp.inf
 
 
+def test_derivatives_of_a_result_of_infinity_are_zero_but_in_the_smoothing_length() -> None:
+    # The docstrings of the two clearances: a result of infinity does not change with
+    # the coils, the winding packs or the plasma, and its derivative in the smoothing
+    # length is not a number.
+    def between_coils(coil_set: ArrayLike, width: ArrayLike, length: ArrayLike) -> jax.Array:
+        return winding_pack_set_coil_clearance(coil_set, 8, width, 1.0, 0.0, 2, length)
+
+    one_coil = jnp.asarray(THREE_COILS[:1])
+    in_the_coil, in_the_width, in_the_length = jax.grad(between_coils, argnums=(0, 1, 2))(
+        one_coil, 0.1, 1.0e-3
+    )
+    assert_allclose(in_the_coil, np.zeros(one_coil.shape), atol=1e-300)
+    assert_allclose(in_the_width, 0.0, atol=1e-300)
+    assert np.isnan(in_the_length)
+
+    def to_the_plasma(coil_set: ArrayLike, plasma: ArrayLike, length: ArrayLike) -> jax.Array:
+        return winding_pack_set_plasma_clearance(coil_set, 8, 0.1, 1.0, 0.0, plasma, length)
+
+    in_the_coil, _, in_the_length = jax.grad(to_the_plasma, argnums=(0, 1, 2))(
+        one_coil, jnp.zeros((0, 3)), 1.0e-3
+    )
+    assert_allclose(in_the_coil, np.zeros(one_coil.shape), atol=1e-300)
+    assert np.isnan(in_the_length)
+    _, in_the_plasma, in_the_length = jax.grad(to_the_plasma, argnums=(0, 1, 2))(
+        jnp.zeros((0, 5, 3)), jnp.asarray(PLASMA_POINTS), 1.0e-3
+    )
+    assert_allclose(in_the_plasma, np.zeros(PLASMA_POINTS.shape), atol=1e-300)
+    assert in_the_length == jnp.inf
+
+
+@pytest.mark.parametrize("side_point_count", [1, 0, -1])
+def test_fewer_than_two_places_on_a_side_count_as_one(side_point_count: int) -> None:
+    # The docstring: a value below 2 takes the four corners, each once, which is S = 1
+    # in the count K. Two places on a side are the same corners, each twice, with every
+    # line twice: the sum of the smooth minimum is twice as large and the result lower
+    # by l ln 2, whatever the coils are.
+    def clearance(count: int) -> float:
+        return float(
+            winding_pack_set_coil_clearance(
+                THREE_COILS, SMALL_POINT_COUNT, 0.1, 1.5, 0.3, count, 1.0e-2
+            )
+        )
+
+    assert_allclose(clearance(side_point_count) - clearance(2), 1.0e-2 * math.log(2.0), rtol=1e-9)
+
+
 def test_no_point_of_the_plasma_gives_infinity() -> None:
     no_plasma = np.zeros((0, 3))
     assert curve_set_plasma_distance(THREE_COILS, 8, no_plasma, 1.0e-3) == jnp.inf
@@ -2161,3 +2742,62 @@ def test_results_are_float64_scalars() -> None:
     ):
         assert result.shape == ()
         assert result.dtype == jnp.float64
+
+
+# The file simsopt/configs/NCSX.dat of SIMSOPT 1.11.1, unchanged:
+# validation/data/README.md has its source and its licence.
+NCSX_COILS_FILE = Path(__file__).resolve().parent.parent / "validation" / "data" / "NCSX.dat"
+NCSX_COILS_FILE_SHA_256 = "2b857ca137184d0f4b5e7fa271c6cf946cf7fdfa127a19ec302d4f9731db57a7"
+# SIMSOPT's `get_ncsx_data` takes the harmonics of the file up to this order.
+NCSX_COIL_ORDER = 25
+# What validation/simsopt_swept_packs.py printed with SIMSOPT 1.11.1, section 12.8 of
+# docs/validation.md: the width of the winding packs, in m, and the smallest distances
+# between the swept winding packs of coils 1 and 2 and of coils 2 and 3, in m.
+NCSX_WINDING_PACK_WIDTH = 0.037743
+NCSX_SWEPT_DISTANCES = (0.126482, 0.115911)
+# The bounds of section 12.1 for the same two pairs with 128 points, which
+# validation/clearance_lines.py swept prints: on the bend, on the twist and on a line,
+# in m, and the factor beside a twisting winding pack.
+NCSX_BOUNDS = ((4.16e-3, 1.83e-3, 8.09e-3, 1.1259), (3.88e-3, 6.29e-4, 4.50e-3, 1.0291))
+
+
+def ncsx_coils() -> FloatArray:
+    """Fourier coefficients of the three coils of NCSX, in m, of shape ``(3, 51, 3)``."""
+    # A row of the file is a harmonic and holds, for each coil, the coefficients of the
+    # sine and of the cosine of x, of y and of z. `curve_position` takes the constant
+    # and then the sine and the cosine of each harmonic.
+    rows = np.loadtxt(NCSX_COILS_FILE, delimiter=",")[: NCSX_COIL_ORDER + 1]
+    harmonics = rows.reshape(NCSX_COIL_ORDER + 1, -1, 3, 2)
+    coefficients: FloatArray = np.zeros((harmonics.shape[1], 2 * NCSX_COIL_ORDER + 1, 3))
+    coefficients[:, 0] = harmonics[0, :, :, 1]
+    coefficients[:, 1::2] = np.moveaxis(harmonics[1:, :, :, 0], 0, 1)
+    coefficients[:, 2::2] = np.moveaxis(harmonics[1:, :, :, 1], 0, 1)
+    return coefficients
+
+
+def test_clearances_of_the_coils_of_ncsx_are_those_of_their_swept_winding_packs() -> None:
+    # Section 12.8, whose case and tolerance were written before the comparison was
+    # run. The winding packs have the ratio 1.5 and the rotation 0.4 sin(3 phi + 1) rad,
+    # so that they twist, 5 places on a side and l = a / 1000. With r the distance
+    # between the swept winding packs, B, T and L the bounds on the bend, the twist and
+    # a line, F the factor beside a twisting winding pack and K = 40 N (N + 1) gaps, the
+    # clearance d is within
+    # r - B - T - L - l ln K - 1e-4 a <= d <= F r + B + T + L + (a / 4)^2 / (8 r) + 1e-4 a,
+    # where (a / 4)^2 / (8 r) is for the places between the five on a side and 1e-4 a
+    # for the digits of the printed numbers.
+    assert hashlib.sha256(NCSX_COILS_FILE.read_bytes()).hexdigest() == NCSX_COILS_FILE_SHA_256
+    coils = ncsx_coils()
+    width = NCSX_WINDING_PACK_WIDTH
+    smoothing_length = 1.0e-3 * width
+    rotation = 0.4 * np.sin(3.0 * angles(128) + 1.0)
+    for first, (swept, (bend, twist, line, beside)) in enumerate(
+        zip(NCSX_SWEPT_DISTANCES, NCSX_BOUNDS, strict=True)
+    ):
+        clearance = float(
+            winding_pack_set_coil_clearance(
+                coils[first : first + 2], 128, width, 1.5, rotation, 5, smoothing_length
+            )
+        )
+        stand_off = bend + twist + line + 1.0e-4 * width
+        assert clearance >= swept - stand_off - smoothing_length * math.log(40 * 128 * 129)
+        assert clearance <= beside * swept + stand_off + (0.25 * width) ** 2 / (8.0 * swept)

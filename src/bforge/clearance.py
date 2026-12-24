@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from functools import partial
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -270,11 +271,12 @@ def winding_pack_set_coil_clearance(
         each coil, of shape ``(C, N)``.
     side_point_count : int
         Number ``S`` of places on each of the four sides of a cross-section from which
-        the gaps are taken, evenly spaced from corner to corner. A value below 2 takes
-        the four corners, each once. The depth of an overlap needs 3, and an overlap
-        of winding packs that are turned against each other needs 1 plus the longer
-        side over the shorter, as the Notes say. It must be a Python integer and not a
-        traced value when the function is compiled.
+        the gaps are taken, evenly spaced from corner to corner. A value below 2, zero
+        and a negative value included, takes the four corners, each once, which is
+        :math:`S = 1` in the count :math:`K` of the Notes. The depth of an overlap
+        needs 3, and an overlap of winding packs that are turned against each other
+        needs 1 plus the longer side over the shorter, as the Notes say. It must be a
+        Python integer and not a traced value when the function is compiled.
     smoothing_length : ArrayLike
         Length :math:`\ell` of the smooth minimum, in m, a scalar: the gaps that are
         within a few :math:`\ell` of the smallest share its weight. Zero gives ``nan``,
@@ -284,11 +286,14 @@ def winding_pack_set_coil_clearance(
     -------
     Array
         The smooth minimum of the sampled gaps, in m, a scalar. It is at most the
-        smallest of them, those of the lines included, and below it by at most
-        :math:`\ell \ln K`. A set of fewer than two coils gives ``inf``. A coil with a
-        cross-section at which `winding_pack_normal` is ``nan`` gives ``nan``, and so
-        does a coil whose tangent turns by a right angle or more within half a step of
-        the curve parameter.
+        smallest gap of a sampled place, above the lowest place of a line by at most
+        :math:`\ell \ln(4 / 3)`, and below the smallest of them all by at most
+        :math:`\ell \ln K`. A set of fewer than two coils gives ``inf``, whose
+        derivatives are zero in the coils and in the winding packs and ``nan`` in
+        ``smoothing_length``. A coil with a cross-section at which
+        `winding_pack_normal` is ``nan`` gives ``nan``, and so does a coil whose
+        tangent turns by a right angle or more within half a step of the curve
+        parameter.
 
     Raises
     ------
@@ -300,7 +305,8 @@ def winding_pack_set_coil_clearance(
     Notes
     -----
     Each of the ``N`` cross-sections of a coil stands for the part of its winding pack
-    that is nearer to it than to its neighbours, as a straight piece. With the centre
+    that is nearer to it than to its neighbours, as a piece with a straight axis that
+    turns about it with the winding pack. With the centre
     :math:`\mathbf{c}` of the cross-section, the tangent :math:`\mathbf{t}`, and the
     normal :math:`\mathbf{p}` and the binormal :math:`\mathbf{q}` of the winding pack
     there, Eq. (6) of [2]_, a point :math:`\mathbf{x}` has the offsets
@@ -324,7 +330,43 @@ def winding_pack_set_coil_clearance(
             - v \, \mathbf{q}) \cdot \mathbf{n}_\pm}{\mathbf{t} \cdot \mathbf{n}_\pm},
 
     so that neighbouring pieces end in the same plane, and on a circle meet there
-    edge to edge. The gap from the point to the piece is
+    edge to edge.
+
+    Along its length the piece turns about its tangent. From a cross-section to the
+    next the frame turns by the angle :math:`\Theta`, measured to the next normal
+    :math:`\mathbf{p}'` from the normal carried over by the least rotation that takes
+    the tangent to the next tangent :math:`\mathbf{t}'`:
+
+    .. math::
+
+        \Theta = \operatorname{atan2}\bigl(-\tilde{\mathbf{p}} \cdot \mathbf{q}', \;
+            \tilde{\mathbf{p}} \cdot \mathbf{p}'\bigr), \qquad
+        \tilde{\mathbf{p}} = \mathbf{p} - \frac{\mathbf{t}' \cdot \mathbf{p}}
+            {1 + \mathbf{t} \cdot \mathbf{t}'} \, (\mathbf{t} + \mathbf{t}').
+
+    The angle :math:`\alpha(s)` of the piece at the place :math:`s` along it is the
+    parabola that is zero at its cross-section, half the turn to the next
+    cross-section at :math:`s = h_+(0, 0)` and minus half the turn from the one before
+    at :math:`s = -h_-(0, 0)`, so that the two pieces that end in a plane are turned
+    alike there. The point lies at the place
+
+    .. math::
+
+        s = \frac{w}{\mu}, \qquad \mu = \frac{1}{2} \Bigl(
+            \frac{h_+(u, v)}{h_+(0, 0)} + \frac{h_-(u, v)}{h_-(0, 0)} \Bigr),
+
+    with :math:`\mu` taken as :math:`\mu^2 + 1 / 4` below one half, and has the
+    offsets across the piece in the frame as it is turned there,
+
+    .. math::
+
+        u' = u \cos\alpha + v \sin\alpha, \qquad
+        v' = v \cos\alpha - u \sin\alpha,
+
+    with the cosine :math:`(1 - \tau^2) / (1 + \tau^2)` and the sine
+    :math:`2 \tau / (1 + \tau^2)` of :math:`\tau = \alpha / 2`, which are those of an
+    angle that differs from :math:`\alpha` by :math:`\alpha^3 / 12`. The gap from the
+    point to the piece is
 
     .. math::
 
@@ -336,13 +378,14 @@ def winding_pack_set_coil_clearance(
 
     .. math::
 
-        e_u = |u| - \frac{a}{2}, \qquad e_v = |v| - \frac{b}{2}, \qquad
+        e_u = |u'| - \frac{a}{2}, \qquad e_v = |v'| - \frac{b}{2}, \qquad
         e_w = \max\bigl(w - h_+(\bar{u}, \bar{v}), \;
             -w - h_-(\bar{u}, \bar{v}), \; 0\bigr),
 
-    where :math:`\bar{u}` and :math:`\bar{v}` are :math:`u` and :math:`v` held within
-    the sides, so that beside the piece its ends are taken as they are at its nearest
-    edge, and :math:`h = h_\pm(0, 0)` for the end that the point is beyond. Beside the
+    where :math:`\bar{u}` and :math:`\bar{v}` are :math:`u'` and :math:`v'` held
+    within the sides and turned back, so that beside the piece its ends are taken as
+    they are at its nearest edge, and :math:`h = h_\pm(0, 0)` for the end that the
+    point is beyond. Beside the
     piece the gap is the distance to it, with the part beyond an end taken along the
     tangent. Between its sides the gap is minus the depth below the nearest side,
     which fades beyond the ends of the piece, so that the gap is continuous. Across a
@@ -356,41 +399,61 @@ def winding_pack_set_coil_clearance(
     surface of the winding pack between the two. To a piece, a line has the gap of
     one of its places: of the part of the line between the two planes in which the
     piece ends, the place that is deepest below the sides of the piece, where the line
-    passes between them, and otherwise the place that is nearest to them. With
-    :math:`g^*` the smallest of these gaps over the pieces of one other coil, and
-    :math:`E_n` and :math:`E_{n+1}` the sums of :math:`e^{-g / \ell}` over the gaps
-    :math:`g` to those pieces from the place at which the line starts and from the
-    place at which it ends, the line adds
+    passes between them, and otherwise the place that is nearest to them. The place
+    is searched in the frame of the piece as it is turned in the middle of that part
+    of the line. The frame turns along the line, so the line also moves about the
+    axis of the piece in it: it is taken as the straight line that touches its path
+    in the middle of the part. The gap of the place is taken with the piece turned as
+    it is at the place. With
+    :math:`g^*` the smallest of these gaps over the pieces of one other coil,
+    :math:`X = e^{-g^* / \ell}`, and :math:`E` the sum of :math:`e^{-g / \ell}` over
+    the gaps :math:`g` to those pieces from the two places at which the line starts
+    and ends, the line adds
 
     .. math::
 
-        \max\bigl(e^{-g^* / \ell} - E_n - E_{n+1}, \; 0\bigr)
+        \frac{\max(X - E, \; 0)^2}{X}
 
     to the sum of the smooth minimum. A line counts where it is lower than its two
-    ends, and adds nothing where its lowest place is one of them.
+    ends, and adds nothing where its lowest place is one of them. Its share rises
+    from zero with a slope of zero, so that the derivative of the result does not
+    jump where a line begins to count. With its two ends a line adds
+    :math:`X (1 - r + r^2)`, :math:`r = E / X`, which is :math:`3 X / 4` at the least.
 
     The :math:`4 S \, C (C - 1) N^2` gaps :math:`g_k` of the places and the
     :math:`4 S \, C (C - 1) N` gaps :math:`g^*_i` of the lines, :math:`K = 4 S \,
     C (C - 1) N (N + 1)` in all, enter the smooth minimum of Eq. (3) of [1]_, which
-    Eq. (6) of [1]_ bounds:
+    Eq. (6) of [1]_ bounds for the gaps of the places:
 
     .. math::
 
-        d = -\ell \ln \Bigl( \sum_k e^{-g_k / \ell} + \sum_i \max\bigl(
-            e^{-g^*_i / \ell} - E_n - E_{n+1}, \; 0\bigr) \Bigr), \qquad
-        g_\mathrm{min} - \ell \ln K \le d \le g_\mathrm{min},
+        d = -\ell \ln \Bigl( \sum_k e^{-g_k / \ell} + \sum_i
+            \frac{\max(X_i - E_i, \; 0)^2}{X_i} \Bigr), \qquad
+        g_\mathrm{min} - \ell \ln K \le d \le
+            \min\bigl(\min_k g_k, \; \min_i g^*_i + \ell \ln(4 / 3)\bigr),
 
     with :math:`g_\mathrm{min}` the smallest of the :math:`g_k` and the
     :math:`g^*_i`. The offset :math:`\ell \ln K` grows with the number of coils, of
     points and of places on a side, so finer grids need a shorter :math:`\ell` to keep
-    it. The pieces, the sign between their sides and the lines are choices of this
-    function and have no source.
+    it. The pieces, their turn, the sign between their sides and the lines are choices
+    of this function and have no source.
 
     Winding packs that overlap do not have a positive result where a sampled place
-    or a line of one lies inside a piece of the other, however far apart the
-    cross-sections are. Two overlaps can still have one. The first is shallower than
-    the distances, below, by which the pieces and the lines stand off the winding
-    pack. The second is that of two winding packs that run side by side and are
+    of one lies inside a piece of the other, or a line of one passes through a piece
+    of the other deeper than :math:`\ell \ln(4 / 3)` at the place that the search
+    finds, however far apart the cross-sections are. Three overlaps can still have
+    one. The first is shallower than the distances, below, by which the pieces and
+    the lines stand off the winding pack. The second is that of a winding pack that
+    only a line passes through, less deep than :math:`\ell \ln(4 / 3)`, or, where
+    the winding pack twists, less deep than the search of a line leaves: the path of
+    the line in the frame that turns with a piece leaves the straight line of the
+    search, and the place that is found can be higher than the lowest place of the
+    line in that piece by up to
+    :math:`(L^2 / 4) \, (|\omega| + (\omega^2 + |\mathrm{d}\omega / \mathrm{d}s|) \, \rho)`
+    to the leading order, with :math:`L` the length of the part of the line between
+    the ends of the piece, :math:`\rho` its largest distance from the centre line and
+    :math:`\omega` the rate of twist defined below. The third is that of two winding
+    packs that run side by side and are
     turned against each other, which overlap like a plus sign, with no corner of one
     inside the other: the lines run along the coils and do not pass through the other
     winding pack, and a place of a longer side is inside it for certain only where
@@ -407,25 +470,36 @@ def winding_pack_set_coil_clearance(
     reaches beyond the pieces on the inside of the bend by up to
     :math:`\Delta s^2 \kappa / 8`, so a gap there is too large by up to that, and the
     pieces reach beyond the winding pack on the outside by up to
-    :math:`(\Delta s^2 \kappa / 8) (1 + \kappa D)^2`, with :math:`D` half the diagonal
-    of the cross-section, so a gap there is too small. A line is a chord of the
-    surface and stands off it by its sagitta. Where the frame turns about the tangent
-    at the rate :math:`\omega` per length, a corner of the winding pack reaches beyond
-    the pieces, and a corner of a piece beyond the winding pack, by up to
-    :math:`|\omega| \Delta s / 4` times the longer side.
+    :math:`(1 / \kappa + D) (\sec(\Delta s \, \kappa / 2) - 1)`, which is
+    :math:`(\Delta s^2 \kappa / 8) (1 + \kappa D)` to the leading order of the
+    spacing, with :math:`D` half the diagonal of the cross-section, so a gap there is
+    too small. Where the frame turns about the tangent by the angle
+    :math:`\vartheta` along the coil, at the rate :math:`\omega` per length, the
+    pieces follow it to the second order of the spacing: a corner of the winding pack
+    reaches beyond the pieces, and a corner of a piece beyond the winding pack, by up
+    to :math:`|\mathrm{d}^2 \vartheta / \mathrm{d} \varphi^2| \, (2 \pi / N)^2 / 16`
+    times the longer side, with :math:`\varphi` the curve parameter, which is
+    :math:`|\mathrm{d} \omega / \mathrm{d} s| \, \Delta s^2 / 16` times that side
+    on a coil of even speed. A line is a chord of the path of its place and stands
+    off the surface by up to :math:`(\Delta s^2 / 8) \, \bigl(\kappa (1 + \kappa D)
+    + (|\mathrm{d} \omega / \mathrm{d} s| + \omega^2) D\bigr)`. The gap to a piece
+    is taken in the plane of the cross-section through the point, and beside a
+    winding pack that twists the nearest place of the pack can lie in another
+    cross-section: a gap there is too large by up to the factor
+    :math:`\sqrt{1 + (\omega D / (1 - \kappa D))^2}`, which is one at a gap of zero.
     Across a side the sampled places miss the nearest place of a surface, which makes
     the result too large: by up to about the square of their spacing over eight times
     the gap, where an edge of one winding pack crosses the other, and by less where
-    two faces run side by side. A larger ``point_count`` reduces all but the last,
-    which a larger ``side_point_count`` reduces.
+    two faces run side by side. A larger ``point_count`` reduces all but the last
+    two, of which a larger ``side_point_count`` reduces the last.
 
-    The derivative of the result jumps where a line begins to count. It also jumps
-    as a place on a side of a piece, or between its sides, passes the plane in which
-    that piece ends: on one side of the plane the gap to the piece is minus the depth
-    of the place, and on the other the depth fades. Such a place is on or inside the
-    winding pack of the piece, or outside it by no more than the pieces reach beyond
-    it. Where the place is as deep in the next piece, as in a winding pack on a
-    circle that does not twist, the result is also lower by :math:`\ell \ln 2` in
+    The derivative of the result jumps as a place on a side of a piece, or between
+    its sides, passes the plane in which that piece ends: on one side of the plane
+    the gap to the piece is minus the depth of the place, and on the other the depth
+    fades. Such a place is on or inside the winding pack of the piece, or outside it
+    by no more than the pieces reach beyond it. Where the place is as deep in the
+    next piece, as in a winding pack on a circle, whose pieces are turned alike in
+    the plane in which they meet, the result is also lower by :math:`\ell \ln 2` in
     the plane, and by less within about :math:`\ell` of it.
 
     With sides of zero the pieces are parts of the tangents, which end in those planes
@@ -442,8 +516,9 @@ def winding_pack_set_coil_clearance(
 
     Section 12 of ``docs/validation.md`` compares the result with closed forms, the
     pieces with the winding pack, the result with the exact minimum on the same
-    samples and the lines with dense samplings of them, and has the size of the jump
-    of the derivative and the cost of a call and of a gradient.
+    samples, the lines with dense samplings of them and the result with the swept
+    winding packs of published coils, and has the size of the jump of the derivative
+    and the cost of a call and of a gradient.
 
     References
     ----------
@@ -532,9 +607,12 @@ def winding_pack_set_plasma_clearance(
     Array
         The smooth minimum of the sampled gaps, in m, a scalar. It is at most the
         smallest of them and below it by at most :math:`\ell \ln K`. No coil gives
-        ``inf``. A coil with a cross-section at which `winding_pack_normal` is ``nan``
-        gives ``nan``, and so does a coil whose tangent turns by a right angle or more
-        within half a step of the curve parameter.
+        ``inf``. The derivatives of a result of ``inf`` are zero in the coils, in the
+        winding packs and in the plasma, and ``nan`` or ``inf`` in
+        ``smoothing_length``. A coil with a cross-section at which
+        `winding_pack_normal` is ``nan`` gives ``nan``, and so does a coil whose
+        tangent turns by a right angle or more within half a step of the curve
+        parameter.
 
     Raises
     ------
@@ -547,10 +625,11 @@ def winding_pack_set_plasma_clearance(
     Notes
     -----
     The gap from a point to a winding pack is that of `winding_pack_set_coil_clearance`:
-    each cross-section of a coil stands as a straight piece with the sides of the
-    winding pack, Eq. (6) of [2]_, which ends in the planes of the cross-sections half
-    a step of the curve parameter before and after it, and the gap is the distance to
-    the piece, or minus the depth between its sides. The :math:`K = P \, C \, N` gaps
+    each cross-section of a coil stands as a piece with the sides of the winding
+    pack, Eq. (6) of [2]_, which ends in the planes of the cross-sections half a step
+    of the curve parameter before and after it and turns about its tangent with the
+    winding pack, and the gap is the distance to the piece, or minus the depth
+    between its sides. The :math:`K = P \, C \, N` gaps
     :math:`g_k` from every point of the plasma to every piece of every coil enter the
     smooth minimum of Eq. (3) of [1]_, which Eq. (6) of [1]_ bounds:
 
@@ -571,24 +650,29 @@ def winding_pack_set_plasma_clearance(
     the winding pack reaches beyond the pieces by up to :math:`\Delta s^2 \kappa / 8`,
     with :math:`\Delta s = 2 \pi |\mathbf{r}'| / N` the spacing of the cross-sections
     and :math:`\kappa` the curvature of the centre line: the gap is too large by up to
-    that. Where the frame turns about the tangent at the rate :math:`\omega` per
-    length, a corner of the winding pack reaches beyond the pieces by up to
-    :math:`|\omega| \Delta s / 4` times the longer side of the cross-section. On the
-    outside of a bend, and at the corners of the pieces, the gap is too small, as
-    `winding_pack_set_coil_clearance` states. A larger ``point_count`` reduces all of
-    these. The points of the plasma also miss its nearest place, which makes the
-    result too large: by up to :math:`s^2 / (4 g)` where they are :math:`s` apart on a
-    flat part of the surface at the gap :math:`g`, and by more where the surface
-    curves away from the coil.
+    that. Where the frame turns about the tangent by the angle :math:`\vartheta`
+    along the coil, a corner of the winding pack reaches beyond the pieces by up to
+    :math:`|\mathrm{d}^2 \vartheta / \mathrm{d} \varphi^2| \, (2 \pi / N)^2 / 16`
+    times the longer side of the cross-section, with :math:`\varphi` the curve
+    parameter. On the outside of a bend, and at the corners of the pieces, the gap is
+    too small, as `winding_pack_set_coil_clearance` states. A larger ``point_count``
+    reduces all of these. Beside a winding pack that twists at the rate
+    :math:`\omega` per length the gap, which is taken in the plane of a
+    cross-section, is too large by up to the factor
+    :math:`\sqrt{1 + (\omega D / (1 - \kappa D))^2}`, with :math:`D` half the
+    diagonal of the cross-section, which no ``point_count`` reduces. The points of
+    the plasma also miss its nearest place, which makes the result too large: by up to
+    :math:`s^2 / (4 g)` where they are :math:`s` apart on a flat part of the surface
+    at the gap :math:`g`, and by more where the surface curves away from the coil.
 
     For a point of the plasma on a side of a piece or between its sides, the
     derivative of the result jumps as the point passes the plane in which that piece
     ends: on one side of the plane the gap to the piece is minus the depth of the
     point, and on the other the depth fades. Such a point is on or inside the winding
     pack, or outside it by no more than the pieces reach beyond it. Where the point
-    is as deep in the next piece, as in a winding pack on a circle that does not
-    twist, the result is also lower by :math:`\ell \ln 2` in the plane, and by less
-    within about :math:`\ell` of it.
+    is as deep in the next piece, as in a winding pack on a circle, whose pieces are
+    turned alike in the plane in which they meet, the result is also lower by
+    :math:`\ell \ln 2` in the plane, and by less within about :math:`\ell` of it.
 
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_plasma_distance`, half the spacing
@@ -835,9 +919,11 @@ def _winding_pack_pieces(
 ) -> tuple[Array, ...]:
     """Pieces that stand for the winding packs of a coil set, one about each cross-section.
 
-    A piece is the part of the straight bar about the tangent at its cross-section, with
-    the cross-section of the winding pack there, that lies between the planes of the
-    cross-sections half a step of the curve parameter before and after it.
+    A piece is the part of the bar about the tangent at its cross-section, with the
+    cross-section of the winding pack there, that lies between the planes of the
+    cross-sections half a step of the curve parameter before and after it. Along its
+    length it turns about the tangent with the frame of the winding pack, by the angle
+    that `_turn` gives.
 
     Parameters
     ----------
@@ -852,10 +938,11 @@ def _winding_pack_pieces(
     Returns
     -------
     tuple[Array, ...]
-        Ten arrays: the centre of each piece, in m, its unit tangent, normal and
+        Fourteen arrays: the centre of each piece, in m, its unit tangent, normal and
         binormal, each of shape ``(C, N, 3)``, then the three numbers of the plane in
         which it ends after its cross-section and the three of the plane in which it
-        ends before it, as `_end_planes` gives them, each of shape ``(C, N)``.
+        ends before it, as `_end_planes` gives them, and the four numbers of its turn,
+        as `_turn_along` gives them, each of shape ``(C, N)``.
     """
     centre, tangent, _ = _tangent_segments(coefficients, point_count)
     _, normal, binormal = jax.vmap(
@@ -864,14 +951,113 @@ def _winding_pack_pieces(
     frame = (centre, tangent, normal, binormal)
     # The points of a grid twice as fine that lie between those of the coil.
     fine_centre, fine_tangent, _ = _tangent_segments(coefficients, 2 * point_count)
-    after = (fine_centre[:, 1::2], fine_tangent[:, 1::2])
-    before = (jnp.roll(after[0], 1, axis=1), jnp.roll(after[1], 1, axis=1))
-    # The three numbers of a plane are separate arrays: taken out of one array for
-    # every pair of coils, they made a call slower by a third.
+    cross_section_after = (fine_centre[:, 1::2], fine_tangent[:, 1::2])
+    cross_section_before = (
+        jnp.roll(cross_section_after[0], 1, axis=1),
+        jnp.roll(cross_section_after[1], 1, axis=1),
+    )
+    # The numbers of a piece are separate arrays: taken out of one array for every
+    # pair of coils, they made a call slower by a third.
+    after = _end_planes(frame, cross_section_after, 1.0, point_count)
+    before = _end_planes(frame, cross_section_before, -1.0, point_count)
+    turn = _turn_along(after, before, _turn_to_next(tangent, normal, binormal))
+    return (*frame, *after, *before, *turn)
+
+
+def _turn_to_next(tangent: Array, normal: Array, binormal: Array) -> Array:
+    r"""Angle by which the frame of a winding pack turns from each cross-section to the next.
+
+    The normal :math:`\mathbf{p}` of a cross-section is carried to the next one by
+    the least rotation that takes its tangent :math:`\mathbf{t}` to the next tangent
+    :math:`\mathbf{t}'`, which for a vector at a right angle to :math:`\mathbf{t}` is
+
+    .. math::
+
+        \tilde{\mathbf{p}} = \mathbf{p} - \frac{\mathbf{t}' \cdot \mathbf{p}}
+            {1 + \mathbf{t} \cdot \mathbf{t}'} \, (\mathbf{t} + \mathbf{t}'),
+
+    and the angle is that from the carried normal to the normal :math:`\mathbf{p}'`
+    of the next cross-section, about its tangent, with its binormal
+    :math:`\mathbf{q}' = \mathbf{t}' \times \mathbf{p}'`:
+
+    .. math::
+
+        \Theta = \operatorname{atan2}\bigl(-\tilde{\mathbf{p}} \cdot \mathbf{q}', \;
+            \tilde{\mathbf{p}} \cdot \mathbf{p}'\bigr).
+
+    Parameters
+    ----------
+    tangent : Array
+        The unit tangent of each cross-section, of shape ``(C, N, 3)``.
+    normal : Array
+        The unit normal of the winding pack at each cross-section, of shape
+        ``(C, N, 3)``.
+    binormal : Array
+        The unit binormal of the winding pack there, the tangent crossed with the
+        normal, of shape ``(C, N, 3)``.
+
+    Returns
+    -------
+    Array
+        The angle from each cross-section to the next of its coil, the first after the
+        last, in rad, of shape ``(C, N)`` and from :math:`-\pi` to :math:`\pi`. It is
+        ``nan`` where the two tangents are opposite.
+    """
+    next_tangent = jnp.roll(tangent, -1, axis=1)
+    carried = normal - (_dot(next_tangent, normal) / (1.0 + _dot(tangent, next_tangent)))[
+        ..., None
+    ] * (tangent + next_tangent)
+    return jnp.arctan2(
+        -_dot(carried, jnp.roll(binormal, -1, axis=1)), _dot(carried, jnp.roll(normal, -1, axis=1))
+    )
+
+
+def _turn_along(
+    after: tuple[Array, Array, Array], before: tuple[Array, Array, Array], turn_to_next: Array
+) -> tuple[Array, Array, Array, Array]:
+    r"""Numbers that give the angle by which each piece is turned at a place along it.
+
+    Half the angle is the parabola :math:`\tau(s) = s \, (A + B s)` in the place
+    :math:`s` along the piece that is zero at its cross-section, a quarter of the
+    turn :math:`\Theta_+` to the next cross-section at the end after it,
+    :math:`s = h_+`, and minus a quarter of the turn :math:`\Theta_-` from the one
+    before at the end before it, :math:`s = -h_-`:
+
+    .. math::
+
+        A = \frac{\Theta_+ h_- / h_+ + \Theta_- h_+ / h_-}{4 (h_+ + h_-)}, \qquad
+        B = \frac{\Theta_+ / h_+ - \Theta_- / h_-}{4 (h_+ + h_-)}.
+
+    Parameters
+    ----------
+    after : tuple[Array, Array, Array]
+        The three numbers :math:`h_+`, :math:`k_{u+}` and :math:`k_{v+}` of the plane
+        in which each piece ends after its cross-section, as `_end_planes` gives them,
+        each of shape ``(C, N)``.
+    before : tuple[Array, Array, Array]
+        The three numbers :math:`h_-`, :math:`k_{u-}` and :math:`k_{v-}` of the plane
+        in which it ends before its cross-section.
+    turn_to_next : Array
+        The angle by which the frame turns about the tangent from each cross-section
+        to the next, as `_turn_to_next` gives it, in rad, of shape ``(C, N)``.
+
+    Returns
+    -------
+    tuple[Array, Array, Array, Array]
+        Four arrays of shape ``(C, N)``. The first two are the rates
+        :math:`(k_{u+} / h_+ + k_{u-} / h_-) / 2` and
+        :math:`(k_{v+} / h_+ + k_{v-} / h_-) / 2`, in 1/m, at which the piece grows
+        longer with the offsets :math:`u` and :math:`v` from its centre line, as a
+        share of its length there and in the mean of its two ends. The last two are
+        :math:`A`, in rad/m, and :math:`B`, in rad/m^2.
+    """
+    turn_from_last = jnp.roll(turn_to_next, 1, axis=1)
+    quarter = 0.25 / (after[0] + before[0])
     return (
-        *frame,
-        *_end_planes(frame, after, 1.0, point_count),
-        *_end_planes(frame, before, -1.0, point_count),
+        0.5 * (after[1] / after[0] + before[1] / before[0]),
+        0.5 * (after[2] / after[0] + before[2] / before[0]),
+        quarter * (turn_to_next * before[0] / after[0] + turn_from_last * after[0] / before[0]),
+        quarter * (turn_to_next / after[0] - turn_from_last / before[0]),
     )
 
 
@@ -971,9 +1157,115 @@ def _beyond_end(
     return side * along - (length + normal_slope * across_normal + binormal_slope * across_binormal)
 
 
+def _half_turn(coordinates: tuple[Array, Array, Array], numbers: tuple[Array, ...]) -> Array:
+    r"""Half the angle of the parabola of each piece at the place of each point.
+
+    A point with the offsets :math:`w`, :math:`u` and :math:`v` from the centre of a
+    piece lies at the place :math:`s = w / \mu` along it, where
+    :math:`\mu = 1 + m_u u + m_v v` is the factor by which the piece is longer at
+    those offsets than on its centre line, with the rates :math:`m_u` and :math:`m_v`
+    of `_turn_along`. Below one half, :math:`\mu` is taken as :math:`\mu^2 + 1 / 4`,
+    which joins it there with its slope and stays above one quarter, so that the place
+    is finite at the line on which the planes of the two ends meet and beyond it. Half
+    the angle is :math:`\tau = s \, (A + B s)`, with :math:`A` and :math:`B` of
+    `_turn_along`.
+
+    Parameters
+    ----------
+    coordinates : tuple[Array, Array, Array]
+        The offset of each point from the centre of each piece along its tangent, its
+        normal and its binormal, in m, each of shape ``(..., N)``.
+    numbers : tuple[Array, ...]
+        The ten numbers of the ends and of the turn of each piece, which
+        `_winding_pack_pieces` gives after its frame, each of shape ``(N,)``.
+
+    Returns
+    -------
+    Array
+        Half the angle :math:`\tau`, in rad, of shape ``(..., N)``.
+    """
+    along, across_normal, across_binormal = coordinates
+    normal_rate, binormal_rate, turn_rate, turn_change = numbers[6:10]
+    longer = 1.0 + normal_rate * across_normal + binormal_rate * across_binormal
+    place = along / (longer + jnp.maximum(0.5 - longer, 0.0) ** 2)
+    return place * (turn_rate + turn_change * place)
+
+
+def _cosine_and_sine(half_angle: Array) -> tuple[Array, Array]:
+    r"""Cosine and sine of the angle by which a piece is turned, from half its angle.
+
+    With half the angle :math:`\tau` of `_half_turn`, they are
+
+    .. math::
+
+        \frac{1 - \tau^2}{1 + \tau^2}, \qquad \frac{2 \tau}{1 + \tau^2},
+
+    which are those of the angle :math:`2 \arctan \tau`. It differs from the angle
+    :math:`\alpha = 2 \tau` of the parabola by :math:`\alpha^3 / 12` to the leading
+    order.
+
+    Parameters
+    ----------
+    half_angle : Array
+        Half the angle :math:`\tau` of the parabola, in rad, of any shape.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The cosine and the sine, dimensionless, each of the same shape.
+    """
+    scale = 1.0 / (1.0 + half_angle**2)
+    return 2.0 * scale - 1.0, 2.0 * half_angle * scale
+
+
+def _turn(
+    coordinates: tuple[Array, Array, Array], numbers: tuple[Array, ...]
+) -> tuple[Array, Array]:
+    """Cosine and sine of the angle by which each piece is turned at the place of each point.
+
+    Parameters
+    ----------
+    coordinates : tuple[Array, Array, Array]
+        The offset of each point from the centre of each piece along its tangent, its
+        normal and its binormal, in m, each of shape ``(..., N)``.
+    numbers : tuple[Array, ...]
+        The ten numbers of the ends and of the turn of each piece, which
+        `_winding_pack_pieces` gives after its frame, each of shape ``(N,)``.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The cosine and the sine of `_cosine_and_sine` for half the angle of
+        `_half_turn`, dimensionless, each of shape ``(..., N)``.
+    """
+    return _cosine_and_sine(_half_turn(coordinates, numbers))
+
+
+def _turned(across: tuple[Array, Array], turn: tuple[Array, Array]) -> tuple[Array, Array]:
+    """Offsets across a piece in its frame as it is turned about the tangent.
+
+    Parameters
+    ----------
+    across : tuple[Array, Array]
+        Offsets along the normal and along the binormal of each piece, in m, of any
+        shape.
+    turn : tuple[Array, Array]
+        The cosine and the sine of the angle by which the frame is turned about the
+        tangent, from the normal towards the binormal, dimensionless, of a shape that
+        broadcasts with the offsets.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The offsets along the turned normal and along the turned binormal, in m.
+    """
+    cosine, sine = turn
+    return cosine * across[0] + sine * across[1], cosine * across[1] - sine * across[0]
+
+
 def _piece_gaps(
     coordinates: tuple[Array, Array, Array],
-    pieces: tuple[Array, ...],
+    numbers: tuple[Array, ...],
     half_sides: tuple[Array, Array],
 ) -> Array:
     """Gap from points to the pieces of one winding pack, negative inside a piece.
@@ -983,8 +1275,9 @@ def _piece_gaps(
     coordinates : tuple[Array, Array, Array]
         The offset of each point from the centre of each piece along its tangent, its
         normal and its binormal, in m, each of shape ``(..., N)``.
-    pieces : tuple[Array, ...]
-        The pieces of one coil, as `_winding_pack_pieces` gives them for ``N`` pieces.
+    numbers : tuple[Array, ...]
+        The ten numbers of the ends and of the turn of each piece, which
+        `_winding_pack_pieces` gives after its frame, each of shape ``(N,)``.
     half_sides : tuple[Array, Array]
         Half the side of a cross-section along its normal and half the side along its
         binormal, in m, scalars.
@@ -992,18 +1285,28 @@ def _piece_gaps(
     Returns
     -------
     Array
-        The gap from each point to each piece, in m, of shape ``(..., N)``: the distance
-        to the piece for a point beside it, and minus the depth below its nearest side
+        The gap from each point to each piece, in m, of shape ``(..., N)``, with the
+        piece turned as `_turn` gives it at the place of the point: the distance to
+        the piece for a point beside it, and minus the depth below its nearest side
         for a point between its sides, fading beyond its ends. Beside the piece, its
         ends are taken as they are at the nearest edge.
     """
-    along, across_normal, across_binormal = coordinates
+    along = coordinates[0]
     half_width, half_height = half_sides
-    after, before = pieces[4:7], pieces[7:10]
+    after, before = numbers[0:3], numbers[3:6]
+    cosine, sine = _turn(coordinates, numbers)
+    across_normal, across_binormal = _turned(coordinates[1:], (cosine, sine))
+    # The nearest place of the turned cross-section, in the frame that is not turned,
+    # in which the planes of the ends are given.
     at_the_piece = (
         along,
-        jnp.clip(across_normal, -half_width, half_width),
-        jnp.clip(across_binormal, -half_height, half_height),
+        *_turned(
+            (
+                jnp.clip(across_normal, -half_width, half_width),
+                jnp.clip(across_binormal, -half_height, half_height),
+            ),
+            (cosine, -sine),
+        ),
     )
     beyond_after = _beyond_end(at_the_piece, after, 1.0)
     beyond_before = _beyond_end(at_the_piece, before, -1.0)
@@ -1042,7 +1345,7 @@ def _ratio(numerator: Array, denominator: Array) -> Array:
 
 
 def _part_between_ends(
-    start: tuple[Array, Array, Array], end: tuple[Array, Array, Array], pieces: tuple[Array, ...]
+    start: tuple[Array, Array, Array], end: tuple[Array, Array, Array], numbers: tuple[Array, ...]
 ) -> tuple[Array, Array]:
     """Part of each straight line that lies between the planes of the two ends of each piece.
 
@@ -1053,8 +1356,9 @@ def _part_between_ends(
         its tangent, its normal and its binormal, in m, each of shape ``(..., N)``.
     end : tuple[Array, Array, Array]
         The same for the other end of each line.
-    pieces : tuple[Array, ...]
-        The pieces of one coil, as `_winding_pack_pieces` gives them for ``N`` pieces.
+    numbers : tuple[Array, ...]
+        The ten numbers of the ends and of the turn of each piece, which
+        `_winding_pack_pieces` gives after its frame, each of shape ``(N,)``.
 
     Returns
     -------
@@ -1068,7 +1372,7 @@ def _part_between_ends(
     """
     first = jnp.full_like(start[0], -jnp.inf)
     last = jnp.full_like(start[0], jnp.inf)
-    for plane, side in ((pieces[4:7], 1.0), (pieces[7:10], -1.0)):
+    for plane, side in ((numbers[0:3], 1.0), (numbers[3:6], -1.0)):
         beyond_at_start = _beyond_end(start, plane, side)
         change = _beyond_end(end, plane, side) - beyond_at_start
         crossing = -_ratio(beyond_at_start, change)
@@ -1146,7 +1450,7 @@ def _nearest_to_cross_section(
 def _lowest_gaps_of_lines(
     start: tuple[Array, Array, Array],
     end: tuple[Array, Array, Array],
-    pieces: tuple[Array, ...],
+    numbers: tuple[Array, ...],
     half_sides: tuple[Array, Array],
 ) -> Array:
     """Gap from each straight line to each piece of one winding pack at its lowest place.
@@ -1158,8 +1462,9 @@ def _lowest_gaps_of_lines(
         its tangent, its normal and its binormal, in m, each of shape ``(..., N)``.
     end : tuple[Array, Array, Array]
         The same for the other end of each line.
-    pieces : tuple[Array, ...]
-        The pieces of one coil, as `_winding_pack_pieces` gives them for ``N`` pieces.
+    numbers : tuple[Array, ...]
+        The ten numbers of the ends and of the turn of each piece, which
+        `_winding_pack_pieces` gives after its frame, each of shape ``(N,)``.
     half_sides : tuple[Array, Array]
         Half the side of a cross-section along its normal and half the side along its
         binormal, in m, scalars.
@@ -1170,12 +1475,40 @@ def _lowest_gaps_of_lines(
         The gap of `_piece_gaps` from one place of each line to each piece, in m, of
         shape ``(..., N)``: the place between the planes of the two ends of the piece
         that is deepest below the sides of the piece or, where the line does not pass
-        between its sides, nearest to them. Where that place is an end of the line, the
-        gap is that of the end.
+        between its sides, nearest to them. The place is searched in the frame of the
+        piece as `_turn` gives it in the middle of the part of the line between the two
+        planes. The frame turns along the line, so the line is not straight in it: it
+        is taken as the straight line that touches its path there, which has the
+        velocity of the line across the piece and that of a turn about the axis against
+        the turn of the piece. Where the place is an end of the line, the gap is that
+        of the end.
     """
     step = (end[0] - start[0], end[1] - start[1], end[2] - start[2])
-    first, last = _part_between_ends(start, end, pieces)
-    fraction = jnp.clip(_nearest_to_cross_section(start[1:], step[1:], half_sides), first, last)
+    first, last = _part_between_ends(start, end, numbers)
+    middle = 0.5 * (first + last)
+    half_angle, half_angle_rate = jax.jvp(
+        lambda *coordinates: _half_turn(coordinates, numbers),
+        (start[0] + middle * step[0], start[1] + middle * step[1], start[2] + middle * step[2]),
+        step,
+    )
+    turn = _cosine_and_sine(half_angle)
+    # The angle 2 atan(tau) grows by 2 / (1 + tau^2) times the growth of tau.
+    angle_rate = 2.0 * half_angle_rate / (1.0 + half_angle**2)
+    across_normal, across_binormal = _turned(
+        (start[1] + middle * step[1], start[2] + middle * step[2]), turn
+    )
+    step_normal, step_binormal = _turned(step[1:], turn)
+    step_normal = step_normal + angle_rate * across_binormal
+    step_binormal = step_binormal - angle_rate * across_normal
+    fraction = jnp.clip(
+        _nearest_to_cross_section(
+            (across_normal - middle * step_normal, across_binormal - middle * step_binormal),
+            (step_normal, step_binormal),
+            half_sides,
+        ),
+        first,
+        last,
+    )
     # The other end itself, and not a sum that is rounded, so that a line whose lowest
     # place is an end has exactly the gap of that end.
     place = (
@@ -1183,7 +1516,125 @@ def _lowest_gaps_of_lines(
         jnp.where(fraction == 1.0, end[1], start[1] + fraction * step[1]),
         jnp.where(fraction == 1.0, end[2], start[2] + fraction * step[2]),
     )
-    return _piece_gaps(place, pieces, half_sides)
+    return _piece_gaps(place, numbers, half_sides)
+
+
+@jax.custom_jvp
+def _lowest_gap_of_lines(
+    start: tuple[Array, Array, Array],
+    end: tuple[Array, Array, Array],
+    numbers: tuple[Array, ...],
+    half_sides: tuple[Array, Array],
+) -> Array:
+    """Smallest gap from each straight line to the pieces of one winding pack.
+
+    Parameters
+    ----------
+    start : tuple[Array, Array, Array]
+        The offset of the first end of each line from the centre of each piece along
+        its tangent, its normal and its binormal, in m, each of shape ``(..., N)``.
+    end : tuple[Array, Array, Array]
+        The same for the other end of each line.
+    numbers : tuple[Array, ...]
+        The ten numbers of the ends and of the turn of each piece, which
+        `_winding_pack_pieces` gives after its frame, each of shape ``(N,)``.
+    half_sides : tuple[Array, Array]
+        Half the side of a cross-section along its normal and half the side along its
+        binormal, in m, scalars.
+
+    Returns
+    -------
+    Array
+        The smallest of the gaps of `_lowest_gaps_of_lines` over the pieces, in m, of
+        shape ``(...,)``, and ``inf`` for no pieces.
+    """
+    lowest = _lowest_gaps_of_lines(start, end, numbers, half_sides)
+    return jnp.min(lowest, axis=-1, initial=jnp.inf)
+
+
+@_lowest_gap_of_lines.defjvp
+def _lowest_gap_of_lines_derivative(
+    primals: tuple[Any, ...], tangents: tuple[Any, ...]
+) -> tuple[Array, Array]:
+    """Smallest gap of each line to the pieces and its change, for JAX to differentiate it.
+
+    The smallest of the gaps changes as the gap to the piece that holds it, so the
+    change is taken through that one piece for each line, and not through all of
+    them: a gradient then costs a share of ``1 / N`` of what it costs through every
+    piece. Where several pieces hold the smallest gap, the last of them is taken.
+
+    Parameters
+    ----------
+    primals : tuple[Any, ...]
+        The arguments of `_lowest_gap_of_lines`.
+    tangents : tuple[Any, ...]
+        Their rates of change, of the shapes and in the units of ``primals``.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The smallest gap of each line and its rate of change, in m, each of shape
+        ``(...,)``.
+    """
+    lowest = _lowest_gaps_of_lines(*jax.lax.stop_gradient(primals))
+    smallest = jnp.min(lowest, axis=-1, initial=jnp.inf, keepdims=True)
+    piece = jnp.max(
+        jnp.where(lowest == smallest, jnp.arange(lowest.shape[-1]), 0), axis=-1, initial=0
+    )
+
+    def in_one_piece(
+        start: tuple[Array, Array, Array],
+        end: tuple[Array, Array, Array],
+        numbers: tuple[Array, ...],
+        half_sides: tuple[Array, Array],
+    ) -> Array:
+        """Return the gap from each line to the piece that holds its smallest gap.
+
+        Parameters
+        ----------
+        start : tuple[Array, Array, Array]
+            The offset of the first end of each line from the centre of each piece
+            along its tangent, its normal and its binormal, in m, each of shape
+            ``(..., N)``.
+        end : tuple[Array, Array, Array]
+            The same for the other end of each line.
+        numbers : tuple[Array, ...]
+            The ten numbers of the ends and of the turn of each piece, each of shape
+            ``(N,)``.
+        half_sides : tuple[Array, Array]
+            Half the two sides of a cross-section, in m, scalars.
+
+        Returns
+        -------
+        Array
+            The gap of `_lowest_gaps_of_lines` to that one piece, in m, of shape
+            ``(...,)``.
+        """
+
+        def of_piece(coordinate: Array) -> Array:
+            """Return the offsets from the piece that holds the smallest gap.
+
+            Parameters
+            ----------
+            coordinate : Array
+                An offset from every piece, in m, of shape ``(..., N)``.
+
+            Returns
+            -------
+            Array
+                The offset from that piece, in m, of shape ``(...,)``.
+            """
+            return jnp.take_along_axis(coordinate, piece[..., None], axis=-1)[..., 0]
+
+        return _lowest_gaps_of_lines(
+            (of_piece(start[0]), of_piece(start[1]), of_piece(start[2])),
+            (of_piece(end[0]), of_piece(end[1]), of_piece(end[2])),
+            tuple(number[piece] for number in numbers),
+            half_sides,
+        )
+
+    gap, gap_rate = jax.jvp(in_one_piece, primals, tangents)
+    return gap, gap_rate
 
 
 def _smallest_pack_gap(
@@ -1213,10 +1664,12 @@ def _smallest_pack_gap(
         The smooth minimum, in m, a scalar, of the gaps from every place to every piece
         and of one value for each straight line from a place to the same place of the
         next cross-section. With :math:`g^*` the lowest gap of the line to a piece, as
-        `_lowest_gaps_of_lines` gives it, and :math:`E` the sum of
-        :math:`e^{-g / \ell}` over the gaps :math:`g` from its two ends to the pieces,
-        the line adds :math:`\max(e^{-g^* / \ell} - E, 0)` to the sum of the smooth
-        minimum, so that the result is at most :math:`g^*`.
+        `_lowest_gap_of_lines` gives it, :math:`X = e^{-g^* / \ell}` and :math:`E`
+        the sum of :math:`e^{-g / \ell}` over the gaps :math:`g` from its two ends to
+        the pieces, the line adds :math:`\max(X - E, 0)^2 / X` to the sum of the
+        smooth minimum. With its two ends it adds :math:`3 X / 4` at the least, so
+        that the result is at most :math:`g^* + \ell \ln(4 / 3)`, and its share rises
+        from zero without a jump of the derivative.
     """
     length = jnp.asarray(smoothing_length, dtype=jnp.float64)
     start = _in_frames(place, pieces)
@@ -1225,15 +1678,17 @@ def _smallest_pack_gap(
         jnp.roll(start[1], -1, axis=1),
         jnp.roll(start[2], -1, axis=1),
     )
-    gap = _piece_gaps(start, pieces, half_sides)
-    lowest = _lowest_gaps_of_lines(start, end, pieces, half_sides)
-    line_exponent = jnp.max(-lowest / length, axis=-1, initial=-jnp.inf)
+    numbers = pieces[4:]
+    gap = _piece_gaps(start, numbers, half_sides)
+    line_exponent = -_lowest_gap_of_lines(start, end, numbers, half_sides) / length
     start_exponent = logsumexp(-gap / length, axis=-1)
     ends_exponent = jnp.logaddexp(start_exponent, jnp.roll(start_exponent, -1, axis=1))
     share = -jnp.expm1(jnp.minimum(ends_exponent - line_exponent, 0.0))
     is_lower = share > 0.0
     of_line = jnp.where(
-        is_lower, -length * (line_exponent + jnp.log(jnp.where(is_lower, share, 1.0))), jnp.inf
+        is_lower,
+        -length * (line_exponent + 2.0 * jnp.log(jnp.where(is_lower, share, 1.0))),
+        jnp.inf,
     )
     # The smooth minimum of the gaps from one place to the pieces, for every place: the
     # smooth minimum of these is that of all the gaps, with their exponentials taken once.
@@ -1266,7 +1721,7 @@ def _smallest_piece_gap(
     Array
         The smooth minimum of the gaps from every point to every piece, in m, a scalar.
     """
-    gap = _piece_gaps(_in_frames(position, pieces), pieces, half_sides)
+    gap = _piece_gaps(_in_frames(position, pieces), pieces[4:], half_sides)
     return smooth_minimum(gap, smoothing_length)
 
 

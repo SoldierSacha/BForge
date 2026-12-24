@@ -2741,3 +2741,47 @@ every release.
   jumps. Winding packs that are apart by less than the pieces reach beyond them can have the
   jump. The docstrings, section 12.8 of `docs/validation.md` and the entry of the first round
   are corrected.
+- Added 2026-12-24, at the approval of two changes to the plan of issues 112 and 115: a piece
+  turns about its tangent with the winding pack. The maintainer found the clearance of the first
+  version 0.4 to 1.8 cm too small at 13 twisting packs, and the check of section 21.4 of pull
+  request 125 outside its tolerance with it. The frame turns from one cross-section to the next
+  by the angle from the normal, carried over by the least turn that takes one tangent to the
+  next, to the next normal, and each of the two pieces that meet there gets half. Along a piece
+  the angle follows the parabola through zero at its cross-section and those values at its ends,
+  and the cosine and the sine are taken from the tangent of half the angle without a
+  trigonometric function. A corner then stands off a twisting pack in the second order of the
+  spacing, by `|d^2 theta / d phi^2| (2 pi / N)^2 / 16` times the longer side. Section 12.1 of
+  `docs/validation.md` has the bounds, which are derived there and have no source.
+- Added 2026-12-24, at the same approval: a line adds `max(X - E, 0)^2 / X` to the sum of the
+  smooth minimum, where it added `max(X - E, 0)`. The clearance has no kink where a line begins
+  to count, at which `optimize` had stopped in 2 of 7 cases of the maintainer. The result is then
+  above the lowest gap of a line by `l ln(4 / 3)` at the most, so winding packs that only a line
+  passes through, less deep than that, can have a positive result. The docstring states it.
+- Added 2026-12-24, with those changes, and not in the approval: the search of the lowest place
+  of a line takes the line as the straight line that touches its path in the turning frame in
+  the middle of the part of the line between the ends of the piece. The approval had the line as
+  it lies in the frame of the middle. A scan of lines past a corner of a twisting pack found
+  that search above the lowest place in the first order of the spacing, 3.3e-3 m with 256
+  points where this one has 3.2e-4 m, and a line along a piece was found at an end. Across a
+  piece the search of the approval is the nearer one: the four crossings of the test are found
+  within 6e-5 m with it and within 2.2e-4 m with this one. Section 12.8 has both, and the
+  maintainer decides at the pull request.
+- Added 2026-12-24, with those changes: the derivative of the lowest gap of a line is taken
+  through the one piece that holds it, with a rule of its own, so that a gradient does not
+  differentiate the search in every piece. Where two pieces hold it, the later one is taken.
+- Added 2026-12-24, with those changes: four statements of the first version are corrected. The
+  bound on the outside of a bend carries the distance from the centre line, `(ds^2 kappa / 8)
+  (1 + kappa D)` to leading order, where the sagitta alone was stated. Beside a twisting pack a
+  gap is too large by the factor `sqrt(1 + (omega D / (1 - kappa D))^2)`, which more points do
+  not reduce. A line stands off a twisting pack by the twist as well as by the bend. The
+  derivatives of a result of `inf` are zero in the coils, the winding pack and the plasma, and
+  `nan` in the smoothing length. `side_point_count` of one or less counts as one place on a
+  side, which is the four corners.
+- Added 2026-12-24, with those changes: what the validations found. With SIMSOPT 1.11.1 the
+  clearances of 13 pairs of the coils of NCSX, HSX and W7-X that it ships, with twisting packs,
+  are 3e-5 to 1.9e-3 m below the distances between the swept packs with 128 points and at most
+  2.9e-4 m with 256, within tolerances written before the run. `coil_coil_distance` and
+  `bend_radius` on the coils of section 19.2 are the same in every bit. The case of the
+  maintainer converges with the multiplier 0.2255, which is the change of the least cost with
+  the bound. The time and the memory are within the bars of 2026-12-23, which stay. Section 12.8
+  of `docs/validation.md` has the numbers.

@@ -55,6 +55,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `simsopt_inductance.py` | SIMSOPT | 6.1 |
 | `simsopt_coil_set.py` | SIMSOPT | 7.1 |
 | `simsopt_tape_strain.py` | SIMSOPT | 8.1 |
+| `simsopt_swept_packs.py` | SIMSOPT, on the coils of NCSX, HSX and W7-X that it ships. It writes `output/simsopt_swept_packs.json`, which `clearance_lines.py swept` reads | 12.8 |
 | `process_rebco.py` | PROCESS | 8.2 |
 | `process_quench.py` | PROCESS | 11.3 |
 | `simsopt_stage_two.py` | SIMSOPT | 14.2 |
@@ -93,11 +94,18 @@ distance between the starting coils of section 19.2 and their bend radius with e
 bit, counts the winding packs that overlap like a plus sign and have a positive
 clearance, prints the gap between the eighteen coils of section 20.5 with more points on
 a coil, and prints how far the corners of two twisting winding packs are from their
-pieces. Its `cost` calls a private function of `src/bforge/clearance.py`, so that
+pieces, how much larger the gaps beside those winding packs are than the distances to
+them, and how far the place that the search of a line finds in a twisting winding pack
+is above the lowest place of the line. Its `swept` prints the clearances of the coils of
+NCSX, HSX and W7-X beside the distances between their swept winding packs, which
+`simsopt_swept_packs.py` takes with SIMSOPT and writes to
+`output/simsopt_swept_packs.json`: run that script first. Its `cost` and its `search`
+call private functions of `src/bforge/clearance.py`, the first so that
 the coils of a part of a set are taken against all of them, as `stellarator_coils` takes
-them. `cost`, `slope`, `pinned`, `finer` and `corners` run on another revision of the
+them, and the second for the pieces of one coil and the gap of a place to them. `cost`,
+`slope`, `pinned`, `finer`, `corners` and `beside` run on another revision of the
 package too, given with `PYTHONPATH`, which is how two revisions are compared. `cost`
-takes three minutes, `finer` five and the other modes less.
+takes three minutes, `finer` five, `swept` four and the other modes less.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|
@@ -109,7 +117,7 @@ takes three minutes, `finer` five and the other modes less.
 | `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them and against two sets of made-up coils at other winding packs, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, and the loop where that changes | 20.2, 20.4 to 20.6 |
 | `axis_from_circles.py` | `optimize` from circles to coils with a magnetic axis and a given field strength | 20.7 |
 | `axis_scan.py` | The magnetic axis and the field strength along it on 800 coil sets drawn at random, against closed field lines of SciPy | 20.8 |
-| `clearance_lines.py` | The time and the memory of a clearance between winding packs and of its gradient, the largest change of its derivative as one coil passes another, two quantities of the coils of section 19.2 bit for bit, the overlaps like a plus sign that have a positive clearance, the gap between the eighteen coils with more points, and the gaps from the corners of twisting winding packs to their pieces | 12.5, 12.8, 20.5 |
+| `clearance_lines.py` | The time and the memory of a clearance between winding packs and of its gradient, the largest change of its derivative as one coil passes another, two quantities of the coils of section 19.2 bit for bit, the overlaps like a plus sign that have a positive clearance, the gap between the eighteen coils with more points, the gaps from the corners of twisting winding packs to their pieces, the gaps beside those winding packs against the distance to them, the clearances of the coils of NCSX, HSX and W7-X against the swept winding packs of `simsopt_swept_packs.py`, and how far the place that the search of a line finds is above its lowest place | 12.5, 12.8, 20.5 |
 
 ## Batteries of the optimizer
 
