@@ -115,6 +115,9 @@ PARALLEL_JOBS = 6
 SAME_POINT = 1.0e-6
 # The last line of the calls of a job whose battery returned.
 FINISHED = {"finished": True}
+# The message of a verified result at the revisions before the change for issue 101, which
+# corrected its text. It is read as the message that the module gives now.
+EARLIER_VERIFIED = "the second-order conditions for a local minimum hold"
 # Each job: its name, the script, its arguments, and whether it calls ``optimize``.
 JOBS = [
     ("smooth_a", "optimizer_assemblies.py", ["100", "350", "smooth"], True),
@@ -543,6 +546,7 @@ def _refinement(handle: Any, revision: str) -> None:
     sys.path.insert(0, str(ROOT / "validation"))
     # Imported once validation/ is on the path, as the batteries are.
     from optimizer_differential import load
+    from optimizer_left_results import is_the_same, judged_call
 
     before_refine = load(f"git:{revision}").refine
     after_refine = _active_set.refine
@@ -562,6 +566,11 @@ def _refinement(handle: Any, revision: str) -> None:
             "before": _refinement_summary(before),
             "after": _refinement_summary(after),
         }
+        # A call that was converged and is no more the same has left its point: it is judged
+        # as section 13.8 of docs/validation.md has it, on the quadratic model of its problem.
+        if before.converged and not is_the_same(before, after):
+            kind, detail = judged_call(problem, before, after, objective_scale, calls["count"])
+            record["left"] = {"kind": kind, "detail": detail}
         handle.write(json.dumps(record) + "\n")
         handle.flush()
         calls["count"] += 1
@@ -666,13 +675,16 @@ def table(comparison: str, jobs: list[str]) -> None:
     """Print the number of pairs of each kind for each finished job, then every pair that changed.
 
     Without jobs named, the jobs are those that ``all`` runs. A job whose battery did
-    not finish, or did not start, is left out, and the table then fails naming it.
+    not finish, or did not start, is left out, and the table then fails naming it. A call
+    of ``refine`` that left its point comes last, with how it was judged as it was made,
+    and the table fails if one of them fails that.
     """
     folder = output_folder(comparison)
     jobs = jobs or jobs_of(comparison)
     total: collections.Counter[str] = collections.Counter()
     sys.stdout.write("| Job | Calls | " + " | ".join(kind.strip() for kind in KINDS) + " |\n")
     changes = []
+    left = []
     unfinished = []
     for job in jobs:
         lines = _lines_of(folder, job)
@@ -688,9 +700,11 @@ def table(comparison: str, jobs: list[str]) -> None:
             iterations = record["before"]["iterations"], record["after"].get("iterations")
             if kind == KINDS[2] and iterations[0] != iterations[1]:
                 counts[KINDS[3]] += 1
-            # As text, so that two results that are not numbers count as the same.
-            if json.dumps(record["before"]) == json.dumps(record["after"]):
+            if _as_text(record["before"]) == _as_text(record["after"]):
                 counts[KINDS[8]] += 1
+            if "left" in record:
+                judged = record["left"]
+                left.append(f"{job} call {record['call']}: {judged['kind']}: {judged['detail']}\n")
             if kind not in (KINDS[2], KINDS[5]):
                 changes.append(
                     f"{job} call {record['call']}: {kind}; iterations {iterations[0]} -> "
@@ -701,10 +715,22 @@ def table(comparison: str, jobs: list[str]) -> None:
         sys.stdout.write(_table_row(job, counts))
     sys.stdout.write(_table_row("all", total))
     sys.stdout.write("".join(changes))
+    sys.stdout.write("".join(left))
     if unfinished:
         raise SystemExit(
             "not counted, they did not finish or did not start: " + ", ".join(unfinished)
         )
+    failed = sum(": FAILS" in line for line in left)
+    if failed:
+        raise SystemExit(f"{failed} calls that left their point fail the bar")
+
+
+def _as_text(result: dict[str, Any]) -> str:
+    """Return a result as text, with the message of a verified result as it reads now.
+
+    As text, so that two results that are not numbers count as the same.
+    """
+    return json.dumps(result).replace(EARLIER_VERIFIED, _active_set.MESSAGE_VERIFIED)
 
 
 def _multipliers_and_ends(result: dict[str, Any]) -> Any:

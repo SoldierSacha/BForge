@@ -2841,3 +2841,71 @@ every release.
   those results from `tests/data/refined_results.json`, which the command `keep` of the script
   now makes again on the machine of the bar. Made again at `77b1b34`, the 22 results that the
   file held are the same in every digit.
+- Decided 2026-12-24, by the maintainer, for issue 101: a point that passes the test of the
+  second-order conditions is left only with a lower one in hand. The refinement asks the proof
+  of issue 84 of the working set by which the test passed. Where it does not hold, it follows
+  the directions along which the Lagrangian of that proof falls beyond its errors, from the
+  point of the proof, to the lowest point that meets the constraints and is lower than every
+  feasible point before. Where it finds none, the point is verified as before. Asking the
+  proof alone was the maintainer's first prototype and is too strict: it refuses 852 of 6,575
+  results that samples of `shared`, `curved` and `mixed` verify, of which 244 of 280 that were
+  judged have nothing lower within 1e-4. Section 13.8 of `docs/validation.md` has the rule,
+  what each part of the search is for, and its bar.
+- Decided 2026-12-24, by the maintainer, at the approval of that plan: two kinds of direction
+  are followed that the plan left out. A multiplier of an inequality or a pull on a limit that
+  is negative within its tolerance counts as zero, and what it leaves of the gradient as a
+  slope: without it `z - 9e-8 q + z q` over `z >= 0` stays converged at zero with `q` on a
+  limit. And a slope along a direction that curves upward is followed to the least of the
+  model, where a step of 1e-9 would not take it off: without it the rule took results of
+  `tangled` to converged points that are no minima, 12 of the 18 that it left on the
+  maintainer's seeds. The first is built as a slope along the principal directions of the
+  curvature, as the others, and not as the steepest descent of its own that the plan named: on
+  1,800 starts of `tangled` both leave 72 results, the first in 135 steps of the search and
+  the second in 284.
+- Decided 2026-12-24, by the maintainer, for issue 101: the message of a converged result reads
+  "the test of the second-order conditions for a local minimum passed". It read "the
+  second-order conditions for a local minimum hold", which the test cannot prove. The scripts
+  of the bars read the earlier text of a revision as the new one.
+- Decided 2026-12-24, by the maintainer, for issue 101: the moves of the model do not get the
+  allowance for the rounding of the scaled variables that the search has, in this change. The
+  second example of the issue therefore leaves its saddle and ends lower without being
+  converged, and its tests ask for no more than that. With the allowance in every move it
+  converges at its least, -1.105e-8, and 362 of 1,200 results of the four families change, 50
+  of them to a higher end. It is issue 129
+  (<https://github.com/SoldierSacha/BForge/issues/129>).
+- Decided 2026-12-24, by the maintainer, for issue 101: the bar of section 13.8 lets two kinds
+  of right result leave, each listed apart: one that ends lower by as much as counts as a
+  fall, and one that ends converged with no lower point within 1e-4 of it either. Every new
+  end that is converged is judged with the constraints moved to it, and so are the results
+  that stay converged on a sample, which the bar sets at the first 100 seeds of each seeded
+  case. Both counts are recorded with their largest falls, and are no condition.
+- Added 2026-12-24, with issue 101: issues 76 and 77 are not settled by its change, and are
+  left. Issue 76 is in `_has_other_curvature`, which the rule asks nothing of. Issue 77 is the
+  threshold at which `_tangent_moves` reads rounding as a curvature below zero and refuses a
+  minimum, the opposite error. The search uses the same 64 rounding errors for what counts as
+  a fall.
+- Added 2026-12-24, with issue 101: the problems of the validation scripts can count their
+  variables from a centre (`QuadraticProblem.centre`), with floors for the rounding of a cost
+  and of margins that are the model of another problem. The four families of issue 101, whose
+  start is zero in every variable, are judged so by the judge of section 13, and a call of the
+  batteries that leaves is judged as it is made, on the quadratic model of its problem at the
+  old result (`judged_call` of `validation/optimizer_left_results.py`). For a problem that is
+  not quadratic a fall of third order within 1e-4 is then not judged, and the call says so.
+- Changed 2026-12-24, with issue 101: the points that the reviews of issue 84 left for the
+  script of its bar, as the third comment of issue 101 lists them. (1) The docstring of the
+  script says of which search "each of them failed" is meant: of the whole problem. (2) A
+  result that violates a constraint is judged a second time, with the constraints moved to it,
+  where its search failed or had no feasible point, or found a lower point with no feasible
+  point at hand. A lower point that was found from a feasible point at hand stands, also where
+  the result fails by it: it was judged again before, and the fall could count no more on the
+  moved problem. (3) A kept problem with no exactly feasible point is read as a search of it
+  that failed, and a comment and a test case say why that is "nothing lower" where the whole
+  problem has nothing lower. (4) The labels of two kinds say what is shown: that no point
+  lower by as much as counts was found, and that no feasible point is proven to be lower by
+  as much. (5) The test of the 93,312 paths is named for their number, and three comments that
+  read two ways are reworded. (7) The test of a saddle along a curved constraint looks for its
+  proof from the first start alone, and takes 5 s where it took 50. (9) The last test that
+  needed a refinement to converge reads kept results, as the entry above says. Points 6 and 8
+  are of the library: the tolerance of the test of products that cancel is as wide as its
+  rounding, and the first example of the issue from `b = -1/4` ends at its least with the
+  multiplier 1.5.

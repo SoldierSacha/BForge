@@ -63,9 +63,10 @@ no distance follows from the conditions of a proof, and none is asked.
 A search that finds nothing as low as the point it starts from has failed, and says
 nothing. Where one has failed, and where a lower point is found, the judge is asked again
 with four times the starts and the points, and then with sixteen times, and the three
-count together (`pooled`). Where a radius is left at which each of them failed, and none
-found a lower point, the script tries to prove in rational arithmetic that no feasible
-point of the problem is lower, at any distance (`is_proven`). Where that fails, and where a
+count together (`pooled`). Where a radius is left at which each of them failed on the whole
+problem, and none found a lower point in that problem or in the kept one, the script tries to
+prove in rational arithmetic that no feasible point of the problem is lower, at any distance
+(`is_proven`). Where that fails, and where a
 search has failed at some radius only, it tries to prove it within each such radius
 (`settled_by_proof`). It does the same for a lower point along a curved constraint that the
 search cannot tell from a saddle (`is_proven_no_saddle`). What a proof has settled is listed
@@ -76,10 +77,11 @@ point. A lower point that the search found is never explained away.
 
 A result may violate a constraint by up to the tolerance of 1e-7. The judge then has no
 exactly feasible point to measure from, or one whose cost is that of the violation and not
-of the point. Where a result that violates a constraint fails the judge, or the judge finds
-a lower point and had no feasible point at hand beside the result to measure from
-(`feasible_beside`), it is judged once more, on the problem with every constraint that it
-violates moved to where it stands, so that it meets them all, and is listed apart.
+of the point. Where the search of a result that violates a constraint fails or has no
+feasible point, or the judge finds a lower point and had no feasible point at hand beside the
+result to measure from (`feasible_beside`), it is judged once more, on the problem with every
+constraint that it violates moved to where it stands, so that it meets them all, and is
+listed apart. A lower point that was found from a feasible point at hand stands as it is.
 
 In the families that only this script has the multipliers are known from the numbers drawn.
 Where a result is the nice point of its problem, and the gradients of what holds that point
@@ -173,8 +175,11 @@ SETTLED = 1.0e-9
 # The kinds of a result that meet the bar, and those that do not, which begin with FAILS.
 FAILS = "FAILS"
 UNCHANGED = "the same in every number, converged or not"
-CLEAN = "turned, nothing lower within 1e-4"
-PROVEN = "turned, the search failed and exact arithmetic proves that nothing is lower"
+CLEAN = "turned, no point lower by as much as counts was found within 1e-4"
+PROVEN = (
+    "turned, the search failed and exact arithmetic proves that no feasible point is lower by "
+    "as much as counts"
+)
 PAST_A_HOLD = "turned, a lower point past a limit or a constraint that clearly holds it"
 HIGHER_ORDER = "turned, a lower point along a curved constraint, and no saddle"
 UNHELD = "FAILS: turned, a lower point with everything kept that clearly holds it"
@@ -247,7 +252,7 @@ def everything_holding(
     A limit that pulls with nothing, to 64 rounding errors of the terms of the gradient along
     its variable, holds nothing. The multipliers balance the gradient without it.
     """
-    size = np.abs(point)
+    size = np.abs(problem.displaced(point))
     terms = np.abs(problem.curvature) @ size + np.abs(problem.slope)
     terms += np.abs(multipliers) @ (np.abs(problem.rates) + np.abs(problem.bends) @ size)
     is_pulled = inward_pull(problem, point, multipliers) > 64.0 * EPSILON * terms
@@ -423,7 +428,7 @@ def kept_on(problem: QuadraticProblem, point: NDArray[np.float64], hold: Hold) -
     return replace(
         problem,
         rates=np.vstack([problem.rates, np.eye(size)[hold.limits]]),
-        bounds=np.concatenate([problem.bounds, point[hold.limits]]),
+        bounds=np.concatenate([problem.bounds, problem.displaced(point)[hold.limits]]),
         bends=np.concatenate([problem.bends, np.zeros((count, size, size))]),
         is_equality=np.concatenate(
             [problem.is_equality | hold.constraints, np.ones(count, dtype=bool)]
@@ -476,7 +481,10 @@ def standing(whole: Verdict, kept: Verdict, is_curved: bool, has_upward_curvatur
     further, along = first_fall(whole), first_fall(kept)
     if not has_searched(kept):
         # A search of the kept problem that failed matters where either problem has a lower
-        # point: a radius at which it failed is then one that nothing is known of.
+        # point: a radius at which it failed is then one that nothing is known of. So does a
+        # kept problem with no exactly feasible point beside the result, which has no fall to
+        # show. Where the whole problem has nothing lower, neither has the kept one: every
+        # point that meets it meets the whole problem.
         return CLEAN if further is None and along is None else NOT_SEARCHED
     if along is None:
         return CLEAN if further is None else PAST_A_HOLD
@@ -559,7 +567,11 @@ def pooled(verdicts: list[Verdict]) -> Verdict:
 
 
 def searched(
-    problem: QuadraticProblem, point: NDArray[np.float64], proof: Proof, seed: int
+    problem: QuadraticProblem,
+    point: NDArray[np.float64],
+    proof: Proof,
+    seed: int,
+    efforts: tuple[int, ...] = EFFORTS,
 ) -> Verdict:
     """Return the verdict of the judge, searched again where it found a fall or failed.
 
@@ -574,7 +586,7 @@ def searched(
     count = proof.multipliers.size
     from_margins = largest_multipliers(problem, proof) @ margin_terms(problem, point)[:count]
     verdicts: list[Verdict] = []
-    for effort in EFFORTS:
+    for effort in efforts:
         generator = np.random.default_rng(seed + 1000003 * effort)
         starts, samples = effort * START_COUNT, effort * SAMPLE_COUNT
         verdict = judge(problem, point, generator, starts, samples, radii=RADII, known=known)
@@ -885,10 +897,13 @@ def judged(
     kind, why = found_by_judge(case.problem, result.point, proof, seed)
     violation = case.problem.violation(result.point)
     # With no feasible point at hand the judge measures from one that it had to look for, and
-    # what it then finds lower may be the way back from there.
-    has_lower_point = kind.startswith((PAST_A_HOLD, HIGHER_ORDER))
+    # what it then finds lower may be the way back from there. A lower point that it finds
+    # from a feasible point at hand is real, and is not judged a second time on the moved
+    # problem, where the fall may be smaller: a result that fails by one fails.
+    has_lower_point = kind.startswith((PAST_A_HOLD, HIGHER_ORDER, UNHELD, SHALLOW))
     is_adrift = has_lower_point and feasible_beside(case.problem, result.point, proof) is None
-    if violation == 0.0 or not (kind.startswith(FAILS) or is_adrift):
+    has_no_verdict = kind.startswith((NOT_SEARCHED, NOT_FEASIBLE))
+    if violation == 0.0 or not (has_no_verdict or is_adrift):
         return kind + beside, why
     after, found = found_by_judge(moved_to(case.problem, result.point), result.point, proof, seed)
     return (

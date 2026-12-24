@@ -2637,6 +2637,7 @@ request for issue 51.
 | `validation/optimizer_stress.py` | `optimize` on nonlinear problems: `convex`, `nonconvex`, `degenerate` and `large` |
 | `validation/optimizer_before_after.py` | Every battery with each call of `optimize` or of `refine` made two ways, and the table of the pairs |
 | `validation/optimizer_turned_results.py` | `refine` against the module of a revision on seven families of problems, with every result that turns from not converged to converged judged (section 13.7) |
+| `validation/optimizer_left_results.py` | `refine` against the module of a revision on those families and on the four of issue 101, with every result that leaves a point at which it was converged judged, and the examples of that issue (section 13.8) |
 | `validation/optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, with the coefficients of the coils as one array of variables (section 13.6) |
 | `validation/optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers on random linear programs whose function is a sum of their conditions, against exact rational arithmetic (section 13.6) |
 | `validation/optimizer_range_units.py` | The ranges of the multipliers at points where every number is exact, with units far apart and with pulls on the limits that change by sums that cancel, against exact rational arithmetic (section 13.6) |
@@ -4470,7 +4471,8 @@ holds to within 1e-7 of its scale, and no move is left of those that the test tr
 looks for the first- and second-order conditions of a local minimum, for a result that this
 rule verifies at the point `x`, and it cannot prove them. It can report a saddle as converged
 where a very small coupling hides the curvature, which is issue 101 and "What the change does
-not touch" below. And it does not say how near a lower point can be.
+not touch" below. And it does not say how near a lower point can be. Section 13.8 has what
+was changed for issue 101 since, and what the test still passes.
 
 From 2026-12-17 to 2026-12-22 this section and the docstring of `optimize` said more: that no
 point that meets the limits and constraints within 2e-7 of the point at which the conditions
@@ -4983,7 +4985,7 @@ The maintainer decided the first three on 2026-12-22.
   or not, a Lagrangian that curves upward or not, and five proofs that succeed or not, each
   with one answer for every radius that it is asked of. The test has lines 5 and 6 written out
   apart from the script, and the script says of each of these paths what they say
-  (`test_every_path_of_the_judging_gives_what_lines_5_and_6_say`). A fall that is steeper than
+  (`test_the_93312_paths_of_the_judging_give_what_lines_5_and_6_say`). A fall that is steeper than
   the square of the distance, the second judging and a proof that settles one failed radius and
   not another are in tests of their own.
 - *Sentences.* "The list below says what it cannot tell" promised a list that is complete, and a
@@ -5496,7 +5498,260 @@ their curvature, as above, so that `optimize` reports a saddle from which the co
 0.125. Or an inequality whose multiplier counts as clearly positive holds them, and the
 curvature with it held is below zero by less than a move of 1e-7 could cancel, which counts
 as none. Three of the other gaps above have their like there. That is issue 101, to be
-fixed before release 3 closes.
+fixed before release 3 closes. Section 13.8 has the change that was made for it.
+
+### 13.8 Issue 101: saddles that passed the test of the refinement
+
+The refinement verified some saddles: it reported them as converged, with the message that the
+second-order conditions hold. Issue 101 has four kinds of them, each with an example, and four
+families of random problems that draw them. The test of the second-order conditions passes at
+such a point because `_tangent_moves` takes a curvature or a slope for none: behind a coupling
+that is far smaller than the other second derivatives, or where a move of the point within its
+tolerance of 1e-7 could cancel it through the multiplier of a curved constraint or through a
+coupling. The proof of section 13.7 (`_multipliers_once_held`) is not misled in that way. With
+the change that follows the refinement asks that proof of every point that passes the test, and
+where it does not hold it looks for a lower point before it verifies.
+
+**The rule.** Every move is found and tried as before. At a point that no move leaves, and that
+the test of the second-order conditions passes with some working set:
+
+1. The proof is asked of that working set. Where it holds the point is verified, as before and
+   with the same numbers.
+2. Where it does not, the refinement takes the Lagrangian of the proof at its point `x`, or at
+   the point itself where the steps to `x` do not end within 1e-7 of it. A multiplier of an
+   inequality or a pull on a limit that is negative there, within its tolerance, counts as zero,
+   and what it leaves of the gradient counts as a slope. Along each eigenvector of the second
+   derivatives of that Lagrangian, among the directions that are open once every bound is
+   released that does not hold the point clearly:
+   - where the curvature is below zero by more than its error, it makes a move each way;
+   - where the curvature is no more than eight times its error and the slope is more than its
+     error, it makes a move downhill;
+   - where the curvature is more than that, and the slope is more than its error and what a step
+     of 1e-9 along the direction takes off it, it makes the step downhill to where the model is
+     least along the direction.
+
+   A move of the first two kinds goes as far as the limits. A variable on a limit moves inward
+   or not at all.
+3. Each move is searched from `x`, in 31 parts from 2**-30 of it to the whole, each twice the
+   one before (`_lower_point`). At each part the constraints are restored: one that the proof
+   holds the point by clearly, and every equality, is brought to zero, and every other
+   inequality is met from inside by twice what its margin may be off by rounding. The search
+   of a move ends with the first part at which the constraints are not restored, or only by
+   taking back more than half of the part, and with the first at which the Lagrangian of the
+   proof is above its value at the start of the move by more than rounding. The lowest part at
+   which the minimized quantity is lower than at every feasible point before, and than at the
+   start of the move, is the next step. What the rounding of a constraint that is brought to
+   zero can buy at its multiplier is counted against the fall, and a fall counts from 64
+   rounding errors of the terms of the quantity on, as in the proof.
+4. If no move gives a lower point, the point is verified as before, with the same numbers.
+
+A point that the test does not pass is treated as before: the proof is asked of each of its
+working sets, and it is verified where one holds.
+
+Two things follow from how the rule is built, and the bar below tests the second. At no point
+does the refinement verify where it did not before: the rule only adds a way to leave a point.
+And a result that was not converged is the same in every number: its run meets no point that
+passes the test and that no move leaves, which is where the rule begins.
+
+**Why a point is left only with a lower one in hand.** The proof is too strict to refuse a
+point by. The maintainer tried that on `b879d2a` before this change was planned: it refuses the
+four examples, and it refuses 852 of the 6,575 results that samples of `shared`, `curved` and
+`mixed` verify, of which 244 of 280 that were judged have nothing lower within 1e-4. On the
+samples of this section's prototype it refuses 8,940 of 56,199 points that the test passes. It
+refuses a minimum where the errors of a level direction leave its bound open, which section
+13.7 has the figures of, and where a multiplier is negative by a rounding error. A lower point
+in hand is no such judgement: the result is then left for a point that meets the constraints
+and has a lower cost.
+
+**What each part of the search is for.** Each was added for a result that a prototype got
+wrong, and a test of `tests/test_active_set.py` holds each.
+
+| Part | Without it |
+|---|---|
+| An inequality that the move does not keep to is met from inside by twice its rounding | A far point of the same cost that violated a constraint within its tolerance was taken for a lower one |
+| The search ends where the constraints are not restored, or take back more than half of the part | It crossed a stretch that violates a constraint, to another valley |
+| The search ends where the Lagrangian of the proof is above its value at the start of the move, by more than rounding | A minimum was left for a lower valley past a rise, which the model of the proof says nothing of |
+| A step is lower than every feasible point before | One problem went back and forth between a step of the search and a step that settles a variable, for 300 steps |
+| What the rounding of a kept constraint buys is counted at its multiplier | A point was taken that was lower by the rounding of a margin alone |
+| The margins may be off by the rounding of the scaled variables as well as by that of their terms | At a point where every variable is zero in its own unit no part could be restored, and the second example was not left |
+| A step shorter than 1e-7 is taken while the refinement allows steps that get nowhere | Three saddles of the family `saddle`, whose first lower point is within 1e-7, stayed verified |
+
+**The examples.** Those of issue 101, and two that the maintainer added when the plan was
+approved, on 2026-12-24. Each starts where every variable is zero, and each variable runs from
+-1/2 to 1/2 unless the table says otherwise. At `b879d2a`, `optimize` reported the start of
+each of the first five as converged, for the fourth a point within 1e-7 of it, and `refine`
+verified the start of the last.
+
+| Example | The problem | What is known of its least |
+|---|---|---|
+| A curvature that a small coupling hides | `-b**2 / 2 + 1e-9 a b + q + a q` over `q >= 0` | -1/8 - 2.5e-10, at `b` on a limit and `a` on the opposite one, where the multiplier is `1 + a`: 1.5 or 0.5 |
+| A bound with a small multiplier | `M v + (v + w)**2 / 2 - C u**2 / 2 + H u (v + w)` over `v >= K u**2 / 2`, with `M` = 4.2e-7, `C` = 1e-2, `H` = 1e-4 and `M K = 0.95 C` | Below zero: on the bound the cost is `-2.5e-4 u**2` |
+| A slope along a level direction | `9e-8 z + q + z q` over `q >= 0` | -4.5e-8 at `z = -1/2`, with the multiplier 1/2 |
+| A bound that holds clearly only beside another | `e w + v**2 / 2 + h u w` over `v >= h u w / e` and `v + w >= 1e7 u**2`, with `e` = 5e-8 and `h` = 1/2 | Below -1.0e-8, the cost at `u = -3e-7`, `v = 0`, `w = 1/10` |
+| A slope past a bound that holds with the wrong sign | `z - 9e-8 q + z q` over `z >= 0`, with `q` from 0 to 1/2, or from -1/2 with `q >= 0` as a second constraint | -4.5e-8 at `q = 1/2`, with the multiplier 1.5 |
+| A slope along a direction that curves upward | `t**2 / 2 - t / 10 + q + a q` over `q >= 0`, with `t = b + 1e-9 a` | -1/200 at `t = 1/10`. `refine` is given the start: the first stage of `optimize` solves the problem |
+
+**The bar.** Written on 2026-12-24 and committed, with the change, its tests and the scripts
+that hold results to it, before any of its cases was run. The plan of the change and seven
+changes to it were approved by the maintainer on that day. Every case compares the refinement
+that is checked out with that of `b879d2a`, which is the one before the change, start by start.
+A result *leaves* if it was converged at `b879d2a` and is not the same in every number now.
+
+1. A result that was not converged at `b879d2a` is the same in every number: the point, the
+   multipliers, both ends of their ranges, the number of steps, `converged` and the message.
+2. A result that was converged is the same in every number or it leaves. The message of a
+   verified result, whose text this change corrects, is read as the new one. A result that
+   leaves does not end higher: the lowest exactly feasible point within 1e-7 of its new end is
+   not above that within 1e-7 of the old result by as much as counts as a fall.
+3. Where the judge finds no lower point within 1e-4 of an old result that leaves, the new end
+   is lower than the old one by as much as counts as a fall (kind A, listed apart), or it is
+   converged and the judge finds no lower point within 1e-4 of it either (kind B, listed
+   apart). Anything else is a right result that is lost, and fails.
+4. Of the starts of the four families of issue 101, seeds 0 to 2999 of each, none that is a
+   saddle by the numbers drawn is verified at the start. A start is a saddle where the least
+   eigenvalue of `E + m K` is below zero by more than 64 rounding errors of its terms along
+   its eigenvector, with `m` the multiplier of the bound at the start, `E` the second
+   derivatives of the cost along the `u` and `K` those of the bound. The other starts are held
+   to lines 1 to 3.
+5. Each example of the table above leaves its start, and ends at what the table knows of its
+   least: at that cost, to 1e-9 of 1/8, and with those multipliers where it gives them, and
+   below the cost that it gives otherwise. Nothing more is asked of the second example than
+   that it ends below zero: where it ends is where rounding stops the moves, which differs
+   from one machine to another.
+6. The recoveries of section 18.2, the case of order 16 of section 13.6 and the problem of
+   section 19.2 give every digit that they print, but for the times, the memory and the text of
+   the message of line 2.
+7. Reported, and no condition. Every new end that is converged is judged with the constraints
+   moved to it, and those with a lower point within 1e-4 are listed. The same is counted of the
+   results that stay converged, on the first 100 seeds of each seeded case. Both counts are
+   recorded with the largest fall of each, and so is the largest fall that the script counted
+   as none.
+
+*The judge* is that of section 13.7, with its correction of 2026-12-24: from 40 starts of SLSQP
+and 3000 points within each of 3e-7, 1e-6, 3e-6, 1e-5, 3e-5 and 1e-4, measured from the lowest
+exactly feasible point that it finds within 1e-7 of a result once that is on the constraints, or
+from the feasible point at hand beside it, and asked again with four and with sixteen times the
+starts and points where it finds a lower point or fails (`searched`). A fall counts where it is
+more than eight times its noise: that of the cost at the ends that are compared, and that of
+the margins there times the most that the multipliers of the old result can be. What is decided
+here, before the runs:
+
+- *An old result that violates a constraint within the tolerance.* Where the judge fails on it,
+  or finds a lower point without a feasible point at hand beside it to measure from, it is
+  judged on the problem with every constraint that it violates moved to it, as the case "like
+  seed 1259" of section 13.7 has it, and both of its ends are then measured on that problem.
+  It is listed with that said.
+- *A search that fails and finds no lower point.* Beside an old result it is taken to have
+  found nothing, and beside a new end not to have shown that nothing is lower. Each is the
+  reading by which the result can fail line 3.
+- *A new end that is lower by as much as counts.* The result then passes lines 2 and 3 whatever
+  is beside the old one, and the judge is asked of the old result once, and not three times:
+  that tells kind A from a result that had a lower point beside it, and no more.
+- *A start of the four families that is a saddle and is left.* It is counted, and its new end
+  is judged for line 7 where it is converged. Lines 2 and 3 are not asked of it: by the numbers
+  drawn it was no right result.
+- *The rounding of the four families.* Their problems are centred on the start, where every
+  term of the cost and of the margins is zero, and the judge compares points up to 1e-4 away,
+  where none is. The noise of the judge is taken from the terms at that distance.
+- *A start from which `refine` raises an error.* That is issue 109, an error of SciPy where a
+  start violates a constraint, before any step. A start that raises it with both modules is
+  listed and left out, as in section 13.7. One that raises with one of them alone fails.
+- *A call of the batteries.* `optimizer_before_after.py` compares every call of `refine` of its
+  batteries, and `table` counts those that are the same in every number. A call that leaves is
+  judged by the same lines as it is made, on the quadratic model of its problem at the old
+  result, which for a quadratic problem is the problem. For a problem that is not quadratic a
+  fall of third order within 1e-4 is not judged, and the call is listed with that said.
+
+A result that fails a line is worked by hand, as the amendment of 2026-12-23 of section 13.7
+has it, and goes to the maintainer.
+
+**The cases**, and what was known of each when this was written. `optimizer_left_results.py`
+is the script of the seeded cases, and the rule was tried on none of the seeds below.
+
+| Cases | Starts or calls | What was known |
+|---|---|---|
+| `optimizer_left_results.py b879d2a weak 12000 24000` | 72,000 | Of 12,000 starts on seeds from 9,000,000 on, a prototype of the rule without its last two parts left 2, both with a lower point beside them |
+| The same with `coupled 2000 4000` | 12,000 | Of 6,000 such starts it left 16, 13 of them with a lower point beside them |
+| The same with `sloped 0 300` | 1,800 | Of 1,800 such starts it left none |
+| The same with `tangled 0 1500` | 9,000 | Of 6,000 such starts it left 261, 256 of them with a lower point beside them |
+| The same with `shared 8000 40000` and with `shared 0 8000` | 192,000 and 48,000 | Of 18,000 such starts it left 98, 70 of them with a lower point beside them |
+| The same with `curved 0 3000` and `mixed 0 3000` | 18,000 each | Of 6,000 such starts of each it left none |
+| The same with `plain 0 3000`, `box 0 3000`, `saddle 0 3000` and `two 0 3000` | 3,000 each | At `b879d2a` the library verifies 885, 888, 704 and 1,184 of the starts, of which 28, 31, 131 and 1 are saddles by the measure of line 4. The rule was tried on seeds from 100,000 on: of 673 saddles that were verified at the start, none was |
+| `optimizer_left_results.py examples` | 6 | The values of the table, with a prototype |
+| The last example, by its test of `tests/test_active_set.py` | 1 | The same |
+| `optimizer_before_after.py all refinement:b879d2a` | 16,830 | Not run with the rule in any form |
+| The recoveries of section 18.2, by `coil_recovery.py`, and the case of order 16 of section 13.6, from the end point of SLSQP that is kept | 5 | A prototype gave the recovery of order 1, the pinned one and the case of order 16 in every digit, and searched nothing in them: the proof holds at their ends |
+| The problem of section 19.2, from its start | 1 | Not run. The test does not pass at its end, which the proof alone verifies, so that the rule has nothing to search there |
+
+*What had been run when this was written.* The tests of `tests/test_active_set.py` and of
+`tests/test_optimization.py`, and those tests on 63 copies of the module with one part of the
+rule altered in each: a test fails on every one. And the rule on seeds that are in none of the
+cases, in a scratch copy of the package and then as it is committed:
+
+- the four families of issue 101 on seeds 100,000 to 100,999 of each. Of 50 starts that are
+  saddles and that `b879d2a` verifies, 7 of `plain`, 8 of `box` and 35 of `saddle`, none is
+  verified at the start: 38 end converged at a lower point, and 12 at a lower point that is not
+  converged. The 1,132 starts that it verifies and that are no saddles are the same in every
+  number;
+- the seven older families on seeds from 9,000,000 on, with every result that leaves judged
+  by the script of this bar: 300 seeds each of `tangled`, `coupled` and `weak`, 500 of `shared`,
+  200 each of `curved` and `mixed` and 100 of `sloped`. Of the 1,800 starts of `tangled` 72
+  leave, 71 of them results with a lower point beside them and one of kind A. Of the 3,000 of
+  `shared` 27 leave: 11 with a lower point beside them, 10 of kind A, which end 2.5e-10 and
+  0.37 lower at a quarter and at the whole of the range of a variable away, and 6 of kind B,
+  which are the six starts of one problem and end 5.5e-8 from where they were. Of `coupled` 2
+  leave, both with a lower point beside them, and of the four others none. No result fails a
+  line. Of the 68 new ends of `tangled` that are converged, 14 have a lower point within 1e-4,
+  by 3.3e-9 at the most, and of the 29 of `shared` and `coupled` none has;
+- the staying results of the first 20 of those seeds of `tangled`: of 109 that are converged, 22
+  have a lower point within 1e-4, by 6.8e-10 at the most;
+- seeds 20,000,000 to 20,000,039 of `tangled`, on which the maintainer had found that the rule
+  of the plan, without the last kind of move and with a pull of the wrong sign left as it is,
+  takes results to converged points that are no minima: 12 of the 18 that it leaves there end
+  so. As it is built the rule leaves 22, and the judge finds no lower point within 1e-4 of any
+  of the new ends. That was the judge before its correction;
+- the rule of the plan on 32,000 problems of the four families, seeds 100,000 to 102,999 of
+  each and 200,000 on, where of 673 saddles that `b879d2a` verifies at the start none is
+  verified and all 8,235 other starts that it verifies are the same in every number; and on
+  55,800 starts of the seven older families, of which 377 leave, 341 of them results with a
+  lower point beside them, 18 of kind A and 18 of kind B, by the judge before its correction;
+- the recovery of order 1 and the pinned one of section 18.2 and the case of order 16, with
+  the rule of the plan: every digit as before. The proof holds at the end of each, so that
+  nothing was searched, and their times say nothing of what a search costs.
+
+**What the rule does not do.**
+
+- *The second example ends lower and not converged.* The search leaves its saddle, and the
+  moves of the model that follow are refused: at a point where every variable is zero in its
+  own unit, `_try_move` restores a constraint to the rounding of its terms, which is less than
+  the rounding of the scaled variables leaves of it. The search allows for that and the moves
+  do not. With the same allowance in every move the example converges at its least, -1.105e-8,
+  and 362 of 1,200 results of the four families change, 50 of them to a higher end: the
+  maintainer left it out of this change, and it is issue 129.
+- *A saddle can still pass.* The search follows the principal directions of the curvature of
+  one Lagrangian, each alone, from one point. A fall that is smaller than 64 rounding errors of
+  the minimized quantity does not count, and neither does one that lies between those
+  directions, begins past a rise along them, or lies past a part of a move at which the
+  constraints are not restored.
+- *A new end can have a lower point close by.* Line 7 counts them. In the sample of `tangled`
+  above they are of the two kinds that section 13.7 lists and passes: a lower point past a
+  bound that clearly holds the end, and one along a constraint that curves, where the fall is
+  of third order. The second-order conditions hold at such an end.
+- *Not every wrong result of the older families is left.* A result of `curved` with a lower
+  point within 1e-5 stays where its way down bends along a constraint that the working set of
+  the proof does not hold.
+- *Issues 76 and 77 are not settled by it*, and are left. Issue 76 is in
+  `_has_other_curvature`, which says whether the multipliers of a working set are one choice
+  among several: the rule asks nothing of it. Issue 77 is the threshold of 64 rounding errors
+  at which `_tangent_moves` reads rounding as a curvature below zero and refuses a minimum,
+  which is the opposite error. The search uses the same 64 for what counts as a fall.
+
+**What a converged result says, since this change.** What section 13.7 says of it: the result
+passed the test, every constraint holds to within 1e-7 of its scale, and no move is left of
+those that the test tries, to which the moves of this section now belong. The test still cannot
+prove the conditions of a minimum, and a converged result still says nothing of how near a
+lower point can be. The message of such a result said that the second-order conditions hold. It
+now says that the test of those conditions passed, by the maintainer's decision of 2026-12-24.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 

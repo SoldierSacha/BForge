@@ -3021,33 +3021,146 @@ def test_converged_does_not_say_how_near_a_lower_point_is_along_a_curved_constra
     assert float(change) < -5.0 * what_counts(curvature, slope, point)
 
 
-def test_a_saddle_that_a_very_small_coupling_hides_is_reported_as_converged() -> None:
-    # The first example of issue 101, which the notes of `optimize` give: the test of the
-    # second-order conditions does not see the curvature -1 along b behind the coupling of
-    # 1e-9 to a. From the middle, where q >= 0 holds q with the multiplier 1, the result is
-    # converged with the cost 0, and from b = -1/4 the same problem ends at b = -1/2, where
-    # the cost is -1/8 less 1e-9 / 4 for a = 1/2. The sentence in the notes and this test go
-    # once the issue is fixed.
+@pytest.mark.parametrize("start", [0.0, -0.25])
+def test_a_saddle_that_a_very_small_coupling_hides_is_left(start: float) -> None:
+    # The first example of issue 101: -b**2 / 2 + 1e-9 a b + q + a q over q >= 0, where the
+    # test of the second-order conditions does not see the curvature -1 along b behind the
+    # coupling of 1e-9 to a. From the middle, where q >= 0 holds q with the multiplier 1,
+    # `optimize` reported the saddle as converged with the cost 0. From b = -1/4 it ended at
+    # b = -1/2 with a = 2.5e-10, off its limits, and with the multiplier 1 where 1 + a is 1.5
+    # at the least. The refinement now looks for a lower point where the proof of a minimum
+    # does not hold, and ends at the least from both: -1/8 - 1e-9 / 4, with b on a limit and
+    # a on the opposite one. From the middle either end is as good.
     saddle = assemble(
         {
             "cost": lambda a, b, q: -(b**2) / 2 + 1.0e-9 * a * b + q + a * q,
             "held": lambda q: q,
         }
     )
-
     limits = {name: (-0.5, 0.5) for name in ("a", "b", "q")}
-    held = [at_least("held", 0.0)]
 
     result = optimize(
-        saddle, "cost", limits, constraints=held, start={"a": 0.0, "b": 0.0, "q": 0.0}
+        saddle,
+        "cost",
+        limits,
+        constraints=[at_least("held", 0.0)],
+        start={"a": 0.0, "b": start, "q": 0.0},
     )
-    lower = optimize(
-        saddle, "cost", limits, constraints=held, start={"a": 0.0, "b": -0.25, "q": 0.0}
+
+    a, b, q = (float(result.values[name]) for name in ("a", "b", "q"))
+    assert result.converged
+    assert result.message == active_set.MESSAGE_VERIFIED
+    assert (abs(a), abs(b), q) == (0.5, 0.5, 0.0)
+    assert a == -b
+    assert start == 0.0 or b == -0.5
+    assert_allclose(result.values["cost"], -0.125 - 2.5e-10, rtol=1e-12)
+    assert_allclose(result.multipliers, [1.0 + a], rtol=1e-9)
+
+
+def test_a_slope_that_a_move_within_the_tolerance_could_cancel_is_followed() -> None:
+    # The third example of issue 101: 9e-8 z + q + z q over q >= 0. A move of q by 1e-7, which
+    # the constraint does not allow, would cancel the slope along z through the coupling, and
+    # `optimize` reported the middle as converged. The cost is least at z = -1/2, where it is
+    # -4.5e-8 and the multiplier of the constraint, 1 + z, is 1/2.
+    level = assemble({"cost": lambda z, q: 9.0e-8 * z + q + z * q, "held": lambda q: q})
+
+    result = optimize(
+        level,
+        "cost",
+        {"z": (-0.5, 0.5), "q": (-0.5, 0.5)},
+        constraints=[at_least("held", 0.0)],
+        start={"z": 0.0, "q": 0.0},
     )
 
     assert result.converged
-    assert result.message == active_set.MESSAGE_VERIFIED
-    assert_allclose([result.values[name] for name in ("a", "b", "q")], 0.0, rtol=0.0, atol=1e-12)
-    assert_allclose(result.values["cost"], 0.0, rtol=0.0, atol=1e-12)
-    assert lower.converged
-    assert_allclose(lower.values["cost"], -0.125, rtol=1e-8)
+    assert (float(result.values["z"]), float(result.values["q"])) == (-0.5, 0.0)
+    assert_allclose(result.values["cost"], -4.5e-8, rtol=1e-12)
+    assert_allclose(result.multipliers, [0.5], rtol=1e-9)
+
+
+@pytest.mark.parametrize("is_limit", [True, False])
+def test_a_slope_past_a_bound_that_holds_with_the_wrong_sign_is_followed(is_limit: bool) -> None:
+    # z - 9e-8 q + z q over z >= 0, from zero, with q held at zero by its lower limit or by
+    # the inequality q >= 0. The cost falls along q by 9e-8, which a move of z by 1e-7 would
+    # cancel: the bound on q counted as holding it, with a pull of the wrong sign within the
+    # tolerance, and `optimize` reported the start as converged with the multiplier 1 of
+    # z >= 0. At q = 1/2 the cost is 4.5e-8 lower and that multiplier, 1 + q, is 1.5.
+    functions: dict[str, Callable[..., Any]] = {
+        "cost": lambda z, q: z - 9.0e-8 * q + z * q,
+        "held": lambda z: z,
+    }
+    constraints = [at_least("held", 0.0)]
+    if not is_limit:
+        functions["other"] = lambda q: q
+        constraints.append(at_least("other", 0.0))
+
+    result = optimize(
+        assemble(functions),
+        "cost",
+        {"z": (-0.5, 0.5), "q": (0.0 if is_limit else -0.5, 0.5)},
+        constraints=constraints,
+        start={"z": 0.0, "q": 0.0},
+    )
+
+    assert result.converged
+    assert (float(result.values["z"]), float(result.values["q"])) == (0.0, 0.5)
+    assert_allclose(result.values["cost"], -4.5e-8, rtol=1e-12)
+    assert_allclose(result.multipliers[0], 1.5, rtol=1e-9)
+    assert is_limit or result.multipliers[1] == 0.0
+
+
+def test_the_saddle_under_a_bound_with_a_small_multiplier_is_left() -> None:
+    # The second example of issue 101: on the bound v >= K u**2 / 2, with w = -v - H u, the
+    # cost is (M K - C - H**2) u**2 / 2 = -2.5e-4 u**2, and `optimize` reported u = v = w = 0
+    # as converged. It now ends lower, at a point that meets the bound. Where that is, and
+    # whether it is converged, is left open: every variable is zero in its own unit there, and
+    # how far the moves get before rounding stops them differs from one machine to another.
+    small, lacking, coupling = 4.2e-7, 1.0e-2, 1.0e-4
+    bend = 0.95 * lacking / small
+    saddle = assemble(
+        {
+            "cost": lambda u, v, w: (
+                small * v + (v + w) ** 2 / 2 - lacking * u**2 / 2 + coupling * u * (v + w)
+            ),
+            "margin": lambda u, v: v - bend * u**2 / 2,
+        }
+    )
+
+    result = optimize(
+        saddle,
+        "cost",
+        {name: (-0.5, 0.5) for name in ("u", "v", "w")},
+        constraints=[at_least("margin", 0.0)],
+        start={"u": 0.0, "v": 0.0, "w": 0.0},
+    )
+
+    assert float(result.values["cost"]) < 0.0
+    assert float(result.values["u"]) != 0.0
+    assert float(result.values["margin"]) >= -1.0e-7
+
+
+def test_a_point_that_two_bounds_hold_clearly_only_beside_each_other_is_left() -> None:
+    # The fourth example of issue 101: e w + v**2 / 2 + h u w over v >= h u w / e and
+    # v + w >= 1e7 u**2, with e = 5e-8 and h = 1/2, from zero. `optimize` reported a point
+    # within 1e-7 of the start as converged, at a cost of -1.6e-15. At u = -3e-7, v = 0 and
+    # w = 1/10 both constraints are met and the cost is -1.0e-8: the result is below that.
+    small, coupling = 5.0e-8, 0.5
+    functions = {
+        "cost": lambda u, v, w: small * w + v**2 / 2 + coupling * u * w,
+        "first": lambda u, v, w: v - coupling * u * w / small,
+        "second": lambda u, v, w: v + w - 1.0e7 * u**2,
+    }
+    known = (-3.0e-7, 0.0, 0.1)
+
+    result = optimize(
+        assemble(functions),
+        "cost",
+        {name: (-0.5, 0.5) for name in ("u", "v", "w")},
+        constraints=[at_least("first", 0.0), at_least("second", 0.0)],
+        start={"u": 0.0, "v": 0.0, "w": 0.0},
+    )
+
+    assert_allclose(functions["cost"](*known), -1.0e-8, rtol=1e-12)
+    assert min(functions[name](*known) for name in ("first", "second")) >= 0.0
+    assert float(result.values["cost"]) < -1.0e-8
+    assert min(float(result.values[name]) for name in ("first", "second")) >= -1.0e-7

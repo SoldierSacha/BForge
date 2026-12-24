@@ -154,16 +154,17 @@ def independent_multipliers(
 
 def margin_terms(problem: QuadraticProblem, point: NDArray[np.float64]) -> NDArray[np.float64]:
     """Return the sum of the magnitudes of the terms of each margin at a point."""
-    size = np.abs(point)
+    size = np.abs(problem.displaced(point))
     bent = 0.5 * np.einsum("i,kij,j->k", size, np.abs(problem.bends), size)
-    return np.asarray(np.abs(problem.rates) @ size + np.abs(problem.bounds) + bent)
+    terms = np.abs(problem.rates) @ size + np.abs(problem.bounds) + bent
+    return np.asarray(terms + problem.margin_floors)
 
 
 def cost_noise(problem: QuadraticProblem, point: NDArray[np.float64]) -> float:
     """Return eight rounding errors of the sum of the magnitudes of the terms of the cost."""
-    size = np.abs(point)
+    size = np.abs(problem.displaced(point))
     terms = np.abs(problem.slope) @ size + 0.5 * size @ np.abs(problem.curvature) @ size
-    return float(8.0 * EPSILON * terms)
+    return float(8.0 * EPSILON * (terms + problem.cost_floor))
 
 
 def is_exactly_feasible(problem: QuadraticProblem, point: NDArray[np.float64]) -> bool:
