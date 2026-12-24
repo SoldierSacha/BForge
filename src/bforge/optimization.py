@@ -121,12 +121,12 @@ class OptimizationResult:
         Every quantity of the assembly at the final point, by name, each in the units
         of its model.
     converged : bool
-        Whether the final point was verified as a constrained local minimum: every
-        constraint holds to 1e-7 of its scale, and the first- and second-order
-        conditions that a minimum must satisfy hold to within a move of 1e-7 of the
-        distance between the limits of a variable. The notes of `optimize` say how
-        they are tested and what the test cannot tell. If false, ``values`` is the
-        last point tried and has not been verified.
+        Whether the final point passed the test of `optimize`: every constraint holds
+        to within 1e-7 of its scale, and no move is left of those that the test tries.
+        The test looks for the first- and second-order conditions of a constrained
+        local minimum and cannot prove them: see the notes of `optimize`. It does not
+        say how near a lower point can be. If false, ``values`` is the last point
+        tried and has not passed the test.
     multipliers : tuple of float
         For each constraint, in the order given, the derivative of the minimized
         quantity at the optimum with respect to that constraint's bound, in the units
@@ -183,7 +183,9 @@ class OptimizationResult:
         Number of iterations of the optimizer plus the number of steps of the
         refinement that follows it.
     message : str
-        Why the optimization stopped.
+        Why the optimization stopped. Where ``converged`` is true it says that the
+        second-order conditions for a local minimum hold: that is the verdict of the
+        test, with the limits of the test. See the notes of `optimize`.
     """
 
     values: dict[str, Array]
@@ -332,8 +334,24 @@ def optimize(
     there, and the result is not converged. Hold one entry that the direction changes,
     with equal limits, to take it away.
 
+    What ``converged`` says is that the result passed this test: every constraint
+    holds to within 1e-7 of its scale, and no move is left of those that the test
+    tries. The test looks for the first- and second-order conditions of a local
+    minimum, and it cannot prove them.
+    ``message`` then gives the verdict of the same test, with the same limits. Nor
+    does ``converged`` say how near a lower point can be: past a limit or a constraint
+    that holds the point, or along a constraint that curves, a point that meets every
+    limit and constraint may be lower close by. Section 13.7 of
+    ``docs/validation.md`` has three results with such a point within 2e-7.
+
     The test relies on second derivatives, on tolerances and on double precision, so
     that:
+
+    - a saddle can be reported as converged where a very small coupling hides its
+      curvature. With ``a``, ``b`` and ``q`` between -1/2 and 1/2 and ``q >= 0``, the
+      quantity ``-b**2 / 2 + 1e-9 * a * b + q + a * q`` is converged from the middle,
+      where its curvature along ``b`` is -1 and from where it falls to -0.125. This
+      is open as issue 101 of the repository;
 
     - along a direction with neither slope nor curvature the minimized quantity is
       level to second order, and the point passes although it may be a point of
@@ -345,9 +363,8 @@ def optimize(
       that holds the point from within 1e-7 of its bound can turn a fall of higher
       order into one of first order, at a rate as small as its margin, which then
       passes too;
-    - a minimum is kept however small the region around it in which nothing is
-      lower, down to 1e-7 of the distance between the limits of a variable. A
-      variable closer to a limit than 1e-9 of that distance is put on the limit,
+    - a variable closer to a limit than 1e-9 of the distance between its limits is
+      put on the limit,
       which changes the minimized quantity and the constraints by up to 1e-9 of
       what they change across the limits. Where a constraint that holds with
       equality needs a variable to be that close to a limit without being on it,
@@ -356,6 +373,14 @@ def optimize(
       with the multipliers found there, which are not those of the point just
       off the limit. Otherwise the refinement cannot follow the constraint past
       that place, and the result is not converged;
+    - a limit or an inequality whose multiplier is positive, but so small that moving
+      the point by that 1e-7 could cancel it, is not taken to hold the point: the ways
+      that open without it are tried as well. Where one was tried and does not lead
+      lower, the result is converged only if, for a set of limits and constraints that
+      balances the gradient, a point within that 1e-7 is stationary on the set and meets
+      every constraint of it that has a multiplier, and the Lagrangian, with the
+      multipliers at that point as they are, cannot fall along any of the directions that
+      open. Where rounding errors leave that undecided, the result is not converged;
     - a limit or a constraint counts as holding the point from within that 1e-7,
       but several of them only if they are all met within it of the point: beside
       the place where two constraints touch, the point is not taken for a corner of
