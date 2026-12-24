@@ -3351,14 +3351,17 @@ def test_the_ends_are_compared_with_the_constraints_moved_to_a_new_end_that_is_o
     problem = bound_on_one_variable(turned_results)
     for_the_old = replace(problem, bounds=problem.bounds - 1.0e-9) if is_old_moved else problem
     ends = (np.array([0.5, 0.25]), np.array([0.25, float(for_the_old.bounds[0]) - below]))
+    beside_the_old = np.array([0.5, 0.25 + 1.0e-9])
     asked: list[tuple[Any, Any]] = []
 
     def old_ground(*_: Any) -> Any:
-        return left_results.Ground(left_results.NOTHING, 0.75, 0.0, 0.0, ends[0]), for_the_old
+        beside = left_results.Ground(left_results.NOTHING, 0.75, 0.0, 0.0, beside_the_old)
+        return beside, for_the_old
 
     def lowest_beside(target: Any, point: Any, _seed: int, at_hand: Any) -> Any:
-        # The feasible point that was found beside the old result is at hand in every search.
-        assert at_hand is ends[0]
+        # The feasible point that was found beside the old result, which is not that result,
+        # is at hand in every search.
+        assert at_hand is beside_the_old
         asked.append((target, point))
         if point is ends[0]:
             return 0.625, np.array([0.375, 0.25])

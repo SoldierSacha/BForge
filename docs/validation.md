@@ -5716,12 +5716,16 @@ here, before the runs:
   to: the move would credit it with what the violation buys, and with no feasible point
   beside it the result fails as not to be measured. Added on 2026-12-24, before any case
   was run, with the next paragraph, and narrowed to rounding on the same day by the second
-  review, below. A move for rounding can still buy the new end a cost of the multiplier times
-  the move, which is 1e-22 to 4e-20 in the four families by the third review's count, where
-  1e-22 or so counts as a fall. The old result is measured on the same moved problem, so
-  that the credit need not be to one end alone, and the review showed no result that is
-  sorted wrongly by it. A result of the four families that passes as lower by so little,
-  with a constraint moved to its new end, is not thereby shown to be lower.
+  review, below. A new end that is off by rounding has a cost of its own that the violation
+  may have bought. On the seeds of the third review, 157 such ends of the four families have
+  no feasible point by the judge, and at 29 of them that cost is below the lowest exactly
+  feasible point within two spacings of the end by more than counts as a fall, by 9e-23 to
+  4e-20. What the move itself adds for the comparison is the multiplier times the move,
+  which by the fourth review's count is below what counts at every one of the 157. The old
+  result is measured on the same moved problem, and no result was shown to be sorted
+  wrongly. For seed 100648 of `box`, which passes as 9.9e-21 lower with a bound
+  moved to its new end, the fourth review found that the move buys 5.0e-23 of that at the
+  most.
 - *Two ends in one neighbourhood.* The judge finds the lowest exactly feasible point beside
   each end by a search. Two searches of one neighbourhood end at two points, and their costs
   differ by more than counts as a fall where the cost has next to no rounding: that
@@ -5893,14 +5897,18 @@ it found is corrected in the commits that follow.
 *The third review*, of the commits of the second and on the same day, found no fault in what
 the script computes. It asked for tests of three more of its parts, which it now has, and
 found the docstring of `is_off_by_rounding` to say too much and sentences of this section to
-give a range too narrow or counts that disagreed. It left one question open, which the
-paragraph "A new end that violates a constraint by rounding" has, above: whether a move for
-rounding can credit a new end by more than counts in the four families.
+give a range too narrow or counts that disagreed. It left one question open: whether a move
+for rounding can credit a new end by more than counts in the four families. *The fourth
+review*, of the commit of the third, answered it from the logs of the third: what the move
+adds is below what counts at each end that was looked at, as the paragraph "A new end that
+violates a constraint by rounding" has it, above. It found one assertion of a test that
+could not tell the feasible point beside an old result from the result, and two sentences
+of this section that named the wrong quantity or the wrong script.
 
-With the corrections of the first review the samples of "What had been run" were made
-again, and judged by the script as it was then, at `768bd2f`. What the second review
-changed in the script bears on a result only where its new end has no feasible point beside
-it: such results are named below. No result fails a line.
+With the corrections of the rule the samples of "What had been run" were made again.
+`tangled`, `coupled` and `shared` were judged by the script as it now is, and the bullet of
+the four families says which script judged each of them. No result fails a line by the
+script as it now is.
 
 - `tangled`, seeds 9,000,000 to 9,000,299: 95 results leave where 72 did, 94 of them results
   with a lower point beside them and one of kind A, the one that there was. Of the 81 new ends
@@ -5918,20 +5926,23 @@ it: such results are named below. No result fails a line.
 - The four families, seeds 100,000 to 100,999: the 50 starts that are saddles and that
   `b879d2a` verifies are left as before, 38 for a converged end and 12 for one that is not.
   Four other results change with the corrections, the three of `box` and the one of `saddle`
-  that are of kind B, above. `box` was judged by the script as a whole, before it moved a
-  constraint to a new end: of its 1,000 results 972 are the same in every number, 8 are
+  that are of kind B, above. `box` was judged as a whole by a working copy of the script
+  from before it moved a constraint to a new end: of its 1,000 results 972 are the same in
+  every number, 8 are
   saddles that are left, 14 left a result that had a lower point, 3 are of kind B, and 3
   were not to be measured. By the script as it now is, which judged those three one by one,
   two of them had a lower point and the third is of kind A, as "New ends that the judge
   could not bring onto their constraints" has it. Of the 23 new ends of `box` that are
   converged 7 have a lower point within 1e-4, by 2.1e-10 at the most. Of 51 results that
   stay converged on its first 100 seeds 10 have one, by 7.2e-9 at the most, and of 2 more
-  the judge found no feasible point or failed. `saddle` was judged as a whole at `768bd2f`:
+  the judge found no feasible point or failed. `saddle` was judged as a whole at `768bd2f`,
+  where the script moved a constraint to a new end for any violation within the tolerance:
   961 the same in every number, 35 saddles that are left, 3 results that had a lower point,
   one of them measured with a constraint moved to its new end, and 1 of kind B. The first
-  400 seeds of `box` were judged as a whole once more by the script as it now is: 384 the
-  same in every number, 5 saddles that are left, 9 results that had a lower point and 2 of
-  kind B. `plain` and `two` were not judged by the script as a whole.
+  400 seeds of each of the four were judged as a whole by the script as it now is. `box`:
+  384 the same in every number, 5 saddles that are left, 9 results that had a lower point
+  and 2 of kind B. `saddle`: 386, 10, 3 and 1. `plain`: 388, 5 and 7, with none of kind B.
+  `two`: 399 and one result that had a lower point.
 
 **What a search costs.** A point that passes the test is asked for one proof more, and a
 search is made only where that proof does not hold. A move is then tried in at most 32 trials,
