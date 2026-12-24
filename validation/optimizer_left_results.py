@@ -344,8 +344,9 @@ def is_off_by_rounding(problem: QuadraticProblem, point: NDArray[np.float64]) ->
 
     That is one rounding error of each variable times the gradient of the margin, and eight
     of the terms of the margin, which is how far inside a bound the judge puts a point
-    (`onto_constraints`). A step of the judge onto a constraint that is violated by less is
-    shorter than the spacing of the variables, and changes nothing.
+    (`onto_constraints`). Where the terms are far smaller than the variables, a step of the
+    judge onto a constraint that is violated by so little can be shorter than the spacing
+    of the variables, and then changes nothing.
     """
     margins = problem.margins(point)
     violations = np.where(problem.is_equality, np.abs(margins), np.maximum(-margins, 0.0))

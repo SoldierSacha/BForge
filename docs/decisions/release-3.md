@@ -2967,6 +2967,15 @@ every release.
   cost by rounding, to its limit of steps: taking the lowest point over all moves, or the
   steps to the least first, would end those runs, and is proposed to the maintainer with a
   limit on the steps that come from a search. A search ends with its first part where the
-  start of the move itself is not restored, which the review counted in an eighth to three
-  quarters of the searches of five seeded families. And the second example of the issue is
+  start of the move itself is not restored, which the review counted in 12% to 75% of the
+  searches of five seeded families. And the second example of the issue is
   left only where its variables are zero at the start.
+- Added 2026-12-24, with issue 101: the third review of its change found no fault in what the
+  script of the bar computes, and left one question open. Where the script moves a constraint
+  to a new end that violates it by rounding, the move can buy that end a cost of the
+  multiplier times the move, 1e-22 to 4e-20 in the four families of the issue by the review's
+  count, where 1e-22 or so counts as a fall. The move is kept: the old result is measured on
+  the same moved problem, and no result was shown to be sorted wrongly. Having the judge try
+  the neighbouring floats of a point that it cannot step onto a constraint, which the review
+  proposed, would make the move unnecessary, and is left to the maintainer with the other
+  proposals for the judge.

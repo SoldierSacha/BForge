@@ -3288,6 +3288,12 @@ def test_a_violation_is_of_rounding_up_to_what_the_spacing_of_the_variables_chan
     assert_allclose(17.0 / 512.0 * np.finfo(np.float64).eps, 7.4e-18, rtol=1e-2)
     assert is_off(2.0 * spacing)
     assert not is_off(1.0e-9)
+    # A spacing of x1 is a quarter of a rounding error, and changes the margin by 1/512 of
+    # one: 16 spacings below the bound are within the 17/512, and 18 are not. With seven of
+    # the terms of the margin in the place of eight the bound would be at 15, and with nine
+    # at 19.
+    assert is_off(16.0 * spacing)
+    assert not is_off(18.0 * spacing)
     assert not is_off(0.0)
     assert not is_off(-2.0 * spacing)
     # An equality is off from either side, and by its terms alone it would be met within four
@@ -3350,7 +3356,9 @@ def test_the_ends_are_compared_with_the_constraints_moved_to_a_new_end_that_is_o
     def old_ground(*_: Any) -> Any:
         return left_results.Ground(left_results.NOTHING, 0.75, 0.0, 0.0, ends[0]), for_the_old
 
-    def lowest_beside(target: Any, point: Any, *_: Any) -> Any:
+    def lowest_beside(target: Any, point: Any, _seed: int, at_hand: Any) -> Any:
+        # The feasible point that was found beside the old result is at hand in every search.
+        assert at_hand is ends[0]
         asked.append((target, point))
         if point is ends[0]:
             return 0.625, np.array([0.375, 0.25])
