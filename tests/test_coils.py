@@ -26,7 +26,7 @@ every quantity of the assembly is one number for a coil set, and no field at a p
 The fields that it is made of are tested for both in ``tests/test_coil_set.py``.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import jax
 import jax.numpy as jnp
@@ -107,6 +107,7 @@ QUANTITIES = (
     "coil_plasma_clearance",
     "bend_radius",
     "turn_bend_radius",
+    "closed_line_residue",
     "magnetic_field_strength",
     "coil_current",
     "coil_count",
@@ -202,11 +203,12 @@ def base_coil(toroidal_angle: float, sine_two: FloatArray, cosine_two: FloatArra
     return np.stack([radial, -0.5 * vertical, 0.5 * radial, sine_two @ frame, cosine_two @ frame])
 
 
-# `BASE_COILS` and `BASE_CURRENTS` of ``tests/test_symmetry.py``.
+# The coils and the currents of ``tests/test_symmetry.py``, with other second harmonics:
+# the field of these has a magnetic axis, and that of those none.
 BASE_COILS: FloatArray = np.stack(
     [
-        base_coil(np.pi / 8.0, np.array([0.0, 0.05, 0.0]), np.array([0.03, 0.0, 0.0])),
-        base_coil(3.0 * np.pi / 8.0, np.array([0.0, -0.03, 0.02]), np.array([0.0, 0.04, 0.0])),
+        base_coil(np.pi / 8.0, np.array([0.0, 0.06, 0.0]), np.array([0.03, 0.06, 0.0])),
+        base_coil(3.0 * np.pi / 8.0, np.array([0.0, -0.06, 0.02]), np.array([0.0, 0.06, 0.0])),
     ]
 )
 BASE_CURRENTS: FloatArray = np.array([1.0e5, 1.3e5])
@@ -644,7 +646,9 @@ def test_quantities_are_those_of_the_images_of_the_coils(
     )
 
     for name in QUANTITIES:
-        assert_allclose(of_images[name], quantities[name], rtol=1e-12, err_msg=name)
+        assert_allclose(
+            of_images[name], quantities[name], rtol=1e-12, equal_nan=False, err_msg=name
+        )
 
 
 def test_quantities_are_those_of_one_coil_replaced_by_its_image(
@@ -662,7 +666,7 @@ def test_quantities_are_those_of_one_coil_replaced_by_its_image(
     )
 
     for name in QUANTITIES:
-        assert_allclose(of_image[name], quantities[name], rtol=1e-12, err_msg=name)
+        assert_allclose(of_image[name], quantities[name], rtol=1e-12, equal_nan=False, err_msg=name)
 
 
 def test_quantities_follow_the_powers_of_the_currents(broad_two_coils: TwoCoils) -> None:
@@ -690,7 +694,9 @@ def test_quantities_follow_the_powers_of_the_currents(broad_two_coils: TwoCoils)
 
     for name in QUANTITIES:
         factor = 2.0 ** powers.get(name, 0)
-        assert_allclose(doubled[name], factor * quantities[name], rtol=1e-12, err_msg=name)
+        assert_allclose(
+            doubled[name], factor * quantities[name], rtol=1e-12, equal_nan=False, err_msg=name
+        )
 
 
 # ----------------------------------------------------------------------------------
@@ -1047,44 +1053,78 @@ def test_minor_radius_of_the_coils_is_the_mean_distance_along_them() -> None:
     assert_allclose(quantities["coil_major_radius"], 3.0, rtol=1e-10)
 
 
+# The length in m and the residue of the closed line of the field of the eight coils, by SciPy:
+# ``tests/test_axis.py`` follows it, and compares both with those of the solver. The line passes
+# through every coil in the same sense: the law of Ampere gives the strength along it, in T.
+AXIS_LENGTH = 6.09066192014
+AXIS_RESIDUE = 4.649397289e-3
+AXIS_STRENGTH = MU_0 * 4.0 * float(np.sum(BASE_CURRENTS)) / AXIS_LENGTH
+
+
 def test_field_strength_along_the_axis_follows_the_law_of_ampere(two_coils: TwoCoils) -> None:
-    # The length of the closed line of the field of the eight coils that SciPy follows,
-    # which the test of the axis in ``tests/test_axis.py`` has: 6.0605400208933 m. The line
-    # passes through every coil in the same sense.
     _, quantities = two_coils
-    current = 4.0 * float(np.sum(BASE_CURRENTS))
 
-    assert_allclose(
-        quantities["magnetic_field_strength"], MU_0 * current / 6.0605400208933, rtol=1e-8
-    )
+    assert_allclose(quantities["magnetic_field_strength"], AXIS_STRENGTH, rtol=1e-8)
+    assert_allclose(quantities["closed_line_residue"], AXIS_RESIDUE, rtol=1e-5)
 
 
-def test_field_strength_of_even_circles_is_that_of_a_toroidal_solenoid() -> None:
-    quantities = stellarator_coils(3, POINT_COUNT, 2, np.array([[[1.0, 0.0]], [[0.2, 0.2]]]), 4, 2)
-    values = quantities.evaluate(
-        {
-            **LOOP_INPUTS,
-            "coil_set_coefficients": poloidal_coils(6, 3, 0.4, 1.0),
-            "coil_currents": np.full(6, 1.0e5),
-        }
-    )
+def axis_results(assembly: Assembly) -> Callable[[jax.Array, jax.Array], jax.Array]:
+    """The field strength in T and the residue, as a function of the coils and their currents.
 
-    assert_allclose(values["coil_count"], 36.0, rtol=1e-12)
-    assert_allclose(
-        values["magnetic_field_strength"], MU_0 * 36.0 * 1.0e5 / (2.0 * np.pi), rtol=1e-8
-    )
+    It is compiled, so that only what these two quantities need is computed. They need none of
+    the other inputs, which are those of the loop.
+    """
+
+    def results(coil_set_coefficients: jax.Array, coil_currents: jax.Array) -> jax.Array:
+        coils = {"coil_set_coefficients": coil_set_coefficients, "coil_currents": coil_currents}
+        values = assembly.evaluate({**LOOP_INPUTS, **coils})
+        return jnp.stack([values["magnetic_field_strength"], values["closed_line_residue"]])
+
+    return jax.jit(results)
 
 
-def test_field_strength_along_an_axis_that_is_no_circle_about_the_z_axis() -> None:
-    # Circles about a torus of the major radius 1 m whose axis of symmetry is the line
-    # x = 0.5 m, y = 0, beside the z axis, with one field period. By the mirror symmetry of
-    # the coils every line that starts in the plane of a coil closes. With 60 coils the one
-    # that starts on the centre line of the torus is 2 pi 1 m long to 7e-11 of that. The solve
-    # keeps the closed line nearest to the centre line, so the law of Ampere gives the field
-    # strength along that circle. Its distance from the z axis is
+def test_axis_outside_the_plasma_gives_no_field_strength() -> None:
+    # The axis of the two coils is up to 0.0427 m from the circle R = 1 m, by the line of SciPy
+    # in ``tests/test_axis.py``: beyond the minor radius of the one torus about that circle, and
+    # within that of the other.
+    coils, currents = jnp.asarray(BASE_COILS), jnp.asarray(BASE_CURRENTS)
+    for minor_radius, is_within in ((0.04, False), (0.045, True)):
+        torus = np.array([[[1.0, 0.0]], [[minor_radius, minor_radius]]])
+        assembly = stellarator_coils(FIELD_PERIODS, POINT_COUNT, 1, torus, 1, 1)
+        results = axis_results(assembly)(coils, currents)
+        assert np.all(np.isfinite(results) == is_within)
+
+
+def test_circles_without_rotational_transform_have_no_field_strength() -> None:
+    # Thirty-six circles in poloidal planes. Every line between them closes, with a residue of
+    # zero, so that no one of them is the axis. The derivative of the strength along a change of
+    # the coils is no number either. That of the residue is zero: it is a product of two terms
+    # which are both zero for coils that are their own mirror image in the plane Z = 0.
+    torus = np.array([[[1.0, 0.0]], [[0.2, 0.2]]])
+    results = axis_results(stellarator_coils(3, POINT_COUNT, 2, torus, 4, 2))
+    circles, currents = jnp.asarray(poloidal_coils(6, 3, 0.4, 1.0)), jnp.full(6, 1.0e5)
+
+    strength, residue = results(circles, currents)
+    assert np.isnan(strength)
+    assert_allclose(residue, 0.0, atol=1e-12)
+    change = np.random.default_rng(8).normal(size=circles.shape)
+    strength_slope, residue_slope = jax.jacfwd(
+        lambda step: results(circles + step * change, currents)
+    )(jnp.asarray(0.0))
+    assert np.isnan(strength_slope)
+    assert_allclose(residue_slope, 0.0, atol=1e-12)
+
+
+def test_axis_that_is_no_circle_about_the_z_axis_is_that_of_the_coils_moved_there() -> None:
+    # The eight coils moved by 0.5 m along x, which keeps the half turn about the x axis, are
+    # those of one field period, and the four whose centres have a positive y are those of
+    # half of it. Their axis is moved with them, so the strength stays. So does the rotational
+    # transform iota: the residue is sin(pi iota)^2 where it was sin(pi iota / 2)^2. The search
+    # starts on the circle about the moved torus, whose distance from the z axis is
     # 0.5 cos(phi) + sqrt(1 - 0.25 sin(phi)^2) and no constant.
-    shift, base_coil_count, highest_order = 0.5, 30, 16
-    coils = poloidal_coils(base_coil_count, 1, 0.4, 1.0)
+    shift, highest_order = 0.5, 16
+    is_given = ALL_COILS[:, 0, 1] > 0.0
+    coils = ALL_COILS[is_given]
     coils[:, 0, 0] += shift
     angle = 2.0 * np.pi * np.arange(64) / 64
     distance = shift * np.cos(angle) + np.sqrt(1.0 - (shift * np.sin(angle)) ** 2)
@@ -1093,23 +1133,11 @@ def test_field_strength_along_an_axis_that_is_no_circle_about_the_z_axis() -> No
     boundary = np.zeros((2, 2 * highest_order + 1, 2))
     boundary[0, highest_order:, 0] = cosine_series
     boundary[1, highest_order] = 0.1
-    assembly = stellarator_coils(1, 32, 1, boundary, 1, 1)
+    results = axis_results(stellarator_coils(1, POINT_COUNT, 1, boundary, 1, 1))
 
-    # Compiled, only what this quantity needs is computed.
-    @jax.jit
-    def field_strength(coil_set_coefficients: jax.Array, coil_currents: jax.Array) -> jax.Array:
-        inputs = {
-            **LOOP_INPUTS,
-            "coil_set_coefficients": coil_set_coefficients,
-            "coil_currents": coil_currents,
-        }
-        return assembly.evaluate(inputs)["magnetic_field_strength"]
-
-    assert_allclose(
-        field_strength(jnp.asarray(coils), jnp.full(base_coil_count, 1.0e5)),
-        MU_0 * 2 * base_coil_count * 1.0e5 / (2.0 * np.pi),
-        rtol=1e-8,
-    )
+    strength, residue = results(jnp.asarray(coils), jnp.asarray(ALL_CURRENTS[is_given]))
+    assert_allclose(strength, AXIS_STRENGTH, rtol=1e-8)
+    assert_allclose(residue, 4.0 * AXIS_RESIDUE * (1.0 - AXIS_RESIDUE), rtol=2e-8)
 
 
 def test_inductance_is_the_sum_of_the_matrix_and_takes_the_largest_current(
@@ -1142,6 +1170,7 @@ def test_coils_without_a_toroidal_field_have_no_field_strength_on_an_axis(
     two_loops: dict[str, jax.Array],
 ) -> None:
     assert np.isnan(two_loops["magnetic_field_strength"])
+    assert np.isnan(two_loops["closed_line_residue"])
 
 
 # ----------------------------------------------------------------------------------
@@ -1243,7 +1272,12 @@ def test_assembly_compiles() -> None:
         return jnp.stack([values[name] for name in QUANTITIES])
 
     coils, currents = jnp.asarray(BASE_COILS), jnp.asarray(BASE_CURRENTS)
-    assert_allclose(jax.jit(quantities)(coils, currents), quantities(coils, currents), rtol=1e-12)
+    assert_allclose(
+        jax.jit(quantities)(coils, currents),
+        quantities(coils, currents),
+        rtol=1e-12,
+        equal_nan=False,
+    )
 
 
 def test_inputs_of_lower_precision_give_float64_quantities() -> None:
@@ -1279,7 +1313,13 @@ def test_no_field_periods_give_no_squared_flux() -> None:
     assert quantities["coil_plasma_distance"] == np.inf
     assert_allclose(quantities["stored_magnetic_energy"], 0.0, atol=0.0)
     assert_allclose(quantities["coil_count"], 0.0, atol=0.0)
-    for name in ("magnetic_field_strength", "major_radius", "minor_radius", "plasma_surface_area"):
+    for name in (
+        "closed_line_residue",
+        "magnetic_field_strength",
+        "major_radius",
+        "minor_radius",
+        "plasma_surface_area",
+    ):
         assert np.isnan(quantities[name]), name
 
 
@@ -1297,6 +1337,7 @@ def test_no_coils_give_no_field() -> None:
     for name in ("coil_set_length", "stored_magnetic_energy", "coil_current", "coil_count"):
         assert_allclose(quantities[name], 0.0, atol=0.0, err_msg=name)
     for name in (
+        "closed_line_residue",
         "magnetic_field_strength",
         "coil_set_inductance",
         "coil_major_radius",
@@ -1309,8 +1350,13 @@ def test_coils_without_a_current_have_a_shape_and_no_field() -> None:
     no_current = {**LOOP_INPUTS, "coil_currents": np.zeros(1)}
     quantities = stellarator_coils(1, 16, 2, TORUS, 4, 2).evaluate(no_current)
 
-    # Each of the three divides by the field or by the current.
-    for name in ("relative_squared_flux", "magnetic_field_strength", "coil_set_inductance"):
+    # Each of the four divides by the field or by the current.
+    for name in (
+        "relative_squared_flux",
+        "closed_line_residue",
+        "magnetic_field_strength",
+        "coil_set_inductance",
+    ):
         assert np.isnan(quantities[name]), name
     for name in ("squared_flux", "stored_magnetic_energy", "coil_current", "speed_variance"):
         assert_allclose(quantities[name], 0.0, atol=1e-15, err_msg=name)
@@ -1326,7 +1372,7 @@ def test_a_boundary_without_coefficients_is_the_origin() -> None:
     distance = np.hypot(LOOP_RADIUS, LOOP_HEIGHT) - SMOOTHING_LENGTH * np.log(8 * 2 * 16)
     assert_allclose(quantities["coil_plasma_distance"], distance, rtol=1e-12)
     assert_allclose(quantities["plasma_surface_area"], 0.0, atol=0.0)
-    for name in ("magnetic_field_strength", "major_radius", "minor_radius"):
+    for name in ("closed_line_residue", "magnetic_field_strength", "major_radius", "minor_radius"):
         assert np.isnan(quantities[name]), name
 
 

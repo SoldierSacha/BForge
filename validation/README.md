@@ -67,7 +67,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 
 ## Scripts that evaluate published numbers or `bforge`
 
-Six scripts run with the project's interpreter, from the root of the repository, and
+Eight scripts run with the project's interpreter, from the root of the repository, and
 run no reference code. `stellaris_sudo_ratios.py` evaluates the limit of Sudo
 et al. with the numbers of a published table, and takes from `bforge` only the
 reactivity, for the profile of the helium ash, and does not evaluate the plant.
@@ -83,6 +83,10 @@ beside that of the plant, at the point whose printed numbers the tests of the pl
 correction loop on a plant around them. It takes the plant and the loop from
 `tests/test_fidelity.py`. Each of its modes takes a few minutes at the most, but for `direct`,
 which takes about 20 minutes and 10 GB, and `grids`, which takes about 25 minutes and 5 GB.
+`axis_scan.py` compares the magnetic axis of `bforge` on coil sets drawn at random with closed
+field lines that SciPy finds through a field of its own, and `axis_from_circles.py` goes by
+`optimize` from the starting circles of the stage-two case, which have no axis, to coils with one.
+They take nine minutes and two.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|
@@ -91,7 +95,9 @@ which takes about 20 minutes and 10 GB, and `grids`, which takes about 25 minute
 | `winding_pack_tangential.py` | The field along the tangent of one coil in its own conductor, where the field of each cross-section peaks, against that of a bundle of filaments that fills the conductor | 5.2 |
 | `twisted_bar.py` | The field along its axis that a straight bar has because it twists, over its surface | 19.4 |
 | `process_force_form.py` | The largest force and the stress of `helias_5b` by the form of PROCESS and by the plant, against what PROCESS prints | 7.3 |
-| `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, and the loop where that changes | 20.4 to 20.6 |
+| `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them and against two sets of made-up coils at other winding packs, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, and the loop where that changes | 20.2, 20.4 to 20.6 |
+| `axis_from_circles.py` | `optimize` from circles to coils with a magnetic axis and a given field strength | 20.7 |
+| `axis_scan.py` | The magnetic axis and the field strength along it on 800 coil sets drawn at random, against closed field lines of SciPy | 20.8 |
 
 ## Batteries of the optimizer
 
@@ -170,7 +176,7 @@ functions of `src/bforge/_active_set.py`. A run takes about half a minute.
 | `optimizer_before_after.py` | The batteries with every call made two ways, and the table of the pairs | 13.2, 13.5, 13.6 |
 | `optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, at the size of a coil set | 13.6 |
 | `stage_two_optimization.py` | `optimize` on the published stage-two case of Wechsung et al., with the time and the memory of its two stages | 19.2 |
-| `stage_two_coils.py` | `bforge` on the published coils of that case and on the coils that the script above keeps, against the published log and what `simsopt_published_coils.py` printed, and the field of bundles of filaments on the coils found | 19.1 to 19.4 |
+| `stage_two_coils.py` | `bforge` on the published coils of that case and on the coils that the script above keeps, against the published log and what `simsopt_published_coils.py` printed, the rotational transform on the axis of the published coils, and the field of bundles of filaments on the coils found | 19.1 to 19.4, 20.1 |
 | `optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers, on programs made the way those are, against exact rational arithmetic | 13.6 |
 | `optimizer_range_units.py` | The ranges of the multipliers at points whose units are far apart or whose pulls cancel, against exact rational arithmetic | 13.6 |
 | `optimizer_degenerate_starts.py` | The refinement from beside degenerate stationary points | 13.3 |

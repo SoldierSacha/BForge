@@ -48,6 +48,7 @@ them.
 | Average minor radius of the plasma | `minor_radius` | m |
 | Major radius of the plasma | `major_radius` | m |
 | Magnetic field strength on the magnetic axis | `magnetic_field_strength` | T |
+| Residue of the closed field line near the centre line of the plasma boundary, `(2 - trace M) / 4` with the map `M` that takes the lines beside it through one field period. It is between 0 and 1 on a magnetic axis | `closed_line_residue` | 1 |
 | Rotational transform at two thirds of the minor radius | `rotational_transform` | 1 |
 | Factor applied to a confinement scaling | `confinement_enhancement` | 1 |
 | Power lost by transport | `heating_power` | W |

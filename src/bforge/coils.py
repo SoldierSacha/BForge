@@ -40,8 +40,9 @@ from bforge.symmetry import symmetric_coil_currents, symmetric_coil_set
 from bforge.tape import tape_strain
 from bforge.winding_pack import _regularization_length
 
-# Compiled once for each number of points and shape of the coils, and not at each call.
-_compiled_magnetic_axis = jax.jit(magnetic_axis, static_argnums=1)
+# Compiled once for each shape of the coils, number of their points and number of field
+# periods, and not at each call.
+_compiled_magnetic_axis = jax.jit(magnetic_axis, static_argnums=(1, 3))
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,8 @@ class _Boundary:
     """Normal field that the coils are to have at each point, in T, of shape ``(P,)``."""
     centre_line: Array
     """The terms of the series of the poloidal order 0, in m, of shape ``(2N + 1, 2)``."""
+    minor_radius: Array
+    """Average minor radius, in m, a scalar."""
     growth: Array
     """Derivative of each point with respect to the minor radius, of shape ``(P, 3)``."""
 
@@ -132,6 +135,10 @@ def stellarator_coils(
       points of the boundary in half a field period to all the coils;
     - ``bend_radius`` and ``turn_bend_radius``, in m: the smooth minima of
       `curve_bend_radius` and of `winding_pack_bend_radius` over the coils given;
+    - ``closed_line_residue``, dimensionless: the residue of the closed field line near the
+      centre line of the boundary, which says whether that line is the magnetic axis. On
+      an axis it is :math:`\sin^2(\pi \iota / N_p)` with the rotational transform
+      :math:`\iota` there;
     - ``magnetic_field_strength``, in T: the mean strength of the field of all the coils
       along their magnetic axis;
     - ``coil_current``, in A, the largest magnitude of a current in ``coil_currents``, and
@@ -154,8 +161,9 @@ def stellarator_coils(
     ----------
     field_period_count : int
         Number :math:`N_p` of field periods of the stellarator. Zero leaves no coil
-        and gives ``nan`` for the two squared fluxes, for the strength of the field and
-        for the sizes of the boundary, and a negative value has no meaning.
+        and gives ``nan`` for the two squared fluxes, for the strength of the field, for
+        the residue and for the sizes of the boundary, and a negative value has no
+        meaning.
     point_count : int
         Number ``N`` of points of `curve_position` on each coil, at which the
         quantities along a coil are taken and over which every integral along a coil
@@ -190,10 +198,19 @@ def stellarator_coils(
         The coils. Its ``inputs`` and ``outputs`` are the quantities named above, in
         SI units. No coils give no field: a squared flux of zero without a target, a
         largest current of zero, and ``nan`` for the relative squared flux, the strength of
-        the field, the inductance, the variance of the speed and the two radii of the coils.
-        Coils without a current give ``nan`` for the first three of these.
-        The strength of the field is ``nan`` where the coils have no magnetic axis near the
-        centre line of the boundary, as loops about the ``z`` axis have none.
+        the field, the residue, the inductance, the variance of the speed and the two radii
+        of the coils. Coils without a current give ``nan`` for the first four of these.
+        The strength of the field and its derivatives are ``nan`` where the closed line near
+        the centre line of the boundary is no magnetic axis. The lines beside it run away from
+        it where the residue is below 0 or from 1 on. A residue of zero, to within 2.5e-7, does
+        not tell whether they turn about it, and the strength is ``nan`` there too. That is
+        the residue without rotational transform, as between circular coils in planes through
+        the ``z`` axis with their centres at the height zero, and with a transform that is a
+        multiple of the number of field periods. The strength and the residue are ``nan``
+        where no closed line is found within the minor radius of the centre line, as between
+        loops about the ``z`` axis, and where the points of the line do not resolve the field
+        along it: close to a coil, and between many evenly spaced circles, where the field
+        changes by ripple alone.
         A quantity is ``nan`` or ``inf`` where a function that it is taken from is,
         and the derivative of a largest force is ``nan`` where the force on a point of
         a coil is zero.
@@ -245,22 +262,56 @@ def stellarator_coils(
     say what their samples miss.
 
     **The magnetic axis** is the closed line of the field of the coils alone, without the
-    currents of the plasma, next to the centre line of the boundary, which is its series
-    with the poloidal order 0 alone. A line follows Eq. (13) of [4]_, and the axis is found
-    by Newton's method as a Fourier series with the symmetry of a stellarator, to the order
-    24 in the toroidal angle times :math:`N_p`. Where the field periods are few and the
-    coils slim, the orders left out show, by an amount that depends on the shape of the
-    coils: with one field period the relative error of the strength can be above 1e-5.
-    The strength is averaged over the length of the axis, as Eq. (35) of [5]_ averages the
-    toroidal field, so that by Ampère's law, Eq. (5.57) of [6]_, it is
+    currents of the plasma, that the lines beside it turn about. A line follows Eq. (13) of
+    [4]_. Newton's method finds a closed one that is its own image under the symmetry of a
+    stellarator, from the centre line of the boundary, which is its series with the poloidal
+    order 0 alone. What the lines beside it do is in the map :math:`M` that takes them
+    through one field period, and in its residue, Eq. (1.29) of [8]_,
+
+    .. math::
+
+        \frac{2 - \mathrm{Tr}\, M}{4},
+
+    which is between 0 and 1 where they turn about the closed line. The strength is averaged
+    over the length of the axis, as Eq. (35) of [5]_ averages the toroidal field, so that by
+    Ampère's law, Eq. (5.57) of [6]_, it is
 
     .. math::
 
         B = \frac{\mu_0}{\ell} \left| \sum_i I_i \right|
 
     for an axis of length :math:`\ell` along the field, with the current of every coil that
-    it passes through counted in the same sense. A coil set whose field has no closed line
-    near the boundary may give ``nan`` or a line that is not its axis.
+    it passes through counted in the same sense.
+
+    The closed line found is usually the nearest to the centre line, and not always. The
+    strength can be ``nan`` for coils that have an axis: where a hyperbolic line, from which
+    the lines beside it run away, is nearer to the centre line than the axis; where the axis
+    is far from the centre line for the minor radius; where it passes close to a coil; where
+    the transform is within :math:`1.6 \times 10^{-4} N_p` of a multiple of :math:`N_p`, zero
+    among them; and where two axes are the image of each other. Section 20.8 of
+    ``docs/validation.md`` compares the search with the closed lines of coils drawn at random.
+    The residue is that of lines infinitely close to the axis. Near 0.75, a third of a turn in
+    a field period, lines a little further from it may not turn about it.
+
+    **Asking for an axis.** `optimize` ends at once, not converged, where a constraint takes
+    the strength of the field and the start has no axis. Circular coils in planes through the
+    ``z`` axis with their centres at the height zero have none. Minimizing
+    ``relative_squared_flux`` alone for some iterations gives coils an axis, if they are free
+    to follow the boundary, and the strength can be asked for from there (section 20.7 of
+    ``docs/validation.md``). With `equal_to` on the strength, a
+    search steps back from coils without an axis. With `at_least` or `at_most` it counts a
+    strength of ``nan`` as meeting the constraint and can end on coils without an axis. The
+    result is then not converged.
+
+    A design can also ask for an axis with two constraints on ``closed_line_residue``, whose
+    ``nan`` counts in the same way: `at_least` a number above 0 and `at_most` one below 1.
+    The first alone is met by a residue above 1 as well, so that a search can converge on a
+    hyperbolic line, where the strength is ``nan``. The lower bound :math:`\sin^2(\pi \iota
+    / N_p)` asks for a rotational transform of at least :math:`\iota`, for an :math:`\iota`
+    of up to :math:`N_p / 2`. There the residue is 1, and beyond it the residue falls as the
+    transform rises. At the circular coils named above such constraints give a search no
+    direction, because the residue and its first derivatives are zero there or ``nan``. A
+    search from such coils can end without an axis.
 
     **The sizes.** The radii of the boundary are those of the circular torus with the same
     volume and the same mean area of the cross-sections at each toroidal angle,
@@ -300,8 +351,8 @@ def stellarator_coils(
     extra models, which take ``peak_coil_field`` and ``stored_magnetic_energy`` from
     here. Section 18 of ``docs/validation.md`` compares the assembly with the
     functions it joins and has it recover circular coils from their own field, and section
-    20.1 compares the last ten quantities with closed forms, with a field line followed
-    by SciPy and with SIMSOPT.
+    20.1 compares the residue and the last ten quantities with closed forms, with a field
+    line followed by SciPy and with SIMSOPT.
 
     References
     ----------
@@ -325,6 +376,8 @@ def stellarator_coils(
        optimization", J. Open Source Softw. 6, 3525 (2021), DOI 10.21105/joss.03525,
        ``Surface.minor_radius`` and ``Surface.major_radius`` in
        ``src/simsopt/geo/surface.py``, https://github.com/hiddenSymmetries/simsopt.
+    .. [8] S. R. Hudson, thesis, Australian National University (1997), Eqs. (1.28) and
+       (1.29).
 
     Examples
     --------
@@ -378,6 +431,7 @@ def stellarator_coils(
             else as_scalar_set(target_normal_field, position.shape[0], "target_normal_field")
         ),
         centre_line=jnp.sum(coefficients[:1], axis=0),
+        minor_radius=minor_radius,
         growth=cross_sections / minor_radius,
     )
     plasma_surface_area = 2.0 * field_period_count * jnp.sum(boundary.element_area)
@@ -398,6 +452,7 @@ def stellarator_coils(
         "coil_plasma_clearance": partial(_coil_plasma_clearance, grid=grid, boundary=boundary),
         "bend_radius": partial(_bend_radius, grid=grid),
         "turn_bend_radius": partial(_turn_bend_radius, grid=grid),
+        "closed_line_residue": partial(_closed_line_residue, grid=grid, boundary=boundary),
         "magnetic_field_strength": partial(_magnetic_field_strength, grid=grid, boundary=boundary),
         "coil_current": _largest_current,
         "coil_count": partial(_coil_count, grid=grid),
@@ -1070,6 +1125,69 @@ def _turn_bend_radius(
     return smooth_minimum(radius, smoothing_length)
 
 
+def _axis_near_the_boundary(
+    coefficients: Array, currents: Array, grid: _Grid, boundary: _Boundary
+) -> tuple[Array, Array, Array]:
+    """Call the compiled `magnetic_axis` with the centre line and the minor radius of a boundary.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre lines of every coil, in m, of shape
+        ``(2 Np C, M, 3)``.
+    currents : Array
+        Current in each of those coils, in A, of shape ``(2 Np C,)``.
+    grid : _Grid
+        The numbers of field periods and of points.
+    boundary : _Boundary
+        The centre line and the minor radius of the boundary.
+
+    Returns
+    -------
+    tuple[Array, Array, Array]
+        The points of the axis and the piece of it that each stands for, in m, and the
+        residue of the closed line, dimensionless, as `magnetic_axis` gives them.
+    """
+    axis: tuple[Array, Array, Array] = _compiled_magnetic_axis(
+        coefficients,
+        grid.point_count,
+        currents,
+        grid.field_period_count,
+        boundary.centre_line,
+        boundary.minor_radius,
+    )
+    return axis
+
+
+def _closed_line_residue(
+    coil_set_coefficients: ArrayLike, coil_currents: ArrayLike, *, grid: _Grid, boundary: _Boundary
+) -> Array:
+    """Residue of the closed line of the field of the coils near the centre of the plasma.
+
+    Parameters
+    ----------
+    coil_set_coefficients : ArrayLike
+        Fourier coefficients of the centre lines of the coils of half a field period,
+        in m, of shape ``(C, M, 3)``.
+    coil_currents : ArrayLike
+        Current in each of those coils, in A, of shape ``(C,)``.
+    grid : _Grid
+        The numbers of field periods and of points.
+    boundary : _Boundary
+        The centre line and the minor radius of the boundary, near which the line is.
+
+    Returns
+    -------
+    Array
+        The residue that `magnetic_axis` gives, dimensionless, a scalar.
+    """
+    coefficients, currents, _ = _whole_coil_set(
+        coil_set_coefficients, coil_currents, grid.field_period_count
+    )
+    _, _, residue = _axis_near_the_boundary(coefficients, currents, grid, boundary)
+    return residue
+
+
 def _magnetic_field_strength(
     coil_set_coefficients: ArrayLike, coil_currents: ArrayLike, *, grid: _Grid, boundary: _Boundary
 ) -> Array:
@@ -1085,21 +1203,19 @@ def _magnetic_field_strength(
     grid : _Grid
         The numbers of field periods and of points.
     boundary : _Boundary
-        The centre line of the boundary, near which the axis is.
+        The centre line and the minor radius of the boundary, near which the axis is.
 
     Returns
     -------
     Array
-        The mean over the length of the axis, in T, a scalar.
+        The mean over the length of the axis, in T, a scalar, and ``nan`` without an axis.
     """
     coefficients, currents, _ = _whole_coil_set(
         coil_set_coefficients, coil_currents, grid.field_period_count
     )
-    position, tangent = _compiled_magnetic_axis(
-        coefficients, grid.point_count, currents, grid.field_period_count, boundary.centre_line
-    )
+    position, line_element, _ = _axis_near_the_boundary(coefficients, currents, grid, boundary)
     field = curve_set_magnetic_field(coefficients, grid.point_count, currents, position)
-    element_length = _norm(tangent)
+    element_length = _norm(line_element)
     return jnp.sum(_norm(field) * element_length) / jnp.sum(element_length)
 
 

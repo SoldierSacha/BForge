@@ -2807,3 +2807,48 @@ every release.
 - Added 2026-12-16, with issue 84: the library verifies saddles in the same way where it does
   not need this rule: a coupling of 1e-8 can hide a curvature of -1 from `_tangent_moves`. It
   is added to issue 101 and not changed here.
+- Decided 2026-12-22, by the maintainer, at the approval of the plan of issue 114
+  (<https://github.com/SoldierSacha/BForge/issues/114>), with its four recommendations:
+  1. The `magnetic_field_strength` of `stellarator_coils` is `nan` where the closed field line
+     that is found near the centre line of the boundary is no magnetic axis: where the field has
+     no rotational transform, and where the line is hyperbolic. The other two directions of the
+     issue, a line through a held point and the closed line at the least distance, repair the
+     derivative without transform and leave a finite number on a hyperbolic line.
+  2. It is `nan` too where the axis is further from the centre line than the minor radius of the
+     boundary. This adds to the three conditions of the comment on the issue, which are kept: a
+     margin of 1e-6 at a trace of 2, the trace along the closed line itself, and a test that the
+     line closes. Section 20.8 of `docs/validation.md` says how far away an axis can be without
+     this limit.
+  3. A solver on Gauss-Legendre points takes the place of the two series of order 24 and of their
+     damping, which the entries of 2026-12-15 decided. One closed line now gives the strength, its
+     derivatives and the test, and the derivatives no longer depend on how well a series follows
+     the line. A field strength takes 12, 28 and 48 ms on eight coils, on sixteen and on the fifty
+     of W7-X, where it took 4, 11 and 56 ms, and its gradient 23, 62 and 76 ms, where it took 6, 18
+     and 66 ms, all on one machine.
+  4. The plant is compared with a coil set at other winding packs on the coils and at the
+     tolerances of before, with a given current in the place of the field strength, since these
+     coils have no axis. The tolerance of 0.01% on the force holds for them alone.
+
+  The maintainer added: that `optimize` counts a constraint whose quantity turns `nan` as met is
+  an issue of its own, 122 (<https://github.com/SoldierSacha/BForge/issues/122>), for after issue
+  84, and the docstring of `stellarator_coils` warns of it until then; the counts of a scan stand
+  in `docs/validation.md` only with a committed script, and in no docstring; and a residue of
+  `sin²(π ι / Np)` asks for a rotational transform only up to `Np / 2`.
+- Added 2026-12-22, with issue 114: `stellarator_coils` gains `closed_line_residue`, an eleventh
+  quantity beside the ten of pull request 10. It is the residue and not the transform, because it
+  has a value and a slope on a hyperbolic line too, so that a constraint can take it there. A
+  design that asks for an axis needs both ends, as the review found: a residue above 1 meets a
+  lower bound too, and is that of a hyperbolic line. The axis is still solved for in the private
+  module `bforge._axis`.
+- Added 2026-12-22, with issue 114: the coils of three cases have changed, because their field had
+  no axis: the two coils of section 18.1 of `docs/validation.md`, the eighteen of section 20.2 at
+  the design, and the example of `coil_set_reference`. The plant around the eighteen coils has
+  another optimum for it (section 20.3), with a gap of 1.04 m between neighbouring winding packs
+  where the entry of 2026-12-15 has 1.70 m.
+- Added 2026-12-22, with issue 114: what the test leaves open. It says what lines infinitely close
+  to the closed line do, and not how far from it lines still turn about it. The search gives `nan`
+  for some coils that have an axis: where a hyperbolic line is nearer to the centre line, where
+  the axis passes close to a coil, and where it is far from the centre line for the minor radius.
+  It missed 1 of the 230 axes of section 20.8. The margin gives up an axis whose transform is within
+  `1.6e-4 Np` of a multiple of `Np`, 0 among them. Two axes that are the image of each other are not
+  looked for. No finite strength without an axis is known.

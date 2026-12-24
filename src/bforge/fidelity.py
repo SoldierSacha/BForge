@@ -96,7 +96,11 @@ def coil_set_reference(
         ``peak_field_ratio_exponent``, ``reference_peak_force_per_length`` and
         ``peak_force_slope``, ``reference_coil_set_inductance`` and ``inductance_slope``.
         A number is ``nan`` where a quantity of the coils that it is taken from is, and the
-        exponent is not finite where the peak field does not change with the width.
+        exponent is not finite where the peak field does not change with the width. So
+        ``reference_magnetic_field_strength`` is ``nan`` where the coils have no magnetic axis
+        near the centre line of their boundary, as `stellarator_coils` says. The plant then has
+        no coil current for a field strength, and an `optimize_with_corrections` that is given
+        these numbers ends after that pass, not converged.
 
     Raises
     ------
@@ -150,19 +154,26 @@ def coil_set_reference(
 
     Examples
     --------
-    Four circular coils of radius 1 m about a torus of major radius 3 m, for a design of
-    ten times that size with winding packs 1 m wide:
+    Eight nearly circular coils of radius 1 m, for a design of ten times that size with winding
+    packs 1 m wide. Their centres wind about a circle of radius 3 m, once in each of two field
+    periods, and they lean, which gives their field a magnetic axis:
 
+    >>> import numpy as np
     >>> import bforge
-    >>> coils = bforge.stellarator_coils(2, 32, 3, [[[3, 0]], [[0.2, 0.2]]], 8, 3)
-    >>> half = 0.5**0.5
+    >>> circles = []
+    >>> for angle in np.pi / 8 * np.array([1, 3]):
+    ...     radial = np.array([np.cos(angle), np.sin(angle), 0])
+    ...     toroidal, vertical = np.array([-radial[1], radial[0], 0]), np.array([0, 0, 1])
+    ...     cosine, sine = np.cos(2 * angle), np.sin(2 * angle)
+    ...     centre = (3 + 0.3 * cosine) * radial - 0.3 * sine * vertical
+    ...     circles.append([centre, 0.5 * cosine * toroidal - vertical, radial])
+    >>> boundary = [[[0, 0], [3, 0], [0.2, -0.3]], [[0, 0], [0.4, 0.4], [0, 0]]]
+    >>> coils = bforge.stellarator_coils(2, 32, 3, boundary, 8, 3)
     >>> reference = bforge.coil_set_reference(
     ...     coils,
     ...     {
-    ...         "coil_set_coefficients": [
-    ...             [[3 * half, 3 * half, 0], [0, 0, -1], [half, half, 0]]
-    ...         ],
-    ...         "coil_currents": [1.0e5],
+    ...         "coil_set_coefficients": circles,
+    ...         "coil_currents": [1.0e5, 1.0e5],
     ...         "winding_pack_rotation": 0.0,
     ...         "tape_width": 0.004,
     ...         "smoothing_length": 1.0e-4,
@@ -175,7 +186,9 @@ def coil_set_reference(
     ...     1.2,
     ... )
     >>> print(f"{float(reference['coil_count']):.4f}")
-    4.0000
+    8.0000
+    >>> bool(np.isfinite(reference["reference_magnetic_field_strength"]))
+    True
     >>> print(f"{float(reference['reference_winding_pack_width']):.4f}")
     0.1000
     """
