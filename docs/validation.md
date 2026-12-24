@@ -5108,6 +5108,46 @@ the result counts as meeting the bar, and is listed by name with the calculation
 stays a failure and goes to the maintainer. A case that has such a result is not run again.
 Seed 8008992, start 4, of `weak` is settled so, and the rehearsal counts as clean.
 
+*The correction of 2026-12-24, with issue 101.* The script now counts the rounding of the margin
+of every inequality that a move of 1e-7 reaches from the point of the proof, whether the proof
+gives it a multiplier or not, at the size of that multiplier plus what such a move changes it
+by where all of those inequalities hold together (`largest_multipliers`): within 1e-7 of that
+point the constraint may hold the minimum. The maintainer decided on 2026-12-24 that this
+counts for every such inequality, and not only for one that the proof leaves out. For seed
+8008992, start 4, of `weak` such a move changes the multiplier by up to 4.0e-7, so that a fall
+counts from 2.1e-16 on, and the judge finds nothing lower within 1e-4 of the result. Line 5 of
+the bar below says "times their multipliers" of what is added to the noise, which is the script
+as the runs of this section had it. They are not made again for the correction, and the bar of
+issue 101 is the first that is judged with it.
+
+The noise is never smaller than it was, and a result can be judged otherwise by it either way.
+A fall that counted may count no more, and a search that had failed may count as one that
+found the point it started from. And a fall along a curved constraint that was shown to be
+steeper than the square of the distance may be shown so no more, so that a result which was
+listed as no saddle fails.
+
+*A limit of the correction, found by its review.* What a move changes the multipliers by comes
+from the pseudo-inverse of the gradients of everything that the move reaches, along the
+variables off their limits, and has no bound. Where two of those gradients all but coincide, or
+one all but vanishes, the noise is large enough to hide a fall that is real. The reviewer's
+case has the cost `x0**2 / 2 + x1**2 / 2 - x2**2 / 2 - x1 / 2 + x2 / 2`, a saddle along `x2`
+at the middle, under `x0 >= 1/2`, with the multiplier 1/2, and `x0 + e x1 >= (1 + e) / 2`,
+with none. For `e` of 1e-12 the noise is 3.6e-10 where it was 2.4e-15, and the judge still
+finds the fall. For `e` of 1e-14 it is 3.6e-8, and the judge finds nothing lower within 1e-4.
+The second case is a curved constraint beside its flat top: `x1 - x1**2 >= 1/4` counts with a
+multiplier of 5.0e4 at 1e-12 from the top, where its gradient is 2e-12, and with none at the
+top itself. The seeded families are far from this: at the nice points of 20,000 problems each of `weak`, `coupled`, `tangled` and `sloped`,
+seeds 8,000,000 on, with the multipliers drawn, no multiplier counts above 100. The largest
+noise that the correction adds is 3.1e-12, at seed 8017350 of `tangled`, where the multipliers
+of the proof alone gave 5.0e-14, and it adds more than 1e-13 in 248 problems of `tangled`, 251
+of `sloped`, 1 of `coupled` and none of `weak`. Such a noise can move the first radius at
+which a fall is seen outward, and does not hide a fall of a curvature of 1 within 1e-4. Where
+several constraints share one gradient the change is shared between them, so that one of them
+alone could have more: no case was found in which that makes the judge report a fall that is
+none. The form is kept as the maintainer decided it. The script of section 13.8 prints the
+largest fall that it counted as none, so that a noise of this kind shows in a run. These
+figures are from scratch scripts of the review, which are not in the repository.
+
 **A variant that was tried and dropped.** Not releasing an inequality whose multiplier
 is positive beyond its rounding error verifies the run of section 19.2 as well, with the
 same multipliers. It is dropped by the maintainer's decision of 2026-12-15, because it
@@ -5160,7 +5200,8 @@ the change, and is converged with the change.
    much as counts as a fall (`proven_radius`), or with "none down to 1e-8". That radius is
    looked for from the first start of the search alone. A fall counts where it is more than eight
    times the rounding error that the judge gives the cost, its noise, to which the script
-   adds that of the margins times their multipliers. A search that does not find even the point it starts from again has
+   adds that of the margins times their multipliers ("The correction of 2026-12-24", above, has
+   what it adds since). A search that does not find even the point it starts from again has
    failed. Where one has, and where one finds a lower point, the judge is asked again with
    four and then with sixteen times the starts and points, and the three count together,
    each from the lowest point that any of them found within 1e-7. Where a radius is left at

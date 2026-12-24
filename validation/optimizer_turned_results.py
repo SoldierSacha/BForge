@@ -93,13 +93,25 @@ shallow.
 The script prints how many results are of each kind, how many limits and inequalities
 hold the results that turn weakly, and for every result that turns and is not clean what
 the judge found. It exits with an error if the bar is not met.
+
+The tests of this script begin from results that ``tests/data/refined_results.json`` keeps
+as the refinement gave them on the machine of the bar: on another processor the refinement
+of a seeded problem can end at another point. When ``refine`` changes what it returns, the
+file is made again on that machine, and compared with the one before::
+
+    uv run python -W ignore validation/optimizer_turned_results.py keep <the file>
+
+A result that is named after the file, as ``"weak 16300/0"`` for start 0 of seed 16300, is
+added to it.
 """
 
 import collections
+import json
 import sys
 from dataclasses import replace
 from fractions import Fraction
 from multiprocessing import Pool
+from pathlib import Path
 from typing import Any, NamedTuple
 from unittest.mock import patch
 
@@ -553,14 +565,14 @@ def searched(
 
     Each time takes four times the starts and the points of the one before, and counts
     with the others (`pooled`). A margin that is zero but for rounding may be open by as
-    much, so that the noise of the cost has that of each margin added, times its
-    multiplier. The judge is given the feasible point that is at hand beside the result
-    (`feasible_beside`), which it may not come to by itself.
+    much, so that the noise of the cost has that of each margin added, times the most
+    that its multiplier can be (`largest_multipliers`). The judge is given the feasible
+    point that is at hand beside the result (`feasible_beside`), which it may not come to
+    by itself.
     """
     known = feasible_beside(problem, point, proof)
-    from_margins = (
-        np.abs(proof.multipliers) @ margin_terms(problem, point)[: proof.multipliers.size]
-    )
+    count = proof.multipliers.size
+    from_margins = largest_multipliers(problem, proof) @ margin_terms(problem, point)[:count]
     verdicts: list[Verdict] = []
     for effort in EFFORTS:
         generator = np.random.default_rng(seed + 1000003 * effort)
@@ -574,6 +586,43 @@ def searched(
         if has_searched(found) and first_fall(found) is None:
             break
     return found
+
+
+def largest_multipliers(problem: QuadraticProblem, proof: Proof) -> NDArray[np.float64]:
+    """Return the multiplier that the rounding of each margin is counted at beside a proof.
+
+    The judge takes a point for feasible where its margins as computed are not negative
+    (`is_exactly_feasible`). The rounding of a margin then leaves room that the constraint
+    does not have, and a cost with a slope against the constraint is lower in that room, by
+    the room times the multiplier of the constraint at the minimum, which is within 1e-7 of
+    the point of the proof and need not be that point. There every inequality that a move of
+    1e-7 reaches may hold, whether the proof gives it a multiplier or not. Each of those,
+    and every constraint that the proof holds the point by, counts at the size of the
+    multiplier of the proof plus what such a move changes it by where all of them hold
+    together (`changes_by_a_move`). A constraint that no such move reaches has zero. A
+    problem that is kept on limits has more constraints than the proof has multipliers:
+    those of the limits come last and have no number here.
+
+    This is the form that the maintainer decided on, and it has no bound. Where two of the
+    gradients all but coincide along the variables off their limits, or one all but
+    vanishes, a move changes their multipliers by as much as one likes, and the noise is
+    then large enough to hide a fall that is real: section 13.7 of ``docs/validation.md``
+    has a case. And where several constraints share a gradient the change is shared between
+    them, so that one of them alone could have more.
+    """
+    count = proof.multipliers.size
+    own = replace(
+        problem,
+        rates=problem.rates[:count],
+        bounds=problem.bounds[:count],
+        bends=problem.bends[:count],
+        is_equality=problem.is_equality[:count],
+    )
+    reach = TOLERANCE_ON_A_STEP * np.sum(np.abs(own.jacobian(proof.point)), axis=1)
+    is_near = own.margins(proof.point) <= reach
+    near = Hold(proof.holding.constraints | is_near, proof.holding.limits)
+    changes, _ = changes_by_a_move(own, proof.point, proof.multipliers, near)
+    return np.asarray(np.abs(proof.multipliers) + changes)
 
 
 def lowest_open_change(problem: QuadraticProblem, proof: Proof) -> Fraction:
@@ -911,8 +960,41 @@ def findings(arguments: tuple[str, str, int]) -> list[Finding]:
     return found
 
 
+def named(name: str) -> tuple[str, int, int]:
+    """Return the family, the seed and the start of a result from its name, ``weak 16300/0``."""
+    family, numbers = name.split()
+    seed, index = numbers.split("/")
+    return family, int(seed), int(index)
+
+
+def keep(path: Path, more: list[str]) -> None:
+    """Refine the results that a file keeps by name, and those named besides, and write it.
+
+    Each is kept with its point, its multipliers in the units of the problem and the point
+    of its proof, in the order of the families, the seeds and the starts. A result that no
+    proof verifies ends the run, and the file is left as it was.
+    """
+    kept = {}
+    for name in sorted({*json.loads(path.read_text()), *more}, key=named):
+        family, seed, index = named(name)
+        case = posed(family, seed)
+        start, objective_scale = case.starts[index]
+        result, held_point = refined_with_proof(case.problem, start, objective_scale)
+        if not result.converged or held_point is None:
+            raise SystemExit(f"{name} is not verified by a proof: {result.message}")
+        kept[name] = {
+            "point": np.asarray(result.point).tolist(),
+            "multipliers": (np.asarray(result.multipliers) * objective_scale).tolist(),
+            "held_point": held_point.tolist(),
+        }
+    path.write_text(json.dumps(kept, indent=1))
+
+
 def main() -> None:
-    """Run a family of the command line and say whether the bar is met."""
+    """Run a family of the command line and say whether the bar is met, or keep results."""
+    if sys.argv[1] == "keep":
+        keep(Path(sys.argv[2]), sys.argv[3:])
+        return
     revision, family, first, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
     if family not in FAMILIES:
         raise SystemExit(f"no family {family!r}: one of {', '.join(FAMILIES)}")

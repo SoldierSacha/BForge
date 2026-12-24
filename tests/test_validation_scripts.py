@@ -913,6 +913,155 @@ def test_the_judge_measures_from_the_feasible_point_that_is_at_hand(
     assert_allclose(given, [proof.point], rtol=0.0, atol=0.0)
 
 
+def test_the_rounding_of_a_margin_counts_at_the_most_that_its_multiplier_can_be(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An equality and two inequalities in two variables that are off their limits, with the
+    # gradients (3, 4), (1, 0) and (0, -1) and no curvature of their own. At (1/4, 1/4) the
+    # first inequality is 0.75e-7 away and the second 1.5e-7, where a move of 1e-7 in each
+    # variable changes either margin by 1e-7 at the most: it reaches the first and not the
+    # second. The equality is 2e-6 off, further than such a move changes it by, and counts
+    # all the same: it holds wherever the point is. The multipliers m of those two solve G' m = g,
+    # with G their gradients as rows and g the gradient of the cost. A move dx changes g by
+    # L dx, with L = [[2, 1/2], [1/2, 1]] the second derivatives of the cost, and so m by
+    # inv(G') L dx. That matrix is [[1/8, 1/4], [13/8, -1/4]]: such a move changes the first
+    # multiplier by at most 3/8 of 1e-7 and the second by 15/8 of it. The proof gives the
+    # equality -1/4, whose size counts, and the inequality nothing: within 1e-7 it may hold
+    # the minimum with 1.875e-7 all the same.
+    problem = turned_results.QuadraticProblem(
+        curvature=np.array([[2.0, 0.5], [0.5, 1.0]]),
+        slope=np.zeros(2),
+        rates=np.array([[3.0, 4.0], [1.0, 0.0], [0.0, -1.0]]),
+        bounds=np.array([1.75 - 2.0e-6, 0.25 - 0.75e-7, -0.25 - 1.5e-7]),
+        bends=np.zeros((3, 2, 2)),
+        is_equality=np.array([True, False, False]),
+    )
+    point = np.array([0.25, 0.25])
+    proof = turned_results.proof_of(problem, np.array([-0.25, 0.0, 0.0]), point)
+    clean = turned_results.Verdict(0.0, 0.0, (0.0,) * 6, 0.0)
+    monkeypatch.setattr(turned_results, "judge", lambda *_, **__: clean)
+
+    largest = turned_results.largest_multipliers(problem, proof)
+    verdict = turned_results.searched(problem, point, proof, 0)
+
+    assert_allclose(problem.margins(point), [2.0e-6, 0.75e-7, 1.5e-7], rtol=1e-8)
+    assert_allclose(largest[:2], [0.25 + 0.375e-7, 1.875e-7], rtol=1e-12)
+    assert largest[2] == 0.0
+    # The terms of the two margins that count are 3/4 + 1 + 7/4, less the 2e-6 of the bound,
+    # and 1/4 + 1/4. Eight rounding errors of each are added to the noise of the cost, times
+    # those multipliers.
+    eight_roundings = 8.0 * np.finfo(np.float64).eps
+    expected = eight_roundings * ((0.25 + 0.375e-7) * (3.5 - 2.0e-6) + 1.875e-7 * 0.5)
+    assert_allclose(verdict.noise, expected, rtol=1e-7)
+
+
+def test_a_fall_that_the_rounding_of_a_margin_buys_is_none(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Seed 8008992, start 4, of `weak`, the one failure of the rehearsal of 2026-12-22 for
+    # issue 84. The result has a cost of exactly zero, and its proof gives the curved
+    # constraint no multiplier: the point of the proof is where the cost is least without the
+    # constraint, 2.7e-8 past it. In rational arithmetic no feasible point is lower than the
+    # result by more than 1.84e-20 (section 13.7 of docs/validation.md). The falls below are
+    # those that the judge found on the problem with the constraint moved to the result,
+    # between points whose margins are not negative as computed and are negative without
+    # rounding, and its noise of the cost there. Within 1e-7 the constraint holds the minimum,
+    # with a multiplier of up to what a move of 1e-7 changes it by: its gradient g along the
+    # two variables off their limits, times the second derivatives L of the cost, over
+    # g @ g, which is 4.0e-7 for a move of 1e-7 in every variable. Eight rounding errors of
+    # the terms of the margin buy 2.6e-17 at that multiplier, and a fall counts from eight
+    # times that on: 2.1e-16, as issue 101 of the repository has it.
+    problem, point, proof = kept_result_of(turned_results, "weak", 8008992, 4)
+    moved = turned_results.moved_to(problem, point)
+    falls = (1.9e-20, 0.0, 1.4e-20, 1.0e-20, 1.8e-20, 2.3e-20)
+    found = turned_results.Verdict(0.0, 0.0, falls, 1.0e-32)
+    monkeypatch.setattr(turned_results, "judge", lambda *_, **__: found)
+
+    verdict = turned_results.searched(moved, point, proof, 0)
+
+    is_off = (proof.point > 0.0) & (proof.point < 1.0)
+    gradient = problem.jacobian(proof.point)[0, is_off]
+    turned = np.sum(np.abs(gradient @ problem.curvature[is_off]))
+    by_a_move = 1.0e-7 * turned / (gradient @ gradient)
+    assert not proof.multipliers.any()
+    assert turned_results.first_fall(found) == 0
+    assert_allclose(by_a_move, 4.0e-7, rtol=2e-2)
+    assert_allclose(turned_results.largest_multipliers(moved, proof), [by_a_move], rtol=1e-12)
+    # Kept on the two limits that hold the result, the problem has two constraints more than
+    # the proof has multipliers, and the constraint counts with the same.
+    kept = turned_results.kept_on(moved, point, proof.clear)
+    assert kept.bounds.size == 3
+    assert_allclose(turned_results.largest_multipliers(kept, proof), [by_a_move], rtol=1e-12)
+    assert turned_results.searched(kept, point, proof, 0).noise == verdict.noise
+    assert_allclose(8.0 * verdict.noise, 2.1e-16, rtol=2e-2)
+    assert turned_results.has_searched(verdict)
+    assert turned_results.first_fall(verdict) is None
+
+
+def kept_like(name: str, scale: float) -> tuple[Any, np.ndarray]:
+    """Return a result made of the numbers of a name, as `refined_with_proof` returns one."""
+    _, numbers = name.split()
+    seed, index = (float(number) for number in numbers.split("/"))
+    result = SimpleNamespace(
+        converged=seed != 13.0,
+        point=np.array([seed, index]),
+        multipliers=np.array([seed / scale]),
+        message="not this one",
+    )
+    return result, np.array([seed + 0.5, index + 0.5])
+
+
+def test_the_kept_results_are_made_again_in_the_order_of_their_names(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Two results that a file keeps and one named besides. Each is refined again, here by a
+    # stand-in that makes its numbers of the seed and the start, with a scale of the cost of
+    # 4 for which the refinement returns a quarter of the multiplier in the units of the
+    # problem. The file then holds the three by family, seed and start, and the multipliers
+    # in those units. Seed 13 is not converged by the stand-in: the run ends, and the file
+    # is as it was.
+    path = tmp_path / "kept.json"
+    path.write_text(json.dumps({"weak 20/1": {}, "coupled 7/0": {}}))
+    refined: list[str] = []
+
+    def posed(family: str, seed: int) -> Any:
+        starts = [(f"{family} {seed}/{index}", 4.0) for index in range(6)]
+        return SimpleNamespace(problem=None, starts=starts)
+
+    def refined_with_proof(_: Any, start: str, scale: float) -> Any:
+        refined.append(start)
+        return kept_like(start, scale)
+
+    monkeypatch.setattr(turned_results, "posed", posed)
+    monkeypatch.setattr(turned_results, "refined_with_proof", refined_with_proof)
+
+    turned_results.keep(path, ["weak 3/5"])
+
+    assert refined == ["coupled 7/0", "weak 3/5", "weak 20/1"]
+    assert json.loads(path.read_text()) == {
+        "coupled 7/0": {"point": [7.0, 0.0], "multipliers": [7.0], "held_point": [7.5, 0.5]},
+        "weak 3/5": {"point": [3.0, 5.0], "multipliers": [3.0], "held_point": [3.5, 5.5]},
+        "weak 20/1": {"point": [20.0, 1.0], "multipliers": [20.0], "held_point": [20.5, 1.5]},
+    }
+    assert list(json.loads(path.read_text())) == refined
+    written = path.read_text()
+    with pytest.raises(SystemExit, match="weak 13/2 is not verified by a proof: not this one"):
+        turned_results.keep(path, ["weak 13/2"])
+    assert path.read_text() == written
+
+
+def test_the_command_that_keeps_results_takes_the_file_and_the_names(
+    turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[tuple[Path, list[str]]] = []
+    monkeypatch.setattr(turned_results, "keep", lambda path, more: asked.append((path, more)))
+    monkeypatch.setattr(sys, "argv", ["script", "keep", "kept.json", "weak 3/5", "weak 4/0"])
+
+    turned_results.main()
+
+    assert asked == [(Path("kept.json"), ["weak 3/5", "weak 4/0"])]
+
+
 def test_a_constraint_that_is_violated_by_rounding_alone_is_moved_to_the_point(
     turned_results: ModuleType,
 ) -> None:
@@ -1088,21 +1237,6 @@ def test_the_bound_of_the_exact_proof_puts_no_variable_further_than_it_can_move(
     assert turned_results.least_change(second, slope, [False] * slope.size) == -Fraction(1, 2**40)
 
 
-def result_of(turned_results: ModuleType, family: str, seed: int, index: int) -> Any:
-    """Return the problem, the point and the proof of a result of a family, refined here.
-
-    For a test of the refinement. A test of the judge or of a proof takes its result from
-    `kept_result_of`.
-    """
-    case = turned_results.posed(family, seed)
-    start, scale = case.starts[index]
-    result, held_point = turned_results.refined_with_proof(case.problem, start, scale)
-    assert result.converged
-    multipliers = np.asarray(result.multipliers) * scale
-    proof = turned_results.proof_of(case.problem, multipliers, held_point)
-    return case.problem, result.point, proof
-
-
 REFINED_RESULTS: dict[str, dict[str, list[float]]] = json.loads(
     (REPOSITORY / "tests" / "data" / "refined_results.json").read_text()
 )
@@ -1112,9 +1246,11 @@ def kept_result_of(turned_results: ModuleType, family: str, seed: int, index: in
     """Return the problem, the point and the proof of a result that is kept by its name.
 
     The point, the multipliers and the point of the proof are those that the refinement gave
-    on the machine of the bar, where `result_of` gives them. Where sums are rounded otherwise
-    the refinement of a seeded problem can end at another point, as runs of the tests on Linux
-    showed of seed 401, start 0, of `coupled` and of seed 4001408, start 2, of `tangled`.
+    on the machine of the bar, where the command ``keep`` of the script writes them. Where
+    sums are rounded otherwise the refinement of a seeded problem can end at another point,
+    as runs of the tests on Linux showed of seed 401, start 0, of `coupled` and of seed
+    4001408, start 2, of `tangled`. A test that judges a result, or proves something of it,
+    takes it from here: none needs the refinement of a seeded problem to end where it did.
     """
     kept = REFINED_RESULTS[f"{family} {seed}/{index}"]
     point, multipliers, held_point = (
@@ -1384,8 +1520,9 @@ def test_a_point_is_verified_by_nothing_that_holds_it_the_wrong_way(
     # alone and the third variable on its limit, the cost pulls that variable off the limit by
     # 1.6e-8. Its curvature there is 8, so that the minimum is 2e-9 from the limit and lower by
     # 3.3e-17, which no measure of the fall can tell. The set that leaves the variable free
-    # verifies the point, with a multiplier that differs by 2e-5 of itself.
-    problem, point, proof = result_of(turned_results, "weak", 22589, index)
+    # verifies the point, with a multiplier that differs by 2e-5 of itself. The results are
+    # those that the refinement gave on the machine of the bar.
+    problem, point, proof = kept_result_of(turned_results, "weak", 22589, index)
 
     assert_allclose(point, [0.5, 0.75, 1.0], rtol=0.0, atol=1.0e-7)
     assert proof.point[2] < 1.0

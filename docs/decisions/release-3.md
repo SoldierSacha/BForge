@@ -2817,3 +2817,27 @@ every release.
 - Added 2026-12-16, with issue 84: the library verifies saddles in the same way where it does
   not need this rule: a coupling of 1e-8 can hide a curvature of -1 from `_tangent_moves`. It
   is added to issue 101 and not changed here.
+- Decided 2026-12-24, by the maintainer, for issue 101: the judge of the bars of section 13
+  of `docs/validation.md` counts the rounding of the margin of every inequality that a move
+  of 1e-7 reaches from the point of a proof, at the multiplier that the proof gives it plus
+  the most that such a move changes that by, whether the proof gives it one or not. It counted
+  the multiplier of the proof alone, and reported a fall that was none where a proof left out
+  a constraint that holds the minimum: seed 8008992, start 4, of `weak`, which failed the
+  rehearsal of 2026-12-22 for issue 84 and was settled in exact arithmetic. With the
+  correction a fall counts there from 2.1e-16 on, and the judge finds nothing lower within
+  1e-4. The correction was made and reviewed before the first rehearsal of issue 101, and the
+  runs of section 13.7 are not made again for it.
+- Added 2026-12-24, with issue 101: the review of that correction found that the multiplier
+  which it counts has no bound. Where two gradients that a move of 1e-7 reaches all but
+  coincide, or one all but vanishes, the noise hides a fall that is real: a saddle of curvature
+  -1 under two inequalities whose gradients differ by 1e-14 is judged to have nothing lower
+  within 1e-4. At the nice points of 80,000 problems of `weak`, `coupled`, `tangled` and
+  `sloped` no multiplier counts above 100, and the correction adds at most 3.1e-12 to the
+  noise. The form is kept as decided, section 13.7 of `docs/validation.md` states the limit,
+  and the script of the bar of issue 101 prints the largest fall that it counted as none.
+- Changed 2026-12-24, with issue 101: no test of `validation/optimizer_turned_results.py`
+  needs the refinement of a seeded problem to end where it did on one machine any more. The
+  last that did asserted that five refinements of seed 22589 of `weak` converge. It reads
+  those results from `tests/data/refined_results.json`, which the command `keep` of the script
+  now makes again on the machine of the bar. Made again at `77b1b34`, the 22 results that the
+  file held are the same in every digit.
