@@ -5720,12 +5720,10 @@ here, before the runs:
   may have bought. On the seeds of the third review, 157 such ends of the four families have
   no feasible point by the judge, and at 29 of them that cost is below the lowest exactly
   feasible point within two spacings of the end by more than counts as a fall, by 9e-23 to
-  4e-20. What the move itself adds for the comparison is the multiplier times the move,
-  which by the fourth review's count is below what counts at every one of the 157. The old
-  result is measured on the same moved problem, and no result was shown to be sorted
-  wrongly. For seed 100648 of `box`, which passes as 9.9e-21 lower with a bound
-  moved to its new end, the fourth review found that the move buys 5.0e-23 of that at the
-  most.
+  4e-20. The old result is measured on the same moved problem, and no result was shown to be
+  sorted wrongly. For seed 100648 of `box`, which passes as 9.9e-21 lower with a bound moved
+  to its new end, the fourth review found the cost of the new end 5.0e-23 below the lowest
+  exactly feasible point within two spacings of it.
 - *Two ends in one neighbourhood.* The judge finds the lowest exactly feasible point beside
   each end by a search. Two searches of one neighbourhood end at two points, and their costs
   differ by more than counts as a fall where the cost has next to no rounding: that
@@ -5899,11 +5897,9 @@ the script computes. It asked for tests of three more of its parts, which it now
 found the docstring of `is_off_by_rounding` to say too much and sentences of this section to
 give a range too narrow or counts that disagreed. It left one question open: whether a move
 for rounding can credit a new end by more than counts in the four families. *The fourth
-review*, of the commit of the third, answered it from the logs of the third: what the move
-adds is below what counts at each end that was looked at, as the paragraph "A new end that
-violates a constraint by rounding" has it, above. It found one assertion of a test that
-could not tell the feasible point beside an old result from the result, and two sentences
-of this section that named the wrong quantity or the wrong script.
+review*, of the commit of the third, found one assertion of a test that could not tell the
+feasible point beside an old result from the result, and two sentences of this section that
+named the wrong quantity or the wrong script.
 
 With the corrections of the rule the samples of "What had been run" were made again.
 `tangled`, `coupled` and `shared` were judged by the script as it now is, and the bullet of

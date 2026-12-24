@@ -2971,12 +2971,11 @@ every release.
   searches of five seeded families. And the second example of the issue is
   left only where its variables are zero at the start.
 - Added 2026-12-24, with issue 101: the third review of its change found no fault in what the
-  script of the bar computes, and left one question open, which the fourth answered. Where
-  the script moves a constraint to a new end that violates it by rounding, the move adds the
-  multiplier times the move to what the end is credited with. On the seeds of the third
-  review that is below what counts as a fall at each of 157 such ends of the four families
-  of the issue. The cost of the end itself is below the lowest exactly
-  feasible point within two spacings of it by more than counts at 29 of them, by 9e-23 to
+  script of the bar computes, and left one question open. Where the script moves a
+  constraint to a new end that violates it by rounding, the move adds the multiplier times
+  the move to what the end is credited with. On the seeds of the third review, at 29 of 157
+  such ends of the four families of the issue, the cost of the end itself is below the
+  lowest exactly feasible point within two spacings of it by more than counts, by 9e-23 to
   4e-20: that is what the violation may have bought, whatever is moved. The move is kept:
   the old result is measured on the same moved problem, and no result was shown to be sorted
   wrongly. Having the judge try the neighbouring floats of a point that it cannot step onto

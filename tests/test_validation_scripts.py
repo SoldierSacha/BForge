@@ -3343,7 +3343,7 @@ def test_the_ends_are_compared_with_the_constraints_moved_to_a_new_end_that_is_o
     label: str | None,
 ) -> None:
     # x0 + x1 over x1 >= 1/4, with the old result at (1/2, 1/4). What the judge finds is
-    # made by hand: beside the old result nothing lower, from a feasible point of cost 3/4,
+    # made by hand: beside the old result nothing lower,
     # on the problem or on the problem with a bound that was moved 1e-9 to that result, and
     # beside the new end a feasible point or none. The new end is below the bound of that
     # problem. On a problem whose bound was moved to the new end the judge finds a point of
