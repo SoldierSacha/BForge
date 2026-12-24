@@ -16,7 +16,7 @@ prove that one is, since it looks at the candidates that SLSQP and a random samp
 give and at no others.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.typing import NDArray
@@ -43,6 +43,8 @@ class Verdict:
     """Eight rounding errors of the terms of the cost."""
     cost: float = float("nan")
     """The cost of the point that the falls are measured from."""
+    measured_from: NDArray[np.float64] | None = field(default=None, compare=False)
+    """That point, which is exactly feasible, if one was found."""
 
     @property
     def is_feasible(self) -> bool:
@@ -299,4 +301,5 @@ def judge(
         falls=falls,
         noise=cost_noise(problem, polished),
         cost=cost,
+        measured_from=polished,
     )

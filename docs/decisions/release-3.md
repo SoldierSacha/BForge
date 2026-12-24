@@ -2909,3 +2909,45 @@ every release.
   are of the library: the tolerance of the test of products that cancel is as wide as its
   rounding, and the first example of the issue from `b = -1/4` ends at its least with the
   multiplier 1.5.
+- Changed 2026-12-24, by the review of the change for issue 101 and before any case of its bar
+  was run: two parts of the rule that the maintainer approved with the plan. Both are for the
+  maintainer to confirm, and are listed for that in the pull request. (1) A part of a move was
+  no trial if restoring the constraints took back more than half of it. What restoring the
+  start of the move itself takes is now not charged to a part (`_trial`): charged, it ended
+  the search with its first part wherever the start was off a constraint that the move keeps
+  to, within the tolerance, or beside a margin that is known only coarsely, and such a point
+  stayed converged at a saddle of the kinds of the issue. Two reviews found it independently.
+  (2) Where a Lagrangian has several directions that curve upward with a slope, the step to
+  where the model is least along all of them is made before the steps along each
+  (`_principal_moves`): one at a time, each was taken back by the ordinary step that followed
+  it on a problem that the review found, which had not ended after 300 steps. Section 13.8 of
+  `docs/validation.md` has both, with the counts.
+- Changed 2026-12-24, by the same review: `judged_call` of
+  `validation/optimizer_left_results.py` measures the new end of a call of the batteries from
+  the lowest exactly feasible point within 1e-7 of it, on the quadratic model of the problem at
+  that end, as line 2 of the bar of section 13.8 asks. It took the cost of the end itself, and
+  a new end that violates a constraint within the tolerance was credited with the fall that
+  the violation buys. No line of the bar changes: the paragraph that says how a call is judged
+  does, and says so. The script also prints the most that the new end of a result that left
+  is above the old one, so that a rise which a large noise of the judge counts as none shows.
+- Added 2026-12-24, with issue 101: what the same review found and the change does not settle.
+  A fall between the principal directions is not followed, of which section 13.8 has an
+  example that is two inequalities away from the first example of the issue. A result that was
+  right can end lower and not converged, which kind A of line 3 allows. And nothing bounds the
+  number of steps that come from a search but the limit of steps of the refinement.
+- Changed 2026-12-24, with issue 101 and before any case of its bar was run: between the two
+  ends of a result that left, a feasible point that the judge finds beside one end counts
+  beside the other as well, where it is within 1e-7 of that end and exactly feasible there
+  (`fall_between` of `validation/optimizer_left_results.py`). Line 2 of the bar compares the
+  lowest exactly feasible point within 1e-7 of each end, and the script took what two
+  separate searches found for them: on three results of the family `box` that had moved by
+  less than 1e-7 it read the difference of those searches, 6e-22 to 2e-17, as a rise. The
+  verdict of the judge now has the point that it measures from (`Verdict.measured_from` of
+  `validation/optimizer_oracle.py`). No line of the bar changes.
+- Changed 2026-12-24, with issue 101 and before any case of its bar was run: where a new end
+  violates a constraint within the tolerance and the judge finds no exactly feasible point
+  beside it, the script moves every constraint that the end violates to it and measures both
+  ends on that problem (`measured_on` of `validation/optimizer_left_results.py`), as the bar
+  already does for an old result that violates one. Three results of the family `box` failed
+  as not to be measured, each with a new end that violates a bound by 2e-17 or less. No line
+  of the bar changes.

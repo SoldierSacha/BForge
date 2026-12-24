@@ -21,7 +21,9 @@ of ``optimizer_turned_results.py``):
 - the lowest exactly feasible point within 1e-7 of its new end is not above that within 1e-7
   of the old result by as much as counts as a fall: eight times the noise of the judge, which
   is that of the cost at either end and that of the margins there, times the most that the
-  multipliers of the old result can be;
+  multipliers of the old result can be. Each is the lowest that the judge finds, and a point
+  that it finds beside one end counts beside the other where it is within 1e-7 of that too
+  (`fall_between`);
 - where the judge finds no lower point within 1e-4 of the old result, the new end is lower
   than the old by as much as counts, and is listed apart, or it is converged and the judge
   finds no lower point within 1e-4 of it either, and is listed apart. Otherwise a right
@@ -30,7 +32,10 @@ of ``optimizer_turned_results.py``):
 The old result is judged on the problem. Where it violates a constraint, within the
 tolerance, and the judge fails or finds a lower point without a feasible point at hand
 beside the result, it is judged on the problem with every constraint that it violates moved
-to it, as in section 13.7, and both ends are then measured on that problem. Where the new end
+to it, as in section 13.7, and both ends are then measured on that problem. Where the new
+end violates a constraint within the tolerance and the judge finds no exactly feasible point
+beside it, the constraints that it violates are moved to it as well, for both ends. Where
+the new end
 is lower than the old by as much as counts, the result passes whatever is beside the old one,
 and the judge is asked once, which tells the two kinds apart. Otherwise it is asked up to
 three times, as in section 13.7. A search that fails and finds no lower point is taken to
@@ -47,22 +52,25 @@ from which it raises with one module alone fails.
 Reported besides, and no condition: every new end that is converged is judged with the
 constraints moved to it, and so is every result that stays converged on the first
 `STAYING_SEEDS` seeds of a run. The script counts those with a lower point within 1e-4 and
-gives the largest fall of each count.
+gives the largest fall of each count. It also gives the most that the new end of a result
+that left is above the old one, by the feasible points beside them: where the noise of the
+judge is large, that shows whether a rise was counted as none.
 
 ``examples`` in the place of a revision runs the examples of section 13.8, whose least
 values are known in closed form, with the module that is checked out::
 
     uv run python -W ignore validation/optimizer_left_results.py examples
 
-`judged_call` judges one call of ``refine`` on any problem, by the quadratic model of the
-problem at each of its two ends. ``optimizer_before_after.py`` asks it of every call of the
-batteries that leaves.
+`judged_call` judges one call of ``refine`` on any problem by the same lines, each end on
+the quadratic model of the problem there. ``optimizer_before_after.py`` asks it of every call
+of the batteries that leaves.
 
 The script exits with an error if the bar is not met.
 """
 
 import collections
 import sys
+from dataclasses import replace
 from multiprocessing import Pool
 from typing import Any, NamedTuple
 
@@ -71,7 +79,14 @@ import numpy as np
 from numpy.typing import NDArray
 from optimizer_before_after import EARLIER_VERIFIED
 from optimizer_differential import PROCESS_COUNT, STEP_LIMIT, load
-from optimizer_oracle import EPSILON, cost_noise, judge, margin_terms
+from optimizer_oracle import (
+    EPSILON,
+    TOLERANCE_ON_A_STEP,
+    cost_noise,
+    is_exactly_feasible,
+    judge,
+    margin_terms,
+)
 from optimizer_problems import (
     SMALL_MULTIPLIER_FAMILIES,
     QuadraticProblem,
@@ -118,6 +133,8 @@ HIGHER = "FAILS: left, and ends higher than the feasible point beside the old re
 LOST = "FAILS: left a result with no lower point within 1e-4, for one that is not as good"
 UNMEASURED = "FAILS: left, and the judge has no feasible point to measure from"
 MOVED_TO_IT = ", with the constraints moved to the old result"
+MOVED_TO_END = ", with the constraints moved to the new end"
+MOVED_TO_BOTH = ", with the constraints moved to the old result and to the new end"
 
 
 class Ground(NamedTuple):
@@ -131,6 +148,17 @@ class Ground(NamedTuple):
     """The largest fall within a radius, or zero."""
     counted_as_none: float
     """The largest fall that would have counted as none: eight times the noise of the judge."""
+    measured_from: NDArray[np.float64] | None = None
+    """The exactly feasible point that the falls are measured from, if the judge gave it."""
+
+
+class End(NamedTuple):
+    """One end of a result that left, with the problem that it is measured on."""
+
+    problem: QuadraticProblem
+    point: NDArray[np.float64]
+    level: float = 0.0
+    """What is added to a cost of the problem for the cost that the two ends are compared by."""
 
 
 class Finding(NamedTuple):
@@ -145,6 +173,8 @@ class Finding(NamedTuple):
     """What it finds beside a result that stayed converged, if that was asked."""
     counted_as_none: float = 0.0
     """The largest fall that counted as none between the two ends of a result that left."""
+    higher: float = 0.0
+    """How far the new end is above the old one, by the feasible points beside them, or zero."""
 
 
 class Posed(NamedTuple):
@@ -199,9 +229,10 @@ def ground_of(
         return Ground(NO_POINT, float("nan"), 0.0, 0.0)
     counted_as_none = 8.0 * verdict.noise
     if first_fall(verdict) is not None:
-        return Ground(LOWER, verdict.cost, max(verdict.falls), counted_as_none)
+        fall = max(verdict.falls)
+        return Ground(LOWER, verdict.cost, fall, counted_as_none, verdict.measured_from)
     kind = NOTHING if has_searched(verdict) else UNDECIDED
-    return Ground(kind, verdict.cost, 0.0, counted_as_none)
+    return Ground(kind, verdict.cost, 0.0, counted_as_none, verdict.measured_from)
 
 
 def old_ground(
@@ -225,33 +256,114 @@ def old_ground(
     return ground_of(moved, point, proof, seed, efforts), moved
 
 
-def feasible_cost(
-    problem: QuadraticProblem, point: NDArray[np.float64], proof: Proof, seed: int
-) -> float:
-    """Return the cost of the lowest exactly feasible point found within 1e-7 of a point.
+def counts_beside(
+    problem: QuadraticProblem, point: NDArray[np.float64], other: NDArray[np.float64] | None
+) -> bool:
+    """Tell whether a point is an exactly feasible one within 1e-7 of another, in every variable."""
+    if other is None:
+        return False
+    is_near = bool(np.max(np.abs(other - point)) <= TOLERANCE_ON_A_STEP)
+    return is_near and is_exactly_feasible(problem, other)
 
-    Once the point is on the constraints, as the judge measures from, or of the feasible
-    point at hand beside it if that is lower. It is ``nan`` if there is none within 1e-6.
+
+def lowest_beside(
+    problem: QuadraticProblem,
+    point: NDArray[np.float64],
+    seed: int,
+    found: NDArray[np.float64] | None = None,
+) -> tuple[float, NDArray[np.float64] | None]:
+    """Return the lowest exactly feasible point found within 1e-7 of a point, after its cost.
+
+    Once the point is on the constraints, as the judge measures from, or the feasible point
+    at hand beside it if that is lower. A point that was ``found`` beside another point is
+    at hand as well, where it is within 1e-7 of this one. The cost is ``nan``, and the point
+    None, if there is no feasible point within 1e-6.
     """
-    known = feasible_beside(problem, point, proof)
+    nothing = proof_of(problem, np.zeros(problem.bounds.size), point)
+    at_hand = [feasible_beside(problem, point, nothing)]
+    at_hand += [found] if counts_beside(problem, point, found) else []
+    known = min((place for place in at_hand if place is not None), key=problem.cost, default=None)
     generator = np.random.default_rng(seed)
-    return judge(problem, point, generator, START_COUNT, SAMPLE_COUNT, (), known).cost
+    verdict = judge(problem, point, generator, START_COUNT, SAMPLE_COUNT, (), known)
+    return verdict.cost, verdict.measured_from
 
 
-def what_counts(problem: QuadraticProblem, proof: Proof, ends: list[NDArray[np.float64]]) -> float:
+def fall_between(old: Ground, old_end: End, new_end: End, seed: int) -> float:
+    """Return how much lower the feasible point beside a new end is than that beside the old.
+
+    Each is the lowest exactly feasible point that the judge finds within 1e-7 of its end,
+    which is what line 2 of the bar compares, and ``old`` is what it found beside the old
+    result. Two searches of one neighbourhood end at two points, and the difference of their
+    costs is no rise or fall of the result. So a point that is found beside one end counts
+    beside the other as well, where it is within 1e-7 of that end and exactly feasible on its
+    problem: the lowest point beside that end is at least as low. It is ``nan`` if the new
+    end has no feasible point within 1e-6.
+    """
+    new_cost, found = lowest_beside(new_end.problem, new_end.point, seed, old.measured_from)
+    old_cost = old.cost
+    if counts_beside(old_end.problem, old_end.point, found):
+        old_cost = min(old_cost, float(old_end.problem.cost(found)))
+    return float((old_end.level + old_cost) - (new_end.level + new_cost))
+
+
+def what_counts(
+    largest: NDArray[np.float64], ends: list[tuple[QuadraticProblem, NDArray[np.float64]]]
+) -> float:
     """Return the fall between two ends that counts as one: eight times the noise of the judge.
 
-    The noise is that of the cost at either end, and eight rounding errors of the terms of
-    each margin there times the most that its multiplier can be at the old result, whose proof
-    is given (`largest_multipliers`).
+    Each end is given with the problem that it is measured on. The noise is that of the cost
+    at either end, and eight rounding errors of the terms of each margin there times the most
+    that its multiplier can be at the old result (`largest_multipliers`), which is given.
     """
-    largest = largest_multipliers(problem, proof)
     noises = [
         cost_noise(problem, end)
         + 8.0 * EPSILON * float(largest @ margin_terms(problem, end)[: largest.size])
-        for end in ends
+        for problem, end in ends
     ]
     return 8.0 * max(noises)
+
+
+def counted_between(
+    problem: QuadraticProblem,
+    proof: Proof,
+    old_point: NDArray[np.float64],
+    new_point: NDArray[np.float64],
+) -> float:
+    """Return the fall that counts as one between the two ends of a result, on one problem."""
+    largest = largest_multipliers(problem, proof)
+    return what_counts(largest, [(problem, old_point), (problem, new_point)])
+
+
+def rise_of(fall: float) -> float:
+    """Return how far a new end is above the old one, from the fall between them, or zero."""
+    return -fall if fall < 0.0 else 0.0
+
+
+def measured_on(
+    problem: QuadraticProblem,
+    ends: tuple[NDArray[np.float64], NDArray[np.float64]],
+    proof: Proof,
+    seed: int,
+    efforts: tuple[int, ...],
+) -> tuple[Ground, QuadraticProblem, str]:
+    """Return what is beside an old result, the problem for both ends, and how it was moved.
+
+    The ends are the old result and the new end. The problem is the one that the old result
+    is judged on (`old_ground`). Where the new end violates a constraint of it within the
+    tolerance on a step, and the judge finds no exactly feasible point beside that end, every
+    constraint that the new end violates is moved to it as well, and the old result is
+    judged on that problem: both ends are measured on one problem, as for an old result
+    that violates a constraint.
+    """
+    old_point, new_point = ends
+    old, judged_on = old_ground(problem, old_point, proof, seed, efforts)
+    moved = MOVED_TO_IT if judged_on is not problem else ""
+    is_within = 0.0 < judged_on.violation(new_point) <= TOLERANCE_ON_A_STEP
+    if is_within and np.isnan(lowest_beside(judged_on, new_point, seed, old.measured_from)[0]):
+        judged_on = moved_to(judged_on, new_point)
+        old = ground_of(judged_on, old_point, proof, seed, efforts)
+        moved = MOVED_TO_BOTH if moved else MOVED_TO_END
+    return old, judged_on, moved
 
 
 def kind_of_leaving(old: Ground, fall: float, counts: float, new: Ground | None) -> str:
@@ -278,34 +390,34 @@ def judged_leaving(
     after: _active_set.Refinement,
     objective_scale: float,
     seed: int,
-) -> tuple[str, str, Ground | None, float]:
+) -> tuple[str, str, Ground | None, float, float]:
     """Return the kind of a result that left, what was found, and the ground of its new end.
 
-    With them comes the fall between its two ends that counted as none. The old result is
-    first judged once. Where the new end is lower by as much as counts, that is all: the
-    result passes whatever more searches would find. Otherwise the judge is asked as often as
-    `searched` asks it.
+    With them come the fall between its two ends that counted as none, and how far the new
+    end is above the old one. The old result is first judged once. Where the new end is
+    lower by as much as counts, that is all: the result passes whatever more searches would
+    find. Otherwise the judge is asked as often as `searched` asks it.
     """
     old_point, new_point = np.asarray(before.point), np.asarray(after.point)
+    ends = (old_point, new_point)
     proof = proof_of(problem, np.asarray(before.multipliers) * objective_scale, old_point)
-    old, judged_on = old_ground(problem, old_point, proof, seed, EFFORTS[:1])
-    nothing = proof_of(judged_on, np.zeros(problem.bounds.size), new_point)
-    new_cost = feasible_cost(judged_on, new_point, nothing, seed)
-    counts = what_counts(judged_on, proof, [old_point, new_point])
-    if not old.cost - new_cost > counts:
-        old, judged_on = old_ground(problem, old_point, proof, seed, EFFORTS)
-        new_cost = feasible_cost(judged_on, new_point, nothing, seed)
-        counts = what_counts(judged_on, proof, [old_point, new_point])
+    old, judged_on, moved = measured_on(problem, ends, proof, seed, EFFORTS[:1])
+    fall = fall_between(old, End(judged_on, old_point), End(judged_on, new_point), seed)
+    counts = counted_between(judged_on, proof, old_point, new_point)
+    if not fall > counts:
+        old, judged_on, moved = measured_on(problem, ends, proof, seed, EFFORTS)
+        fall = fall_between(old, End(judged_on, old_point), End(judged_on, new_point), seed)
+        counts = counted_between(judged_on, proof, old_point, new_point)
     new = new_ground(problem, after, objective_scale, seed) if after.converged else None
-    kind = kind_of_leaving(old, old.cost - new_cost, counts, new)
-    moved = MOVED_TO_IT if judged_on is not problem and not kind.startswith(FAILS) else ""
+    kind = kind_of_leaving(old, fall, counts, new)
+    moved = "" if kind.startswith(FAILS) else moved
     beside = "not converged" if new is None else f"converged, with {new.kind}"
     detail = (
         f"the old result has {old.kind}, and the new end is lower by "
-        f"{old.cost - new_cost:.1e}, where {counts:.0e} counts; it is {beside}, "
+        f"{fall:.1e}, where {counts:.0e} counts; it is {beside}, "
         f"{float(np.max(np.abs(new_point - old_point))):.1e} away"
     )
-    return kind + moved, detail, new, counts
+    return kind + moved, detail, new, counts, rise_of(fall)
 
 
 def new_ground(
@@ -358,8 +470,10 @@ def finding_of(
     if case.is_saddle and np.array_equal(before.point, point):
         new = new_ground(case.problem, after, objective_scale, seed) if after.converged else None
         return Finding(SADDLE_LEFT, name, "", new)
-    kind, detail, new, counts = judged_leaving(case.problem, before, after, objective_scale, seed)
-    return Finding(kind, name, detail, new, counted_as_none=counts)
+    kind, detail, new, counts, higher = judged_leaving(
+        case.problem, before, after, objective_scale, seed
+    )
+    return Finding(kind, name, detail, new, counted_as_none=counts, higher=higher)
 
 
 def findings(arguments: tuple[str, str, int, bool]) -> list[Finding]:
@@ -439,33 +553,46 @@ def judged_call(
 ) -> tuple[str, str]:
     """Return the kind of a call of ``refine`` that left, on any problem, and what was found.
 
-    The judge takes quadratic problems. It is given the quadratic model of the problem at
-    the old result, and the cost of the new end, which may be far from it, is taken from the
-    problem itself: the least that the model is off by is that cost less the cost of the old
-    result. For a quadratic problem the model is the problem. For any other a fall of third
-    order within 1e-4 is not judged, and the detail says that the problem is not quadratic.
+    The judge takes quadratic problems. The old result is judged on the quadratic model of
+    the problem there. For a quadratic problem that model is the problem, the new end is
+    measured on it too, and this is what `judged_leaving` does. For any other the lowest
+    exactly feasible point within 1e-7 of the new end, which is what line 2 of the bar
+    compares, is looked for on the model at that end, with the constraints moved as far as
+    they were moved to the old result, and the cost between the two ends, which may be far
+    apart, is taken from the problem itself. A fall of third order within 1e-4 is then not
+    judged, and the detail says that the problem is not quadratic.
     """
     old_point, new_point = np.asarray(before.point), np.asarray(after.point)
     model = model_at(problem, old_point, objective_scale)
     proof = proof_of(model, np.asarray(before.multipliers) * objective_scale, old_point)
     old, judged_on = old_ground(model, old_point, proof, seed, EFFORTS)
-    costs = [
-        float(problem.objective_and_gradient(jnp.asarray(end))[0]) for end in (old_point, new_point)
-    ]
-    off_the_point = old.cost - judged_on.cost(old_point)
-    fall = off_the_point + costs[0] - costs[1]
-    counts = what_counts(judged_on, proof, [old_point])
-    new = None
-    if after.converged:
-        of_the_end = model_at(problem, new_point, objective_scale)
-        new = new_ground(of_the_end, after, objective_scale, seed)
-    kind = kind_of_leaving(old, fall, counts, new)
+    at_the_end = model_at(problem, new_point, objective_scale)
     is_quadratic = is_the_model(problem, model, new_point, objective_scale)
+    old_end = End(judged_on, old_point, cost_of(problem, old_point) - judged_on.cost(old_point))
+    new_end = replace_end(old_end, new_point)
+    if not is_quadratic:
+        moved = replace(at_the_end, bounds=at_the_end.bounds + judged_on.bounds - model.bounds)
+        new_end = End(moved, new_point, cost_of(problem, new_point) - moved.cost(new_point))
+    fall = fall_between(old, old_end, new_end, seed)
+    largest = largest_multipliers(judged_on, proof)
+    counts = what_counts(largest, [(judged_on, old_point), (new_end.problem, new_point)])
+    new = new_ground(at_the_end, after, objective_scale, seed) if after.converged else None
+    kind = kind_of_leaving(old, fall, counts, new)
     detail = (
         f"the old result has {old.kind}, and the new end is lower by {fall:.1e}, where "
         f"{counts:.0e} counts; the problem is {'quadratic' if is_quadratic else 'not quadratic'}"
     )
     return kind, detail
+
+
+def cost_of(problem: Any, point: NDArray[np.float64]) -> float:
+    """Return the minimized quantity of a problem of ``refine`` at a point, in its units."""
+    return float(problem.objective_and_gradient(jnp.asarray(point))[0])
+
+
+def replace_end(end: End, point: NDArray[np.float64]) -> End:
+    """Return another point as an end that is measured on the same problem."""
+    return End(end.problem, point, end.level)
 
 
 def is_the_model(
@@ -495,7 +622,7 @@ def main() -> None:
     counts: collections.Counter[str] = collections.Counter()
     new_grounds: list[Ground] = []
     stayed_grounds: list[Ground] = []
-    as_none = 0.0
+    as_none, higher = 0.0, 0.0
     with Pool(PROCESS_COUNT) as pool:
         jobs = [
             (revision, family, seed, seed < first + STAYING_SEEDS) for seed in range(first, last)
@@ -504,6 +631,7 @@ def main() -> None:
             for finding in found:
                 counts[finding.kind] += 1
                 as_none = max(as_none, finding.counted_as_none)
+                higher = max(higher, finding.higher)
                 if finding.new_ground is not None:
                     new_grounds.append(finding.new_ground)
                 if finding.stayed_ground is not None:
@@ -520,7 +648,10 @@ def main() -> None:
         f"results that stay converged, on the first {min(STAYING_SEEDS, last - first)} seeds: "
         f"{counted(stayed_grounds)}\n"
     )
-    sys.stdout.write(f"between the two ends of a result that left, {as_none:.1e} counted as none\n")
+    sys.stdout.write(
+        f"between the two ends of a result that left, {as_none:.1e} counted as none, and the most "
+        f"that a new end is above the old one is {higher:.1e}\n"
+    )
     sys.stdout.write(f"{left} results left or are saddles; {failed} results fail the bar\n")
     if failed:
         raise SystemExit(1)
