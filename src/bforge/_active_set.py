@@ -399,6 +399,8 @@ class _Trial(NamedTuple):
     """The change of that quantity that counts as none."""
     drift: float
     """What the rounding of the scaled variables changes the Lagrangian by, at the most."""
+    taken_back: float
+    """How far restoring the constraints moved the point, at the most in one scaled variable."""
 
 
 _MoveTrial = Callable[
@@ -1240,18 +1242,20 @@ def _lower_point(
     -----
     `_SEARCH_PARTS` parts of the move are tried, the shortest first, each twice the one
     before and the last the whole move, which ends on a limit or where the model is least.
+    A part is not charged with what restoring the start of the move takes (see `_trial`).
     The model that the move comes from holds near the point alone, so the search ends
     with the first part at which the constraints are not restored, and with the first at
     which the Lagrangian, which that model says falls, is higher than at the start of
     the move by more than rounding. What lies beyond may be another valley, and a point
     there is not taken for a way down from this one.
     """
-    start = _trial(problem, expansion, objective_scale, descent, move, 0.0)
+    start = _trial(problem, expansion, objective_scale, descent, move, 0.0, 0.0)
     lowest = lowest_value if start is None else min(lowest_value, start.priced)
     level = None if start is None else start.lagrangian
+    settled = 0.0 if start is None else start.taken_back
     best: _Trial | None = None
     for part in reversed(range(_SEARCH_PARTS)):
-        trial = _trial(problem, expansion, objective_scale, descent, move, 0.5**part)
+        trial = _trial(problem, expansion, objective_scale, descent, move, 0.5**part, settled)
         if trial is None:
             break
         level = trial.lagrangian if level is None else level
@@ -1272,6 +1276,7 @@ def _trial(
     descent: _Descent,
     move: NDArray[np.float64],
     fraction: float,
+    settled: float,
 ) -> _Trial | None:
     """Restore the constraints at a part of a move and price what is found there.
 
@@ -1289,13 +1294,17 @@ def _trial(
         The move, in scaled variables.
     fraction : float
         The part of the move to try, from 0 for its start to 1.
+    settled : float
+        How far restoring the constraints moves the start of the move, at the most in one
+        scaled variable.
 
     Returns
     -------
     _Trial or None
         The point where the constraints are restored, the minimized quantity there and
         the Lagrangian of the descent there. None if they are not restored, or only by
-        taking back more than half of the part.
+        taking back more than half of the part and what restoring the start of the move
+        takes.
 
     Notes
     -----
@@ -1305,6 +1314,13 @@ def _trial(
     that of the scaled variables: each is stored to one rounding error of itself, which
     its unit does not see where its value there is zero, and which changes the margin
     by its gradient times that.
+
+    Restoring the start of a move can move it too: where it is off a constraint that the
+    move keeps to, by as much as lets a constraint count as held, and where an inequality
+    whose margin is known only coarsely is met from inside. Restoring any part of the move
+    then moves the point that far as well, which is none of the part taken back: charged to
+    the parts, it would make the shortest of them no trials, and the search would end
+    before it began.
 
     The rounding of a constraint that is kept may leave it violated, and the minimized
     quantity lower by that times its multiplier, which is the multiplier at the start of
@@ -1330,7 +1346,7 @@ def _trial(
     if point is None:
         return None
     taken_back = float(np.max(np.abs(point - reached)))
-    if fraction > 0.0 and taken_back > 0.5 * fraction * float(np.max(np.abs(move))):
+    if fraction > 0.0 and taken_back > 0.5 * fraction * float(np.max(np.abs(move))) + settled:
         return None
     jax_point = jnp.asarray(point)
     value = float(problem.objective_and_gradient(jax_point)[0]) / objective_scale
@@ -1350,6 +1366,7 @@ def _trial(
         lagrangian=value - held,
         noise=_CURVATURE_NOISE * (abs(value) + abs(expansion.value) + terms),
         drift=_EPSILON * float(slopes @ np.abs(point)),
+        taken_back=taken_back,
     )
 
 
@@ -2385,10 +2402,13 @@ def _falling_moves(
 
     Notes
     -----
-    The Lagrangian is that of `_open_lagrangian`, with one difference: a multiplier of an
-    inequality or a pull on a limit that is negative counts as zero, and what it then
-    leaves of the gradient is a slope as any other. The moves are those that
-    `_principal_moves` makes of it.
+    The Lagrangian is that of `_open_lagrangian`, with one difference, in its slope: a
+    multiplier of an inequality or a pull on a limit that is negative counts as zero there,
+    and what it then leaves of the gradient is a slope as any other. The second derivatives
+    are those of `_open_lagrangian` as they are, with every multiplier of the working set.
+    The moves are those that `_principal_moves` makes of it, and a trial along one is
+    measured with the multipliers and pulls of the descent, which leave out the negative
+    ones as well.
     """
     held = _held_point(expansion, candidate)
     if held is None:
@@ -2456,6 +2476,12 @@ def _principal_moves(
       `ACTIVE_TOLERANCE` along the direction takes off it, the step downhill to where the
       model is least along the direction.
 
+    Where there are several directions of the third kind, the sum of their steps comes
+    before them: it is the step to where the model is least along all of them, since
+    the eigenvectors do not couple. Taken one after another, each step can be taken back
+    by the ordinary step that follows it, and the refinement then gains a little with every
+    pair of steps (section 13.8 of ``docs/validation.md`` has a case).
+
     A move of the first two kinds has a largest component of the whole range of a
     variable. Every move is cut where it meets a limit, and a variable on a limit moves
     inward or not at all. The errors are those of the terms of the derivatives, as in
@@ -2478,11 +2504,17 @@ def _principal_moves(
     taken_off = ACTIVE_TOLERANCE * np.where(is_upward, curvatures, 0.0)
     is_sloping = ~is_downward & (np.abs(slopes) > slope_doubts + taken_off)
     to_the_least = np.abs(slopes) / np.where(is_upward, curvatures, 1.0)
+    is_to_the_least = is_upward & is_sloping
+    whole = np.zeros((origin.size, directions.shape[1]))
+    whole[free] = directions
 
     moves = []
     for index in np.flatnonzero(is_downward | is_sloping):
-        direction = np.zeros(origin.size)
-        direction[free] = directions[:, index]
+        if is_to_the_least[index] and not is_to_the_least[:index].any():
+            steps = np.where(is_to_the_least, -np.sign(slopes) * to_the_least, 0.0)
+            if np.count_nonzero(steps) > 1:
+                moves.append(_within_limits(origin, whole @ steps, 1.0))
+        direction = whole[:, index]
         ways = (1.0, -1.0) if is_downward[index] else (-float(np.sign(slopes[index])),)
         length = float(to_the_least[index]) if is_upward[index] else None
         moves += [_within_limits(origin, way * direction, length) for way in ways]

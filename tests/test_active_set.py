@@ -6545,6 +6545,116 @@ def test_a_slope_along_an_upward_direction_gives_the_step_to_the_least_of_the_mo
     assert not descent.pulls.any()
 
 
+def test_slopes_along_several_upward_directions_give_the_step_to_the_least_together_first() -> None:
+    # (b - 1/100)**2 / 2 + 2 (c - 3/100)**2 at b = c = 0, where nothing holds the point. The
+    # curvatures are 1 along b and 4 along c, and the slopes -1/100 and -12/100: the model is
+    # least 1/100 along b and 3/100 along c. The first move goes to where it is least along
+    # both, and the two that follow along one each.
+    problem = centred_problem(2, lambda b, c: (b - 0.01) ** 2 / 2 + 2.0 * (c - 0.03) ** 2)
+    expansion, working, candidate = whole_set(problem, np.full(2, 0.5))
+
+    descent = _falling_moves(expansion, working.limit_sign, candidate)
+
+    assert len(descent.moves) == 3
+    assert_allclose(descent.moves[0], [0.01, 0.03], rtol=1e-12, atol=1e-18)
+    assert_allclose(descent.moves[1], [0.01, 0.0], rtol=1e-12, atol=1e-18)
+    assert_allclose(descent.moves[2], [0.0, 0.03], rtol=1e-12, atol=1e-18)
+
+    # With the least along b at 0.6, past the limit at 1/2, every move with b in it is cut
+    # where b meets the limit: after 5/6 of the way, which is 1/40 along c.
+    wide = centred_problem(2, lambda b, c: (b - 0.6) ** 2 / 2 + 2.0 * (c - 0.03) ** 2)
+    expansion, working, candidate = whole_set(wide, np.full(2, 0.5))
+
+    descent = _falling_moves(expansion, working.limit_sign, candidate)
+
+    assert len(descent.moves) == 3
+    assert_allclose(descent.moves[0], [0.5, 0.025], rtol=1e-12, atol=1e-18)
+    assert_allclose(descent.moves[1], [0.5, 0.0], rtol=1e-12, atol=1e-18)
+    assert_allclose(descent.moves[2], [0.0, 0.03], rtol=1e-12, atol=1e-18)
+
+
+def test_only_the_steps_to_the_least_are_taken_together_and_after_the_other_moves() -> None:
+    # -a**2 / 2 + 9e-8 z + (b - 1/100)**2 / 2 + 2 (c - 3/100)**2 at the middle. The curvature
+    # -1 along a gives a move each way to its limits, and the slope along z, which is level,
+    # a move downhill to its limit. Those come first, by their curvatures. The step to the
+    # least along b and c together follows them, with nothing of a or z in it, and then the
+    # two steps along one each.
+    problem = centred_problem(
+        4,
+        lambda a, z, b, c: -(a**2) / 2 + 9.0e-8 * z + (b - 0.01) ** 2 / 2 + 2.0 * (c - 0.03) ** 2,
+    )
+    expansion, working, candidate = whole_set(problem, np.full(4, 0.5))
+
+    descent = _falling_moves(expansion, working.limit_sign, candidate)
+
+    assert len(descent.moves) == 6
+    assert sorted(move[0] for move in descent.moves[:2]) == [-0.5, 0.5]
+    assert_allclose(descent.moves[2], [0.0, -0.5, 0.0, 0.0], rtol=0.0, atol=0.0)
+    assert_allclose(descent.moves[3], [0.0, 0.0, 0.01, 0.03], rtol=1e-12, atol=1e-18)
+    assert_allclose(descent.moves[4], [0.0, 0.0, 0.01, 0.0], rtol=1e-12, atol=1e-18)
+    assert_allclose(descent.moves[5], [0.0, 0.0, 0.0, 0.03], rtol=1e-12, atol=1e-18)
+
+
+BACK_AND_FORTH_CURVATURE = {
+    (0, 0): 1.642391049991678e-20,
+    (1, 1): 1.0,
+    (3, 3): 0.3704293234190555,
+    (4, 4): 148.1184758829748,
+    (0, 1): 1.2815580556462036e-10,
+    (0, 2): 0.18238322877752494,
+    (2, 3): 1.6933992118915056e-05,
+    (0, 4): 2.4138942223575948e-08,
+}
+BACK_AND_FORTH_SLOPE = np.array(
+    [
+        -0.03830049451904845,
+        -0.4782264435244293,
+        0.04032059688486839,
+        -0.10001947346148997,
+        -100.72056361925124,
+    ]
+)
+
+
+def test_steps_to_the_least_along_two_directions_are_not_taken_back_one_by_one() -> None:
+    # A problem that the review of the change found by search (seed 51001020 of its script):
+    # x H x / 2 + g x over x2 >= 0.21 in five scaled variables, with the numbers above. Along
+    # x1 and x4 the cost curves upward, by 1 and by 148, and x0 is coupled to both by 1e-10
+    # and 2e-8, far less. The ordinary step from the start ends 2.4e-4 short along x1 and
+    # 3.1e-4 off along x4, at a point that passes the test. Taken one at a time, the step to
+    # the least along x1 was taken back by the ordinary step that followed it, all but one
+    # part in 240, and the refinement had not ended after 300 steps. Together they end it.
+    #
+    # With x2 on its bound the cost is a sum of squares of x1, x3 and x4 but for what x0
+    # adds, and x0 changes the least by less than 1e-15 over its whole range: each of the
+    # three is least where its own slope vanishes, with x0 where it starts.
+    curvature = np.zeros((5, 5))
+    for (row, column), second in BACK_AND_FORTH_CURVATURE.items():
+        curvature[row, column] = curvature[column, row] = second
+    matrix, slope = jnp.asarray(curvature), jnp.asarray(BACK_AND_FORTH_SLOPE)
+    problem = scaled_problem(
+        5,
+        lambda point: point @ matrix @ point / 2 + slope @ point,
+        [lambda point: point[2] - 0.21],
+        [False],
+    )
+    start = np.array([0.78, 0.42, 0.21, 0.27, 0.68])
+    least = start.copy()
+    for index in (1, 3, 4):
+        others = curvature[index] @ np.where(np.arange(5) == index, 0.0, start)
+        least[index] = -(BACK_AND_FORTH_SLOPE[index] + others) / curvature[index, index]
+
+    result = refine(problem, start, 1.0, 300)
+
+    def cost(point: Any) -> float:
+        return float(problem.objective_and_gradient(jnp.asarray(point))[0])
+
+    assert result.converged
+    assert result.step_count < 30
+    assert_allclose(cost(result.point), cost(least), rtol=0.0, atol=1e-11)
+    assert_allclose(result.point[[1, 3, 4]], least[[1, 3, 4]], rtol=0.0, atol=1e-6)
+
+
 def test_a_slope_that_a_step_within_the_tolerance_takes_off_is_no_move(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -6622,7 +6732,7 @@ def test_a_trial_meets_an_inequality_that_the_move_does_not_keep_to_from_inside(
     expansion, descent = descent_of(problem, [0.5])
     move = np.array([0.4])
 
-    trial = _trial(problem, expansion, 1.0, descent, move, 1.0)
+    trial = _trial(problem, expansion, 1.0, descent, move, 1.0, 0.0)
 
     (allowance,) = allowance_of(expansion, move)
     assert trial is not None
@@ -6646,8 +6756,10 @@ def test_a_trial_that_the_constraints_take_back_is_none_but_at_the_start_of_the_
     expansion, descent = descent_of(problem, [0.5])
     move = np.array([0.5])
 
-    start = _trial(problem, expansion, 1.0, descent, move, 0.0)
-    parts = [_trial(problem, expansion, 1.0, descent, move, 0.5**power) for power in (0, 10, 30)]
+    start = _trial(problem, expansion, 1.0, descent, move, 0.0, 0.0)
+    parts = [
+        _trial(problem, expansion, 1.0, descent, move, 0.5**power, 0.0) for power in (0, 10, 30)
+    ]
 
     assert parts == [None, None, None]
     assert start is not None
@@ -6661,8 +6773,94 @@ def test_a_trial_that_the_constraints_take_back_is_none_but_at_the_start_of_the_
     for bound, is_tried in ((0.66, False), (0.74, True)):
         stopped = scaled_problem(1, lambda point: -point[0], [below(bound)], [False])
         expansion, descent = descent_of(stopped, [0.5])
-        trial = _trial(stopped, expansion, 1.0, descent, np.array([0.4]), 1.0)
+        trial = _trial(stopped, expansion, 1.0, descent, np.array([0.4]), 1.0, 0.0)
         assert (trial is not None) == is_tried
+
+
+def test_a_part_is_not_charged_with_what_restoring_the_start_of_the_move_takes() -> None:
+    # Minimize p1 over p1 >= 1/2, which a move along p0 keeps to, from a start that is 1e-9
+    # inside the bound: as far as a constraint may be off and still count as held. Restoring
+    # the start puts it on the bound, 1e-9 away. So does restoring the part 2**-30 of a move
+    # of 1/2, which is 4.7e-10 long: that is twice the part, and none of it is taken back
+    # along the move. Told what the start took, the part is a trial, and it is none if it is
+    # told nothing, or half of it: 5e-10 and half of the part come to 7.3e-10.
+    problem = scaled_problem(2, lambda point: point[1], [lambda point: point[1] - 0.5], [False])
+    expansion, descent = descent_of(problem, [0.5, 0.5])
+    inside = np.array([0.5, 0.5 + 1.0e-9])
+    kept = replace(keeping_to_the_constraint(expansion, descent), origin=inside)
+    move, part = np.array([0.5, 0.0]), 0.5**30
+
+    start = _trial(problem, expansion, 1.0, kept, move, 0.0, 0.0)
+    assert start is not None
+    told = _trial(problem, expansion, 1.0, kept, move, part, start.taken_back)
+
+    assert_allclose(start.point, [0.5, 0.5], rtol=0.0, atol=1e-14)
+    assert_allclose(start.taken_back, 1.0e-9, rtol=1e-4)
+    assert told is not None
+    assert_allclose(told.point, [0.5 + 0.5 * part, 0.5], rtol=0.0, atol=1e-14)
+    assert_allclose(told.taken_back, 1.0e-9, rtol=1e-4)
+    assert _trial(problem, expansion, 1.0, kept, move, part, 0.0) is None
+    assert _trial(problem, expansion, 1.0, kept, move, part, 0.5e-9) is None
+    # A part that is taken back whole is still none: with the bound p0 <= 1/2 kept to as
+    # well, the whole move comes back to its start, 1/2 away, and what the start took is 1e-9.
+    stopped = scaled_problem(
+        2,
+        lambda point: point[1],
+        [lambda point: point[1] - 0.5, lambda point: 0.5 - point[0]],
+        [False, False],
+    )
+    expansion, descent = descent_of(stopped, [0.5, 0.5])
+    both = replace(descent, origin=inside, is_kept=np.array([True, True]))
+    assert _trial(stopped, expansion, 1.0, both, move, 1.0, 1.0e-9) is None
+
+
+def test_a_saddle_is_left_from_a_start_that_is_inside_the_bound_which_holds_it() -> None:
+    # The first example of issue 101 with one more variable, found by the review of the
+    # change: -b**2 / 2 + 1e-9 a b + q + a q + w**2 / 2 + 1e-7 b w over q >= 0, from b = 1e-9
+    # and q = 1e-9. The bound counts as held there, and restoring any trial puts q on it,
+    # 1e-9 away, which is more than the shortest parts of a move are long: charged to them,
+    # it ended every search before it began, and the result was converged at a cost of 1e-9
+    # beside the saddle. With q = 0 and w = -1e-7 b the cost is -(1 + 1e-14) b**2 / 2 +
+    # 1e-9 a b, which is least in two corners, b = 1/2 with a = -1/2 and the reverse:
+    # -1/8 - 2.5e-10, to the 1e-15 that the term of w adds.
+    problem = centred_problem(
+        4,
+        lambda a, b, q, w: -(b**2) / 2 + 1.0e-9 * a * b + q + a * q + w**2 / 2 + 1.0e-7 * b * w,
+        [lambda _a, _b, q, _w: q],
+    )
+    start = 0.5 + np.array([0.0, 1.0e-9, 1.0e-9, 0.0])
+
+    result = refine(problem, start, 1.0, 100)
+
+    cost = float(problem.objective_and_gradient(jnp.asarray(result.point))[0])
+    assert result.converged
+    assert_allclose(cost, -0.125 - 2.5e-10, rtol=0.0, atol=1e-13)
+
+
+def test_a_slope_is_followed_beside_an_inequality_whose_margin_is_known_coarsely() -> None:
+    # The third example of issue 101, 9e-8 z + q + z q over q >= 0, with one more inequality
+    # that holds nothing and is not in the cost: r + 1e6 w**2 / 2 >= 0, found by the review
+    # of the change. In variables that are 1/2 at the start, the terms of that margin are
+    # of 1e5, and it is known to 1.4e-8. A trial meets it from inside by twice that, which
+    # moves the start of every move 2.8e-8: more than the shortest parts are long. Charged
+    # to them, it ended every search before it began, and the start was converged. The least
+    # is that of the example, -4.5e-8 at z = -1/2, with the multipliers 1/2 and 0.
+    problem = scaled_problem(
+        4,
+        lambda point: 9.0e-8 * (point[0] - 0.5) + (point[1] - 0.5) * (point[0] + 0.5),
+        [
+            lambda point: point[1] - 0.5,
+            lambda point: point[2] - 0.5 + 1.0e6 * (point[3] - 0.5) ** 2 / 2,
+        ],
+        [False, False],
+    )
+
+    result = refine(problem, np.full(4, 0.5), 1.0, 100)
+
+    cost = float(problem.objective_and_gradient(jnp.asarray(result.point))[0])
+    assert result.converged
+    assert_allclose(cost, -4.5e-8, rtol=1e-9)
+    assert_allclose(result.multipliers, [0.5, 0.0], rtol=1e-9, atol=1e-12)
 
 
 def test_a_trial_whose_constraints_cannot_be_restored_is_none() -> None:
@@ -6675,9 +6873,9 @@ def test_a_trial_whose_constraints_cannot_be_restored_is_none() -> None:
     held = replace(descent, is_free=np.array([False]))
     move = np.array([0.4])
 
-    assert _trial(problem, expansion, 1.0, held, move, 1.0) is None
-    assert _trial(problem, expansion, 1.0, held, move, 0.5) is not None
-    assert _trial(problem, expansion, 1.0, descent, np.array([0.5]), 1.0) is None
+    assert _trial(problem, expansion, 1.0, held, move, 1.0, 0.0) is None
+    assert _trial(problem, expansion, 1.0, held, move, 0.5, 0.0) is not None
+    assert _trial(problem, expansion, 1.0, descent, np.array([0.5]), 1.0, 0.0) is None
 
 
 def test_what_the_rounding_of_a_kept_constraint_buys_is_added_to_the_value() -> None:
@@ -6694,7 +6892,7 @@ def test_what_the_rounding_of_a_kept_constraint_buys_is_added_to_the_value() -> 
     below = np.array([0.5, 0.5 - 2.0e-15])
     kept = replace(keeping_to_the_constraint(expansion, descent), origin=below)
 
-    trial = _trial(problem, expansion, 1.0, kept, np.array([0.5, 0.0]), 0.0)
+    trial = _trial(problem, expansion, 1.0, kept, np.array([0.5, 0.0]), 0.0, 0.0)
 
     (allowance,) = allowance_of(expansion, np.zeros(2))
     (of_the_terms,) = _margin_allowances(expansion, np.zeros(2))
@@ -6709,6 +6907,40 @@ def test_what_the_rounding_of_a_kept_constraint_buys_is_added_to_the_value() -> 
     assert_allclose(trial.priced, of_the_terms, rtol=1e-6)
 
 
+def test_an_equality_that_is_off_zero_from_above_counts_as_violated_in_the_price() -> None:
+    # The cost v = p1 - 1/2 over the equality v + (p0 - 1/2)**2 = 0, with the multiplier 1,
+    # from a start nine rounding errors of 1 above it, 2e-15: within what the margin may be
+    # off, so that it is left there. For an inequality that would be no violation. An
+    # equality is off by it, and the price adds the multiplier times that to the value, which
+    # is as much again, with the 64 rounding errors of the terms of the margin, 3/4.
+    problem = replace(height_over_a_parabola(), is_equality=np.array([True]))
+    expansion, descent = descent_of(problem, [0.5, 0.5])
+    above = np.array([0.5, 0.5 + 9.0 * EPSILON])
+    kept = replace(keeping_to_the_constraint(expansion, descent), origin=above)
+
+    trial = _trial(problem, expansion, 1.0, kept, np.array([0.5, 0.0]), 0.0, 0.0)
+
+    (of_the_terms,) = _margin_allowances(expansion, np.zeros(2))
+    assert trial is not None
+    assert_allclose(trial.point, above, rtol=0.0, atol=0.0)
+    assert_allclose(of_the_terms, 64.0 * EPSILON * 0.75, rtol=1e-12)
+    assert_allclose(trial.priced, of_the_terms + 18.0 * EPSILON, rtol=1e-12)
+
+
+def test_the_drift_of_a_trial_counts_the_slope_as_the_curvature_changes_it_along_the_move() -> None:
+    # 4 (p - 1/4)**2 from p = 1/2, where the slope is 2 and the curvature 8, along a move to
+    # p = 3/4. The slope is at most 2 + 8 / 4 = 4 on the way, and rounding the variable,
+    # which is 3/4 at the end, changes the cost by one rounding error of 3/4 times that.
+    problem = scaled_problem(1, lambda point: 4.0 * (point[0] - 0.25) ** 2)
+    expansion, descent = descent_of(problem, [0.5])
+
+    trial = _trial(problem, expansion, 1.0, descent, np.array([0.25]), 1.0, 0.0)
+
+    assert trial is not None
+    assert_allclose(trial.point, [0.75], rtol=0.0, atol=0.0)
+    assert_allclose(trial.drift, EPSILON * 4.0 * 0.75, rtol=1e-12)
+
+
 PARTS = [0.0] + [0.5**power for power in range(30, -1, -1)]
 
 
@@ -6719,13 +6951,16 @@ def lower_point_of(
 
     A part of the move that is not in ``given`` has the trial under None, which is no trial
     if that is missing too. The point is at 1/2, with a lowest value so far of 10 and a
-    leeway that allows a step which gets nowhere, unless the options say otherwise.
+    leeway that allows a step which gets nowhere, unless the options say otherwise. What each
+    trial is told that restoring the start of the move took is added to the list under
+    ``settled``, if there is one.
     """
     asked: list[float] = []
 
     def trial(*request: Any) -> Any:
-        asked.append(request[-1])
-        return given.get(request[-1], given.get(None))
+        asked.append(request[5])
+        options.get("settled", []).append(request[6])
+        return given.get(request[5], given.get(None))
 
     monkeypatch.setattr(active_set, "_trial", trial)
     problem = scaled_problem(1, lambda point: point[0])
@@ -6736,9 +6971,9 @@ def lower_point_of(
     return found, asked
 
 
-def tried(place: float, priced: float, lagrangian: float = 0.0) -> _Trial:
+def tried(place: float, priced: float, lagrangian: float = 0.0, taken_back: float = 0.0) -> _Trial:
     """Return a trial at a place, with a noise of 1/4 and a drift of 1/4."""
-    return _Trial(np.array([place]), priced, lagrangian, 0.25, 0.25)
+    return _Trial(np.array([place]), priced, lagrangian, 0.25, 0.25, taken_back)
 
 
 def test_a_move_is_searched_from_its_shortest_part_to_the_whole(
@@ -6780,6 +7015,23 @@ def test_the_lowest_trial_below_every_point_before_is_taken(
     assert_allclose(below_the_points_before, [0.7], rtol=0.0, atol=0.0)
     assert not_below_them is None
     assert within_the_noise is None
+
+
+def test_every_part_is_told_what_restoring_the_start_of_the_move_took(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The start of the move is asked first, and told nothing. Restoring it took 1/16 here,
+    # which every part is told. With no trial at the start nothing is known, and they are
+    # told nothing.
+    settled: list[float] = []
+    given = {None: tried(0.6, 9.8), 0.0: tried(0.5, 10.0, taken_back=0.0625)}
+
+    lower_point_of(monkeypatch, given, settled=settled)
+
+    assert settled == [0.0] + 31 * [0.0625]
+    settled.clear()
+    lower_point_of(monkeypatch, {None: tried(0.6, 9.8), 0.0: None}, settled=settled)
+    assert settled == 32 * [0.0]
 
 
 def test_the_search_ends_where_the_constraints_are_not_restored(
@@ -6956,8 +7208,8 @@ def test_a_trial_brings_a_constraint_that_the_move_keeps_to_back_to_zero() -> No
     kept = keeping_to_the_constraint(expansion, descent)
     move = np.array([0.25, 0.0])
 
-    trial = _trial(problem, expansion, 1.0, kept, move, 1.0)
-    inside = _trial(problem, expansion, 1.0, descent, move, 1.0)
+    trial = _trial(problem, expansion, 1.0, kept, move, 1.0, 0.0)
+    inside = _trial(problem, expansion, 1.0, descent, move, 1.0, 0.0)
 
     (allowance,) = allowance_of(expansion, move)
     assert trial is not None
@@ -6984,7 +7236,7 @@ def test_the_multiplier_of_a_kept_constraint_counts_as_it_changes_along_the_move
     expansion, descent = descent_of(problem, [0.5, 0.5])
     kept = keeping_to_the_constraint(expansion, descent)
 
-    trial = _trial(problem, expansion, 1.0, kept, np.array([0.25, 0.0]), 1.0)
+    trial = _trial(problem, expansion, 1.0, kept, np.array([0.25, 0.0]), 1.0, 0.0)
 
     assert trial is not None
     assert_allclose(trial.point, [0.75, 0.5], rtol=0.0, atol=0.0)
@@ -7001,7 +7253,7 @@ def test_the_pull_on_a_limit_is_taken_off_the_lagrangian_of_a_trial() -> None:
     expansion, descent = descent_of(problem, [0.0])
     held = replace(descent, pulls=np.array([1.0]))
 
-    trial = _trial(problem, expansion, 1.0, held, np.array([1.0]), 0.5)
+    trial = _trial(problem, expansion, 1.0, held, np.array([1.0]), 0.5, 0.0)
 
     assert trial is not None
     assert_allclose(trial.point, [0.5], rtol=0.0, atol=0.0)
@@ -7026,13 +7278,21 @@ def test_a_curvature_below_zero_within_its_error_gives_no_move() -> None:
     assert descent.moves == []
 
 
-def test_a_slope_along_a_curvature_within_eight_of_its_errors_is_followed_to_the_limit() -> None:
-    # Minimize m q + 1e6 a**2 / 2 - 1e-9 a over q + 1e6 a**2 / 2 >= 0, with m = 1 - 4e-15.
-    # Along a the Lagrangian has the curvature 1e6 (1 - m) = 4e-9, which is six times the
-    # rounding error of its two terms of 1e6: 1.5 rounding errors of each. That is not known
-    # to be a curvature upward, and the slope of -1e-9 is followed to the limit of a, where
-    # the step to the least of the model would end after a quarter of the range.
-    multiplier = 1.0 - 4.0e-15
+@pytest.mark.parametrize(
+    ("steps_below_one", "errors", "move"),
+    [(36, 6.0, 0.5), (45, 7.5, 0.5), (60, 10.0, 0.15)],
+)
+def test_a_slope_along_a_curvature_within_eight_of_its_errors_is_followed_to_the_limit(
+    steps_below_one: int, errors: float, move: float
+) -> None:
+    # Minimize m q + 1e6 a**2 / 2 - 1e-9 a over q + 1e6 a**2 / 2 >= 0, with m a number of
+    # steps of half a rounding error below 1. Along a the Lagrangian has the curvature
+    # 1e6 (1 - m), and its error is that of its two terms of 1e6: 1.5 rounding errors of
+    # each, so that 36 steps leave six times the error, 45 leave 7.5 times and 60 leave ten
+    # times. Up to eight times, that is not known to be a curvature upward, and the slope
+    # of -1e-9 is followed to the limit of a. Beyond eight, the move is the step to where
+    # the model is least: 1e-9 over the curvature, which is 0.15 for the 6.7e-9 of 60 steps.
+    multiplier = 1.0 - steps_below_one * 0.5 * EPSILON
     problem = centred_problem(
         2,
         lambda a, q: multiplier * q + 0.5e6 * a**2 - 1.0e-9 * a,
@@ -7042,9 +7302,63 @@ def test_a_slope_along_a_curvature_within_eight_of_its_errors_is_followed_to_the
 
     descent = _falling_moves(expansion, working.limit_sign, candidate)
 
-    assert_allclose(1.0e6 * (1.0 - multiplier) / (2.0e6 * 1.5 * EPSILON), 6.0, rtol=1e-2)
+    assert_allclose(1.0e6 * (1.0 - multiplier) / (2.0e6 * 1.5 * EPSILON), errors, rtol=1e-12)
     assert len(descent.moves) == 1
-    assert_allclose(descent.moves[0], [0.5, 0.0], rtol=0.0, atol=0.0)
+    # The curvature is what is left of two numbers of 1e6, to their rounding of 1.2e-10.
+    assert_allclose(descent.moves[0], [move, 0.0], rtol=0.0 if move == 0.5 else 0.03, atol=0.0)
+
+
+def test_the_rounding_of_the_products_counts_in_the_error_of_a_curvature() -> None:
+    # 5e5 (a - b)**2 + s (a + b)**2 / 2 - 1e-9 (a + b), with s = 3.55e-9 and nothing that
+    # holds the point. Along (1, 1) the curvature is 2 s = 7.1e-9: what is left of four
+    # products of the second derivatives, of 1e6 each, with the components of the direction,
+    # 1/2 each. The second derivatives carry one rounding error of themselves, and the sum
+    # of those four products three more: together 4 rounding errors of 2e6, or 1.8e-9. The
+    # curvature is four times that, which is not known to be one upward, and the slope is
+    # followed to the limits. With the error of the second derivatives alone it would be 16
+    # times its error, and the move would be the step to the least of the model, 0.2 along
+    # each variable.
+    stiffness = 3.55e-9
+    problem = centred_problem(
+        2,
+        lambda a, b: 5.0e5 * (a - b) ** 2 + stiffness * (a + b) ** 2 / 2 - 1.0e-9 * (a + b),
+    )
+    expansion, working, candidate = whole_set(problem, np.full(2, 0.5))
+
+    descent = _falling_moves(expansion, working.limit_sign, candidate)
+
+    assert_allclose(2.0 * stiffness / (4.0 * EPSILON * 2.0e6), 4.0, rtol=1e-2)
+    assert len(descent.moves) == 1
+    assert_allclose(descent.moves[0], [0.5, 0.5], rtol=1e-12, atol=0.0)
+
+
+def test_an_equality_is_kept_to_with_its_multiplier_whatever_its_sign() -> None:
+    # 9e-8 z - q - z q over q = 0 at the middle: the equality holds q with the multiplier
+    # -1, which is no wrong sign for an equality and counts as it is. The slope 9e-8 along z,
+    # which is level, gives the one move, and a trial along it keeps to the equality.
+    problem = centred_problem(2, lambda z, q: 9.0e-8 * z - q - z * q, [lambda _z, q: q])
+    problem = replace(problem, is_equality=np.array([True]))
+    expansion, working, candidate = whole_set(problem, np.full(2, 0.5))
+
+    descent = _falling_moves(expansion, working.limit_sign, candidate)
+
+    assert_allclose(descent.multipliers, [-1.0], rtol=1e-15)
+    assert descent.is_kept.tolist() == [True]
+    assert len(descent.moves) == 1
+    assert_allclose(descent.moves[0], [-0.5, 0.0], rtol=0.0, atol=0.0)
+
+    # The same equality written twice, q = 0 and 2 q = 0: one of the two gradients depends
+    # on the other and closes no direction, and a trial keeps to both all the same.
+    twice = centred_problem(
+        2, lambda z, q: 9.0e-8 * z - q - z * q, [lambda _z, q: q, lambda _z, q: 2.0 * q]
+    )
+    twice = replace(twice, is_equality=np.array([True, True]))
+    expansion, working, candidate = whole_set(twice, np.full(2, 0.5))
+
+    descent = _falling_moves(expansion, working.limit_sign, candidate)
+
+    assert descent.is_kept.tolist() == [True, True]
+    assert_allclose(descent.multipliers @ [1.0, 2.0], -1.0, rtol=1e-12)
 
 
 def test_the_moves_start_within_the_limits_where_the_point_of_the_proof_is_past_one() -> None:
