@@ -2530,9 +2530,9 @@ every release.
 - Added 2026-12-15, with the ten quantities of `stellarator_coils` that pull request 10 adds:
   - The magnetic axis is solved for in a private module, `bforge._axis`, and is no public
     function: `stellarator_coils` gives the mean field strength along it. Newton's method is
-    damped by 1e-7 of the size of its matrix. Without rotational transform every line near the
-    axis closes and the matrix is singular, and the damping then keeps the line whose mean
-    distance from the `z` axis is that of the centre line of the boundary.
+    damped by 1e-7 of the size of its matrix. Where every line near the axis closes, the
+    matrix is singular, and the damping then keeps the line whose mean distance from the `z`
+    axis is that of the centre line of the boundary.
   - `coil_current` is the largest current of any coil. The plant has one current for all its
     coils, and the largest is the one whose field and force it limits. Where the currents
     differ, the inductance is defined so that the plant stores the energy of the coil set.
@@ -3018,3 +3018,17 @@ every release.
   where the boxes give 0.6471 m, and section 20.5 has the new one. The only other number that
   either command prints differently is `coil_plasma_clearance` at the coils of section 19.2,
   which no section records.
+- Added 2026-12-24, at the maintainer's word before that merge: the docstring of
+  `winding_pack_set_coil_clearance` names one more jump of the derivative, which the physics
+  reviewer of the pull request had reported outside the commit of its round. Where a place of
+  one winding pack, or the place found on a line, passes the middle of another that it is
+  inside, at a depth of half the shorter side, the nearest side changes and the slope of the gap
+  with it. The reviewer measured a jump of 0.19 to 0.22. The size is that of the weight of the
+  gap in the smooth minimum, so the docstring gives no figure for it. Section 12.8 of
+  `docs/validation.md` has it among the limits.
+- Corrected 2026-12-24, at the maintainer's word: three sentences of pull request 108 that the
+  reviewers of pull request 124 saw outside its commits. The entry of 2026-12-15 on the solver
+  of the axis said that every line near the axis closes without rotational transform, which
+  says too much: it now names the case in which the matrix is singular. Section 20.4 of
+  `docs/validation.md` gave the loop 41 s, where the log of that day has 43 s. The docstring of
+  `validation/w7x_plant.py` said that `direct` takes the most time, where `grids` takes longer.

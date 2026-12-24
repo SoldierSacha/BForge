@@ -3087,6 +3087,18 @@ section 19.2, 0.23779 m where it was 0.23777 m, which no section records.
   halves of the jump. With the pieces of the first version,
   which kept the frame of their cross-section, the two depths differed there. No test
   holds a twisting case.
+- *The derivative jumps where a place or a line passes the middle of a winding pack that
+  it is inside.* A place between the sides of a piece has minus its depth below the
+  nearest side as its gap. Midway between the longer sides the nearest side changes, at
+  a depth of half the shorter side, and the slope of the gap across the middle changes
+  by 2 there, or by less beyond an end of the piece. A line has the gap of the place
+  that is found on it, whose slope changes by up to 2 in the same way. The derivative of
+  the result changes by that times the weight of the gap in the smooth minimum. The
+  physics reviewer of the pull request reported the jump, outside the commit of its
+  round: the slope of the clearance jumped by 0.19 to 0.22 where a line passed the
+  middle of the other winding pack, at a depth of 0.1 m, half the shorter side, and
+  with the winding packs apart the same scan had no jump. No script of the repository
+  prints the jump and no test holds it.
 - *A width of zero* does not give the distance of the centre lines exactly, as it did:
   the pieces end in planes and the tangent segments at half the spacing of the points,
   which differ in the third order of the step, and where a line is lower than its ends
@@ -9060,7 +9072,7 @@ The loop does not rest on that range, because it takes the numbers again at each
 last pass is right at the design where it ends. What a load that moves to another coil does to
 it is in section 20.6.
 
-**The loop and its direct counterpart.** The loop ended after 3 passes and 41 s, and `optimize`
+**The loop and its direct counterpart.** The loop ended after 3 passes and 43 s, and `optimize`
 with the results of the coils in the plant took 17 minutes, on a machine that had other work.
 The solver of issue 114 gives these coils the same field strength to 1e-14. Both runs were
 repeated on 2026-12-23, with that solver and with the `optimize` of issue 84 (section 13.7). Each

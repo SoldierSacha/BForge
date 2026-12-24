@@ -504,6 +504,13 @@ def winding_pack_set_coil_clearance(
     the plane in which they meet, the result is also lower by :math:`\ell \ln 2` in
     the plane, and by less within about :math:`\ell` of it.
 
+    For winding packs that overlap, the derivative also jumps where a place of one,
+    or the place that is found on a line, passes the middle of the other, midway
+    between its longer sides, at a depth of half the shorter side. The side that is
+    nearest to the place changes there, and the slope of its gap across the middle
+    changes by up to 2. The derivative of the result changes by that times the weight
+    of the gap in the smooth minimum.
+
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_coil_distance`, half the spacing of
     the points from them: the two lengths differ in the third order of the step. The
