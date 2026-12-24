@@ -1528,8 +1528,8 @@ def test_results_lie_below_the_smallest_sampled_gap_by_the_bound_at_most(
 ) -> None:
     # Eq. (6) of Wrenn: 0 <= g_min - result <= l ln K, to a rounding of 1e-12 m. Between
     # winding packs a line enters the sum otherwise than a gap, section 12.1: the result
-    # is not above the smallest gap of a place, and above the lowest place of a line by
-    # l ln(4 / 3) at the most.
+    # is not above the smallest gap of a place, and above the gap of the place that is
+    # found on a line by l ln(4 / 3) at the most.
     results = results_on_three_coils(smoothing_length)
     for result, gaps in results:
         below = float(np.min(gaps)) - result

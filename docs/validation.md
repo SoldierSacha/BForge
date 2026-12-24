@@ -2275,9 +2275,9 @@ Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989), Eqs. (3
 and by Eq. (6) of that report it lies between `g_min - l ln K` and `g_min`. It is
 therefore never above the smallest sampled gap, and below it by at most `l ln K`, which
 is reached where all the gaps are equal. For `winding_pack_set_coil_clearance` the lines
-below enter the sum otherwise than a gap, and its result can be above the lowest place
-of a line by up to `l ln(4 / 3)`. `K` is the number of samples, so this offset
-grows with the number of coils `C`, of points and of places:
+below enter the sum otherwise than a gap, and its result can be above the gap of the
+place that is found on a line by up to `l ln(4 / 3)`. `K` is the number of samples, so
+this offset grows with the number of coils `C`, of points and of places:
 
 | Function | `K` |
 |---|---|
@@ -2473,7 +2473,9 @@ length:
   is too large by up to that.
 
 So a result is not a lower bound of the gap between the winding packs themselves, only
-of the smallest gap of the sampled places and lines to the pieces. All but the third
+of the smallest gap of the sampled places to the pieces, and the clearance between
+winding packs is above the gap of the place that is found on a line by `l ln(4 / 3)` at
+the most. All but the third
 fall with the square of the spacing as `point_count` grows: the part of a line in a
 piece is no longer than the line, which is a spacing of its own coil long.
 
@@ -2623,8 +2625,9 @@ hand where the function takes it by `jax.jvp`. For each of the six functions and
 
 which is Eq. (6) of Wrenn and has no tolerance but rounding, taken as 1e-12 m. For the
 clearance between winding packs the first inequality is that of section 12.1: the
-result is not above the smallest gap of a place, and above the smallest of the places
-and the lines by `l ln(4 / 3)` at the most. With `l = 1e-9 m` the result equals `g_min`
+result is not above the smallest gap of a place, and above the smallest of the gaps of
+the places and of the places found on the lines by `l ln(4 / 3)` at the most. With
+`l = 1e-9 m` the result equals `g_min`
 to 1e-7.
 
 For `winding_pack_bend_radius` no function that was validated before gives the radii of

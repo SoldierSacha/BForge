@@ -286,9 +286,9 @@ def winding_pack_set_coil_clearance(
     -------
     Array
         The smooth minimum of the sampled gaps, in m, a scalar. It is at most the
-        smallest gap of a sampled place, above the lowest place of a line by at most
-        :math:`\ell \ln(4 / 3)`, and below the smallest of them all by at most
-        :math:`\ell \ln K`. A set of fewer than two coils gives ``inf``, whose
+        smallest gap of a sampled place, above the gap of the place that is found on
+        a line by at most :math:`\ell \ln(4 / 3)`, and below the smallest of them all
+        by at most :math:`\ell \ln K`. A set of fewer than two coils gives ``inf``, whose
         derivatives are zero in the coils and in the winding packs and ``nan`` or
         ``inf`` in ``smoothing_length``. A coil with a cross-section at which
         `winding_pack_normal` is ``nan`` gives ``nan``, and so does a coil whose
@@ -464,8 +464,9 @@ def winding_pack_set_coil_clearance(
     from 3 places on a side, and can be nearer to zero with fewer.
 
     The result is no larger than the smallest gap of the sampled places to the
-    pieces, and above the lowest gap of a line by :math:`\ell \ln(4 / 3)` at the most.
-    It is no bound of the gap between the winding packs themselves. Where the
+    pieces, and above the gap of the place that the search finds on a line by
+    :math:`\ell \ln(4 / 3)` at the most. It is no bound of the gap between the
+    winding packs themselves. Where the
     centre line bends, with the curvature :math:`\kappa` and the spacing
     :math:`\Delta s = 2 \pi |\mathbf{r}'| / N` of the cross-sections, the winding pack
     reaches beyond the pieces on the inside of the bend by up to

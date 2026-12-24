@@ -2978,8 +2978,9 @@ every release.
 - Added 2026-12-24, at the same approval: a line adds `max(X - E, 0)^2 / X` to the sum of the
   smooth minimum, where it added `max(X - E, 0)`. The clearance has no kink where a line begins
   to count, at which `optimize` had stopped in 2 of 7 cases of the maintainer. The result is then
-  above the lowest gap of a line by `l ln(4 / 3)` at the most, so winding packs that only a line
-  passes through, less deep than that, can have a positive result. The docstring states it.
+  above the gap of the place that the search finds on a line by `l ln(4 / 3)` at the most, so
+  winding packs that only a line passes through, less deep than that, can have a positive result.
+  The docstring states it.
 - Added 2026-12-24, with those changes, and not in the approval: the search of the lowest place
   of a line takes the line as the straight line that touches its path in the turning frame in
   the middle of the part of the line between the ends of the piece. The approval had the line as
