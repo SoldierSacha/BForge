@@ -2630,6 +2630,7 @@ request for issue 51.
 |---|---|
 | `validation/optimizer_problems.py` | The random quadratic problems of the two batteries of `refine`: a cost `u H u / 2 + g u` and margins `A u - b + u C u / 2`, around a stationary point where several limits and constraints hold with equality |
 | `validation/optimizer_oracle.py` | The two judges of a point |
+| `validation/optimizer_exact_bound.py` | The proof in rational arithmetic that nothing feasible near a point is much lower than it, for what the judge cannot tell (section 13.7) |
 | `validation/optimizer_assemblies.py` | Two batteries of `optimize` on problems with nothing degenerate engineered in: `smooth` and `polynomial` |
 | `validation/optimizer_degenerate_starts.py` | `refine` from six starts within 1e-6 of a degenerate stationary point, 1200 problems of a kind |
 | `validation/optimizer_differential.py` | `refine` against the same module with one rule changed, or as it was at a revision, on problems where constraints share a gradient and inequalities hold with a small margin |
@@ -2637,6 +2638,7 @@ request for issue 51.
 | `validation/optimizer_end_to_end.py` | `optimize` on convex problems in physical units, against the minimum found by solving the conditions for one on every set of limits and constraints |
 | `validation/optimizer_stress.py` | `optimize` on nonlinear problems: `convex`, `nonconvex`, `degenerate` and `large` |
 | `validation/optimizer_before_after.py` | Every battery with each call of `optimize` or of `refine` made two ways, and the table of the pairs |
+| `validation/optimizer_turned_results.py` | `refine` against the module of a revision on seven families of problems, with every result that turns from not converged to converged judged (section 13.7) |
 | `validation/optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, with the coefficients of the coils as one array of variables (section 13.6) |
 | `validation/optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers on random linear programs whose function is a sum of their conditions, against exact rational arithmetic (section 13.6) |
 | `validation/optimizer_range_units.py` | The ranges of the multipliers at points where every number is exact, with units far apart and with pulls on the limits that change by sums that cancel, against exact rational arithmetic (section 13.6) |
@@ -2657,8 +2659,7 @@ steps and no further than 1e-6, and then to the lowest such candidate within 1e-
 since a constraint counts as holding a point from within the tolerance on a step. The
 falls are measured from there. This judge can show that a point is no minimum. It
 cannot prove that one is: it sees the candidates that SLSQP and a random sample give.
-And a fall within 3e-7 is a flag and not a verdict, since a minimum whose basin is
-narrower than that, and wider than the 1e-7 that `optimize` documents, has one too.
+And a fall within 3e-7 is a flag and not a verdict.
 
 ### 13.2 The iteration limit: SLSQP is given half
 
@@ -2752,8 +2753,7 @@ within 8.6e-7. In `curved` 1139 the cost on the feasible set is `1/2 + e (u0 - 1
 with `e` the distance of the second variable below its upper limit, and the point has
 `u0 - 1/2 = 2.0e-6`. For `curved` 309 the judge with slack had found a fall of 1.5e-9
 at every radius from 1e-7 to 1e-6, which is of the size of its slack times the
-multiplier of the constraint, 2. `optimize` documents that a minimum is kept however
-small its basin, down to 1e-7 of the distance between the limits.
+multiplier of the constraint, 2.
 
 **The six runs at the limit of steps are one problem**, the curved two-equality case
 of item 1, from six starts. The script prints its arrays. Its first margin is
@@ -4417,6 +4417,1044 @@ give the same numbers at another point of the problem of section 19.2, where the
 pull request 79 would then be the test, and `optimize` was not run on it. The reason
 that the text above gives for the number 8 did not hold up: section 19.2 has what an
 expansion holds with 8, with 4 and with 2.
+
+### 13.7 Issue 84: a point that a bound holds weakly
+
+The run of section 19.2 of 2026-12-11 ended at the optimum of its problem and did not
+verify it. Its bound on the variance of the speed holds the point with a positive
+multiplier that is not clearly positive, so the refinement releases the bound, finds 41
+moves along which its model falls, tries each, and takes none: the flux is higher along
+all of them. With the change that follows it verifies the point. The
+maintainer had the two routes of issue 84 tested on that problem on 2026-12-12 and
+decided on 2026-12-15 for both: the change of the library that this section holds, and
+equalities on the parameter of the coils as a second case, in a pull request of its own.
+
+**The rule.** Every move is found and tried as before, and a point that was verified
+before is verified as before. Where a point is not, because a move that a release opened
+was refused or because there are too many bounds to release in every combination, the
+refinement now looks once more at each set of limits and constraints that balances the
+gradient there. It takes the quadratic model of the problem to the point `x` where the
+model is stationary on that set and meets every constraint of it that has a multiplier.
+The result is verified if:
+
+- `x` is within the tolerance of 1e-7 of it;
+- no multiplier of an inequality and no pull on a limit is negative at `x`;
+- the Lagrangian has no slope at `x` along what the set leaves open: along a direction
+  without curvature none beyond rounding, and along one that curves upward none that a
+  step of 1e-9 would not take off;
+- with the multipliers at `x` as they are it cannot fall, by its slope and its curvature
+  together and by more than 64 rounding errors of the value, along any direction that is open
+  once every bound is released whose multiplier is not clearly positive. What the constraints
+  are off being met at `x`, times their multipliers, counts with the fall. Where rounding
+  errors leave the answer open, the point is not verified.
+
+The reason is an identity. For a cost and margins that are quadratic, with `L` the second
+derivatives of the Lagrangian,
+
+`cost(y) - cost(x) = sum_i m_i margin_i(y) + sum_j p_j |y_j - x_j| + (y - x) L (y - x) / 2`,
+
+over the constraints with their multipliers `m_i` and the limits that `x` is on with
+their pulls `p_j`. Where `y` is feasible no term of the first two sums is negative, and by
+the last condition neither is the last, for a `y` that the bounds with a clearly positive
+multiplier leave open to first order. No such point is lower than `x`, at any distance, by
+more than those rounding errors and what "What this does not cover" says of the margins.
+For any other problem the same holds to second order, by Theorem 12.6 of Nocedal and
+Wright, whichever of the small multipliers is truly zero. Releasing a bound takes its
+multiplier to be zero, and with it the curvature that a curved constraint gives the
+Lagrangian: the ways down that the model then has need not be ways down of the problem. A
+level direction passes where the errors leave it no larger fall, which "What the rule refuses
+without need" has the figures of.
+
+**What a converged result says.** That it passed the test of the refinement: every constraint
+holds to within 1e-7 of its scale, and no move is left of those that the test tries. The test
+looks for the first- and second-order conditions of a local minimum, for a result that this
+rule verifies at the point `x`, and it cannot prove them. It can report a saddle as converged
+where a very small coupling hides the curvature, which is issue 101 and "What the change does
+not touch" below. And it does not say how near a lower point can be.
+
+From 2026-12-17 to 2026-12-22 this section and the docstring of `optimize` said more: that no
+point that meets the limits and constraints within 2e-7 of the point at which the conditions
+hold is lower beyond rounding.
+Before that the docstring said that a minimum is kept however small the region around it in
+which nothing is lower, "down to 1e-7". Both are false, of the library of `main` as of this
+one. The third review of the pull request and the maintainer found three problems. Each has a
+strict local minimum that `optimize` reports as converged from a start on it, with either
+library, and a point close by that meets every limit and constraint and is lower.
+
+- *Past a linear constraint, in many variables.* With `N` = 100, `a` = 10, `G = a**2 + N`,
+  the sum `s = a x0 + x1 + ... + xN` with the gradient `g`, and `p = x - s g / G`, the cost
+  `m s + x0 s / G - a s**2 / (2 G**2) + 1e-4 p.p / 2` over `s >= 0`, between -1/2 and 1/2, for
+  `m = 1.02 * 2e-7 / G`, from `x = 0`. With `x0 = -d` and every other variable `+d` the cost
+  is `9.18e-8 d - 1.459475 d**2`, which is lower than at the start from `d` = 6.29e-8 on.
+- *Past a linear constraint that is oblique to the variables.* Ten variables and one constraint,
+  whose multiplier is 1.02 times twice what a move of 1e-7 changes it by. The point 1.5e-7 away
+  in every variable meets the constraint and is lower by 1.19e-15, which is 82 times 64 rounding
+  errors of the terms of the cost.
+- *Along a constraint that curves.* The cost `m w + (e - m k) s**2 / 2 + s w` over
+  `w >= k s**2 / 2`, with `k` = 1e6, `m` = 1e-6 and `e` = 0.1. On the constraint the cost is
+  `e s**2 / 2 + k s**3 / 2`, which is lower than at `s = 0` from `s` = -1e-7 on, at -1.5e-7 by
+  5.6e-16, 6.2 times 64 rounding errors of its terms.
+
+Three tests of `optimize` hold them, so that no distance is promised again:
+`test_converged_does_not_say_how_near_a_lower_point_is_past_a_linear_constraint`, the same
+`_past_an_oblique_constraint` and the same `_along_a_curved_constraint`. A bound holds a point
+clearly where its multiplier is more than twice what a move of 1e-7 changes it by, as the
+refinement measures that. No distance within which nothing is lower follows from it, or from
+the other conditions.
+
+**How the rule came to be this one.** On 2026-12-12 a prototype of another rule was
+tested, and the maintainer chose it: a refused move was set aside where the model rises
+along it first, for more than 4e-7, before it falls. It is unsound, which was found on
+2026-12-15, while its bar was being written and before any case of the bar was run. It
+says nothing of the directions between the moves that are tried.
+
+- On 900 starts of three variables made by hand, with a cost
+  `m v + (v + w)**2 / 2 - c u**2 / 2` and couplings, over the constraint
+  `v >= k u**2 / 2`, it turned 210 results, 119 of them at saddles.
+  `test_a_saddle_on_a_weakly_held_bound_is_not_verified` holds the case.
+- With the further condition that the model with the bound held curves upward, a reader
+  who was asked to break it found the cost
+  `m v + v**2 / 2 - a v + b v / 100 + 1e-6 (a**2 + b**2) / 2` over
+  `v >= 1e6 (a - b)**2 / 2` with `m` = 1e-7, which is lower from 1.01e-7 on, along
+  `a = b`. The moves that are tried go along directions in which `b` leads.
+  `test_a_point_with_lower_ground_past_a_weakly_held_bound_is_not_verified` holds it.
+
+The batteries and the fuzz had not shown it. They draw gradients of whole numbers, so that
+strong and weak couplings to a weakly held constraint almost never meet in one problem.
+The maintainer approved the proof above in the place of that rule on 2026-12-15, with the
+bar below, in its first form: that no multiplier is negative and that the Lagrangian curves
+downward along none of the directions that open. Two gaps between it and what was then
+written were closed on the same day, both before any case of the bar was run. Each makes
+the rule refuse more.
+
+- A bound may hold a point clearly only as long as another is kept. It has to be released
+  with that other. The script of the bar found it, with its own measure of which bounds
+  hold a point, on a seed that is in none of the cases.
+  `test_a_bound_that_holds_clearly_only_beside_another_is_released_with_it` holds it.
+- The identity asks that `x` meet the constraints that have a multiplier. An inequality
+  counts as holding a point from within 1e-7, measured by the variable that closes it
+  soonest, and where a limit clearly holds that variable the bound may be much further away
+  along the others. A third reader found such a point that was verified 1.3e-11 above a
+  feasible one, and it is why the conditions are asked at `x` and not at the result.
+  `test_a_weak_bound_that_is_not_met_within_tolerance_holds_nothing` holds it.
+
+**What the review found.** The bar below was run once as a whole on 2026-12-15, at
+`38d7703`, and every case met it, that of section 19.2 too. On 2026-12-16 a reviewer of
+the pull request found a point with a slope that the rule verified. Looking for its like,
+on problems of that kind and on problems in which level, weakly held and clearly held
+variables all meet, found three more gaps. The reviewer of the corrections found a fifth,
+and the search for the like of that one a sixth. None was in the proof. Each was in how its
+conditions were asked.
+
+- *A slope that shows only at `x`.* A direction can count as level where the refinement
+  ended and have a slope at `x`, up to 1e-7 away. The slope then counted as a move of the
+  model, which nothing asked about.
+- *A curvature that a small coupling hides.* The refinement scales the open directions
+  before it looks at their curvature. Where a level variable has a small coupling `e` to
+  another and one of order 1 to a clearly held one, the rounding error that it then counts
+  is above any curvature of the other from about `e**2 / 1e-14` on, and above its slope:
+  with `e` = 1e-9 the rule verified a saddle with a curvature of -1, where it saw one of
+  -1e-4. The refinement has the same gap for the points that it verifies without this rule,
+  which is in issue 101.
+- *Rounding errors in the open directions.* They carried up to 2e-16 of the variables that
+  are clearly held, and what couples those counted as a curvature, which hid another.
+- *A bound whose gradient is 1e16 times smaller than another's* was not met at `x`,
+  although it has a multiplier there. No result that this made wrong was seen.
+- *A curvature that a much larger one hides.* The first correction asked for the curvature
+  without the scaling as well. Beside another of 1e14 times its size that does not see it
+  either, so that with a small coupling as above both were blind.
+- *A slope that a large curvature hides.* The rounding error of a slope grows with the second
+  derivatives that it comes from. Beside a stiff variable a slope along a level direction
+  counted as rounding from which the cost falls by 7e4 rounding errors of its value.
+
+The fifth ended the corrections one at a time, by the maintainer's decision of 2026-12-16.
+The slope and the curvature are now measured along directions that cover all that is open,
+with a bound on the error of each measurement, and where the bounds cannot decide the point
+is not verified.
+
+A reader was asked to break that measurement while the third run of the bar was begun, and
+found errors that it did not count:
+
+- the rounding of the pull on a limit that holds weakly, which may be below zero where the
+  number is not: the cost fell by 2e-10 where 6e-14 counts;
+- the rounding of a sum over all the variables, which was counted for the free ones alone:
+  a fall of 5e-15 beside 100 variables on their limits, where 2e-15 counts;
+- how far a direction is off constraints whose gradients nearly depend on one another: up to
+  8e-4 beside 60 to 70 equalities with a least singular value of 5e-16 to 7e-15;
+- how far a constraint is off being met at `x`, which was taken to follow from the length of
+  the last step, and does not for such gradients.
+
+The rule was then put to the same reader again, before the next run. The margins at `x` are
+known to their own rounding errors only, and a feasible point can be lower by those times a
+multiplier: by 1.5e-8 where a constraint has terms of 1e8. Line 5 of the bar counts that as no
+fall, and the rule was made to do so too. The reader then showed what that lets pass: beside a
+constraint with terms of 3e8, a saddle whose cost falls by 8e-7 along a direction that has
+nothing to do with that constraint
+(`test_the_rounding_of_a_margin_hides_no_fall_of_the_cost`). The fall of the Lagrangian is held
+to the rounding error of the value alone, therefore, and what the margins leave open is stated
+below. The reader also corrected how much larger the share of a direction can be that is off
+the constraints.
+
+**Why no direction goes untested.** Let the limits that hold `x` weakly be released, and
+let `J` be the gradients, for the variables that are then free, of the equalities and of
+the inequalities that clearly hold it. The directions that the release opens are all `d`
+with `J d = 0`: the gradient of a weakly held bound is not in `J`, so that it closes none,
+and neither does one that counts as dependent on others, which is left out. The
+factorization of `J` gives as many orthonormal directions `T` as there are free variables
+less gradients in `J`, so that but for rounding every open `d` is a combination `T y` of them.
+
+With `V` the eigenvectors of `T' L T`, the directions `W = T V` are as many again and
+orthonormal, as `V` is orthogonal. So every open `d` is also `sum_i c_i w_i`, with the shares
+`c_i = w_i d`, and a step along it changes the Lagrangian by
+`sum_i c_i (r w_i) + sum_ij c_i c_j (w_i L w_j) / 2`, with `r` its gradient at `x`. Those
+products are finitely many and settle every open direction, if the ones of two different `w`
+are counted too. The eigenvectors make these zero but for rounding, which the rule does not
+rely on: it measures every product, with the most that it can be off.
+
+- The slope, the second derivatives and `J` are each taken to be off by the rounding errors of
+  their terms, counted before they cancel and one for each term of a sum. The pull on a
+  released limit counts as no slope, and its error as far as it can leave a slope the other
+  way.
+- Each product is off by the rounding errors of its own terms.
+- The directions are off `J d = 0`. The shortest `e_i` with `J (w_i + e_i) = 0` is no longer
+  than `J w_i`, as measured and with its error, over the least singular value of `J` less the
+  error of `J`. The `w_i + e_i` are exactly open, as many and independent, so that every open
+  `d` is a combination of them. As `e_i` is a combination of the rows of `J`, the shares in
+  them differ from those above by at most `|e_i| |e| |d| / (1 - |e|**2)`, with `|e|**2` the sum
+  of the squares of those lengths, and count with that. What `e_i` can change of each product
+  is added to its error. Where the error of `J` is as large as that singular value, or `|e|` is
+  1 or more, nothing is bounded, and the point is not verified.
+
+A share is at most the sum of the magnitudes of the components of `w_i`, as a variable can
+move by at most 1 between its limits. From the products, their bounds and those shares
+follows how far the Lagrangian can fall along any open `d` across the whole range of the
+variables: the docstring of `_largest_fall` has the steps. The condition holds if that and
+what the margins are off zero at `x`, times their multipliers, are together at most 64 rounding
+errors of the terms of the value.
+`test_no_combination_of_the_directions_falls_further_than_the_bound` holds the bound for
+directions that are no eigenvectors.
+
+That `x` is the stationary point and not beside it is asked of the gradient along the
+orthonormal eigenvectors of the second derivatives on what the set leaves open. They span
+that, so that a slope along any direction of it has a component along one of them.
+
+What this does not cover. The derivatives that the rule is given are taken to be right to the
+rounding errors of the terms that a quadratic function with them has. The margins at `x` are
+taken as they are computed: a constraint is where it is to the rounding errors of its own sum
+only, and a feasible point can be lower than `x` by those times the multiplier. For a sum of
+2,500 terms of order 1 that was seen to be 1e-10, and for two terms of 1e8, 1.5e-8
+(`test_the_margins_at_the_point_of_a_proof_are_known_to_their_rounding`). And a direction that
+counts as clearly held is closed by its constraint to first order, as in the rest of the
+refinement.
+
+**What the rule refuses without need.** The bounds grow with the number of variables, and with
+the directions that are level where the second derivatives mix them with the others. The table
+has how many of 20 random minima `refine` verifies, each with one weakly held curved bound and
+with curvatures of 1e-3 to 10 turned into one another, beside how many the library did before
+the change.
+
+| Directions that are exactly level | 5 variables | 8 | 12 | 20 | 35 and 50 |
+|---|---|---|---|---|---|
+| 0 | 20, before 4 | 20, before 3 | 20, before 0 | 20, before 0 | 20, before 0 |
+| 1 | 20, before 5 | 20, before 3 | 19, before 1 | 12, before 0 | 0, before 0 |
+| 2 | 15, before 12 | 8, before 3 | 1, before 1 | 0, before 0 | 0, before 0 |
+| 5 | | 6, before 6 | 2, before 2 | 0, before 0 | 0, before 0 |
+
+The rule of the second run verified every one, with bounds that were not proven. No point that
+the library verified before is lost, as the rule is asked only where it did not. Products in
+higher precision would tell more of them. The case of section 19.2 has 395 variables and no
+level direction, and the bound there is zero.
+
+And where the pull on a limit is exactly zero the sign of a rounding error decides. A set that
+leaves the variable free may then verify the point all the same: of 385 minima on other seeds
+1 was lost that way.
+
+**The counterexamples.** Every point that a form of the rule was found to verify wrongly is
+a test, with who or what found it.
+
+| Found by | What a form of the rule verified | Test |
+|---|---|---|
+| 900 starts made by hand | Saddles on a weakly held bound | `test_a_saddle_on_a_weakly_held_bound_is_not_verified` |
+| The second reader | A point with lower ground along `a = b`, and a saddle that a second constraint hides | `test_a_point_with_lower_ground_past_a_weakly_held_bound_is_not_verified`, `test_a_saddle_that_a_second_constraint_hides_is_not_verified` |
+| The script of the bar, in its rehearsal | A bound that is clear only beside another | `test_a_bound_that_holds_clearly_only_beside_another_is_released_with_it` |
+| The third reader | A bound that is not met within the tolerance, and a slope that a move of 1e-7 would cancel | `test_a_weak_bound_that_is_not_met_within_tolerance_holds_nothing`, `test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound` |
+| The reviewer of the pull request | A slope that shows only at `x`: four made by hand, and 11 of 1,600 random problems | The test above, and `test_the_counterexamples_of_the_searches_are_not_verified`, `level-` |
+| The searches after it | A saddle and a slope that a small coupling hides, a bound that is not met for its unit | `test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound`, `test_a_bound_is_met_at_the_point_of_a_proof_whatever_its_unit` |
+| The same, at random | 25 problems of `sloped` and `tangled`, and 24 of three generators that are not in the repository, one of them by the reviewer of the corrections | `test_the_counterexamples_of_the_families_are_not_verified`, `test_the_counterexamples_of_the_searches_are_not_verified` |
+| The reviewer of the corrections | Saddles that a much stiffer variable hides as well, to which two stiffer ones are added, and a fall along a constraint that is tilted by 1.4e-14 | `test_a_proof_sees_every_curvature_and_slope_beside_a_weak_bound`, `test_a_fall_along_a_constraint_that_is_hardly_tilted_is_seen` |
+| The reader beside the third run | A pull that is below zero by rounding, sums over 50 and 100 variables on their limits, and equalities that nearly depend on one another, met and not met | `test_the_counterexamples_of_the_searches_are_not_verified`, `pull-`, `test_what_rounding_loses_over_many_held_variables_counts`, `test_equalities_that_nearly_depend_on_one_another_prove_nothing` |
+| The same, asked again | A saddle beside a constraint with large terms, the share of a tilted direction, and margins whose rounding errors count for more than those of the value, which is the stated limit | `test_the_rounding_of_a_margin_hides_no_fall_of_the_cost`, `test_the_share_of_a_direction_that_is_off_the_constraints_is_larger`, `test_the_margins_at_the_point_of_a_proof_are_known_to_their_rounding` |
+| The script of the bar, in its fourth run | A point right in its place and its cost, with a limit that holds it the wrong way | `test_a_point_is_verified_by_nothing_that_holds_it_the_wrong_way` |
+| The readers and the searches, of the library without this rule | The saddles of issue 101, put to the rule | `test_the_rule_refuses_the_saddles_of_issue_101` |
+
+Those that come from random problems are all where the Lagrangian of the proof falls by more
+than 64 rounding errors of the value along what is open, in 40-digit arithmetic. The tests ask
+that in rational arithmetic, by the functions of the script of the bar. Of the last reader's
+nine sets of equalities two are kept, as each is 60 by 61 numbers or more. The others come of
+the same generator.
+
+**The amendment of the bar.** The second run of the bar was made on 2026-12-16 at `9b9d366`,
+with the first four of those gaps closed. It ended in its first case. Of 1,461 results that
+turned, 1 failed a line: for seed 16300, start 0, of `weak`, the search of the judge found
+nothing as low as the point that it starts from, within 3e-5 and with sixteen times the
+starts and points, which line 5 counts as a failure. By hand the result is right. In rational
+arithmetic its Lagrangian curves upward along every direction and nothing but linear
+constraints holds it clearly, so that by the identity above no feasible point is lower at any
+distance, by more than 4e-19. The search fails from three other seeds of its own as well. Why
+it does not come back to the point was not found.
+
+On that failure the maintainer amended the bar on 2026-12-16, before anything else of it was
+run. Where a search has failed and no search has found a lower point, the script tries to
+prove in rational arithmetic what was proven by hand, and the result passes, listed apart, if
+it succeeds. If not it fails as before. The proof was tried on results with lower ground,
+which it has to refuse, as well as on that one:
+`test_the_exact_proof_refuses_a_minimum_that_has_lower_ground_anywhere` goes down to a fall of
+1e-12, and `test_the_exact_proof_refuses_the_results_with_a_lower_point_further_out` has those
+of the first run. Nothing else of the bar was changed.
+
+The third run was begun on 2026-12-16 at `b98ad76`, with the rule corrected, the bar amended and
+everything from its first case. It was stopped by hand after nine minutes, in that case and with
+no result of it seen, when the reader above had broken the rule. The same reader found that the
+exact proof called a point feasible that was so but for rounding. It now asks for one that meets
+the inequalities without rounding
+(`test_the_exact_proof_is_not_content_with_a_point_that_is_feasible_but_for_rounding`), and an
+equality to four rounding errors of its terms, as no floating-point numbers may meet it. The
+whole of the bar was then run again from its first case.
+
+The fourth run, on 2026-12-16 at `8972797`, ended in that case too. Of 1,461 results that
+turned, 5 failed line 3, all of seed 22589 of `weak`, and the rule was at fault. A change of
+that morning had let a negative pull on a limit count by how far the cost can fall for it, so
+as not to refuse minima for the sign of a rounding error. There a limit held a variable that
+the cost pulls off it by 1.6e-8, for a fall of 3.3e-17. The point is right, and its minimum is
+2e-9 away, but the multiplier was that of the wrong set, off by 2e-5 of itself. The condition
+on the sign of a pull is back as the maintainer had approved it, and the bar is as it was
+(`test_a_point_is_verified_by_nothing_that_holds_it_the_wrong_way`). The searches before that
+run had asked only for how far the cost falls, and the rehearsal drew no such problem. Line 3
+is since also asked of every result that a proof verifies on many more seeds that are in none
+of the cases, below. The same result, seed 16300, was proven in exact arithmetic in that run.
+The whole of the bar was then run once more from its first case.
+
+The fifth run, on 2026-12-16 at `c98e174`, met that case, with 1,461 results turned and none
+that fails, and ended in the next. Of 967 results of `sloped` that turned, 1 failed line 5, seed
+112, start 0. By hand the result is right, and the script was at fault. In rational arithmetic
+the problem falls into two, of which each is at its least at the result over everything that is
+feasible. Both margins are zero there, but the second is computed as -1e-17, so that the judge
+took the result for infeasible and began from a point 6.5e-7 away that is 2.1e-13 higher. What
+it then found lower is the way back: nothing that it found is lower than the result by more
+than 2e-18. The bar has such a result judged once more with the constraint moved to it, so that
+it meets them all, and the script did not do so: its bound of 0.51 does not change by 1e-17. It
+moves an inequality by two rounding errors of its terms more since
+(`test_a_constraint_that_is_violated_by_rounding_alone_is_moved_to_the_point`).
+
+**The second amendment of the bar.** On 2026-12-16, after the fifth run, the maintainer amended
+line 3. It was not for a result of the bar. Before the fifth run lines 3 and 4 had been asked of
+every result that a proof verifies on 69,000 problems in none of the cases. Of 24,977 results 13
+failed line 3, from four problems, and the judge finds nothing lower within 1e-4 of any of them.
+The forms of the rule of the first two runs fail on the same. All 13 were false alarms of the
+script. It took what holds the point at the result and not at the point `x` of the proof, up to
+1e-7 away, and counted a limit that pulls with nothing as holding it. The multipliers that it
+then measured, to tell which bounds hold clearly, are not those of the proof. The script now
+uses the proof's own definition: what holds the point is taken at `x`, and a limit that pulls
+with no more than 64 rounding errors there holds nothing
+(`test_the_script_does_not_flag_results_that_are_right`).
+
+The maintainer asked for it to be shown, before the next run, that the script still flags every
+result known to be wrong, and for that to be a test. The amendment lost none. But the script had
+never flagged them all: of the 80 wrong results of the rule of the first run it missed 23, and
+all 20 of the second. Their cost falls along a slope, or along a small coupling, and line 3 asked
+for the curvature alone. What was asked could therefore only be shown with one more condition in
+line 3. It is the one that the rule has had since the maintainer's decision on its curvature
+tests: the slope and the curvature of the Lagrangian together let it fall by no more than 64
+rounding errors of the cost along what is open. The script works it out in rational arithmetic,
+by another way than the rule does, and it can only make a result fail that passed. Its first
+form gave 24 false alarms on the 10,000 problems of `tangled` among those 69,000: it let a
+variable whose curvature is a rounding error move much further than 1. On all 24 the largest
+fall that a search reaches is below what the rule allows. The bound was made tighter before it
+was used for a run.
+`test_the_script_flags_every_result_that_is_known_to_be_wrong` holds 132 of them: those 100, the
+9 of the fourth run's rule with a limit that pulls the wrong way, on seed 22589 and two more
+that a scan found, and 23 with which reviewers and readers broke the first three rules. Without
+the new part 52 of the 132 pass.
+
+**The third amendment of the bar.** The maintainer had also asked that every seeded case be
+rehearsed at its full size, on seeds in none of the cases, before the next run. Two rehearsals
+on 2026-12-16, the second of `weak`, `coupled`, `sloped` and `tangled` alone, gave 6 failures of
+the bar among 9,033 results that turned. By hand every one of the results is right.
+
+- Two, of `weak`, failed line 3 by a fault of the script. It compared what the multipliers leave
+  of the gradient variable by variable, without what a step of 1e-9 changes them by. What was
+  left lies along a direction with the curvature 2.3, and a step of 2e-11 takes it off. That
+  allowance is for the variables off their limits alone since: on a limit nothing but rounding
+  may turn the sign of the pull. The test of the known-wrong results had shown that a first form
+  of the correction let the wrong sign of the fourth run pass.
+- Two, of `shared`, failed line 4, as one of the scan above had. The multipliers were compared
+  with those of least squares at the result and not at `x`, up to 1e-7 away. At `x` they agree
+  within 1e-12 for all three.
+- Two, of `tangled`, seeds 3000745 and 4001408, failed line 6. Along the kept constraints the
+  cost of the first rises up to 5e-7 and then falls as the cube of the distance, by 5.4e-14
+  within 1e-5. That of the second rises by 1e-13 and falls to another minimum 3e-5 away, which is
+  8e-14 lower. Neither is a saddle, and the noise of the judge hid it.
+
+On the same day the maintainer amended the bar for them. Line 4 compares at `x`, as line 3
+does. And so as to stop amending it seed by seed: lines 5 and 6 ask whether lower ground exists,
+and there an exact proof that none exists beyond rounding within the radius of the line settles
+any result that the search cannot. Lines 3 and 4 check the multipliers that the library returns,
+and keep their own checks. What a proof settled is listed apart. It never explains away a lower
+point that the search found.
+
+The proof is that of `validation/optimizer_exact_bound.py`. It is the identity above, which holds
+for any multipliers that are not negative for an inequality and not for those of the result
+alone. A search in floating-point numbers finds those that give the highest bound for a box of
+steps, and the bound is then worked out in rational arithmetic, so that a poor search can only
+make the proof fail. Where no multipliers do for the whole box it is cut in two, up to 60 times.
+Beside a saddle the cost falls as the square of the distance. In line 6 a result is therefore no
+saddle if it is proven that nothing within the radius before the first fall is lower by what that
+fall would be there as a square, after eight times the noise of the judge is taken off it. For
+the first of the two results it is proven in one box and for the second in 23. Four tests hold
+this: `test_no_feasible_step_is_lower_than_the_bound_of_any_multipliers`,
+`test_the_exact_bound_within_a_radius_tells_where_lower_ground_begins`,
+`test_a_saddle_along_a_curved_constraint_still_fails`, of a saddle that the search alone cannot
+tell from such a fall, and
+`test_a_proof_settles_a_failed_search_and_explains_no_lower_point_away`.
+
+**The fourth amendment of the bar.** The sixth run, on 2026-12-17 at `f164fcc`, met its first
+two cases: 1,461 results of `weak 12000 24000` and 967 of `sloped 0 300` turned, and none failed.
+It ended in the third. Of 605 results of `tangled 0 1500` that turned, 1 failed line 5, seed 38,
+start 2, and here the judge was right. The problem has three variables and one curved constraint
+with the multiplier 4.63e-8, which is 2.11 times what a move of 1e-7 changes it by. Past that
+constraint the cost is lower from 2.1e-7 on, by 5.8e-15 at 3e-7. It is proven in rational
+arithmetic that nothing is lower within 2.2e-7 by as much as counts as a fall. From two other
+starts of the same problem the
+library of `7527048` verifies the same point, with the same lower ground, which the bar does
+not judge as those results do not turn.
+
+The rule and line 5 were then taken to hold two distances. The rule counts a bound as clearly
+holding a point where its multiplier is more than twice what a move of 1e-7 changes it by, which
+was read as a distance of 2e-7, and line 5 asked that nothing be lower within the first radius
+of the judge, 3e-7. On 2026-12-17 the maintainer amended the bar, as one definition and not as
+an exception. It was then stated, above and in the docstring of `optimize`, that no point that
+meets the limits and constraints within 2e-7 of the point at which the conditions hold is lower
+beyond rounding, and line 5 tested exactly that, by the exact proof where the lower point was
+only past a bound that clearly holds the result. Results that passed that way were listed apart.
+The rule was kept as approved. That definition was taken back on 2026-12-22, with the fifth
+amendment below, and the tests that held it were rewritten. The maintainer also had every case
+of the next run made to its end, with all failures reported together, and nothing go forward
+unless every case passes, which stands.
+
+A third rehearsal, with those amendments, gave 1 failure among 4,442 results that turned, seed
+5000227, start 2, of `sloped`. The error below ended its case of `shared`, which is not counted.
+The result is right, and the script was at fault once more. The judge began
+from a point 4e-7 away that is 8e-14 higher than the point of the proof, and found the way back.
+The point of the proof meets every constraint and is 7e-9 from the result, and line 5 measures
+from the lowest exactly feasible point within 1e-7. The judge is given that point since, and
+what it finds still counts where it is lower
+(`test_the_judge_measures_from_the_feasible_point_that_is_at_hand`).
+
+Five problems of the 120,000 of `shared` in the rehearsals made `refine` raise an error of
+SciPy, on `main` as well: seeds 3002787, 5012781, 6013035, 6014534 and 6021825, each from one of
+its six starts. It is issue 109, and the problems were left out.
+
+**What the third review found, and the fifth amendment of the bar.** The review of the commits
+from `9b9d366` to `a59c43f`, on 2026-12-22, had three findings, and each was reproduced.
+
+- *The statement of 2026-12-17 is false*, as said above under "What a converged result says".
+  Line 5 tested it. The reviewer's problem with a curved constraint, set beside a bound that
+  holds weakly so that its result turns, met every condition of line 3 and had a lower point
+  1.5e-7 away along the constraint that clearly holds it: line 5 failed a result that is a
+  strict local minimum. On 2026-12-22 the maintainer had the statement taken back, every such
+  distance removed from `optimize`, from `OptimizationResult` and from this section, and line 5
+  amended. The first radius of the judge is judged as every other: a lower point within it
+  passes only past a bound that clearly holds the result, or along a curved constraint among
+  those kept where the result is shown to be no saddle, and never along what holds the result
+  where none of that is curved. Each result with a lower point within the first radius is
+  listed apart, with the largest radius of 2e-7, 1e-7, 5e-8, 2e-8 and 1e-8 within which it is
+  proven in rational arithmetic that no feasible point is lower by as much as counts as a fall,
+  or with "none down to 1e-8". The list is of every such result, whether line 5 as it was
+  would have passed it or not. The reason is that no distance follows from the
+  conditions of the rule, so that a bar which asks for one fails results that are right. The
+  rule is not changed by it. With what counts as a fall allowed, a proof within so small a
+  radius `r` does not exclude a shallow saddle, beside which the cost falls by a curvature times
+  `r**2 / 2`. That is for line 3, which bounds the fall of the Lagrangian along what is open in
+  rational arithmetic, and for line 6, which looks along what holds the result as far as 1e-4.
+  The tests are
+  `test_a_lower_point_within_the_first_radius_past_a_hold_is_listed_with_a_proven_radius`,
+  `test_a_lower_point_within_the_first_radius_is_listed_where_no_radius_is_proven`,
+  `test_a_proven_radius_is_about_the_feasible_point_beside_the_result`,
+  `test_a_lower_point_along_what_holds_the_result_is_none_past_it`,
+  `test_a_minimum_with_lower_ground_along_the_curved_constraint_that_holds_it_passes`, which is
+  the reviewer's problem, and
+  `test_the_result_at_which_the_sixth_run_ended_is_listed_with_its_radius`.
+- *The errors of the first derivatives at `x` were counted from their terms after the move to
+  `x`*, which the move may cancel. Where a variable has a smaller magnitude than the move, as
+  one that the problem counts from the middle of its limits, the error was then too small. The
+  reviewer's problem has a level variable with a slope of 4e-26 that rounding loses at the
+  given point. In rational arithmetic its Lagrangian falls by 2e-26 as far as the limit, 14
+  times what counts as none, and the rule verified the point. The errors are now those of the
+  terms before the move: the first derivatives at the given point, and the second derivatives
+  times the magnitudes of the variables there and times the move. No error is smaller than it
+  was, so that the rule only refuses more.
+  `test_the_errors_of_a_slope_count_the_terms_that_the_move_to_the_point_cancels` holds it. On
+  the second derivatives of the problem of section 19.2 that were kept on 2026-12-12 the rule
+  verifies the point as before, with the same multipliers. There `x` is 3.5e-12 from the point,
+  the errors of the slopes add up to 1.631124e-11 with either count, and the largest fall that
+  they leave is 9.5e-20, where 5.0e-13 counts as none.
+- *An assertion of a test compared an empty part of an array* with zero. It now asks which
+  variables are open.
+
+Two sentences were corrected with it. Of seed 38 this section said that nothing is lower within
+2.2e-7, where the proof is of nothing lower by as much as counts as a fall. And the point `x` of
+a proof may itself be past a limit, by less than the tolerance: by 2.7e-11 at seed 240, start 4,
+of `tangled`.
+
+**What the fourth review found.** The review of `895a140`, on 2026-12-22 and before any case
+was run with the fifth amendment, found no fault in what that commit computes. It found
+sentences that say too much, and faults of the amended line 5 as it was first written, which
+asked for a radius and failed a result without one.
+
+- *The sentence that had taken the place of the statement of 2026-12-17* said that at a point
+  within 1e-7 of the result the first- and second-order conditions for a local minimum hold,
+  within the tolerances of the notes. It is false of the results of issue 101, with the library
+  of `main` as well. Between -1/2 and 1/2, `-b**2 / 2 + 1e-18 a b + q**2 / 2` is converged at
+  the middle, where the curvature along `b` is -1, and `9e-8 z + q + z q` over `q >= 0` is
+  converged from the middle with the slope 9e-8 left along `z`. The maintainer had the claim
+  taken out the same day. A converged result says that the test passed, as it is put above. The
+  notes of `optimize` say that the test can report a saddle as converged where a very small
+  coupling hides the curvature, with the first example of issue 101, which
+  `test_a_saddle_that_a_very_small_coupling_hides_is_reported_as_converged` holds. The message
+  of such a result still says that the second-order conditions hold. It is not changed here,
+  since line 1 of the bar compares it, and its docstring says that it is the verdict of the
+  test. Issue 101 has both to be looked at again once it is fixed.
+- *"A minimum is kept however small the region around it in which nothing is lower"* read as a
+  promise once its distance was gone. From `x = 0` the cost `m x - x**2 / 2` between 0 and 1 is
+  left for `x = 1` with `m` from 1e-9 to 1.9e-7. The sentence is taken out of the notes and of
+  this section.
+- *Line 5 failed a result for want of a radius.* The reviewer's problem with a curved
+  constraint, with `k` = 2e8 and the minimum at 0.001, has a strict local minimum whose result
+  turns and meets every condition of line 3. A point 1e-8 away along the constraint that clearly
+  holds it is lower by 4.7 times what counts, no radius down to 1e-8 is proven, and the line
+  failed it. That is the fault of the fourth amendment once more, a distance that the rule does
+  not have. The maintainer had the failure taken out: the radius is listed where one is proven,
+  and "none down to 1e-8" otherwise. If line 5 lists more than ten results of the next run
+  apart, the maintainer sees the list before the pull request is opened.
+- *The list did not tell which results pass only because of the amendment.* A lower point of
+  the kept problem within the first radius failed line 5 as it was, whatever was proven, and
+  was listed like one that had passed. The script was made to say of each result which it is,
+  which the fifth review found wrong on another path, and the distinction was then taken out.
+- *Where the search of the kept problem had failed and the whole problem had nothing lower*, the
+  new part of the script looked at the failed search all the same. The fifth review found what
+  lay behind it, which is told below.
+- *The note on the point of a proof* that came with the third review had the limit wrong. At
+  seed 240, start 4, of `tangled` the set that verifies the result leaves the limit of one
+  variable out, and `x` is 2.7e-11 past that limit. The fifth review found an inequality that
+  the set leaves out violated at `x` as well, by 1.5e-7 at seed 12018, start 3, of `weak`. The
+  note is taken out: the notes say that `x` meets every constraint of the set that has a
+  multiplier, and no more.
+
+**What the fifth review found.** The review of `42013c5` found no fault in the library, which
+that commit changes in its docstrings alone. It found three faults in the script of the bar,
+and sentences that said too much.
+The maintainer decided the first three on 2026-12-22.
+
+- *The labels of the list.* Where the search of the kept problem had failed and a proof settled
+  it, the list said that the result had passed line 5 before the amendment, and the script of
+  then failed it. The distinction is taken out: a result with a lower point within the first
+  radius has one label, with its radius or "none down to 1e-8".
+- *A lower point that is none, of a result that violates a constraint.* Seed 112, start 0, of
+  `sloped` violates a constraint by 1e-17, and no feasible point is at hand beside it. The judge
+  begins 6.5e-7 away and finds its way back, as a fall of 1.2e-13 within 3e-7. Before the fifth
+  amendment that failed the first judging, and the result was judged again with the constraints
+  moved to it, where nothing is lower. With the amendment the first judging passed, and listed
+  a lower point that is not there. A result that violates a constraint is now judged again also
+  where the first judging finds a lower point within any radius and no feasible point is at
+  hand. A result that passes with a feasible point at hand is not judged again, since a fall
+  that is real may be smaller on the moved problem and drop from the list.
+  `test_a_result_that_violates_a_constraint_is_judged_again_where_the_first_judging_may_mislead`
+  holds it.
+- *A lower point that the search of the kept problem found was dropped* where that search had
+  failed within another radius and the whole problem had nothing lower, in the script as it was
+  at `a59c43f` too. By lines 5 and 6 a lower point of the kept problem fails the result where
+  nothing kept is curved. It now counts, and wherever either problem has a lower point a proof
+  has first to settle every radius at which the search of the kept problem failed, or the
+  result fails. Line 5 says so.
+  `test_a_failed_search_of_the_kept_problem_is_settled_where_it_found_a_lower_point` holds it.
+- *One test goes over 93,312 paths of the judging.* They are three radii, at each of which
+  either search finds nothing lower, a lower point or fails, a kept constraint that is curved
+  or not, a Lagrangian that curves upward or not, and five proofs that succeed or not, each
+  with one answer for every radius that it is asked of. The test has lines 5 and 6 written out
+  apart from the script, and the script says of each of these paths what they say
+  (`test_every_path_of_the_judging_gives_what_lines_5_and_6_say`). A fall that is steeper than
+  the square of the distance, the second judging and a proof that settles one failed radius and
+  not another are in tests of their own.
+- *Sentences.* "The list below says what it cannot tell" promised a list that is complete, and a
+  slope of 9e-8 that is left along a variable off its limits is in no item of it. The promise is
+  taken out. So is the note on the point of a proof, as said above. The sentence on a basin
+  narrower than the first radius, in the docstring of the judge and in section 13.1, had lost
+  "and wider than 1e-7", without which it is false, since the judge measures from the lowest
+  point within 1e-7. That sentence is taken out by the sixth review, which found it false of a
+  basin between 2.8e-7 and 3e-7 wide. And five passages in docstrings of the refinement said
+  that a point is shown to be a minimum, or that the conditions hold, where the test passes.
+
+**The tests on Linux, and the other starts of a proof.** On 2026-12-22 the whole suite was run
+on Linux at `a59c43f`, and the three files of tests of the optimizer at `7c622dc`, where sums
+are rounded otherwise than on the machine of the bar. Three tests of this section failed there and nowhere else, each through its own
+arithmetic and none through a fault of the rule. A product that cancels to zero on the machine
+of the bar leaves its rounding error there, which the test of the count now allows for. The refinement of seed 401,
+start 0, of `coupled` ends at another point, and the six results of that test are now kept as
+the machine of the bar gave them. And the proof for seed 4001408, start 2, of `tangled` within
+1.02e-5, which takes 23 boxes on the machine of the bar, is not found there: the test now asks
+for it within 3.2e-6, where the first box does.
+
+The last of these is a fact about the bar and not only about a test: whether a proof is found
+depends on the machine. The maintainer tried that proof on Linux from 20 random starts of the
+search for its multipliers, of which 7 found it and the one of the script did not, and found in
+a few tries that 200 boxes in the place of 60, and more places to begin each box from, did not
+help. On
+2026-12-22 the maintainer therefore had the script look from up to ten other starts for the two
+proofs that a result can fail without: that nothing is lower within a radius at which a search
+failed, and that a fall along a curved constraint is none of a saddle. The first start is the
+one that every run before had. The radius that line 5 lists for a lower point within the first
+radius fails no result, and is looked for from the first start alone. A proof is worked out in
+rational arithmetic whatever the start, so that this passes no result that is wrong. A result
+that failed for want of such a proof alone can pass by it. Four tests hold it:
+`test_a_proof_is_looked_for_from_other_starts_where_the_first_finds_none`,
+`test_a_proof_is_looked_for_from_the_first_start_alone_unless_others_are_asked_for`,
+`test_each_start_of_a_proof_draws_the_places_of_its_search_from_its_own_seed` and
+`test_the_other_starts_are_for_the_two_proofs_that_a_result_can_fail_without`.
+
+The whole bar is run again from its first case with this amendment, every case to its end,
+after a rehearsal of every seeded case at its full size on other seeds.
+
+On 2026-12-23 the whole suite was run at `0c73c4c` by the five test jobs of the pull request,
+on Linux runners of GitHub, beside the eighth run of the bar. On four of them the two cases of
+`test_the_exact_bound_within_a_radius_tells_where_lower_ground_begins` that begin from seed
+4001408, start 2, of `tangled` failed, and nothing else did. The refinement ended there after
+nine steps at another point, which it did not verify, where on the machine of the bar it
+verifies the point that it reaches in three. The two results of that test are now kept as the
+machine of the bar gave them, as the six of `coupled` above are. The results that turn in a
+run of the bar are those of its machine: on another the refinement can end at another point,
+as seed 401 of `coupled` and this one show.
+
+**The rehearsal before the eighth run, and the amendment of 2026-12-23.** Every seeded case
+was rehearsed at its full size on seeds from 8,000,000 on, from 21:10 on 2026-12-22 to 00:25, at
+`7c622dc`: the library of the eighth run, and its script but for the other starts of a proof.
+Every case was made to its end.
+
+| Cases | Results that turned | What the script found |
+|---|---|---|
+| `weak 8000000 8012000` | 1,498 of 72,000 | Nothing lower within 1e-4 of 1,496, for 8 of them on the problem with the constraints moved to the result. For 1 a lower point along a curved constraint that is no saddle. Seed 8008992, start 4, failed, and is settled below. |
+| `sloped 8000000 8000300` | 894 of 1,800 | Nothing lower within 1e-4 of any. |
+| `tangled 8000000 8001500` | 630 of 9,000 | Nothing lower within 1e-4 of 597. For 30 a lower point only past a bound that clearly holds the result, and for 3 one along a curved constraint that is no saddle. |
+| `coupled 8000000 8002000` | 1,483 of 12,000 | Nothing lower within 1e-4 of 1,471. For 3 a lower point only past a bound that clearly holds the result, and for 9 one along a curved constraint that is no saddle, for 1 of them on the problem with the constraints moved to the result. |
+| `shared 8000000 8040000` | 15 of 240,000 | Nothing lower within 1e-4. |
+| `curved 8000000 8003000`, `mixed 8000000 8003000` | 0 of 36,000 | |
+
+Of 4,520 results that turned, 1 failed. No result was settled by a proof, so that the other
+starts of a proof would have changed nothing here, and no result that passed has a lower point
+within the first radius: the list of line 5 is empty. Four results of `weak`, of seed 8010387,
+are within 1e-7 of a nice point that is a saddle by the numbers drawn, and nothing is lower
+within 1e-4 of them.
+
+The result that failed is right. It was worked in rational arithmetic three times: by
+whoever ran the rehearsal, by a reader who was given the problem and one of the points that the
+judge found, and none of the scripts of that working, and once more, separately, for the
+maintainer. The three agree.
+
+- *Seed 8008992, start 4, of `weak`.* Four variables and one curved inequality. The result is
+  the start, which is 1.1e-7 from the nice point along variable 1 and has the other three
+  variables on their lower limits. Its cost is exactly zero, as is that of every point with
+  those three at zero, and it violates the constraint by 2.0e-10, within the tolerance.
+- The cost falls along variable 0 with the slope 2.7e-8, and the constraint stops that: its
+  margin falls by as much as variable 0 rises. Along variable 1 the margin is a parabola with
+  its top at the nice point, where it is 6.8e-13. That is the room of the constraint at the
+  most, with the last two variables on their limits, to which slopes of 1 hold them.
+- The least cost of a feasible point is -1.8407e-20, at the nice point with variable 0 raised
+  to 6.8e-13: the multiplier of the constraint there, 2.70e-8, times that room. It is the least
+  over every feasible point between the limits and not only within 1e-4, by the identity of
+  `is_proven` with that multiplier: the least value of its Lagrangian between the limits is
+  that cost. The rule gave the constraint no multiplier: its point `x` is where the cost is
+  least along variable 0 without the constraint, 2.7e-8 past it.
+- One rounding error of the terms of the margin, which sum to 36,449 in magnitude, is 8.1e-12.
+  At the multiplier that buys 2.2e-19, twelve times the 1.84e-20 by which a feasible point can
+  be lower than the result.
+- The points that the judge found lower have costs of -4.5e-20 to -4.9e-20, below the least
+  cost of a feasible point. Their margins are not negative as computed, and are negative
+  without rounding, by 1e-12 to 4e-12. The falls that failed the result are between such points: 1.8e-23 to 3.9e-23 on
+  the problem, and up to 2.3e-20 on the problem with the constraint moved to the result.
+- On that second problem the constraint is moved by 2.2e-10 and the result meets it. The least
+  cost of a feasible point is then 5.88e-18 below the result, about the multiplier times the
+  move, and all but 5.5e-20 of that is within 1e-7 of the result, from where the judge measures.
+
+These figures are from scratch scripts that are not in the repository.
+
+*A limit of the judge.* The judge takes a point for feasible where its margins as computed are
+not negative. The rounding of a margin then leaves room that the constraint does not have, and
+a cost with a slope against the constraint is lower in it, by the room times the multiplier of
+the constraint. The script counts that with the noise of the cost, at eight rounding errors of
+the terms of each margin times the multiplier that the proof gives its constraint (line 5). A
+proof may leave out a constraint that holds the minimum with a small multiplier, and nothing is
+then counted for it. Where the cost has next to no noise of its own, as at a point where every
+term of it is zero, the judge then reports a fall that is none. The seventh run met the bar on
+its own cases with this in the script.
+
+On 2026-12-23 the maintainer decided that the result is right, and that the rule and the judge
+stay as they are for this pull request: the script is not changed for it. The weakness of the
+judge is added to issue 101 and is to be corrected there, with a review of its own, before the
+first rehearsal of that issue. And the bar is amended for a result that fails, before the eighth
+run, which is the amendment of 2026-12-23: it is worked in exact arithmetic twice, by whoever runs the bar and by a reader who has
+none of the scripts of the first working. If both show that no feasible point within 1e-4 is
+lower than the result by more than the rounding of its constraints can buy at their multipliers,
+the result counts as meeting the bar, and is listed by name with the calculation. Otherwise it
+stays a failure and goes to the maintainer. A case that has such a result is not run again.
+Seed 8008992, start 4, of `weak` is settled so, and the rehearsal counts as clean.
+
+**A variant that was tried and dropped.** Not releasing an inequality whose multiplier
+is positive beyond its rounding error verifies the run of section 19.2 as well, with the
+same multipliers. It is dropped by the maintainer's decision of 2026-12-15, because it
+reports saddles as minima. On the 48,000 starts of seeds 0 to 7999 of section 13.4 it
+reports 608 results as converged that have a lower exactly feasible point within 3e-7
+where the library does not: its result has none, could not be judged or is not
+converged. On the 14,400 starts of the batteries `curved` and `mixed` there are 261
+converged results with such a point, 257 of them where the library converges at a point
+without one. And it stops at the saddle of
+`test_a_saddle_on_a_curved_constraint_beside_a_limit_all_but_reached` in the two cases
+of that test that start 3e-9 off a limit. These figures are from scratch scripts that
+are not in the repository.
+
+**The bar.** Written on 2026-12-15 and committed, with the change, its tests and the
+script that holds results to it, before any case was run. On 2026-12-16 the two families
+`sloped` and `tangled` and other seeds of `weak` and `coupled` were added before any of them
+was run, and lines 3 to 6 and the case "like seed 1259" were amended as said above, the last
+time on 2026-12-22 and before the eighth run. What is done with a result that fails was amended
+on 2026-12-23, also before it. A result *turns* if it was not converged with the module of `7527048`, which is the
+one before
+the change, and is converged with the change.
+
+1. A result that does not turn is the same in every number: the point, the multipliers,
+   both ends of their ranges, the number of steps, `converged` and the message.
+2. A result that turns is at the same point after the same number of steps.
+3. The script takes the point `x` and the multipliers from the refinement, and works out
+   the conditions of the rule anew from the problem alone: the distance, that the gradient
+   balances at `x`, that every constraint with a multiplier is met there, the signs, and
+   the least curvature along what is open, with its own measure of which bounds hold the
+   point clearly. That is taken at `x`, where a limit that pulls with nothing holds nothing.
+   Each holds, to within the 1e-9 at which the refinement stops looking for `x` and 64
+   rounding errors. And in rational arithmetic the Lagrangian falls along what is open, by its
+   slope and its curvature together, by no more than 64 rounding errors of the cost.
+4. In the families of the older batteries the multipliers are those that least squares
+   give, in the comparison of the battery of section 13.3, which allows an absolute error
+   of 1e-5. They are compared at `x`. The other families are left out of that: they have
+   constraints whose gradient all but vanishes along the free variables, where a multiplier
+   of any size balances nothing.
+5. The judge without slack of section 13.1 finds no lower point within 3e-7, from 40 starts of
+   SLSQP and 3000 points, or only one that passes as those of line 6 do. It looks at the
+   problem, and at the same problem with everything *kept*, as an equality, that clearly holds
+   the point. It measures from the lowest exactly feasible point that it finds within 1e-7,
+   once the result is on the constraints, or from the feasible point that is at hand beside the
+   result. A lower point within this radius is decided as below, at seed 7097: it passes only
+   past a bound that clearly holds the result, or along a curved constraint among those kept
+   where the result is shown to be no saddle. No radius is before this one, so that here only
+   the Lagrangian of line 3 curving upward shows that. Such a result is listed apart, with the
+   largest radius of 2e-7, 1e-7, 5e-8, 2e-8 and 1e-8 within which it is proven in rational
+   arithmetic that no feasible point is lower than the feasible one beside the result by as
+   much as counts as a fall (`proven_radius`), or with "none down to 1e-8". That radius is
+   looked for from the first start of the search alone. A fall counts where it is more than eight
+   times the rounding error that the judge gives the cost, its noise, to which the script
+   adds that of the margins times their multipliers. A search that does not find even the point it starts from again has
+   failed. Where one has, and where one finds a lower point, the judge is asked again with
+   four and then with sixteen times the starts and points, and the three count together,
+   each from the lowest point that any of them found within 1e-7. Where a radius is left at
+   which each of the three failed, and none of them found a lower point, the script tries to
+   prove in rational arithmetic that no feasible point of the problem is lower than an exactly
+   feasible one within 1e-7 of the result, by as much as counts as a fall, at any distance
+   (`is_proven`). The result passes if it is proven, and is listed apart. If not, the script
+   tries to prove the same within each radius at which the search failed, of this line and of
+   the next, and for the kept problem as well as for the whole (`settled_by_proof`). Whether
+   such a proof is found depends on the random places from which the search for its multipliers
+   begins. Where none is found from the first start, the search is made again from up to ten
+   others. What it finds is worked out in rational arithmetic all the same. A radius
+   for which that is proven counts as one at which nothing lower was found, and the result is
+   listed apart. It fails if a radius is left. Where the search of the kept problem has failed,
+   that is asked only if either problem has a lower point. A lower point that such a search
+   found within another radius counts, once every radius at which it failed is settled.
+6. It looks on within 1e-6, 3e-6, 1e-5, 3e-5 and 1e-4. What it may find there is decided
+   below, at seed 7097.
+7. In the families `weak`, `coupled`, `sloped` and `tangled` the multipliers are known from
+   the numbers drawn.
+   Where a result is the nice point of its problem, to which a start is exactly equal once
+   for each problem, and the gradients of what holds that point are independent, the
+   multipliers of the constraints that clearly hold it are the drawn ones within 1e-4 of
+   themselves and twice what a move of 1e-7 changes them by. The small ones are not
+   compared, since another set of bounds may balance the gradient as well within 1e-7. A
+   result within 1e-7 of a nice point that is a saddle by the numbers drawn is listed
+   apart, whatever else is found of it.
+
+A result that fails a line is worked by hand. As the bar was written the work stopped there,
+and the result was reported as failing the bar whatever the hand work found, which is stricter
+than section 13.1, where a fall within 3e-7 is a flag and not a verdict. Since the fourth
+amendment every case is made to its end, and since the amendment of 2026-12-23 a result that
+fails is settled as that amendment says, above. Two kinds of case are decided here, before the
+runs.
+
+- *Like seed 7097, starts 2 and 3, of the family of section 13.4*: nothing is lower
+  within 1e-5, and within 1e-4 something is, by 2.5e-9 and by 4e-10.
+  - If the lower point is there in the kept problem, the result fails where no constraint
+    among those kept is curved: the identity excludes it.
+  - Where one of them is curved, the identity holds along its tangent and not along the
+    curve, on which the fall may be of third order, or lead to another branch of it.
+    `refine` tests second derivatives and passes such a point today. The result passes,
+    and is listed, if it is shown to be no saddle: the Lagrangian of line 3 curves upward,
+    by more than rounding, along every direction that is open, or the first fall `F`,
+    within `R`, is steeper than the square of the distance. For that, `F (r / R)**2`, with
+    `r` the radius before, must be more than eight times the noise, so that the fall
+    beside a saddle of second order would have been seen within `r`. Or it is proven in
+    rational arithmetic that nothing is lower by that much within `r`
+    (`is_proven_no_saddle`), from the starts of line 5, and it is listed apart. Otherwise it
+    fails.
+  - If the lower point is only there once a limit or a constraint is left that clearly
+    holds the result, the result passes and is listed. `optimize` does not say how near a
+    lower point can be.
+- *Like seed 1259, start 3*: the result violates its constraints within the tolerance of
+  1e-7, and no exactly feasible point lies within 1e-6 of it, so that the judge has
+  nothing to measure from. Or there is one, and what the judge finds is the cost of the
+  violation. Where a result that violates a constraint fails line 5 or 6, or the judge finds
+  a lower point within any radius and has no feasible point at hand beside the result to
+  measure from, it is judged by them once more on the problem in which every constraint that
+  it violates is moved to where it stands, which it then meets, and is listed apart. If it
+  fails there, it fails. The
+  library has converged results of this kind already: section 13.5 counts 79.
+
+**The cases**, and what was known of each when this was written. "The first rule" is the
+one that was replaced, as its prototype ran it on 2026-12-12, "the first run" is that of
+2026-12-15, with the rule as it was before the review, and "the second run" that of 2026-12-16,
+which ended in the first case. The present rule was run on `weak 12000 24000` and `sloped 0 300`
+in the fifth run and the sixth, on `tangled 0 1500` in the sixth, and on no other of these.
+What became of the runs between is above.
+
+| Cases | Starts or calls | What was known |
+|---|---|---|
+| `optimizer_turned_results.py 7527048 weak 12000 24000` | 72,000 | The second run, which ended here: 1,461 results turned, and one failed line 5, seed 16300, start 0. The fourth, which did too: 1,461 turned, and the five of seed 22589 failed line 3. The fifth and the sixth met this case: 1,461 turned, and none failed. In the first run, on the seeds before them, 1,405 of 72,000 turned. The family is drawn to reach the rule: a point that one or two curved inequalities, and some of the limits it is on, hold with multipliers of 1e-10 to 1e-6, in a problem that is nearly level without them. |
+| The same with `coupled 2000 4000` | 12,000 | No result on these seeds. In the first run, on the seeds before them, 1,621 of 12,000 turned. The family is the second reader's, drawn around their counterexample: one curved inequality with a multiplier of 2.5e-8 to 1e-6, and couplings to it whose sizes differ by up to 1000 times. |
+| The same with `sloped 0 300` | 1,800 | The fifth run, which ended here: 967 results turned, and one failed line 5, seed 112, start 0. The sixth met this case: 967 turned, and none failed. The family is new: the point of `coupled` with one `u`, beside a level variable that is coupled to a clearly held one and has a slope, two times in three, of 3e-9 to 3e-7 of that coupling. On 300 other seeds the rule of the first run turns 927 results, 5 of which fail line 3. |
+| The same with `tangled 0 1500` | 9,000 | The sixth run, which ended here: 605 results turned, and one failed line 5, seed 38, start 2. The family is new: level, weakly held and clearly held variables with couplings of every size between them, half of the time turned into one another. On 3,000 other seeds the rule of the first run turns 1,272 results, 7 of which fail line 3. |
+| The same with `shared 8000 40000` | 192,000 | The first run: 4 results turned. What this row and the next three test is line 1. |
+| The same with `shared 0 8000` | 48,000 | The results of the first rule, above and at the two kinds of case. The first run: none turned. |
+| The same with `curved 0 3000` and `mixed 0 3000` | 18,000 each | The first run: none turned. |
+| `optimizer_before_after.py all refinement:7527048` | 16,830 | The first run: one result turned, below. |
+| The recoveries of section 18.2, by `coil_recovery.py`, and the case of order 16 of section 13.6, from the end point of SLSQP that is kept | 5 | With the first rule and in the first run, the same in every digit printed. The recovery of order 2 is expected to stay unverified, with the bound of the variance and without it: no bound holds the point in either, and section 18.2 says what stops each. |
+| The problem of section 19.2, from its start | 1 | Section 19.2 has it. The result is that of the first run, and is expected. |
+
+What the bar rests on is the first four rows, and lines 3 to 7. Lines 1 and 2 follow from
+the code: the rule is asked only of a point that was not verified, after every move has
+been tried, so that it cannot change a point, a number of steps or the message of a point
+that stays unverified.
+
+What these families cannot show. The judge sees a curvature below zero only where
+it makes a fall of more than its noise within 1e-4, which takes 2.5e-5 in the median
+problem of `weak`, and in a sixth of its problems the least curvature drawn is smaller.
+Line 3 is there for those. None of the four has an inequality that counts as met and is far
+along the free variables, as the third reader's has, or a gradient far smaller than
+another, for which the tests stand, and none has more than ten bounds. The script counts
+how many results turn with one bound held weakly and how many with more. If fewer than 100
+turn in one of the four, it says little, and that is what is then reported.
+
+*What had been run when this was written.* The prototype of the first rule, in a scratch
+copy of the package on 2026-12-12, as the table says. Of the rule as it was before the
+review, the first run and what was run before it:
+
+- the tests of `tests/test_active_set.py` and `tests/test_optimization.py`, and those
+  tests on copies of the module with one part of the rule altered in each;
+- the 900 starts made by hand, of which it turns 72, none of them a saddle;
+- 12,000 random problems of the second reader, with one start each at the point itself. It
+  turns 1,515, and a search over a grid of points finds nothing lower within 3e-7 of any.
+  On 20,000 of the third reader it turns 466, and of those the largest fall from a result
+  within 1e-4, 4.4e-13, is to a point 7e-8 away;
+- the script of the bar, on seeds from 1,000,000 on, which are in no case above and on
+  which the script and the rule were developed. As both are committed, the judge passes all
+  385 results that turn on the seeds 1,010,000 to 1,012,999 of `weak`, 4 of them with the
+  constraints moved to the result, and all 185 on 1,001,000 to 1,001,249 of `coupled`.
+  Lines 3, 4 and 7 alone were asked of 2,419 more, and hold;
+- by arithmetic on the second derivatives that the runs of 2026-12-12 kept, the problem of
+  section 19.2 at its last point, which it verifies.
+
+Of the rule of the second run, its first case, and what led to the corrections above. Of that of
+the third run, nine minutes of its first case, of which nothing was seen.
+
+Of the rule as it was from the fourth run until 2026-12-22, before the error count of the third
+review:
+
+- the tests, and those tests on 75 copies of the module and of the script with one part of the
+  rule or of the exact proof altered in each. A test fails on every one;
+- the script of the bar on seeds from 1,000,000 on, on which the corrections and the two new
+  families were developed. On 1,300 problems 393 results turn, 123 of `weak`, 122 of `sloped`,
+  115 of `tangled` and 33 of `coupled`, and none fails a line;
+- the same script, as amended, on fresh seeds and on every seeded case at its full size, which
+  the maintainer made a condition of the next run. Three rehearsals found what is told above.
+  The fourth, on seeds from 6,000,000 on and with the script as it then was, was clean: of 4,072
+  results that turned, 889 of `sloped`, 569 of `tangled`, 1,358 of `coupled`, 1,242 of `weak` and
+  14 of `shared`, none fails a line. None turned of `curved` and `mixed`;
+- lines 3 and 4 of it, without the judge, on the 69,000 problems of the second amendment: 30,000
+  of `weak`, 10,000 each of `coupled`, `tangled` and `shared`, and 3,000 each of `sloped`,
+  `curved` and `mixed`. Of 24,977 results that a proof verifies none fails line 3, and 1 fails
+  line 4, seed 2008272, start 4, of `shared`. That one is right by the judge, which finds a lower
+  point from 3e-5 on alone, past a bound that clearly holds it. The comparison of section 13.3
+  takes a constraint that is 3e-7 away for one that holds the point. Line 4 is as it was;
+- the fall of the Lagrangian along what is open, in 40-digit arithmetic, by the script of the
+  reviewer of the corrections. On 14,700 problems with six starts each, of `sloped`, of
+  `tangled` and of three wilder generators, the rule of the first run verifies 80 results from
+  which it falls by more than 64 rounding errors of the value, that of the second run 20, and
+  that rule none. On other seeds of `weak`, `coupled`, `sloped`, `tangled` and one
+  of those generators, 1,460 problems, it verifies 540 points from which it falls by at most 59.
+  There it refuses four starts of two problems that the rule of the second run verified and that
+  are minima. Three are of `tangled`, with a curvature of 6e-16 beside terms of 1e6, for which
+  the bound is 1.04 to 2.2 times what it may be. One is of `sloped`, with a limit
+  whose pull is exactly zero;
+- the second derivatives that were kept of the problem of section 19.2, on which it verifies
+  the last point with the same multipliers, and finds that every direction that is open
+  curves upward beyond doubt.
+
+Three readers were asked to break the rules or their bar before the first run, and ran none
+of the cases. The first read the bar of the first rule, the second found its
+counterexample, and the third found the second gap above and what in the bar would have let
+it pass: an allowance for what a result leaves open within its tolerance, which is gone.
+
+**What the eighth run gave.** It was made on 2026-12-23 at `0c73c4c`, from 02:04 to 05:18,
+with the rule, the script and the bar as they are, after the rehearsal above. Every case was
+made to its end, and none failed, so that no result was left for the amendment of 2026-12-23 to
+settle.
+
+| Cases | Results that turned | What the script found |
+|---|---|---|
+| `weak 12000 24000` | 1,461 of 72,000 | Nothing lower within 1e-4 of 1,460, for 10 of them on the problem with the constraints moved to the result. For seed 16300, start 0, the search fails and exact arithmetic proves that nothing is lower at any distance. |
+| `sloped 0 300` | 967 of 1,800 | Nothing lower within 1e-4 of any, for 2 of them on the problem with the constraints moved to the result. |
+| `tangled 0 1500` | 605 of 9,000 | Nothing lower within 1e-4 of 588. For 13 a lower point only past a bound that clearly holds the result, and for 4 one along a curved constraint that is no saddle. One of those 4 is seed 38, start 2, listed apart. |
+| `coupled 2000 4000` | 1,491 of 12,000 | Nothing lower within 1e-4 of 1,479. For 6 a lower point only past a bound that clearly holds the result, and for 6 one along a curved constraint that is no saddle. |
+| `shared 8000 40000` | 3 of 192,000 | Nothing lower within 1e-4. |
+| `shared 0 8000`, `curved 0 3000`, `mixed 0 3000` | 0 of 84,000 | |
+| `optimizer_before_after.py all` | 1 of 16,830 | Nothing lower within 1e-4. Every count of the table is that of the seventh run. |
+| The recoveries and the case of order 16 | 0 of 5 | Every digit but the times and the memory as in the seventh run. |
+| The problem of section 19.2 | 1 of 1 | All that its section asks of it holds, and is at its end. |
+
+Every other result is the same in every number, and the recovery of order 2 stays unverified
+with the bound of the variance and without it. Of the results that turned, 1,459 of `weak`, all
+967 of `sloped`, 594 of `tangled` and 1,441 of `coupled` have at least one bound held weakly by
+the measure of the script.
+
+The logs of the cases are those of the seventh run in every line but what they print of the
+times, the memory and the machine, ten more quantities that `stage_two_coils.py compare`
+prints as reported only, and how two results are listed. Every count and every fall that the
+script prints is the same.
+
+- *Seed 38, start 2, of `tangled`* is the one result that line 5 lists apart for a lower point
+  within the first radius, 3e-7. The whole problem has one, lower by 6.0e-15 where the noise is
+  3e-16. It is proven that no feasible point within 2e-7 is lower than the feasible one beside
+  the result by as much as counts as a fall. The seventh run gave the same radius, under the
+  label that line 5 then had. The maintainer was to see the list of such results before the
+  pull request is opened for review if it had more than ten.
+- *Seed 112, start 0, of `sloped`*, at which the fifth run ended, violates a constraint by
+  1.0e-17, and the judge has no feasible point at hand beside it. It begins 6.5e-7 away and
+  finds a fall of 1.2e-13 within 3e-7. Judged once more on the problem with the constraint
+  moved to the result, as the case "like seed 1259" has it since 2026-12-22, nothing is lower
+  within 1e-4. It is one of the 2 of its row.
+- *Seed 16300, start 0, of `weak`* is settled as in the seventh run: the search does not come
+  back to the point that it starts from, and it is proven that no feasible point is lower at any
+  distance.
+
+No result was settled by a proof within a radius, of line 5 or of line 6, which are the proofs
+that are looked for from other starts. The call of the battery that turns, `curved` 5893, was
+given to the functions of the script as it is, by a scratch script that is not in the
+repository: every condition of line 3 holds, and nothing is lower within 1e-4.
+
+**What the seventh run gave.** It was made on 2026-12-18 at `c4acd42`, from
+03:01 to 06:57, with the rule and the bar as they were before the amendment and the change of
+the error count of 2026-12-22, after a rehearsal of every seeded case at
+its full size on seeds from 7,000,000 on in which none of 4,437 results that turned failed.
+Every case was made to its end, and none failed.
+
+| Cases | Results that turned | What the script found |
+|---|---|---|
+| `weak 12000 24000` | 1,461 of 72,000 | Nothing lower within 1e-4 of 1,460, for 10 of them on the problem with the constraints moved to the result. For seed 16300, start 0, the search fails and exact arithmetic proves that nothing is lower at any distance. |
+| `sloped 0 300` | 967 of 1,800 | Nothing lower within 1e-4 of any, for 2 of them on the problem with the constraints moved to the result. |
+| `tangled 0 1500` | 605 of 9,000 | Nothing lower within 1e-4 of 588. For 13 a lower point only past a bound that clearly holds the result, and for 4 one along a curved constraint that is no saddle. One of those 4 is seed 38, start 2, listed apart. |
+| `coupled 2000 4000` | 1,491 of 12,000 | Nothing lower within 1e-4 of 1,479. For 6 a lower point only past a bound that clearly holds the result, and for 6 one along a curved constraint that is no saddle. |
+| `shared 8000 40000` | 3 of 192,000 | Nothing lower within 1e-4. |
+| `shared 0 8000`, `curved 0 3000`, `mixed 0 3000` | 0 of 84,000 | |
+| `optimizer_before_after.py all` | 1 of 16,830 | Nothing lower within 1e-4. Every count of the table is that of the first run. |
+| The recoveries and the case of order 16 | 0 of 5 | Every digit but the times as before. |
+| The problem of section 19.2 | 1 of 1 | All that its section asks of it holds, and is at its end. |
+
+Every other result is the same in every number, and the recovery of order 2 stays unverified
+with the bound of the variance and without it. Two results are listed apart, as settled by exact
+arithmetic:
+
+- *Seed 16300, start 0, of `weak`*, at which the second run ended. The search does not come back
+  to the point that it starts from, and it is proven that no feasible point is lower at any
+  distance.
+- *Seed 38, start 2, of `tangled`*, at which the sixth run ended. The whole problem has a lower
+  point within 3e-7, past the constraint that holds the result, and it is proven that none is
+  within 2e-7 of `x` by as much as counts as a fall, which was then taken for what a converged
+  result says. Along that constraint the fall is of third order.
+
+The lower points past a bound that clearly holds the result are first seen within 1e-6 to 3e-5,
+where they are lower by 6.7e-15 to 7.1e-12, and those along a curved constraint within 1e-6 to
+1e-5, by 1.1e-15 to 1.2e-12. No result needed the exact proof of line 6 in this run. The call of
+the battery that turns, `curved` 5893, was given to the functions of the script as it then was,
+as in the first run: every condition of line 3 holds, and nothing is lower within 1e-4.
+
+**What the first run gave.** It was made on 2026-12-15 at `38d7703`, with the rule as it was
+before the review, each case once. No result failed a line of the bar as it then was. It is kept
+as the record of that rule, which the review then broke.
+
+| Cases | Results that turned | What the judge found |
+|---|---|---|
+| `weak 0 12000` | 1,405 of 72,000 | Nothing lower within 1e-4 of any. For 6 of them, on seeds 1372 and 3985, that is on the problem with the constraints moved to the result, as for seed 1259. |
+| `coupled 0 2000` | 1,621 of 12,000 | Nothing lower within 1e-4 of 1,611. For 8 a lower point only past a bound that clearly holds the result, and for 2 one along a curved constraint. Both kinds are below. |
+| `shared 8000 40000` | 4 of 192,000 | Nothing lower within 1e-4. |
+| `shared 0 8000`, `curved 0 3000`, `mixed 0 3000` | 0 of 84,000 | |
+| `optimizer_before_after.py all` | 1 of 16,830 | Nothing lower within 1e-4. It is below. |
+| The recoveries and the case of order 16 | 0 of 5 | Every digit but the times as before. |
+| The problem of section 19.2 | 1 of 1 | All that its section asks of it holds, and is at its end. |
+
+Every other result is the same in every number, the recovery of order 2 stays unverified
+with the bound of the variance and without it, and 2,982 of the 3,026 results of the first
+two rows turn with at least one bound held weakly by the measure of the script. For the
+other 44 that measure counts every bound as clear at `x`, and so does the refinement's.
+In 42 of them, all of `coupled`, a bound counts as weak at the result, with 0.5 to 0.998
+of the multiplier that would be clear, and less than 1e-7 away, at `x`, it has 1.007 to 3.6
+times that multiplier. In the other two, one of each family, nothing holds the point at
+`x`: the minimum is in the open, beside a bound.
+
+What was looked at by hand:
+
+- *The 8 past a bound that clearly holds the result*, on seeds 266, 401, 573 and 625 of
+  `coupled`. The lower points are 1e-6 to 1e-5 away and lower by 1.5e-13 to 4.0e-13.
+- *Seed 625, four of those 8, is a near miss of the bar.* With what clearly holds the result
+  kept, the judge finds a point 2.4e-6 away that is lower by 9.2e-15. That is 7.2 times its
+  noise, and a fall counts from 8 times. Had it counted, the results would have failed,
+  since they are all but level along one direction and the fall is not shown to be steeper
+  than the square of the distance. Each of the four is a minimum all the same, worked in
+  exact arithmetic: along the curve of the kept constraint the cost rises as the square of
+  the distance, nothing on it is lower within 1e-6, and the cost is back at its value 1.1e-6
+  to 1.2e-6 away, where a term of third order has overtaken that rise.
+- *The 2 along a curved constraint*, seeds 42 and 1854, start 2 and start 3. The Lagrangian
+  curves upward there along everything that is open, by 0.04 and 0.46 of its terms, so that
+  neither is a saddle. The falls are 1.6e-13 within 1e-6, up to 1.1e-11 further out, and
+  1.3e-12 within 3e-5.
+- *One result within 1e-7 of a saddle by the numbers drawn*, seed 378, start 4. Nothing
+  holds it at `x`, and nothing is lower within 1e-4.
+- *The call of the battery*: `curved`, problem 982, start 1, counted from 0. The script of
+  the batteries compares and does not judge, so a scratch script drew the call again and
+  gave it to the functions of `optimizer_turned_results.py`, unchanged. Lines 2 to 6 hold.
+  The point is on a limit that nothing pulls it against, two equalities bind two of the
+  other variables, and the cost rises as 10/7 of the cube of the distance from the limit.
+  The release of that limit leaves a level direction, which counts as no way down.
+
+**What the change does not touch.** The library verifies some points from which the cost
+falls without asking this rule, before the change and after it. A small coupling hides
+their curvature, as above, so that `optimize` reports a saddle from which the cost falls by
+0.125. Or an inequality whose multiplier counts as clearly positive holds them, and the
+curvature with it held is below zero by less than a move of 1e-7 could cancel, which counts
+as none. Three of the other gaps above have their like there. That is issue 101, to be
+fixed before release 3 closes.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 
@@ -6364,10 +7402,15 @@ more than 1.7e-7 m, and the flux falls by 2.1e-12 of itself. The curvature of th
 along that step is 3.4e-6 of its largest, 44.5: it is no level direction, and 89% of
 the squared displacement of the points is across the coils. At the point it reached,
 the refinement tried 41 moves and took none. Each is a move of the model with the bound
-of the variance released and the length alone held, along a direction of negative
-curvature, between 1.7e-10 and 6.3e-9 of the largest curvature in size, to the limits
-of the variables: its largest component is 0.42 to 0.53 of the distance between the
-limits. The flux falls along none of them, which is what the message says.
+of the variance released and the length alone held, to the limits of the variables: its
+largest component is 0.42 to 0.53 of the distance between the limits. The curvature of
+the model along it is below zero, by 1.7e-10 to 6.3e-9 of the largest, and the
+refinement counts it as none: a move of the point within its tolerance could cancel it
+through the multiplier of the length, which changes it by 12 to 573 times its size. What
+the refinement follows is the slope along the direction. Downhill it takes the variance
+past its bound, so the move that is tried is the one uphill, and the model falls along
+it only by the curvature that counts as none, further on. The flux falls along none of
+them, which is what the message says.
 
 *Why the bound of the variance was released.* The refinement releases an inequality
 whose multiplier is not clearly positive: one that a move of the point within its
@@ -6390,16 +7433,18 @@ problem. To first order, a bound of the variance twice as large would lower the 
 that is 1.4e-4 lower, so that the flux is far from linear in that bound. The multiplier
 of the length times the length over the flux is -17.9: the flux falls as the 18th power
 of the length, where the plan had the 19th from the published cases of 18 m and of 20 m.
-These two multipliers are reported only: `optimize` gives none, and no second-order test
-stands behind them.
+These two multipliers are reported only: `optimize` gave none in this run, and no
+second-order test stood behind them. With the change of section 13.7 it gives both: the
+end of this section.
 
 *Which of the two cases of the sections above this is.* Neither wholly. As in the case
 of order 16 of section 13.6, the variance ends at its bound, with a multiplier. As in
 the recovery of a circle at the order 2 of section 18.2, the minimum is not verified,
 with the same message: the multiplier of the bound is too small for the refinement to
 count the bound as holding the point, and with the bound released the directions along
-which the parameter of a coil runs unevenly have curvatures of a few parts in 1e9 of
-the largest, of the sign that the model takes for a way down. The entry of 2026-12-09
+which the parameter of a coil runs unevenly have curvatures below zero, by a few parts in
+1e9 of the largest, which the refinement counts as none and which give its model a way
+down all the same. The entry of 2026-12-09
 in `docs/decisions/release-3.md` expected `converged` to be false and every multiplier
 to come back as zero, which is what the run gives.
 
@@ -6498,6 +7543,144 @@ from its transpose by 3.3e-16 of the largest entry, 4.016 m².
 was, with 1,435 s and 1,276 s for its two evaluations of these second derivatives, and
 its bound of 5 steps was set for a step of 20 minutes. Whether the run is made again
 with more steps of the refinement is for the maintainer to say.
+
+**What the 41 refused moves are.** Looked at on 2026-12-12, for issue 84, and reported
+only, from scratch scripts that are not in the repository. This section first called
+them moves along directions of negative curvature. The run was made again that day from
+its start with the library of `548b923`, which takes the second derivatives of the flux
+8 variables at a time, and with up to 40 steps of the refinement. Every point, every
+value and the 41 moves came out the same in every number, and the refinement ended after
+the same one step. It took 417 s of the 2,205 s of the call, on a machine that other
+work was loading, with a largest footprint of 8.96 GB.
+
+- *The curvatures are no rounding.* Each differs from the exact sum of the same numbers
+  by at most 0.07 roundings of its terms, where it is itself 1.5e6 to 3.3e8 of them and
+  the refinement allows 64. Over five sets of second derivatives, taken at points one
+  rounding apart, each stays the same within 6.9e-8 of itself. And second differences of
+  the flux, less the multiplier of the length times its margin, agree with all 41 within
+  10% at steps of 4.6e-6 and 1e-5 of the distance between the limits. Issue 77, which is
+  about that rounding, is not what stops this run.
+- *The bound does hold the point.* With the variance held, the curvature of the model
+  along the same 41 directions is 1.1e-2 to 3.9e-2, where it is -6.8e-8 to -2.4e-6 with
+  it released. These are for a move whose largest component is 1, and the 1.7e-10 to
+  6.3e-9 above for one of length 1.
+- *Along each move the model rises first.* It is back at its value at the point only
+  9.7e-5 to 1.9e-2 of the distance between the limits away.
+- *The multiplier of the variance is not far from counting.* It is 1.42e-9 in the scaled
+  problem, where 2.27e-9 would count as clearly positive. That of the length is 54 times
+  what it needs.
+
+**The case again with the change of section 13.7.** What follows is asked of the run,
+and was written on 2026-12-15 before it was made. The case is the one above in every
+input, from the published start. `validation/stage_two_optimization.py optimize 6000 40`
+makes the run, so that the refinement may take 40 steps: three hours at the most, and
+about 40 minutes if it ends as before.
+
+- The three tolerances of the table above hold.
+- `optimize` reports the result as converged, with "the second-order conditions for a
+  local minimum hold".
+- The multiplier of `coil_set_length` and that of `speed_variance` are each within 1e-6
+  of themselves of those that `validation/stage_two_coils.py balance` finds by least
+  squares at the coils the run keeps, and both ends of the range of each are that one
+  number. The multipliers of `bend_radius` and `coil_coil_distance` are zero.
+- The end point of the first stage is the one of the run of 2026-12-11 in every number.
+  Nothing that the first stage runs has changed.
+
+If one of these is missed, it is recorded as missed and the change is not merged as it is.
+
+Reported, as the maintainer asked on 2026-12-15: how much the verification leans on the
+multiplier of the variance being positive. The script prints the least curvature that
+decides it, of the Lagrangian along every direction that is open with the length alone
+held, the same with the multiplier of the variance at zero, and what share of that
+multiplier is enough for no curvature to be below zero. Beside it stands what says that the
+multiplier is positive without the refinement: the flux of the published coils, which
+have the same length and ten times the variance, and the flux at every point that is
+evaluated for a move that is then refused. The script counts at how many of those it rises,
+and by how much of what the model with both bounds kept gives.
+
+It is a consistency check, whose result is expected, and most of its numbers are known:
+
+- On 2026-12-12 the prototype of another rule, which section 13.7 says was replaced, was
+  run on this problem from the end point of the first stage that the run of 2026-12-11
+  kept. It converged after one step, at the same point, with the multipliers
+  -4.727798286e-06 m² per m and -6.737177065e-04 m², where `balance` had given
+  -4.727798e-06 and -6.737178e-04. The present rule takes the same multipliers.
+- By the second derivatives kept from that day, at the last point, the least of the 394
+  curvatures is 1.253e-6, for a move of length 1 in the scaled variables, where the
+  largest is 44.5. With the multiplier of the variance at zero it is -2.913e-6, with 41
+  below zero, and 0.3% of the multiplier is enough for none to be. The present rule
+  verifies the point on these matrices.
+- At the 351 points at which the flux was evaluated for the 41 moves it was higher than at
+  the end point, by 0.80 to 1.05 times what the model with the variance held gives.
+- Eight runs of SLSQP from points beside the end point, at 1e-4 and 1e-3 of the distance
+  between the limits, were to judge it and settle nothing: none was back within the bound
+  of the variance after its 300 iterations, and each ended with a flux lower by 0.96 to
+  1.0003 times what its violations are worth at those two multipliers.
+
+The run was made three times: on 2026-12-15, with the rule as it was before its review, on
+2026-12-18 as the last case of the seventh run of the bar of section 13.7, and on 2026-12-23
+as the last case of the eighth, with the rule as it is. The same was asked of each, and what
+follows is the third.
+
+**The result of the case again.** All four are met: `optimize` verifies the minimum and
+returns its multipliers. The run was made on 2026-12-23, from 04:51 to 05:18, with the
+library and the script of `0c73c4c`, as the last case of the eighth run of the bar of
+section 13.7. It took 1,570 s, and its largest memory footprint was 8.99 GB. Every number
+that the run of 2026-12-18 kept, at `c4acd42`, is the same but the times and the memory. A
+run of 2026-12-15, with the rule as it was before its review, at `38d7703`, gave the same in
+every digit of the table below but those of the two multipliers, which differ by 1.9e-13 and
+1.1e-11 of themselves: they are taken at the point of the proof now.
+
+| Quantity | Found | Asked |
+|---|---|---|
+| `converged` and the message | True, "the second-order conditions for a local minimum hold" | The same |
+| Multiplier of `coil_set_length`, and both ends of its range | -4.727798286425e-06 m² per m | -4.727798e-06, by `balance` |
+| Multiplier of `speed_variance`, and both ends of its range | -6.737177121217e-04 m² | -6.737178e-04, by `balance` |
+| Multipliers of `bend_radius` and `coil_coil_distance`, with their ranges | 0 | 0 |
+| End point of the first stage | That of 2026-12-11 in all 395 numbers | The same |
+| `relative_squared_flux`, the lengths and the currents | Those of 2026-12-11 in every number | The tolerances of the table above |
+
+The refinement ended after the same one step, of the 40 it was given. The coils, the 23
+quantities that the assembly gave on them then and the 41 moves that were refused are those
+of 2026-12-11 too, in every number that both runs kept: of the result, what changed is
+`converged`, the message and the multipliers. The assembly gives ten more quantities now. To first
+order the least flux falls by 4.73e-6 m² for each metre that the bound of the length is
+raised, and by 6.74e-4 m² times what is added to the bound of the variance.
+
+*How much this leans on the multiplier of the variance.* In the scaled problem it is
+1.42e-9, where 2.27e-9 would count as clearly positive, and the verification takes it as
+positive. The least of the 394 curvatures of the Lagrangian along what is open with the
+length alone held, for a move of length 1 in the scaled variables:
+
+| Multiplier of the variance | Least curvature | Curvatures below zero |
+|---|---|---|
+| As it is | +1.2528e-06 | 0 |
+| Zero | -2.9130e-06 | 41 |
+
+With 0.30% of the multiplier none is below zero. So the minimum is verified because the
+multiplier is positive, by however little, and not because of its size. If it were zero
+the point would not be a minimum by this test.
+
+*What says that it is positive, beside the refinement.*
+
+- The published coils have the same length and ten times the variance, and their flux is
+  1.4e-4 lower: with more room for the variance the flux does fall.
+- At the 41 moves that the release of the bound opens, the flux was evaluated at 351
+  points, and it is higher than at the end point at all of them, by 0.80 to 1.05 times,
+  with a median of 1.00, what the model with the bound of the variance kept gives. The
+  model with that bound released has each of those moves end lower.
+- `balance` finds it from the gradients alone. The length by itself leaves 4.0e-3 of the
+  gradient of the flux, and the two leave 1.7e-8.
+
+The point of the proof is 3.5e-12 from the result, in the scaled variables, where 1e-7 is
+allowed.
+
+*The time.* 1,570 s: 1,260 s of SLSQP and 292 s of the refinement, of which 53 s are the two
+evaluations of the second derivatives of the flux and 32 s those of the constraints. The
+largest footprint is 8.20 GB to the end of the first stage and 8.99 GB to the end of the
+refinement. The load of the machine averaged 3 to 7 processes before the run and at its end.
+On 2026-12-18 the run took 1,756 s, on a machine that other work loaded to an average of 23
+to 26 processes.
 
 ### 19.3 The field of the other coils as bundles of filaments: a consistency check
 
