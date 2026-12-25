@@ -2700,6 +2700,15 @@ def test_verdicts_count_together_from_the_lowest_point_that_any_found(
     assert_allclose(
         turned_results.pooled([second, first]).measured_from, [0.75], rtol=0.0, atol=0.0
     )
+    # The point that is kept for a radius is that of the search which found the lowest within
+    # it: the second within the first five, and the first within 1e-4. A search that kept no
+    # points has none to give.
+    assert together.found == (None,) * 6
+    places = [tuple(np.array([10.0 * search + radius]) for radius in range(6)) for search in (1, 2)]
+    kept = turned_results.pooled(
+        [replace(first, found=places[0]), replace(second, found=places[1])]
+    )
+    assert [float(place[0]) for place in kept.found] == [20.0, 21.0, 22.0, 23.0, 24.0, 15.0]
 
 
 def test_the_judge_gives_the_feasible_point_that_it_measures_from(
@@ -2719,6 +2728,20 @@ def test_the_judge_gives_the_feasible_point_that_it_measures_from(
     assert verdict.cost == problem.cost(verdict.measured_from)
     assert_allclose(verdict.measured_from, [0.5 - 1.0e-7, 0.25], rtol=0.0, atol=2.0e-9)
     assert verdict == replace(verdict, measured_from=None)
+    assert verdict.found == ()
+    # Within each radius that it is asked of, it gives the lowest exactly feasible point
+    # that it found too: the cost falls along x0, so that this is the far side of the
+    # radius, on the bound, and its cost is that of the fall.
+    radii = (1.0e-6, 1.0e-4)
+    wider = turned_results.judge(problem, point, np.random.default_rng(0), 4, 100, radii)
+    assert wider.measured_from is not None
+    assert len(wider.found) == 2
+    for radius, place, fall in zip(radii, wider.found, wider.falls, strict=True):
+        assert place is not None
+        assert turned_results.is_exactly_feasible(problem, place)
+        assert_allclose(place, wider.measured_from - [radius, 0.0], rtol=0.0, atol=0.02 * radius)
+        assert_allclose(wider.cost - problem.cost(place), fall, rtol=0.0, atol=1e-18)
+    assert wider == replace(wider, found=())
 
 
 @pytest.fixture
@@ -3131,7 +3154,8 @@ def test_what_is_beside_a_point_is_read_from_the_searches_together(
     def searched(*request: Any) -> Any:
         asked.append(request[4])
         verdict = verdict_of(turned_results, verdicts[len(asked) - 1], 0.25)
-        return replace(verdict, measured_from=np.array([float(len(asked))]))
+        place = np.array([float(len(asked))])
+        return replace(verdict, measured_from=place, found=(None, place + 0.5, None))
 
     monkeypatch.setattr(left_results, "searched", searched)
 
@@ -3151,6 +3175,14 @@ def test_what_is_beside_a_point_is_read_from_the_searches_together(
     # has none.
     assert grounds[0].measured_from is None
     assert [float(ground.measured_from[0]) for ground in grounds[1:]] == [2.0, 3.0, 4.0]
+    # So do the points that the judge found within its radii, without the radii at which it
+    # found none.
+    assert grounds[0].found == ()
+    assert [[float(place[0]) for place in ground.found] for ground in grounds[1:]] == [
+        [2.5],
+        [3.5],
+        [4.5],
+    ]
     assert asked == [(1,)] * 4
 
 
@@ -3870,6 +3902,7 @@ EXAMPLE_RESULTS = [
     (True, -5.6e-5, (0.0, 5.6e-5)),
     (True, -4.5e-8, (1.5,)),
     (True, -4.5e-8, (1.5, 0.0)),
+    (True, -1.10528526e-8, (4.42105705e-7,)),
 ]
 
 
@@ -3887,6 +3920,13 @@ EXAMPLE_RESULTS = [
         ({0: (False, -0.125 - 2.5e-10, (1.5,))}, 1),
         ({1: (True, 0.0, (4.2e-7,))}, 1),
         ({3: (True, -0.9e-8, (0.0, 0.0)), 5: (True, -4.5e-8, (1.0, 0.0))}, 2),
+        # The last, which is the second with every variable from 0 to 1: at the least on the
+        # other side, where w is on its limit, 2.2e-13 higher and with the multiplier C / K.
+        # Then at the saddle, with the multiplier there, and at its least without converging.
+        ({6: (True, -1.10526316e-8, (4.42105263e-7,))}, 0),
+        ({6: (True, 0.0, (4.2e-7,))}, 1),
+        ({6: (False, -1.10528526e-8, (4.42105705e-7,))}, 1),
+        ({6: (True, -1.10528526e-8, (4.2e-7,))}, 1),
     ],
 )
 def test_the_examples_are_held_to_what_is_known_of_their_least(
@@ -3924,10 +3964,12 @@ def test_the_examples_are_held_to_what_is_known_of_their_least(
         left_results.examples()
 
     printed = capsys.readouterr().out
-    assert len(starts) == len(left_results.EXAMPLES) == 6
-    assert all(value == 0.0 for start in starts for value in start.values())
+    assert len(starts) == len(left_results.EXAMPLES) == 7
+    assert all(value == 0.0 for start in starts[:6] for value in start.values())
+    assert starts[6] == {"u": 0.5, "v": 0.5, "w": 0.5}
+    assert left_results.EXAMPLES[6].limits == dict.fromkeys(("u", "v", "w"), (0.0, 1.0))
     assert printed.count("FAILS") == failed
-    assert printed.endswith(f"{failed} of 6 examples fail the bar\n")
+    assert printed.endswith(f"{failed} of 7 examples fail the bar\n")
 
 
 def test_the_judge_is_asked_as_often_as_the_efforts_say(
@@ -4132,8 +4174,202 @@ def test_the_script_of_the_results_that_leave_knows_its_families_and_its_example
     left_results.main()
     monkeypatch.setattr(sys, "argv", ["script", "a_revision", "round", "0", "3"])
     with pytest.raises(
-        SystemExit, match=r"no family 'round': one of weak, .*, plain, box, saddle, two"
+        SystemExit, match=r"no family 'round': one of weak, .*, plain, box, saddle, two, bent"
     ):
         left_results.main()
 
     assert ran == ["examples"]
+
+
+def test_a_point_that_the_judge_found_beside_one_end_counts_beside_the_other(
+    left_results: ModuleType, turned_results: ModuleType
+) -> None:
+    # x0 + x1 over x1 >= 1/4. One end is measured from (1/2, 1/4), where the cost is 0.75,
+    # and nothing lower was found beside it: a fall counts there from 1e-9. Beside the other
+    # end the judge found four points. One is 5e-5 lower along x0, within 1e-4 of the first
+    # end and on the bound: the first end has a lower point within 1e-4 too, by 5e-5. One
+    # 2e-4 away is beyond its reach, one below the bound is not feasible, and one that is
+    # 5e-10 lower is lower by no more than counts as none.
+    problem = bound_on_one_variable(turned_results)
+    base = np.array([0.5, 0.25])
+    ground = left_results.Ground(left_results.NOTHING, 0.75, 0.0, 1.0e-9, base)
+
+    def beside(*places: list[float]) -> Any:
+        found = tuple(base + np.array(place) for place in places)
+        return left_results.Ground(left_results.LOWER, 0.7, 0.01, 1.0e-9, base, found)
+
+    lower = left_results.with_the_points_of(ground, problem, beside([-5.0e-5, 0.0]))
+    too_far = left_results.with_the_points_of(ground, problem, beside([-2.0e-4, 0.0]))
+    outside = left_results.with_the_points_of(ground, problem, beside([0.0, -5.0e-5]))
+    as_low = left_results.with_the_points_of(ground, problem, beside([-5.0e-10, 0.0]))
+    several = left_results.with_the_points_of(
+        ground, problem, beside([-2.0e-4, 0.0], [-3.0e-5, 0.0], [-5.0e-5, 0.0], [0.0, -5.0e-5])
+    )
+
+    assert left_results.JUDGED_REACH == 1.0e-4
+    assert lower.kind == left_results.LOWER
+    assert_allclose(lower.fall, 5.0e-5, rtol=1e-9)
+    assert lower._replace(kind=ground.kind, fall=0.0) == ground
+    assert too_far is ground
+    assert outside is ground
+    assert as_low is ground
+    assert several.kind == left_results.LOWER
+    assert_allclose(several.fall, 5.0e-5, rtol=1e-9)
+    # An end that already has a lower point keeps its own fall where that is the larger,
+    # and takes the other where that is. One that the judge found no feasible point beside
+    # has nothing to measure from, and one whose other end was not judged stays as it is.
+    with_a_fall = ground._replace(kind=left_results.LOWER, fall=1.0e-3)
+    with_a_small_fall = ground._replace(kind=left_results.LOWER, fall=1.0e-6)
+    no_point = left_results.Ground(left_results.NO_POINT, float("nan"), 0.0, 0.0)
+    points = beside([-5.0e-5, 0.0])
+    assert left_results.with_the_points_of(with_a_fall, problem, points) is with_a_fall
+    larger = left_results.with_the_points_of(with_a_small_fall, problem, points)
+    assert_allclose(larger.fall, 5.0e-5, rtol=1e-9)
+    assert left_results.with_the_points_of(no_point, problem, points) is no_point
+    assert left_results.with_the_points_of(ground, problem, None) is ground
+
+
+@pytest.mark.parametrize(
+    ("offset", "is_converged", "kind"),
+    [
+        # The lower point that the judge found beside the new end is 5e-5 from the old
+        # result: that had a lower point too, and is no right result that is lost.
+        (-5.0e-5, True, "HAD_LOWER"),
+        # 2e-4 away it says nothing of the old result, which is then lost for a new end with
+        # a lower point beside it.
+        (-2.0e-4, True, "LOST"),
+        # A new end that is not converged is not judged, and there is nothing to count.
+        (-5.0e-5, False, "LOST"),
+    ],
+)
+def test_what_the_judge_finds_beside_either_end_of_a_result_counts_beside_the_other(
+    left_results: ModuleType,
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    offset: float,
+    is_converged: bool,
+    kind: str,
+) -> None:
+    # x0 + x1 over x1 >= 1/4. The old result is at (1/2, 1/4), with nothing lower found beside
+    # it, and the new end 5e-9 away is as low by the feasible points beside the two. Beside
+    # the new end the judge found one lower point, along x0.
+    problem = bound_on_one_variable(turned_results)
+    old_point = np.array([0.5, 0.25])
+    before = refinement(old_point, [1.0])
+    after = refinement(old_point + np.array([0.0, 5.0e-9]), [1.0], converged=is_converged)
+    lower = old_point + np.array([offset, 0.0])
+    old = left_results.Ground(left_results.NOTHING, 0.75, 0.0, 1.0e-9, old_point)
+    new = left_results.Ground(left_results.LOWER, 0.75, 1.0e-5, 1.0e-9, old_point, (lower,))
+    monkeypatch.setattr(left_results, "old_ground", lambda target, *_: (old, target))
+    monkeypatch.setattr(left_results, "fall_between", lambda *_: 0.0)
+    monkeypatch.setattr(left_results, "counted_between", lambda *_: 1.0e-9)
+    monkeypatch.setattr(left_results, "new_ground", lambda *_: new)
+
+    found, detail, beside_new, _, _ = left_results.judged_leaving(problem, before, after, 1.0, 0)
+
+    assert found == getattr(left_results, kind)
+    assert ("the old result has a lower point within 1e-4" in detail) == (kind == "HAD_LOWER")
+    assert (beside_new is None) == (not is_converged)
+
+
+def test_the_points_beside_an_old_result_count_beside_its_new_end(
+    left_results: ModuleType, turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The other way round: beside the old result the judge found a point 5e-5 lower, and
+    # beside the new end, 5e-9 further inside the bound, nothing. The new end has that lower
+    # point within 1e-4 as well, 5e-5 below the point that it is measured from, and is given so.
+    problem = bound_on_one_variable(turned_results)
+    old_point = np.array([0.5, 0.25])
+    before = refinement(old_point, [1.0])
+    after = refinement(old_point + np.array([0.0, 5.0e-9]), [1.0])
+    lower = old_point + np.array([-5.0e-5, 5.0e-9])
+    old = left_results.Ground(left_results.LOWER, 0.75, 5.0e-5, 1.0e-9, old_point, (lower,))
+    new_point = np.asarray(after.point)
+    new = left_results.Ground(left_results.NOTHING, 0.75 + 5.0e-9, 0.0, 1.0e-9, new_point)
+    monkeypatch.setattr(left_results, "old_ground", lambda target, *_: (old, target))
+    monkeypatch.setattr(left_results, "fall_between", lambda *_: 0.0)
+    monkeypatch.setattr(left_results, "counted_between", lambda *_: 1.0e-9)
+    monkeypatch.setattr(left_results, "new_ground", lambda *_: new)
+
+    found, _, beside_new, _, _ = left_results.judged_leaving(problem, before, after, 1.0, 0)
+
+    assert found == left_results.HAD_LOWER
+    assert beside_new.kind == left_results.LOWER
+    assert_allclose(beside_new.fall, 5.0e-5, rtol=1e-9)
+
+
+def test_a_version_of_the_second_example_is_drawn_with_its_way_down_along_the_bound(
+    left_results: ModuleType,
+) -> None:
+    # On the bound v = sum(k_i u_i**2) / 2, with w = -v - h.u, the cost m v + (v + w)**2 / 2 -
+    # sum(c_i u_i**2) / 2 + (h.u) (v + w) is sum((m k_i - c_i) u_i**2) / 2 - (h.u)**2 / 2. The
+    # arrays of a drawn problem give that at a point on the bound, and a margin of zero there.
+    # The least of the m k_i - c_i comes with the problem, and the start is a saddle where
+    # it is below zero by more than its rounding.
+    problems = __import__("optimizer_problems")
+    saddles = 0
+    for seed in range(40):
+        problem, least, rounding = problems.bent_way_problem(np.random.default_rng(seed))
+        count = problem.variable_count - 2
+        lacking = -np.diag(problem.curvature)[:count]
+        couplings = problem.curvature[:count, count]
+        multiplier = problem.slope[count]
+        held = -np.diagonal(problem.bends[0])[:count]
+        along = np.random.default_rng(seed + 1000).uniform(-1.0e-3, 1.0e-3, count)
+        raised = held @ along**2 / 2
+        point = 0.5 + np.concatenate([along, [raised, -raised - couplings @ along]])
+
+        on_the_bound = (multiplier * held - lacking) @ along**2 / 2 - (couplings @ along) ** 2 / 2
+        assert 1 <= count <= 3
+        assert_allclose(problem.cost(point), on_the_bound, rtol=1e-6)
+        assert_allclose(problem.margins(point), [0.0], rtol=0.0, atol=1e-12)
+        assert_allclose(problem.margins(np.full(count + 2, 0.5)), [0.0], rtol=0.0, atol=0.0)
+        assert_allclose(least, np.min(multiplier * held - lacking), rtol=1e-12)
+        assert np.all((multiplier * held >= 0.6 * lacking) & (multiplier * held <= 1.2 * lacking))
+        assert 0.0 < rounding < 1.0e-14
+        saddles += least < -rounding
+    # A share of m k_i / c_i below 1 makes a saddle: most starts are one, and not all.
+    assert 20 < saddles < 40
+    assert left_results.BENT_WAY_FAMILY == problems.BENT_WAY_FAMILY == "bent"
+
+
+def test_a_problem_of_the_family_that_is_counted_is_given_to_the_refinement_with_no_offset(
+    left_results: ModuleType,
+) -> None:
+    # A problem of `bent` has its one start at the centre and is counted only. The refinement
+    # is told that its variables run from 0 to 1 with no offset, where the problem itself
+    # counts them from the centre, as a problem of the four families is given.
+    case = left_results.posed_for_leaving("bent", 3)
+    centred = left_results.posed_for_leaving("box", 3)
+
+    ((start, scale),) = case.starts
+    count = case.problem.variable_count
+    assert case.is_only_counted
+    assert not centred.is_only_counted
+    assert_allclose(start, np.full(count, 0.5), rtol=0.0, atol=0.0)
+    assert scale == 1.0
+    assert_allclose(case.scaled().offsets, np.zeros(count), rtol=0.0, atol=0.0)
+    assert_allclose(case.problem.scaled().offsets, np.full(count, -0.5), rtol=0.0, atol=0.0)
+    assert_allclose(centred.scaled().offsets, centred.problem.scaled().offsets, rtol=0.0, atol=0.0)
+    value, _ = case.scaled().objective_and_gradient(start)
+    assert value == case.problem.cost(start) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("is_only_counted", "kind"), [(False, "SADDLE_KEPT"), (True, "SADDLE_COUNTED")]
+)
+def test_a_saddle_that_is_verified_at_the_start_fails_unless_its_family_is_only_counted(
+    left_results: ModuleType, is_only_counted: bool, kind: str
+) -> None:
+    # A start at 1/2 that is a saddle by the numbers drawn, and a result that is converged
+    # there. In the four families that fails the bar. In the family that is run for the
+    # record it is counted, and is no failure.
+    problem = SimpleNamespace(scaled=lambda: None)
+    start = (np.array([0.5]), 1.0)
+    case = left_results.Posed(problem, [start], True, is_only_counted)
+    kept = refinement([0.5], message=_active_set.MESSAGE_VERIFIED)
+
+    finding = left_results.finding_of(case, "a start", start, kept, kept, 0, False)
+
+    assert finding.kind == getattr(left_results, kind)
+    assert finding.kind.startswith(left_results.FAILS) == (not is_only_counted)

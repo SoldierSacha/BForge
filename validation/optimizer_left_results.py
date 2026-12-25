@@ -8,8 +8,10 @@ with, a family of problems, the first seed and the one after the last::
 
 The families are those of ``optimizer_turned_results.py``, each seed with one problem and
 six starts, and the four of issue 101, ``plain``, ``box``, ``saddle`` and ``two``
-(`small_multiplier_problem`), each seed with one problem and its one start. Every start is
-refined with the module at the revision and with the module that is checked out.
+(`small_multiplier_problem`), each seed with one problem and its one start. A fifth,
+``bent``, has versions of the second example of that issue (`bent_way_problem`), and gives
+them to the refinement as problems whose variables run from 0 to 1 with no offset. Every
+start is refined with the module at the revision and with the module that is checked out.
 
 A result *leaves* if it was converged at the revision and is not the same in every number
 now: the point, the multipliers and their ranges, the number of steps and the message, with
@@ -42,8 +44,15 @@ three times, as in section 13.7. A search that fails and finds no lower point is
 have found nothing beside an old result, and not to have shown that nothing is lower beside
 a new one: each is the reading that a result can fail by.
 
+What the judge finds within any of its radii beside one end of a result counts beside the
+other end as well, where it is within 1e-4 of the point that the other is measured from and
+exactly feasible on its problem (`with_the_points_of`): a lower point that lies beside both
+ends says the same of both.
+
 In the four families of issue 101 a start that is a saddle by the numbers drawn must not be
-verified at the start. Where it is left it is counted, and nothing more is asked of it.
+verified at the start. Where it is left it is counted, and nothing more is asked of it. In
+``bent`` such a start is counted either way, and is no condition: the family is run for the
+record of how many of its saddles stay.
 
 A start from which ``refine`` raises an error with both modules is listed and left out: that
 is issue 109, an error of SciPy's ``least_squares`` where a start violates a constraint. One
@@ -88,8 +97,11 @@ from optimizer_oracle import (
     margin_terms,
 )
 from optimizer_problems import (
+    BENT_WAY_FAMILY,
+    JUDGED_REACH,
     SMALL_MULTIPLIER_FAMILIES,
     QuadraticProblem,
+    bent_way_problem,
     small_multiplier_problem,
 )
 from optimizer_turned_results import (
@@ -125,6 +137,7 @@ CHANGED = "FAILS: was not converged, and is not the same in every number"
 RAISED = "raised an error with both modules, which is issue 109"
 RAISED_ONCE = "FAILS: raised an error with one of the two modules"
 SADDLE_KEPT = "FAILS: a saddle by the numbers drawn, verified at the start"
+SADDLE_COUNTED = "a saddle by the numbers drawn, verified at the start, which is only counted"
 SADDLE_LEFT = "left a start that is a saddle by the numbers drawn"
 HAD_LOWER = "left a result that had a lower point within 1e-4"
 FOR_LOWER = "left a result with no lower point within 1e-4, for a lower one"
@@ -150,6 +163,8 @@ class Ground(NamedTuple):
     """The largest fall that would have counted as none: eight times the noise of the judge."""
     measured_from: NDArray[np.float64] | None = None
     """The exactly feasible point that the falls are measured from, if the judge gave it."""
+    found: tuple[NDArray[np.float64], ...] = ()
+    """The lowest exactly feasible points that the judge found within its radii."""
 
 
 class End(NamedTuple):
@@ -183,6 +198,19 @@ class Posed(NamedTuple):
     problem: QuadraticProblem
     starts: list[tuple[NDArray[np.float64], float]]
     is_saddle: bool
+    is_only_counted: bool = False
+    """Whether a saddle that is verified at the start is counted and no failure.
+
+    The problem is then given to the refinement with no offset, whatever its centre: as one
+    whose variables run from 0 to 1.
+    """
+
+    def scaled(self) -> _active_set.ScaledProblem:
+        """Return the problem in the form that ``refine`` takes."""
+        scaled = self.problem.scaled()
+        if not self.is_only_counted:
+            return scaled
+        return replace(scaled, offsets=np.zeros(self.problem.variable_count))
 
 
 def posed_for_leaving(family: str, seed: int) -> Posed:
@@ -190,6 +218,10 @@ def posed_for_leaving(family: str, seed: int) -> Posed:
     if family in SMALL_MULTIPLIER_FAMILIES:
         problem, least, rounding = small_multiplier_problem(np.random.default_rng(seed), family)
         return Posed(problem, [(np.full(problem.variable_count, 0.5), 1.0)], least < -rounding)
+    if family == BENT_WAY_FAMILY:
+        problem, least, rounding = bent_way_problem(np.random.default_rng(seed))
+        start = (np.full(problem.variable_count, 0.5), 1.0)
+        return Posed(problem, [start], least < -rounding, is_only_counted=True)
     case = posed(family, seed)
     return Posed(case.problem, case.starts, False)
 
@@ -228,11 +260,37 @@ def ground_of(
     if not verdict.is_feasible:
         return Ground(NO_POINT, float("nan"), 0.0, 0.0)
     counted_as_none = 8.0 * verdict.noise
+    found = tuple(place for place in verdict.found if place is not None)
     if first_fall(verdict) is not None:
         fall = max(verdict.falls)
-        return Ground(LOWER, verdict.cost, fall, counted_as_none, verdict.measured_from)
+        return Ground(LOWER, verdict.cost, fall, counted_as_none, verdict.measured_from, found)
     kind = NOTHING if has_searched(verdict) else UNDECIDED
-    return Ground(kind, verdict.cost, 0.0, counted_as_none, verdict.measured_from)
+    return Ground(kind, verdict.cost, 0.0, counted_as_none, verdict.measured_from, found)
+
+
+def with_the_points_of(ground: Ground, problem: QuadraticProblem, other: Ground | None) -> Ground:
+    """Count beside one end of a result the points that the judge found beside the other.
+
+    ``ground`` is what the judge found beside the one end, on ``problem``, and ``other`` what
+    it found beside the other end. A point that it found there within any of its radii is a
+    point beside this end too where it is within 1e-4, in every variable, of the point that
+    this end is measured from, and exactly feasible on its problem. Where such a point is
+    lower than that one by more than counts as none here, this end has a lower point within
+    1e-4, by the largest such fall or its own. Two ends in one neighbourhood then have the
+    same said of them, whichever of the two searches came upon the point.
+    """
+    if other is None or ground.measured_from is None:
+        return ground
+    falls = [
+        ground.cost - problem.cost(place)
+        for place in other.found
+        if float(np.max(np.abs(place - ground.measured_from))) <= JUDGED_REACH
+        and is_exactly_feasible(problem, place)
+    ]
+    fall = max(falls, default=0.0)
+    if fall <= max(ground.counted_as_none, ground.fall):
+        return ground
+    return ground._replace(kind=LOWER, fall=fall)
 
 
 def old_ground(
@@ -430,7 +488,8 @@ def judged_leaving(
     With them come the fall between its two ends that counted as none, and how far the new
     end is above the old one. The old result is first judged once. Where the new end is
     lower by as much as counts, that is all: the result passes whatever more searches would
-    find. Otherwise the judge is asked as often as `searched` asks it.
+    find. Otherwise the judge is asked as often as `searched` asks it. What it finds beside
+    either end counts beside the other as well (`with_the_points_of`).
     """
     old_point, new_point = np.asarray(before.point), np.asarray(after.point)
     ends = (old_point, new_point)
@@ -443,6 +502,9 @@ def judged_leaving(
         fall = fall_between(old, End(judged_on, old_point), End(judged_on, new_point), seed)
         counts = counted_between(judged_on, proof, old_point, new_point)
     new = new_ground(problem, after, objective_scale, seed) if after.converged else None
+    old = with_the_points_of(old, judged_on, new)
+    if new is not None:
+        new = with_the_points_of(new, moved_to(problem, new_point), old)
     kind = kind_of_leaving(old, fall, counts, new)
     moved = "" if kind.startswith(FAILS) else moved
     beside = "not converged" if new is None else f"converged, with {new.kind}"
@@ -493,7 +555,8 @@ def finding_of(
     point, objective_scale = start
     is_at_start = bool(after.converged and np.array_equal(after.point, point))
     if case.is_saddle and is_at_start:
-        return Finding(SADDLE_KEPT, name, after.message)
+        kind = SADDLE_COUNTED if case.is_only_counted else SADDLE_KEPT
+        return Finding(kind, name, after.message)
     if is_the_same(before, after):
         ground = None
         if is_staying_judged and after.converged:
@@ -518,7 +581,7 @@ def findings(arguments: tuple[str, str, int, bool]) -> list[Finding]:
     found = []
     for index, start in enumerate(case.starts):
         name = f"{family} {seed}/{index}"
-        results, errors = refined_twice(earlier, case.problem.scaled(), *start)
+        results, errors = refined_twice(earlier, case.scaled(), *start)
         if errors:
             found.append(Finding(RAISED if len(errors) == 2 else RAISED_ONCE, name, errors[0]))
         else:
@@ -595,7 +658,9 @@ def judged_call(
     which may be far apart, is taken from the problem itself. A fall of third order within
     1e-4 is then not judged, and the detail says that the problem is not quadratic. The
     constraints are moved to an end that violates them as `measured_on` has it, in either
-    case, and the kind says so.
+    case, and the kind says so. For a quadratic problem what the judge finds beside either
+    end counts beside the other as well (`with_the_points_of`). For any other the two ends
+    are judged on two models, and a point of the one is none of the other.
     """
     old_point, new_point = np.asarray(before.point), np.asarray(after.point)
     model = model_at(problem, old_point, objective_scale)
@@ -614,6 +679,10 @@ def judged_call(
     largest = largest_multipliers(judged_on, proof)
     counts = what_counts(largest, [(judged_on, old_point), (new_end.problem, new_point)])
     new = new_ground(at_the_end, after, objective_scale, seed) if after.converged else None
+    if is_quadratic:
+        old = with_the_points_of(old, judged_on, new)
+        if new is not None:
+            new = with_the_points_of(new, moved_to(at_the_end, new_point), old)
     kind = kind_of_leaving(old, fall, counts, new)
     kind += "" if kind.startswith(FAILS) else moved
     detail = (
@@ -648,7 +717,7 @@ def main() -> None:
         examples()
         return
     revision, family, first, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
-    families = (*FAMILIES, *SMALL_MULTIPLIER_FAMILIES)
+    families = (*FAMILIES, *SMALL_MULTIPLIER_FAMILIES, BENT_WAY_FAMILY)
     if family not in families:
         raise SystemExit(f"no family {family!r}: one of {', '.join(families)}")
     load(f"git:{revision}")
@@ -673,7 +742,7 @@ def main() -> None:
     sys.stdout.write(f"{family}, seeds {first} to {last - 1}, against {revision}:\n")
     for kind, number in counts.most_common():
         sys.stdout.write(f"{number:7d}  {kind}\n")
-    stayed = (UNCHANGED, CHANGED, RAISED, RAISED_ONCE)
+    stayed = (UNCHANGED, CHANGED, RAISED, RAISED_ONCE, SADDLE_COUNTED)
     left = sum(number for kind, number in counts.items() if kind not in stayed)
     failed = sum(number for kind, number in counts.items() if kind.startswith(FAILS))
     sys.stdout.write(f"new ends that are converged: {counted(new_grounds)}\n")
@@ -703,10 +772,14 @@ class Example(NamedTuple):
     """A cost that the result must be below: that of a feasible point that is known."""
     multipliers: tuple[tuple[float, ...], ...]
     """The sets of multipliers that the result may have, or none where they are not known."""
+    start: float = 0.0
+    """The value of every variable at the start."""
 
 
 SMALL, LACKING, COUPLING = 4.2e-7, 1.0e-2, 1.0e-4
+BEND = 0.95 * LACKING / SMALL
 WIDE = (-0.5, 0.5)
+UNIT = (0.0, 1.0)
 EXAMPLES = [
     Example(
         "a curvature that a small coupling hides",
@@ -723,7 +796,7 @@ EXAMPLES = [
             "cost": lambda u, v, w: (
                 SMALL * v + (v + w) ** 2 / 2 - LACKING * u**2 / 2 + COUPLING * u * (v + w)
             ),
-            "margin": lambda u, v: v - 0.95 * LACKING / SMALL * u**2 / 2,
+            "margin": lambda u, v: v - BEND * u**2 / 2,
         },
         {"u": WIDE, "v": WIDE, "w": WIDE},
         ("margin",),
@@ -771,6 +844,28 @@ EXAMPLES = [
         -4.4e-8,
         ((1.5, 0.0),),
     ),
+    # The second with every variable from 0 to 1 and 1/2 at the saddle. The least is where v
+    # meets its limit, with u**2 = 1 / BEND and w = -v - COUPLING u. For u above zero w is
+    # stopped by its limit, and the cost is higher by COUPLING**2 / (2 BEND), 2e-5 of it,
+    # with the multiplier LACKING / BEND: either is a minimum.
+    Example(
+        "a bound with a small multiplier, with every variable from 0 to 1",
+        {
+            "cost": lambda u, v, w: (
+                SMALL * (v - 0.5)
+                + (v + w - 1.0) ** 2 / 2
+                - LACKING * (u - 0.5) ** 2 / 2
+                + COUPLING * (u - 0.5) * (v + w - 1.0)
+            ),
+            "margin": lambda u, v: (v - 0.5) - BEND * (u - 0.5) ** 2 / 2,
+        },
+        {"u": UNIT, "v": UNIT, "w": UNIT},
+        ("margin",),
+        SMALL / 2 - (LACKING + COUPLING**2) / (2 * BEND),
+        -1.09e-8,
+        (((LACKING + COUPLING**2) / BEND,), (LACKING / BEND,)),
+        0.5,
+    ),
 ]
 
 
@@ -783,7 +878,7 @@ def examples() -> None:
             "cost",
             example.limits,
             constraints=[bforge.at_least(name, 0.0) for name in example.bounded],
-            start=dict.fromkeys(example.limits, 0.0),
+            start=dict.fromkeys(example.limits, example.start),
         )
         cost = float(result.values["cost"])
         is_met = cost < example.below

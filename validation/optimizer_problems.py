@@ -588,6 +588,64 @@ def small_multiplier_problem(
     return problem, float(values[0]), 64.0 * float(np.finfo(np.float64).eps) * terms
 
 
+BENT_WAY_FAMILY = "bent"
+
+
+def bent_way_problem(generator: np.random.Generator) -> tuple[QuadraticProblem, float, float]:
+    """Draw a version of the second example of issue 101, whose way down from the start bends.
+
+    In ``u_1 ... u_n`` with ``n`` of 1 to 3, ``v`` and ``w``: minimize ``m v + (v + w)**2 / 2 -
+    sum(c_i u_i**2) / 2 + (h.u) (v + w)`` over ``v >= sum(k_i u_i**2) / 2``, with a multiplier
+    ``m`` of 2.5e-8 to 1e-6, ``c_i`` of 1e-3 to 1e-1, couplings ``h_i`` of 1e-5 to 1e-3 of
+    either sign, and ``m k_i`` of 0.6 to 1.2 times ``c_i``. The example has one ``u``, ``m`` =
+    4.2e-7, ``c`` = 1e-2, ``h`` = 1e-4 and ``m k = 0.95 c``. The start is ``u = v = w = 0``.
+    On the bound, with ``w = -v - h.u``, the cost is ``sum((m k_i - c_i) u_i**2) / 2`` less a
+    term of ``h**2``: lower than at the start along a ``u_i`` with ``m k_i < c_i``. The way there
+    bends, since ``v`` follows the bound and ``w`` has to make up for ``v``.
+
+    With the problem come the least of the ``m k_i - c_i`` and 64 rounding errors of its
+    terms. At the start the multiplier of the bound is ``m``, and the start is a saddle where
+    that least is below zero by more than those rounding errors.
+
+    The arrays count every variable from the start, as those of `small_multiplier_problem`
+    do, and the floors are taken in the same way. The family is meant for a refinement that
+    is told that each variable runs from 0 to 1 and is 1/2 at the start, with no offset: it
+    then takes every variable to be 1/2 in size there, and a fall to count from 64 rounding
+    errors of terms of that size.
+    """
+    count = int(generator.integers(1, 4))
+    lacking = 10.0 ** generator.uniform(-3, -1, count)
+    couplings = generator.choice([-1, 1], count) * 10.0 ** generator.uniform(-5, -3, count)
+    multiplier = 10.0 ** generator.uniform(-7.6, -6)
+    held = generator.uniform(0.6, 1.2, count) * lacking / multiplier
+    size, of_v, of_w = count + 2, count, count + 1
+    of_u = np.arange(count)
+    curvature = np.zeros((size, size))
+    curvature[of_u, of_u] = -lacking
+    curvature[np.ix_([of_v, of_w], [of_v, of_w])] = 1.0
+    for other in (of_v, of_w):
+        curvature[of_u, other] = curvature[other, of_u] = couplings
+    rates = np.eye(size)[[of_v]]
+    bends = np.zeros((1, size, size))
+    bends[0, of_u, of_u] = -held
+    reach = np.full(size, JUDGED_REACH)
+    problem = QuadraticProblem(
+        curvature=curvature,
+        slope=multiplier * np.eye(size)[of_v],
+        rates=rates,
+        bounds=np.zeros(1),
+        bends=bends,
+        is_equality=np.zeros(1, dtype=bool),
+        centre=np.full(size, 0.5),
+        cost_floor=float(multiplier * JUDGED_REACH + 0.5 * reach @ np.abs(curvature) @ reach),
+        margin_floors=np.abs(rates) @ reach
+        + 0.5 * np.einsum("i,kij,j->k", reach, np.abs(bends), reach),
+    )
+    least = float(np.min(multiplier * held - lacking))
+    terms = float(np.max(multiplier * held + lacking))
+    return problem, least, 64.0 * float(np.finfo(np.float64).eps) * terms
+
+
 def start_beside(
     generator: np.random.Generator, nice_point: NDArray[np.float64], offset: float
 ) -> tuple[NDArray[np.float64], float]:

@@ -45,6 +45,8 @@ class Verdict:
     """The cost of the point that the falls are measured from."""
     measured_from: NDArray[np.float64] | None = field(default=None, compare=False)
     """That point, which is exactly feasible, if one was found."""
+    found: tuple[NDArray[np.float64] | None, ...] = field(default=(), compare=False)
+    """The lowest exactly feasible point found within each judged radius, or None."""
 
     @property
     def is_feasible(self) -> bool:
@@ -290,11 +292,11 @@ def judge(
         cost, polished = problem.cost(reference), reference
     if known is not None and problem.cost(known) < cost:
         cost, polished = problem.cost(known), known
-    lowest_costs = [
-        lowest_exactly_feasible(problem, polished, radius, generator, start_count, sample_count)[0]
+    lowest = [
+        lowest_exactly_feasible(problem, polished, radius, generator, start_count, sample_count)
         for radius in radii
     ]
-    falls = tuple(cost - lowest_cost for lowest_cost in lowest_costs)
+    falls = tuple(cost - lowest_cost for lowest_cost, _ in lowest)
     return Verdict(
         moved=float(np.max(np.abs(reference - point))),
         polish=problem.cost(reference) - cost,
@@ -302,4 +304,5 @@ def judge(
         noise=cost_noise(problem, polished),
         cost=cost,
         measured_from=polished,
+        found=tuple(place for _, place in lowest),
     )

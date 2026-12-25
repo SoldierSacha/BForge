@@ -551,7 +551,8 @@ def pooled(verdicts: list[Verdict]) -> Verdict:
     within 1e-7 of that is, its polish, and how much lower still it finds one within each
     radius. Together they know the lowest of each, so that a fall within a radius is
     counted from the lowest point that any of them found within 1e-7, which is the point
-    that the verdict is measured from.
+    that the verdict is measured from. The point that is kept for a radius is that of the
+    verdict which found the lowest within it.
     """
     first = verdicts[0]
     lowest_found = max(verdicts, key=lambda verdict: verdict.polish)
@@ -560,12 +561,20 @@ def pooled(verdicts: list[Verdict]) -> Verdict:
         max(verdict.polish + verdict.falls[index] for verdict in verdicts)
         for index in range(len(RADII))
     ]
+    lowest_within = [
+        max(verdicts, key=lambda verdict, index=index: verdict.polish + verdict.falls[index])
+        for index in range(len(RADII))
+    ]
     return replace(
         first,
         polish=polish,
         falls=tuple(fall - polish for fall in lowest),
         cost=first.cost - (polish - first.polish),
         measured_from=lowest_found.measured_from,
+        found=tuple(
+            verdict.found[index] if verdict.found else None
+            for index, verdict in enumerate(lowest_within)
+        ),
     )
 
 

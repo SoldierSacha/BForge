@@ -108,6 +108,9 @@ _RELEASE_LIMIT = 10
 # A move from a point that is verified without a proof is tried in this many parts, each
 # twice the one before and the last the whole move.
 _SEARCH_PARTS = 31
+# A refinement takes this many steps that such a search gives, and no more: steps that
+# each gain next to nothing would otherwise go on to the limit on the number of steps.
+_SEARCH_STEP_LIMIT = 30
 # A trial of such a search meets an inequality that the move does not keep to from inside,
 # by this multiple of what the margin may be off.
 _INSIDE_FACTOR = 2.0
@@ -348,6 +351,8 @@ class _Assessment:
     """Whether the move leaves the model unchanged."""
     working: _WorkingSet | None = None
     """The working set of the point, if the point is verified."""
+    is_searched: bool = False
+    """Whether the point to move to was found by the search of `_point_below`."""
 
 
 @dataclass(frozen=True)
@@ -384,6 +389,40 @@ class _Descent:
     """For each variable, the pull of the Lagrangian on the limit that holds it there, or zero."""
     solution: _Solution
     """The model minimized, at the origin, on the working set that the Lagrangian is of."""
+    short_step: NDArray[np.float64]
+    """The step to where the model is least along the directions that curve upward.
+
+    Zeros unless it moves no scaled variable by more than `POINT_TOLERANCE`: it is then no
+    move, and its end is a point that a lower one has to beat.
+    """
+    upward: NDArray[np.float64]
+    """The directions along which the Lagrangian curves upward, one per column."""
+    curvatures: NDArray[np.float64]
+    """The curvature of the Lagrangian along each of them."""
+
+
+class _Principal(NamedTuple):
+    """The moves along the principal directions of a Lagrangian, and what a search needs of them."""
+
+    moves: list[NDArray[np.float64]]
+    """The moves, in scaled variables, each cut where it meets a limit."""
+    short_step: NDArray[np.float64]
+    """The step along the directions that curve upward where it is too short to be a move."""
+    upward: NDArray[np.float64]
+    """The directions that curve upward, in scaled variables, one per column."""
+    curvatures: NDArray[np.float64]
+    """The curvature along each of them."""
+
+
+class _SearchStart(NamedTuple):
+    """What a search along the moves of a `_Descent` starts from."""
+
+    to_beat: float
+    """The lowest value known within `POINT_TOLERANCE` of the point, over the scale."""
+    level: float | None
+    """The Lagrangian at the start of the moves, or None if the start is not restored."""
+    settled: float
+    """How far restoring the constraints moves the start, at the most in one variable."""
 
 
 class _Trial(NamedTuple):
@@ -407,7 +446,7 @@ _MoveTrial = Callable[
     [NDArray[np.float64], float, _Solution, NDArray[np.bool_], NDArray[np.bool_], bool],
     tuple[NDArray[np.float64], bool] | None,
 ]
-_LowerSearch = Callable[[_Descent, NDArray[np.float64]], NDArray[np.float64] | None]
+_LowerSearch = Callable[[_Descent], NDArray[np.float64] | None]
 
 
 def refine(
@@ -427,7 +466,9 @@ def refine(
     objective_scale : float
         The scale of the minimized quantity, in its units.
     step_limit : int
-        Largest number of steps. With none, the point is only tested.
+        Largest number of steps. With none, the point is only tested. Of the steps that the
+        search for a lower point beside one that passes the test gives, no more than
+        `_SEARCH_STEP_LIMIT` are taken, whatever this limit is.
 
     Returns
     -------
@@ -504,9 +545,11 @@ def refine(
     therefore asked for the proof of the next paragraph, by that group. Where the
     proof does not hold, a lower feasible point is looked for along the directions
     in which the Lagrangian of the proof falls beyond its errors (see `_point_below`,
-    `_falling_moves` and `_lower_point`), and is the next step if one is found. The
-    proof refuses many minima too, so that a point which passes is converged where
-    no lower point is found.
+    `_falling_moves` and `_lowest_point`), and the lowest that is found is the next
+    step. The proof refuses many minima too, so that a point which passes is
+    converged where no lower point is found. After `_SEARCH_STEP_LIMIT` steps of
+    that search the refinement ends as at its limit on the number of steps: a search
+    can gain next to nothing at every step.
 
     A point that does not pass is converged if such a group is met with equality
     within that tolerance, at a point where the Lagrangian is stationary and none of its
@@ -530,6 +573,7 @@ def refine(
     level_count = 0
     idle_count = 0
     lowest_value = np.inf
+    search_count = 0
     is_short = False
     kept = None
     while True:
@@ -555,7 +599,7 @@ def refine(
             assessment = _assess(
                 expansion,
                 partial(_try_move, problem, expansion, objective_scale, leeway),
-                partial(_lower_point, problem, expansion, objective_scale, leeway, lowest_value),
+                partial(_lowest_point, problem, expansion, objective_scale, leeway, lowest_value),
                 is_exploring,
             )
         if assessment.moved_to is None:
@@ -572,11 +616,13 @@ def refine(
                 step_count=step_count,
                 message=assessment.message,
             )
-        if step_count >= step_limit:
+        is_one_search_too_many = assessment.is_searched and search_count >= _SEARCH_STEP_LIMIT
+        if step_count >= step_limit or is_one_search_too_many:
             return _unconverged(expansion, step_count, MESSAGE_LIMIT)
         is_short = bool(np.max(np.abs(assessment.moved_to - point)) <= POINT_TOLERANCE)
         point = assessment.moved_to
         step_count += 1
+        search_count += int(assessment.is_searched)
         level_count = level_count + 1 if assessment.is_level else 0
 
 
@@ -1200,16 +1246,15 @@ def _value_terms(expansion: _Expansion, size: NDArray[np.float64]) -> float:
     )
 
 
-def _lower_point(
+def _lowest_point(
     problem: ScaledProblem,
     expansion: _Expansion,
     objective_scale: float,
     leeway: _Leeway,
     lowest_value: float,
     descent: _Descent,
-    move: NDArray[np.float64],
 ) -> NDArray[np.float64] | None:
-    """Follow a move along which a Lagrangian falls to the lowest feasible point that it finds.
+    """Follow every move along which a Lagrangian falls and return the lowest point found.
 
     Parameters
     ----------
@@ -1225,18 +1270,85 @@ def _lower_point(
         The lowest value that the minimized quantity has had at a feasible point, that
         point included, over its scale.
     descent : _Descent
+        The moves, the point that they start from and what holds it (see `_falling_moves`).
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        The lowest of the points that `_lower_point` finds along the moves, the first of
+        them where two are equally low. None if it finds none.
+
+    Notes
+    -----
+    A point counts as lower only below `lowest_value`, which the given point and every
+    feasible point before it have had, and below the two other feasible points that are
+    known within `POINT_TOLERANCE` of the given one: the start of the moves with the
+    constraints restored, and the end of the step to where the model is least along the
+    directions that curve upward, where that step is too short to be a move (see
+    `_principal_moves`). Without the last, a point that is short of that least by less than
+    the tolerance would be left for one that is no lower than the least.
+
+    The lowest point over all the moves is taken, and not the first: a search that takes
+    the point along the first move which gives one can gain next to nothing at every step
+    where a later move would end it (section 13.8 of ``docs/validation.md`` has a case).
+    """
+    if not descent.moves:
+        return None
+    nowhere = np.zeros(descent.origin.size)
+    start = _trial(problem, expansion, objective_scale, descent, nowhere, 0.0, 0.0)
+    settled = 0.0 if start is None else start.taken_back
+    polished = None
+    if descent.short_step.any():
+        polished = _trial(
+            problem, expansion, objective_scale, descent, descent.short_step, 1.0, settled
+        )
+    known = [lowest_value] + [trial.priced for trial in (start, polished) if trial is not None]
+    search = _SearchStart(min(known), None if start is None else start.lagrangian, settled)
+    best: _Trial | None = None
+    for move in descent.moves:
+        found = _lower_point(problem, expansion, objective_scale, leeway, search, descent, move)
+        if found is not None and (best is None or found.priced < best.priced):
+            best = found
+    return None if best is None else best.point
+
+
+def _lower_point(
+    problem: ScaledProblem,
+    expansion: _Expansion,
+    objective_scale: float,
+    leeway: _Leeway,
+    search: _SearchStart,
+    descent: _Descent,
+    move: NDArray[np.float64],
+) -> _Trial | None:
+    """Follow a move along which a Lagrangian falls to the lowest feasible point that it finds.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    expansion : _Expansion
+        The problem at the point that no other move leaves.
+    objective_scale : float
+        The scale of the minimized quantity, in its units.
+    leeway : _Leeway
+        Whether a step that gets nowhere may be taken.
+    search : _SearchStart
+        The value that a point has to be below, the Lagrangian at the start of the move
+        and what restoring the start takes.
+    descent : _Descent
         The point that the move starts from and what holds it (see `_falling_moves`).
     move : NDArray[np.float64]
         The move, in scaled variables, which stays within the limits.
 
     Returns
     -------
-    NDArray[np.float64] or None
+    _Trial or None
         The lowest of the points tried (see `_trial`) at which the minimized quantity,
-        with what the rounding of the constraints can buy, is lower than `lowest_value`
-        and than at the start of the move, by more than `_CURVATURE_NOISE` of its terms.
-        A point within `POINT_TOLERANCE` of the given one counts only if the leeway
-        allows a step that gets nowhere. None if there is no such point.
+        with what the rounding of the constraints can buy, is lower than the value to
+        beat by more than `_CURVATURE_NOISE` of its terms. A point within
+        `POINT_TOLERANCE` of the given one counts only if the leeway allows a step that
+        gets nowhere. None if there is no such point.
 
     Notes
     -----
@@ -1248,25 +1360,58 @@ def _lower_point(
     which the Lagrangian, which that model says falls, is higher than at the start of
     the move by more than rounding. What lies beyond may be another valley, and a point
     there is not taken for a way down from this one.
+
+    The way down can bend: where a constraint that the move keeps to curves, restoring it
+    takes the point off the directions along which the Lagrangian curves upward, and the
+    quantity rises again before its fall along the move counts. At a part that is longer
+    than `POINT_TOLERANCE` the point is therefore corrected (see `_corrected`).
+
+    A trial within `POINT_TOLERANCE` of the given point that takes a variable off its limit
+    is no point to move to, whatever the leeway allows, and does not end the search either:
+    the variable counts as on its limit there, and the step that puts it back can raise the
+    quantity again, which leaves the point where it was to within the tolerance and no
+    lower.
     """
-    start = _trial(problem, expansion, objective_scale, descent, move, 0.0, 0.0)
-    lowest = lowest_value if start is None else min(lowest_value, start.priced)
-    level = None if start is None else start.lagrangian
-    settled = 0.0 if start is None else start.taken_back
+    level = search.level
+    longest = float(np.max(np.abs(move)))
     best: _Trial | None = None
     for part in reversed(range(_SEARCH_PARTS)):
-        trial = _trial(problem, expansion, objective_scale, descent, move, 0.5**part, settled)
+        fraction = 0.5**part
+        trial = _trial(problem, expansion, objective_scale, descent, move, fraction, search.settled)
         if trial is None:
             break
+        if fraction * longest > POINT_TOLERANCE:
+            trial = _corrected(problem, expansion, objective_scale, descent, trial)
         level = trial.lagrangian if level is None else level
         if trial.lagrangian > level + trial.noise + trial.drift:
             break
         is_far = bool(np.max(np.abs(trial.point - expansion.point)) > POINT_TOLERANCE)
-        is_lower = trial.priced < lowest - trial.noise
+        if not is_far and _leaves_a_limit(expansion.point, trial.point):
+            continue
+        is_lower = trial.priced < search.to_beat - trial.noise
         is_lowest = best is None or trial.priced < best.priced
         if is_lower and is_lowest and (is_far or leeway.is_idle_allowed):
             best = trial
-    return None if best is None else best.point
+    return best
+
+
+def _leaves_a_limit(point: NDArray[np.float64], other: NDArray[np.float64]) -> bool:
+    """Tell whether a variable that is on a limit at one point is off it at another.
+
+    Parameters
+    ----------
+    point : NDArray[np.float64]
+        The scaled variables at the first point, dimensionless.
+    other : NDArray[np.float64]
+        The scaled variables at the other, dimensionless.
+
+    Returns
+    -------
+    bool
+        Whether a variable that is 0 or 1 at the first point has another value at the other.
+    """
+    is_on_limit = (point <= 0.0) | (point >= 1.0)
+    return bool(np.any(is_on_limit & (other != point)))
 
 
 def _trial(
@@ -1301,37 +1446,78 @@ def _trial(
     Returns
     -------
     _Trial or None
-        The point where the constraints are restored, the minimized quantity there and
-        the Lagrangian of the descent there. None if they are not restored, or only by
-        taking back more than half of the part and what restoring the start of the move
-        takes.
+        The point where the constraints are restored (see `_restored`), the minimized
+        quantity there and the Lagrangian of the descent there. None if they are not
+        restored, or only by taking back more than half of the part and what restoring the
+        start of the move takes.
 
     Notes
     -----
-    A constraint that the move keeps to is brought to zero. Any other inequality is met
-    from inside, by `_INSIDE_FACTOR` times what its margin may be off, so that it is met
-    whatever the rounding. A margin may be off by the rounding error of its terms and by
-    that of the scaled variables: each is stored to one rounding error of itself, which
-    its unit does not see where its value there is zero, and which changes the margin
-    by its gradient times that.
-
     Restoring the start of a move can move it too: where it is off a constraint that the
     move keeps to, by as much as lets a constraint count as held, and where an inequality
     whose margin is known only coarsely is met from inside. Restoring any part of the move
     then moves the point that far as well, which is none of the part taken back: charged to
     the parts, it would make the shortest of them no trials, and the search would end
     before it began.
+    """
+    reached = _on_limits(descent.origin + fraction * move)
+    size = fraction * np.abs(move)
+    trial = _restored(problem, expansion, objective_scale, descent, reached, size)
+    if trial is None:
+        return None
+    allowed = 0.5 * fraction * float(np.max(np.abs(move))) + settled
+    return None if fraction > 0.0 and trial.taken_back > allowed else trial
+
+
+def _restored(
+    problem: ScaledProblem,
+    expansion: _Expansion,
+    objective_scale: float,
+    descent: _Descent,
+    reached: NDArray[np.float64],
+    size: NDArray[np.float64],
+) -> _Trial | None:
+    """Restore the constraints at a point beside the origin of a descent, and price it.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    expansion : _Expansion
+        The problem at the point that the search is made for.
+    objective_scale : float
+        The scale of the minimized quantity, in its units.
+    descent : _Descent
+        The origin and what holds it.
+    reached : NDArray[np.float64]
+        The scaled variables to restore the constraints from, dimensionless.
+    size : NDArray[np.float64]
+        How far that is from the origin along each scaled variable, dimensionless.
+
+    Returns
+    -------
+    _Trial or None
+        The point where the constraints are restored, the minimized quantity there and the
+        Lagrangian of the descent there. None if they are not restored.
+
+    Notes
+    -----
+    A constraint that the descent keeps to is brought to zero. Any other inequality is met
+    from inside, by `_INSIDE_FACTOR` times what its margin may be off, so that it is met
+    whatever the rounding. A margin may be off by the rounding error of its terms and by
+    that of the scaled variables: each is stored to one rounding error of itself, which
+    its unit does not see where its value there is zero, and which changes the margin
+    by its gradient times that.
 
     The rounding of a constraint that is kept may leave it violated, and the minimized
-    quantity lower by that times its multiplier, which is the multiplier at the start of
-    the move and what the second derivatives change it by along the move. That is added
-    to the quantity, so that a fall which is only bought does not count.
+    quantity lower by that times its multiplier, which is the multiplier at the origin
+    and what the second derivatives change it by on the way. That is added to the
+    quantity, so that a fall which is only bought does not count.
     """
     origin, solution, is_equality = descent.origin, descent.solution, expansion.is_equality
     of_the_variables = _EPSILON * (np.abs(expansion.jacobian) @ np.abs(expansion.point))
-    of_the_terms = _margin_allowances(expansion, fraction * np.abs(move))
+    of_the_terms = _margin_allowances(expansion, size)
     allowances = of_the_variables + of_the_terms
-    reached = _on_limits(origin + fraction * move)
     is_put_on_limit = (origin > 0.0) & (origin < 1.0) & ((reached <= 0.0) | (reached >= 1.0))
     lowest = np.where(descent.is_kept, 0.0, _INSIDE_FACTOR * allowances)
     point = _restore(
@@ -1344,9 +1530,6 @@ def _trial(
         _CORRECTION_LIMIT,
     )
     if point is None:
-        return None
-    taken_back = float(np.max(np.abs(point - reached)))
-    if fraction > 0.0 and taken_back > 0.5 * fraction * float(np.max(np.abs(move))) + settled:
         return None
     jax_point = jnp.asarray(point)
     value = float(problem.objective_and_gradient(jax_point)[0]) / objective_scale
@@ -1366,8 +1549,65 @@ def _trial(
         lagrangian=value - held,
         noise=_CURVATURE_NOISE * (abs(value) + abs(expansion.value) + terms),
         drift=_EPSILON * float(slopes @ np.abs(point)),
-        taken_back=taken_back,
+        taken_back=float(np.max(np.abs(point - reached))),
     )
+
+
+def _corrected(
+    problem: ScaledProblem,
+    expansion: _Expansion,
+    objective_scale: float,
+    descent: _Descent,
+    trial: _Trial,
+) -> _Trial:
+    """Take one Newton step from a trial along the directions that curve upward.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    expansion : _Expansion
+        The problem at the point that the search is made for.
+    objective_scale : float
+        The scale of the minimized quantity, in its units.
+    descent : _Descent
+        The origin of the move, what holds it, and the directions along which its
+        Lagrangian curves upward with their curvatures.
+    trial : _Trial
+        A point along a move, with the constraints restored.
+
+    Returns
+    -------
+    _Trial
+        The point that the step leads to once the constraints are restored there, if the
+        minimized quantity, with what the rounding of the constraints can buy, is lower
+        there than at the trial. Otherwise the trial.
+
+    Notes
+    -----
+    The step is that of Newton's method on the Lagrangian of the descent, along those
+    directions alone: its gradient is taken at the trial, from the gradients of the
+    quantity and of the constraints there and the multipliers at the origin, and its
+    curvatures are those at the origin. It is cut where it meets a limit.
+    """
+    if descent.upward.shape[1] == 0:
+        return trial
+    jax_point = jnp.asarray(trial.point)
+    raw_gradient = problem.objective_and_gradient(jax_point)[1]
+    gradient = np.asarray(raw_gradient, dtype=np.float64) / objective_scale
+    jacobian = np.asarray(problem.margins_jacobian(jax_point), dtype=np.float64).reshape(
+        descent.multipliers.size, trial.point.size
+    )
+    slope = gradient - descent.multipliers @ jacobian
+    step = -descent.upward @ ((descent.upward.T @ slope) / descent.curvatures)
+    step = _within_limits(trial.point, step, 1.0)
+    if not step.any():
+        return trial
+    reached = _on_limits(trial.point + step)
+    corrected = _restored(
+        problem, expansion, objective_scale, descent, reached, np.abs(reached - descent.origin)
+    )
+    return trial if corrected is None or not corrected.priced < trial.priced else corrected
 
 
 def _assess(
@@ -1386,9 +1626,10 @@ def _assess(
         leads to if the minimized quantity is lower there, with whether the move was
         taken whole, or None.
     find_lower : Callable
-        Takes the moves along which a Lagrangian falls, with what holds the point, and
-        one of them. Returns a feasible point along it where the minimized quantity is
-        lower than at every feasible point before, or None (see `_lower_point`).
+        Takes the moves along which a Lagrangian falls, with what holds the point.
+        Returns the lowest feasible point that it finds along them where the minimized
+        quantity is lower than at every feasible point known, or None (see
+        `_lowest_point`).
     is_exploring : bool
         Whether to move along a direction in which the model does not change, to
         where a limit or an inequality that holds the point stops doing so.
@@ -1477,9 +1718,10 @@ def _conclusion(
     records : dict[int, _Record]
         What releasing each group showed.
     find_lower : Callable
-        Takes the moves along which a Lagrangian falls, with what holds the point, and
-        one of them. Returns a feasible point along it where the minimized quantity is
-        lower than at every feasible point before, or None (see `_lower_point`).
+        Takes the moves along which a Lagrangian falls, with what holds the point.
+        Returns the lowest feasible point that it finds along them where the minimized
+        quantity is lower than at every feasible point known, or None (see
+        `_lowest_point`).
 
     Returns
     -------
@@ -1497,7 +1739,7 @@ def _conclusion(
     if verifying is not None:
         lower = _point_below(expansion, working.limit_sign, verifying, find_lower)
         if lower is not None:
-            return _Assessment(lower, nothing, MESSAGE_LIMIT)
+            return _Assessment(lower, nothing, MESSAGE_LIMIT, is_searched=True)
     multipliers = _multipliers_of_a_minimum(expansion, working.limit_sign, candidates, verifying)
     if multipliers is None:
         was_refused = any(record.has_way_down for record in records.values())
@@ -2349,15 +2591,15 @@ def _point_below(
     candidate : _Candidate
         The working set with which the test passes.
     find_lower : Callable
-        Takes the moves of `_falling_moves` and one of them, and returns a lower feasible
-        point along it or None.
+        Takes the moves of `_falling_moves` with what holds the point, and returns the
+        lowest feasible point that it finds along them, or None.
 
     Returns
     -------
     NDArray[np.float64] or None
         None where `_multipliers_once_held` proves the point by the candidate: no feasible
-        point is then lower to second order. Otherwise the first point that `find_lower`
-        gives along a move of `_falling_moves`, or None if it gives none.
+        point is then lower to second order. Otherwise what `find_lower` gives for the
+        moves of `_falling_moves`: a lower point, or None.
 
     Notes
     -----
@@ -2371,12 +2613,7 @@ def _point_below(
     """
     if _multipliers_once_held(expansion, limit_sign, candidate) is not None:
         return None
-    descent = _falling_moves(expansion, limit_sign, candidate)
-    for move in descent.moves:
-        lower = find_lower(descent, move)
-        if lower is not None:
-            return lower
-    return None
+    return find_lower(_falling_moves(expansion, limit_sign, candidate))
 
 
 def _falling_moves(
@@ -2398,7 +2635,9 @@ def _falling_moves(
     _Descent
         The moves, from the point ``x`` of `_multipliers_once_held`, or from the given point
         where the steps to ``x`` do not end within `POINT_TOLERANCE` of it, with what holds
-        that point. There may be none.
+        that point. There may be none. With them come the step to where the model is
+        least along the directions that curve upward, where it is too short to be a move,
+        and those directions with their curvatures (see `_principal_moves`).
 
     Notes
     -----
@@ -2432,22 +2671,26 @@ def _falling_moves(
     is_free[free] = True
     is_kept = expansion.is_equality.copy()
     is_kept[closing] = True
+    principal = _principal_moves(
+        origin, free, replace(lagrangian, slope=slope, slope_errors=slope_errors)
+    )
     return _Descent(
         origin=origin,
-        moves=_principal_moves(
-            origin, free, replace(lagrangian, slope=slope, slope_errors=slope_errors)
-        ),
+        moves=principal.moves,
         is_free=is_free,
         is_kept=is_kept,
         multipliers=np.where(expansion.is_equality, raw, np.maximum(raw, 0.0)),
         pulls=np.where(candidate.is_free, 0.0, np.maximum(pull, 0.0)),
         solution=solution,
+        short_step=principal.short_step,
+        upward=principal.upward,
+        curvatures=principal.curvatures,
     )
 
 
 def _principal_moves(
     origin: NDArray[np.float64], free: NDArray[np.intp], lagrangian: _OpenLagrangian
-) -> list[NDArray[np.float64]]:
+) -> _Principal:
     """Make the moves along the principal directions in which a Lagrangian falls.
 
     Parameters
@@ -2461,8 +2704,10 @@ def _principal_moves(
 
     Returns
     -------
-    list of NDArray[np.float64]
+    _Principal
         The moves, in scaled variables, without those of which the limits leave nothing.
+        With them the step to where the model is least along the directions that curve
+        upward, where that step is no move, and those directions with their curvatures.
 
     Notes
     -----
@@ -2472,15 +2717,22 @@ def _principal_moves(
     - where the curvature is below zero by more than its error, a move each way;
     - where it is no more than eight times its error, and the slope is more than its
       error, a move downhill;
-    - where it is more than that, and the slope is more than its error and what a step of
-      `ACTIVE_TOLERANCE` along the direction takes off it, the step downhill to where the
-      model is least along the direction.
+    - where it is more than that, and the slope is more than its error, the step downhill
+      to where the model is least along the direction, if that step moves a scaled
+      variable by more than `POINT_TOLERANCE`.
 
-    Where there are several directions of the third kind, the sum of their steps comes
-    before them: it is the step to where the model is least along all of them, since
-    the eigenvectors do not couple. Taken one after another, each step can be taken back
-    by the ordinary step that follows it, and the refinement then gains a little with every
-    pair of steps (section 13.8 of ``docs/validation.md`` has a case).
+    The sum of the steps of the third kind, whether each is a move or not, is the step to
+    where the model is least along all the directions that curve upward, since the
+    eigenvectors do not couple. Where there are several and their sum moves a scaled
+    variable by more than `POINT_TOLERANCE`, it is the first of the moves: taken one
+    after another, each step can be taken back by the ordinary step that follows it, and
+    the refinement then gains a little with every pair of steps (section 13.8 of
+    ``docs/validation.md`` has a case). Where the sum moves no variable by that much it
+    is no move: a step of the refinement counts from that tolerance on, and a point that
+    is as near to the least of the model has nothing to gain there but polish, for which
+    a right result is not left. Its end is then a point that a lower one has to beat
+    (see `_lowest_point`). A slope has this threshold whatever it comes from: what a
+    multiplier or a pull of the wrong sign leaves of the gradient is a slope as any other.
 
     A move of the first two kinds has a largest component of the whole range of a
     variable. Every move is cut where it meets a limit, and a variable on a limit moves
@@ -2501,24 +2753,44 @@ def _principal_moves(
     slope_doubts = sizes.T @ (slope_errors + rounding * np.abs(slope))
     is_downward = curvatures < -curvature_errors
     is_upward = curvatures > 8.0 * curvature_errors
-    taken_off = ACTIVE_TOLERANCE * np.where(is_upward, curvatures, 0.0)
-    is_sloping = ~is_downward & (np.abs(slopes) > slope_doubts + taken_off)
-    to_the_least = np.abs(slopes) / np.where(is_upward, curvatures, 1.0)
+    is_sloping = ~is_downward & (np.abs(slopes) > slope_doubts)
     is_to_the_least = is_upward & is_sloping
+    to_the_least = np.abs(slopes) / np.where(is_upward, curvatures, 1.0)
     whole = np.zeros((origin.size, directions.shape[1]))
     whole[free] = directions
+    steps = np.where(is_to_the_least, -np.sign(slopes) * to_the_least, 0.0)
+    together = _within_limits(origin, whole @ steps, 1.0)
 
-    moves = []
+    moves = [together] if np.count_nonzero(steps) > 1 and _is_a_move(together) else []
     for index in np.flatnonzero(is_downward | is_sloping):
-        if is_to_the_least[index] and not is_to_the_least[:index].any():
-            steps = np.where(is_to_the_least, -np.sign(slopes) * to_the_least, 0.0)
-            if np.count_nonzero(steps) > 1:
-                moves.append(_within_limits(origin, whole @ steps, 1.0))
         direction = whole[:, index]
         ways = (1.0, -1.0) if is_downward[index] else (-float(np.sign(slopes[index])),)
         length = float(to_the_least[index]) if is_upward[index] else None
-        moves += [_within_limits(origin, way * direction, length) for way in ways]
-    return [move for move in moves if move.any()]
+        found = [_within_limits(origin, way * direction, length) for way in ways]
+        moves += [move for move in found if not is_upward[index] or _is_a_move(move)]
+    return _Principal(
+        moves=[move for move in moves if move.any()],
+        short_step=np.zeros(origin.size) if _is_a_move(together) else together,
+        upward=whole[:, is_upward],
+        curvatures=curvatures[is_upward],
+    )
+
+
+def _is_a_move(step: NDArray[np.float64]) -> bool:
+    """Tell whether a step moves a scaled variable by more than `POINT_TOLERANCE`.
+
+    Parameters
+    ----------
+    step : NDArray[np.float64]
+        The step, in scaled variables.
+
+    Returns
+    -------
+    bool
+        Whether its largest component is more than the tolerance from which a step of
+        the refinement counts as one that gets somewhere.
+    """
+    return bool(np.max(np.abs(step), initial=0.0) > POINT_TOLERANCE)
 
 
 def _within_limits(

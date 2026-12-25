@@ -2981,3 +2981,58 @@ every release.
   wrongly. Having the judge try the neighbouring floats of a point that it cannot step onto
   a constraint, which the third review proposed, could take the place of the move on those
   seeds, and is left to the maintainer with the other proposals for the judge.
+- Added 2026-12-24, with issue 101: the first rehearsal of its bar, at `bfc8424` on seeds from
+  10,000,000 on, failed on five results of 399,630, one each of `box` and `saddle` and three
+  of `shared`, each by a move of the search that is shorter than 1e-7. Section 13.8 of
+  `docs/validation.md` has every case and the five worked by hand. No case of the bar had
+  been run.
+- Changed 2026-12-24, by the maintainer after that rehearsal and with its first two failures
+  at hand: (1) a step to the least of the model along the directions that curve upward is a
+  move only where it moves a scaled variable by more than 1e-7, from which a step of `refine`
+  counts, whatever the slope comes from. The maintainer's change of the same day had made
+  that 1e-9. (2) A point counts as lower from the lowest feasible point that is known within
+  1e-7: the point, the point of the proof, and the end of the step that (1) no longer makes.
+  (3) At each part of a move that is longer than 1e-7, one Newton step along the directions
+  that curve upward, with the second derivatives and multipliers of the proof and the
+  gradients at the part, kept if it is lower: the second example of the issue, with every
+  variable from 0 to 1, stayed converged at its saddle without it. (4) The lowest point over
+  all the moves is taken, with the step along all the directions that curve upward first,
+  and `refine` takes 30 steps that come from a search and no more, ending then with the
+  message of its limit of steps. The maintainer's own version of the rule lost the same two
+  results and keeps both with (1).
+- Added 2026-12-24, with issue 101: one part of the search that the decision above does not
+  have, for what the rehearsal showed after it. A point within 1e-7 of the given one is no
+  point to move to where it takes a variable off its limit, whatever steps that get nowhere
+  are allowed: two results of `shared` took such a step, the ordinary step put the variable
+  back, and the end was 2.3e-8 from where it had been and 1.4e-15 higher by the feasible
+  points beside it, which fails line 2. It is not among what the maintainer decided, and is
+  put to the maintainer with the pull request. A second part was tried and left out: to pass
+  over a part of a move that takes a variable off its limit by less than 1e-9, which
+  `_on_limits` puts back, where the search now ends. Six results of `tangled` that left their
+  saddle for a point with a slope of 0.016 along their constraint showed the gap, and the
+  Newton step of (3) settles them without it. Of five other results that it changes among
+  the new ends of that case, four end lower and one goes to the 30 steps of a search. On
+  10,000 sample starts it changes three: it moves one right result 1.3e-10, and it leaves a
+  result of `curved` and of `mixed` that has a lower point within 1e-4 for a converged point
+  2.2 lower. It is proposed to the maintainer for a change of its own.
+- Changed 2026-12-24, by the maintainer after the first rehearsal: what the judge finds
+  beside one end of a result counts beside the other at every radius, and not only within
+  1e-7, where it is within 1e-4 of the point that the other end is measured from and exactly
+  feasible on its problem (`with_the_points_of` of `validation/optimizer_left_results.py`).
+  The verdict of the judge keeps the lowest point that it found within each radius
+  (`Verdict.found`). The second example with every variable from 0 to 1 is a seventh row of
+  the table of line 5, and a family of it, `bent` (`bent_way_problem` of
+  `validation/optimizer_problems.py`), is run for the record: a saddle of it that is verified
+  at its start is counted and fails no line. No line of the bar is worded otherwise.
+- Added 2026-12-24, with issue 101: what the first rehearsal showed and the change does not
+  settle. `_tangent_moves` takes a point for stationary where a coupling of rounding size to
+  a level direction hides the curvature and the slope of the direction beside it: `b879d2a`
+  verifies such a point with a slope of 0.016 left, and the search of this change is what
+  leaves it. Of 7,045 converged results of 9,000 starts of `tangled`, 147 have more than
+  1e-4 of the gradient unbalanced at the end itself at `b879d2a`, and 152 of 6,995 with the
+  change as it was rehearsed. It is proposed to the maintainer as an issue of its own.
+- Corrected 2026-12-24, with issue 101: section 13.8 gave the second review's counts of
+  searches that end at once as searches whose start is not restored. They are the searches
+  whose first part is no trial, whatever the reason, and on the fewer seeds where the review
+  asked why, the start is not restored in 321 of 521. The counts are in a comment on issue
+  129, as the maintainer asked.
