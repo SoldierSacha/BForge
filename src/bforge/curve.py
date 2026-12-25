@@ -2,8 +2,10 @@
 
 import jax.numpy as jnp
 from jax import Array
+from jax.lax import stop_gradient
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
 from bforge._validation import as_vectors
 
 
@@ -276,8 +278,7 @@ def curve_tangent(curve_coefficients: ArrayLike, point_count: int) -> Array:
     >>> [float(component) for component in tangent[0]]
     [0.0, 1.0, 0.0]
     """
-    velocity = _curve_derivative(curve_coefficients, point_count, 1)
-    return velocity / _norm(velocity)[:, None]
+    return _unit_vectors(_curve_derivative(curve_coefficients, point_count, 1))
 
 
 def curve_curvature(curve_coefficients: ArrayLike, point_count: int) -> Array:
@@ -316,8 +317,8 @@ def curve_curvature(curve_coefficients: ArrayLike, point_count: int) -> Array:
         \kappa = \frac{|\mathbf{r}' \times \mathbf{r}''|}{|\mathbf{r}'|^3}.
 
     The derivatives are those of the Fourier series, term by term, so they are
-    exact. The curvature itself is finite at a straight point, but its derivative
-    with respect to the coefficients is not defined there and is ``nan``.
+    exact. The curvature is zero at a straight point and is not differentiable
+    there: its derivative with respect to the coefficients is returned as zero.
 
     References
     ----------
@@ -336,7 +337,14 @@ def curve_curvature(curve_coefficients: ArrayLike, point_count: int) -> Array:
     """
     velocity = _curve_derivative(curve_coefficients, point_count, 1)
     acceleration = _curve_derivative(curve_coefficients, point_count, 2)
-    return _norm(jnp.cross(velocity, acceleration)) / _norm(velocity) ** 3
+    speed = _norm(velocity)
+    return guarded(
+        lambda turning, moving_speed: turning / moving_speed**3,
+        speed > 0.0,
+        _norm(jnp.cross(velocity, acceleration)),
+        speed,
+        otherwise=jnp.nan,
+    )
 
 
 def curve_torsion(curve_coefficients: ArrayLike, point_count: int) -> Array:
@@ -403,7 +411,13 @@ def curve_torsion(curve_coefficients: ArrayLike, point_count: int) -> Array:
     binormal_direction = jnp.cross(velocity, acceleration)
     triple_product = jnp.sum(binormal_direction * jerk, axis=-1)
     binormal_squared_norm = jnp.sum(binormal_direction * binormal_direction, axis=-1)
-    return triple_product / binormal_squared_norm
+    return guarded(
+        jnp.divide,
+        binormal_squared_norm > 0.0,
+        triple_product,
+        binormal_squared_norm,
+        otherwise=jnp.nan,
+    )
 
 
 def curve_length(curve_coefficients: ArrayLike, point_count: int) -> Array:
@@ -443,8 +457,10 @@ def curve_length(curve_coefficients: ArrayLike, point_count: int) -> Array:
     For a periodic integrand that is analytic, as the speed is wherever it is not
     zero, the error of this sum falls geometrically with ``N`` [2]_. A curve on
     which the speed reaches zero is not analytic there and the sum converges slowly.
-    This is the length of the curve, which is longer than the polyline of
-    `curve_filament_vertices` through the same points.
+    The speed is not differentiable where it is zero: at a point of the grid at which
+    it is, its derivative is taken as zero, and the derivative of the length is that
+    of the rest of the sum. This is the length of the curve, which is longer than the
+    polyline of `curve_filament_vertices` through the same points.
 
     References
     ----------
@@ -493,6 +509,8 @@ def curve_speed_variance(curve_coefficients: ArrayLike, point_count: int) -> Arr
         scalar. It is never negative, and zero where the speed is the same at every
         point, so that the parameter is the arc length times a constant. A curve
         whose speed is zero at every point, which is a single point, gives ``nan``.
+        The speed is not differentiable where it is zero: at a point of the grid at
+        which it is, its derivative is taken as zero.
 
     Raises
     ------
@@ -546,7 +564,13 @@ def curve_speed_variance(curve_coefficients: ArrayLike, point_count: int) -> Arr
     """
     speed = _norm(_curve_derivative(curve_coefficients, point_count, 1))
     mean_speed = jnp.mean(speed)
-    return jnp.mean((speed - mean_speed) ** 2) / mean_speed**2
+    return guarded(
+        lambda speeds, mean: jnp.mean((speeds - mean) ** 2) / mean**2,
+        mean_speed > 0.0,
+        speed,
+        mean_speed,
+        otherwise=jnp.nan,
+    )
 
 
 def _curve_derivative(
@@ -625,12 +649,40 @@ def _norm(vectors: Array) -> Array:
     Parameters
     ----------
     vectors : Array
-        Vectors of shape ``(N, 3)``, in any units.
+        Vectors of shape ``(..., 3)``, in any units.
 
     Returns
     -------
     Array
-        The norm of each vector, in the units of ``vectors``, of shape ``(N,)``.
+        The norm of each vector, in the units of ``vectors``, of shape ``(...)``. The
+        norm of a zero vector is not differentiable, and its derivative is zero.
     """
-    norm: Array = jnp.linalg.norm(vectors, axis=-1)
-    return norm
+    is_regular = jnp.any(vectors != 0.0, axis=-1, keepdims=True) & jnp.all(
+        jnp.isfinite(vectors), axis=-1, keepdims=True
+    )
+    # Elsewhere the norm is zero, inf or nan, and so is the sum of the magnitudes.
+    norm = guarded(
+        lambda regular: jnp.linalg.norm(regular, axis=-1, keepdims=True),
+        is_regular,
+        vectors,
+        otherwise=jnp.sum(jnp.abs(stop_gradient(vectors)), axis=-1, keepdims=True),
+    )
+    return norm[..., 0]
+
+
+def _unit_vectors(vectors: Array) -> Array:
+    """Each vector over its norm.
+
+    Parameters
+    ----------
+    vectors : Array
+        Vectors of shape ``(..., 3)``, in any units.
+
+    Returns
+    -------
+    Array
+        The unit vector along each vector, dimensionless, of shape ``(..., 3)``. A
+        zero vector gives ``nan`` with a derivative of zero.
+    """
+    norm = _norm(vectors)[..., None]
+    return guarded(jnp.divide, norm > 0.0, vectors, norm, otherwise=jnp.nan)

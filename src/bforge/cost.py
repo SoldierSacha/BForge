@@ -8,6 +8,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded, guarded_formula
 from bforge.constants import MEGAWATT_HOUR, YEAR
 
 # Thermal power in W, net electric power in W and volume of the fusion island in m^3
@@ -188,19 +189,26 @@ def direct_capital_cost(
     >>> float(bforge.direct_capital_cost(6e9, 2e4, 3.7e9, 1e9))
     1.10816e+10
     """
-    electric_power_ratio = (
-        jnp.asarray(net_electric_power, dtype=jnp.float64) / _REFERENCE_ELECTRIC_POWER
-    )
-    balance_of_plant = (
-        _BALANCE_OF_PLANT_COST * (1.0 + electric_power_ratio) * _thermal_power_factor(thermal_power)
-    )
-    buildings = (
-        _BUILDING_COST
-        * (jnp.asarray(fusion_island_volume, dtype=jnp.float64) / _REFERENCE_ISLAND_VOLUME)
-        ** _ISLAND_VOLUME_EXPONENT
-    )
-    return _CONTINGENCY_FACTOR * (
-        balance_of_plant + buildings + jnp.asarray(fusion_island_cost, dtype=jnp.float64)
+
+    def _cost(island_cost: Array, island_volume: Array, thermal: Array, electric: Array) -> Array:
+        """Direct capital cost of arguments at which it has a value, in dollars."""
+        balance_of_plant = (
+            _BALANCE_OF_PLANT_COST
+            * (1.0 + electric / _REFERENCE_ELECTRIC_POWER)
+            * _thermal_power_factor(thermal)
+        )
+        island_volume_ratio = island_volume / _REFERENCE_ISLAND_VOLUME
+        # The power has an infinite slope at zero, where zero is returned for it.
+        buildings = _BUILDING_COST * guarded(
+            lambda volume: volume**_ISLAND_VOLUME_EXPONENT,
+            island_volume_ratio > 0.0,
+            island_volume_ratio,
+            hold=True,
+        )
+        return _CONTINGENCY_FACTOR * (balance_of_plant + buildings + island_cost)
+
+    return guarded_formula(
+        _cost, fusion_island_cost, fusion_island_volume, thermal_power, net_electric_power
     )
 
 
@@ -255,10 +263,11 @@ def capital_cost(
     >>> float(bforge.capital_cost(1e10, 1.075, 6 * bforge.YEAR))
     1.47812e+10
     """
-    return (
-        jnp.asarray(direct_capital_cost, dtype=jnp.float64)
-        * jnp.asarray(capitalization_factor, dtype=jnp.float64)
-        * _indirect_charge_factor(construction_time)
+    return guarded_formula(
+        lambda direct_cost, factor, time: direct_cost * factor * _indirect_charge_factor(time),
+        direct_capital_cost,
+        capitalization_factor,
+        construction_time,
     )
 
 
@@ -351,32 +360,51 @@ def operating_cost(
     >>> float(rate * bforge.YEAR)
     1.155e+08
     """
-    capital_charge_factor = 1.0 + (
-        jnp.asarray(fixed_charge_rate, dtype=jnp.float64)
-        * YEAR
-        * jnp.asarray(capitalization_factor, dtype=jnp.float64)
-        * _indirect_charge_factor(construction_time)
+    arguments = (
+        blanket_volume,
+        neutron_wall_load,
+        installed_heating_power,
+        net_electric_power,
+        plant_availability,
+        blanket_fluence_limit,
+        fixed_charge_rate,
+        capitalization_factor,
+        construction_time,
     )
-    blanket_lifetime = jnp.asarray(blanket_fluence_limit, dtype=jnp.float64) / (
-        jnp.asarray(plant_availability, dtype=jnp.float64)
-        * jnp.asarray(neutron_wall_load, dtype=jnp.float64)
-    )
-    blanket_replacement = (
-        _BLANKET_UNIT_COST * jnp.asarray(blanket_volume, dtype=jnp.float64) / blanket_lifetime
-    )
-    heating_replacement = (
-        _HEATING_REPLACEMENT_RATE
-        * _HEATING_UNIT_COST
-        * jnp.asarray(installed_heating_power, dtype=jnp.float64)
-    )
-    maintenance = _MAINTENANCE_COST_RATE * jnp.sqrt(
-        jnp.asarray(net_electric_power, dtype=jnp.float64) / _REFERENCE_ELECTRIC_POWER
-    )
-    return (
-        capital_charge_factor * (blanket_replacement + heating_replacement)
-        + _MISCELLANEOUS_COST_RATE
-        + maintenance
-    )
+
+    def _cost(
+        volume: Array,
+        wall_load: Array,
+        heating_power: Array,
+        electric_power: Array,
+        availability: Array,
+        fluence_limit: Array,
+        charge_rate: Array,
+        capitalization: Array,
+        time: Array,
+    ) -> Array:
+        """Operating cost of arguments at which it has a value, in dollars per s."""
+        capital_charge_factor = 1.0 + (
+            charge_rate * YEAR * capitalization * _indirect_charge_factor(time)
+        )
+        # The fluence that the blanket takes per time, as a product: a quotient of the
+        # limit by it would divide by zero where the plant does not run or has no wall
+        # load.
+        fluence_rate = availability * wall_load
+        blanket_replacement = _BLANKET_UNIT_COST * volume * fluence_rate / fluence_limit
+        heating_replacement = _HEATING_REPLACEMENT_RATE * _HEATING_UNIT_COST * heating_power
+        electric_power_ratio = electric_power / _REFERENCE_ELECTRIC_POWER
+        # The root has an infinite slope at zero, where zero is returned for it.
+        maintenance = _MAINTENANCE_COST_RATE * guarded(
+            jnp.sqrt, electric_power_ratio > 0.0, electric_power_ratio, hold=True
+        )
+        return (
+            capital_charge_factor * (blanket_replacement + heating_replacement)
+            + _MISCELLANEOUS_COST_RATE
+            + maintenance
+        )
+
+    return guarded_formula(_cost, *arguments)
 
 
 def cost_of_electricity(
@@ -441,14 +469,33 @@ def cost_of_electricity(
     >>> float(cost * bforge.MEGAWATT_HOUR)
     209.02
     """
-    capital_charge = jnp.asarray(capital_cost, dtype=jnp.float64) * jnp.asarray(
-        fixed_charge_rate, dtype=jnp.float64
-    )
-    cost_rate = capital_charge + jnp.asarray(operating_cost, dtype=jnp.float64)
+
+    def _cost(
+        capital: Array,
+        operating: Array,
+        electric_power: Array,
+        charge_rate: Array,
+        availability: Array,
+    ) -> Array:
+        """Cost of electricity of arguments at which it has a value, in dollars per J."""
+        cost_rate = capital * charge_rate + operating
+        return cost_rate / (electric_power * availability) + _DECOMMISSIONING_CHARGE
+
+    # A plant that delivers an infinite power, as one of the plant's models returns for a
+    # heating without efficiency, costs the decommissioning charge alone, whatever the
+    # other arguments are.
     delivered_power = jnp.asarray(net_electric_power, dtype=jnp.float64) * jnp.asarray(
         plant_availability, dtype=jnp.float64
     )
-    return cost_rate / delivered_power + _DECOMMISSIONING_CHARGE
+    return guarded_formula(
+        _cost,
+        capital_cost,
+        operating_cost,
+        net_electric_power,
+        fixed_charge_rate,
+        plant_availability,
+        is_smooth=jnp.isfinite(delivered_power),
+    )
 
 
 def _thermal_power_factor(thermal_power: ArrayLike) -> Array:
@@ -462,11 +509,16 @@ def _thermal_power_factor(thermal_power: ArrayLike) -> Array:
     Returns
     -------
     Array
-        The thermal power over 4150 MW, to the power 0.6, dimensionless.
+        The thermal power over 4150 MW, to the power 0.6, dimensionless. At zero its
+        slope is infinite, and its derivative is zero.
     """
-    return (
-        jnp.asarray(thermal_power, dtype=jnp.float64) / _REFERENCE_THERMAL_POWER
-    ) ** _THERMAL_POWER_EXPONENT
+    thermal_power_ratio = jnp.asarray(thermal_power, dtype=jnp.float64) / _REFERENCE_THERMAL_POWER
+    return guarded(
+        lambda thermal: thermal**_THERMAL_POWER_EXPONENT,
+        thermal_power_ratio > 0.0,
+        thermal_power_ratio,
+        hold=True,
+    )
 
 
 def _indirect_charge_factor(construction_time: ArrayLike) -> Array:

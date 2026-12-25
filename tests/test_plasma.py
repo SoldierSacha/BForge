@@ -35,6 +35,9 @@ MEGAWATT = 1.0e6
 CONFINEMENT_ARGUMENTS = (1.3, 12.74, 345.6e6, 3.574e20, 9.0, 0.9, 1.0)
 CONFINEMENT_EXPONENTS = (2.28, 0.64, -0.61, 0.54, 0.84, 0.41, 1.0)
 
+# jax.jacfwd or jax.jacrev: the derivatives with respect to several arguments at once.
+Differentiate = Callable[..., Callable[..., tuple[jax.Array, ...]]]
+
 
 def logarithmic_derivatives(
     scaling: Callable[..., jax.Array], arguments: tuple[float, ...]
@@ -158,6 +161,159 @@ def test_density_limit_has_the_published_exponents() -> None:
     exponents = logarithmic_derivatives(sudo_density_limit, (345.6e6, 9.0, 12.74, 1.3))
 
     assert_allclose(exponents, [0.5, 0.5, -0.5, -1.0], rtol=1e-12)
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+@pytest.mark.parametrize("zero_argument", [0, 1, 3, 4, 5])
+def test_confinement_time_of_zero_has_derivatives_of_zero(
+    differentiate: Differentiate, zero_argument: int
+) -> None:
+    # A positive power of zero is zero, so the time is zero where the minor radius, the
+    # major radius, the density, the field strength or the transform is, whatever the
+    # other arguments are, and its slope with respect to each of them is zero. With
+    # respect to the quantity that is zero the slope is that of x**p at zero: zero for
+    # the minor radius, with p = 2.28, and infinite for the others, with p below 1, for
+    # which the derivative is returned as zero.
+    arguments = list(CONFINEMENT_ARGUMENTS)
+    arguments[zero_argument] = 0.0
+
+    derivatives = differentiate(iss04_confinement_time, argnums=tuple(range(7)))(*arguments)
+
+    assert float(iss04_confinement_time(*arguments)) == 0.0
+    assert_allclose(np.asarray(derivatives), 0.0, atol=0.0)
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_loss_power_without_energy_is_zero_with_derivatives_of_zero(
+    differentiate: Differentiate,
+) -> None:
+    # P = (W / C)**(1 / 0.39) is zero for W = 0 whatever C is, and its slope with respect
+    # to W, (W / C)**(0.61 / 0.39) / (0.39 C), is zero there as well.
+    arguments = (0.0, *CONFINEMENT_ARGUMENTS[:2], *CONFINEMENT_ARGUMENTS[3:])
+
+    derivatives = differentiate(iss04_loss_power, argnums=tuple(range(7)))(*arguments)
+
+    assert float(iss04_loss_power(*arguments)) == 0.0
+    assert_allclose(np.asarray(derivatives), 0.0, atol=0.0)
+
+
+@pytest.mark.parametrize("zero_argument", [1, 2, 3, 4, 5, 6])
+def test_loss_power_is_infinite_where_nothing_is_confined(zero_argument: int) -> None:
+    # The confinement time at any power is zero where a length, the density, the field
+    # strength, the transform or the enhancement is, and P = W / tau has no finite value.
+    arguments = [504.65e6, *CONFINEMENT_ARGUMENTS[:2], *CONFINEMENT_ARGUMENTS[3:]]
+    arguments[zero_argument] = 0.0
+
+    assert float(iss04_loss_power(*arguments)) == np.inf
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+@pytest.mark.parametrize("arguments", [(0.0, 9.0, 12.74, 1.3), (345.6e6, 0.0, 12.74, 1.3)])
+def test_density_limit_without_power_or_field_is_zero_with_derivatives_of_zero(
+    differentiate: Differentiate, arguments: tuple[float, ...]
+) -> None:
+    # The limit is zero without power and without field, whatever the other arguments
+    # are, so its slope with respect to each of them is zero. With respect to the one
+    # that is zero the slope of the square root is infinite, and the derivative is
+    # returned as zero.
+    derivatives = differentiate(sudo_density_limit, argnums=(0, 1, 2, 3))(*arguments)
+
+    assert float(sudo_density_limit(*arguments)) == 0.0
+    assert_allclose(np.asarray(derivatives), 0.0, atol=0.0)
+
+
+# Each scaling with a point inside its domain and the power of each argument that it is
+# proportional to there, and with them every argument of it in turn.
+LOSS_ARGUMENTS = (504.65e6, *CONFINEMENT_ARGUMENTS[:2], *CONFINEMENT_ARGUMENTS[3:])
+LOSS_EXPONENTS = tuple(np.array([1.0, -2.28, -0.64, -0.54, -0.84, -0.41, -1.0]) / 0.39)
+SCALINGS = [
+    (iss04_confinement_time, CONFINEMENT_ARGUMENTS, CONFINEMENT_EXPONENTS),
+    (iss04_loss_power, LOSS_ARGUMENTS, LOSS_EXPONENTS),
+    (sudo_density_limit, (345.6e6, 9.0, 12.74, 1.3), (0.5, 0.5, -0.5, -1.0)),
+]
+ARGUMENTS_OF_SCALINGS = [
+    (scaling, arguments, exponents, index)
+    for scaling, arguments, exponents in SCALINGS
+    for index in range(len(arguments))
+]
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+@pytest.mark.parametrize(
+    ("scaling", "arguments", "exponents", "edge_argument"), ARGUMENTS_OF_SCALINGS
+)
+def test_an_argument_at_zero_or_below_leaves_the_derivatives_of_the_other_entries(
+    differentiate: Differentiate,
+    scaling: Callable[..., jax.Array],
+    arguments: tuple[float, ...],
+    exponents: tuple[float, ...],
+    edge_argument: int,
+) -> None:
+    # A result proportional to x**p has the derivative p times itself over x. One
+    # argument is an array with an entry of zero and a negative one between two inside
+    # the domain, and its entries share the other arguments. Reverse mode passes a zero
+    # back through the two entries outside, and forward mode the zero rate of every
+    # argument that is held, and neither may spoil the derivatives of the two entries
+    # inside with respect to an argument that they share.
+    point: list[float | np.ndarray] = list(arguments)
+    point[edge_argument] = arguments[edge_argument] * np.array([1.0, 0.0, -1.0, 1.1])
+    values = np.asarray(scaling(*point))
+
+    derivatives = differentiate(scaling, argnums=tuple(range(len(point))))(*point)
+
+    for shared_argument, exponent in enumerate(exponents):
+        if shared_argument != edge_argument:
+            assert_allclose(
+                np.asarray(derivatives[shared_argument])[[0, 3]],
+                exponent * values[[0, 3]] / arguments[shared_argument],
+                rtol=1e-12,
+            )
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_two_negative_arguments_give_the_value_and_the_slope_of_the_formula(
+    differentiate: Differentiate,
+) -> None:
+    # The loss power depends on the energy over the enhancement, and the density limit
+    # on the power times the field strength, so reversing the sign of both leaves each
+    # result as it is. It is proportional to W**(1 / 0.39) and to sqrt(P), so the
+    # derivative with respect to the energy and to the power is the result over them
+    # times that exponent, with the sign of the argument. The docstrings say that such a
+    # result has no meaning. It is finite, and no guard may put a zero in its place.
+    loss_power = float(iss04_loss_power(*LOSS_ARGUMENTS))
+    density_limit = float(sudo_density_limit(345.6e6, 9.0, 12.74, 1.3))
+    reversed_loss_arguments = (-LOSS_ARGUMENTS[0], *LOSS_ARGUMENTS[1:6], -LOSS_ARGUMENTS[6])
+
+    loss_slope = differentiate(iss04_loss_power, argnums=tuple(range(7)))(*reversed_loss_arguments)[
+        0
+    ]
+    limit_slope = differentiate(sudo_density_limit, argnums=(0, 1, 2, 3))(
+        -345.6e6, -9.0, 12.74, 1.3
+    )[0]
+
+    assert_allclose(iss04_loss_power(*reversed_loss_arguments), loss_power, rtol=1e-14)
+    assert_allclose(sudo_density_limit(-345.6e6, -9.0, 12.74, 1.3), density_limit, rtol=1e-14)
+    assert_allclose(loss_slope, loss_power / (0.39 * -LOSS_ARGUMENTS[0]), rtol=1e-13)
+    assert_allclose(limit_slope, 0.5 * density_limit / -345.6e6, rtol=1e-13)
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_a_plasma_without_volume_or_field_leaves_the_derivatives_of_beta_elsewhere(
+    differentiate: Differentiate,
+) -> None:
+    # Beta is proportional to the thermal energy, which the entries share, so its
+    # derivative with respect to it is beta over the energy. It is inf without a volume
+    # and without a field.
+    volumes = np.array([425.0, 0.0, 425.0, 1400.0])
+    field_strengths = np.array([9.0, 9.0, 0.0, 5.5])
+    beta = np.asarray(plasma_beta(5.0e8, volumes, field_strengths))
+
+    derivatives = np.asarray(
+        differentiate(plasma_beta, argnums=(0, 1, 2))(5.0e8, volumes, field_strengths)[0]
+    )
+
+    assert np.all(beta[1:3] == np.inf)
+    assert_allclose(derivatives[[0, 3]], beta[[0, 3]] / 5.0e8, rtol=1e-13)
 
 
 def test_thermal_energy_of_flat_profiles() -> None:
@@ -395,6 +551,90 @@ def test_a_profile_that_diverges_at_the_edge_gives_nan(
     assert np.isnan(float(energy))
     assert np.isnan(float(radiation))
     assert np.isnan(float(line_averaged_density(2.0e20, -0.1)))
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+@pytest.mark.parametrize(
+    ("profile_function", "arguments"),
+    [
+        # The exponent -1 is a pole of the beta function.
+        (line_averaged_density, (2.0e20, -1.0)),
+        (line_averaged_density, (2.0e20, -0.5)),
+        # The exponents add up to -1, where the energy would divide by zero.
+        (thermal_energy, (425.0, 2.0e20, 1.8e20, 12.0 * KEV, 11.0 * KEV, -0.5, -0.5)),
+        (thermal_energy, (425.0, 2.0e20, 1.8e20, 12.0 * KEV, 11.0 * KEV, 0.35, -0.1)),
+        # 2 alpha_n + alpha_T / 2 = -1, where the first term of the power would divide
+        # by zero, and an exponent at which the powers of the profile are very large.
+        (bremsstrahlung_power, (425.0, 2.0e20, 12.0 * KEV, 1.5, -0.5, 0.0)),
+        (bremsstrahlung_power, (425.0, 2.0e20, 12.0 * KEV, 1.5, -30.0, 1.2)),
+        (bremsstrahlung_power, (425.0, 2.0e20, -12.0 * KEV, 1.5, 0.35, 1.2)),
+    ],
+)
+def test_derivatives_of_a_profile_function_where_it_is_nan_are_zero(
+    differentiate: Differentiate,
+    profile_function: Callable[..., jax.Array],
+    arguments: tuple[float, ...],
+) -> None:
+    # The docstrings state it: an optimizer that reads only the gradient can take such a
+    # point for a stationary one.
+    derivatives = differentiate(profile_function, argnums=tuple(range(len(arguments))))(*arguments)
+
+    assert np.isnan(float(profile_function(*arguments)))
+    assert_allclose(np.asarray(derivatives), 0.0, atol=0.0)
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_bremsstrahlung_without_temperature_is_zero_with_derivatives_of_zero(
+    differentiate: Differentiate,
+) -> None:
+    # The emission is proportional to sqrt(T_e) (Stott (2005), Eq. (13)), so a plasma
+    # without temperature radiates nothing whatever its other properties are, and the
+    # slope with respect to each of them is zero. The slope of the root with respect to
+    # the temperature is infinite at zero, and the derivative is returned as zero.
+    arguments = (425.0, 2.0e20, 0.0, 1.5, 0.35, 1.2)
+
+    derivatives = differentiate(bremsstrahlung_power, argnums=tuple(range(6)))(*arguments)
+
+    assert float(bremsstrahlung_power(*arguments)) == 0.0
+    assert_allclose(np.asarray(derivatives), 0.0, atol=0.0)
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_a_temperature_outside_the_domain_leaves_the_derivatives_of_the_other_entries(
+    differentiate: Differentiate,
+) -> None:
+    # The radiated power is proportional to the volume, which the entries share, so its
+    # derivative with respect to it is the power over the volume. The entry without
+    # temperature radiates nothing, and those with a negative and with an infinite
+    # temperature are nan.
+    temperatures = np.array([12.0, 0.0, -1.0, np.inf, 15.0]) * KEV
+    arguments = (425.0, 2.0e20, temperatures, 1.5, 0.35, 1.2)
+    power = np.asarray(bremsstrahlung_power(*arguments))
+
+    derivatives = np.asarray(
+        differentiate(bremsstrahlung_power, argnums=tuple(range(6)))(*arguments)[0]
+    )
+
+    assert power[1] == 0.0
+    assert np.all(np.isnan(power[2:4]))
+    assert_allclose(derivatives[[0, 4]], power[[0, 4]] / 425.0, rtol=1e-13)
+    assert_allclose(derivatives[1:4], 0.0, atol=0.0)
+
+
+def test_derivatives_at_flat_profiles_are_the_slopes_towards_peaked_ones() -> None:
+    # Zero is the edge of the domain of an exponent. The thermal energy is proportional
+    # to 1 / (1 + alpha_n + alpha_T), so its slope with respect to either exponent at
+    # flat profiles is minus the energy. The line average is n_0 times the integral
+    # from 0 to 1 of (1 - rho**2)**alpha drho, whose slope at alpha = 0 is the integral
+    # of ln(1 - rho**2), which is 2 ln 2 - 2.
+    plasma = (425.0, 2.0e20, 1.8e20, 12.0 * KEV, 11.0 * KEV)
+    flat_energy = 1.5 * (2.0e20 * 12.0 * KEV + 1.8e20 * 11.0 * KEV) * 425.0
+
+    energy_slopes = jax.grad(thermal_energy, argnums=(5, 6))(*plasma, 0.0, 0.0)
+    line_average_slope = jax.grad(line_averaged_density, argnums=1)(2.0e20, 0.0)
+
+    assert_allclose(np.asarray(energy_slopes), -flat_energy, rtol=1e-14)
+    assert_allclose(line_average_slope, 2.0e20 * (2.0 * np.log(2.0) - 2.0), rtol=1e-13)
 
 
 def test_extreme_inputs_do_not_overflow() -> None:

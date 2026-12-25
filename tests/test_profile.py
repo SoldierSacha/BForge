@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from bforge._profile import nan_outside_profile_domain, profile_integral
+from bforge._profile import is_in_profile_domain, profile_integral
 
 
 @pytest.mark.parametrize("exponent", [0.0, 0.35, 1.0, 2.6, 6.0])
@@ -37,14 +37,12 @@ def test_integral_broadcasts_over_exponents_and_the_batch_of_the_function() -> N
     assert_allclose(integral, expected, rtol=1e-12)
 
 
-def test_integral_is_kept_where_no_exponent_is_negative_and_nan_elsewhere() -> None:
+def test_domain_of_the_profiles_is_where_no_exponent_is_negative() -> None:
     # A profile (1 - rho**2)**a is infinite at the plasma edge for a negative a, so the
-    # integral is kept only where neither exponent is negative. Zero is a flat profile.
-    integrals = jnp.asarray([1.0, 2.0, 3.0, 4.0, 5.0])
+    # domain is where neither exponent is negative. Zero is a flat profile.
     density_exponents = jnp.asarray([0.0, 0.35, -0.1, 0.35, -2.0])
     temperature_exponents = jnp.asarray([0.0, 1.2, 1.2, -0.1, -3.0])
 
-    kept = nan_outside_profile_domain(integrals, density_exponents, temperature_exponents)
+    is_inside = is_in_profile_domain(density_exponents, temperature_exponents)
 
-    assert_allclose(kept[:2], [1.0, 2.0], rtol=0.0)
-    assert np.all(np.isnan(kept[2:]))
+    assert np.asarray(is_inside).tolist() == [True, True, False, False, False]

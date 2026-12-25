@@ -5,7 +5,8 @@ from jax import Array
 from jax.scipy.special import betaln
 from numpy.typing import ArrayLike
 
-from bforge._profile import nan_outside_profile_domain, profile_integral
+from bforge._guard import guarded, guarded_formula
+from bforge._profile import is_in_profile_domain, profile_integral
 from bforge.constants import _ELECTRON_REST_ENERGY, DT_ALPHA_ENERGY, DT_FUSION_ENERGY, KEV, MU_0
 
 _MEGAWATT = 1.0e6
@@ -39,8 +40,9 @@ def line_averaged_density(core_density: ArrayLike, density_peaking: ArrayLike) -
         Density on the magnetic axis, in m^-3.
     density_peaking : ArrayLike
         Exponent :math:`\alpha_n` of the density profile, dimensionless. Zero is a flat
-        profile. A negative value describes a density that is infinite at the plasma
-        edge and gives ``nan``.
+        profile, and the derivative there is the slope from the positive side. A
+        negative value describes a density that is infinite at the plasma edge and
+        gives ``nan``.
 
     Returns
     -------
@@ -62,10 +64,9 @@ def line_averaged_density(core_density: ArrayLike, density_peaking: ArrayLike) -
     and density limits are stated in this density, which an interferometer measures,
     and not in the volume average.
 
-    Where a negative exponent gives ``nan``, ``jax.grad`` returns zero for the exponent,
-    and for the density unless the exponent is a negative integer, so an optimizer
-    that reads only the gradient can take such a point for a stationary one. Section
-    9.9 of ``docs/validation.md`` gives the points sampled.
+    Where a negative exponent gives ``nan``, ``jax.grad`` returns zero for both
+    arguments, so an optimizer that reads only the gradient can take such a point for a
+    stationary one. Section 9.9 of ``docs/validation.md`` gives the points sampled.
 
     References
     ----------
@@ -81,13 +82,16 @@ def line_averaged_density(core_density: ArrayLike, density_peaking: ArrayLike) -
     >>> float(bforge.line_averaged_density(3e20, 1.0))
     2e+20
     """
-    peaking = jnp.asarray(density_peaking, dtype=jnp.float64)
     # The beta function B(alpha + 1, 1/2) is the ratio of gamma functions above. For a
     # large exponent the two gamma functions are nearly equal, and the difference of
     # their logarithms would lose all its digits.
-    ratio = 0.5 * jnp.exp(betaln(peaking + 1.0, 0.5))
-    line_average = jnp.asarray(core_density, dtype=jnp.float64) * ratio
-    return jnp.where(peaking >= 0.0, line_average, jnp.nan)
+    return guarded_formula(
+        lambda density, exponent: jnp.where(
+            exponent >= 0.0, density * (0.5 * jnp.exp(betaln(exponent + 1.0, 0.5))), jnp.nan
+        ),
+        core_density,
+        density_peaking,
+    )
 
 
 def iss04_confinement_time(
@@ -127,7 +131,9 @@ def iss04_confinement_time(
     Array
         The energy confinement time, in s, with the broadcast shape of the arguments.
         A negative length, power, density, field strength or transform gives ``nan``,
-        and a negative enhancement a negative time.
+        and a negative enhancement a negative time. A length, density, field strength
+        or transform of zero gives zero. The slope with respect to it is infinite
+        there, except for the minor radius, and every derivative is returned as zero.
 
     Notes
     -----
@@ -170,19 +176,20 @@ def iss04_confinement_time(
     >>> float(bforge.iss04_confinement_time(1.0, 1.0, 1e6, 1e19, 1.0, 1.0, 1.0))
     0.134
     """
-    power_factor = (
-        jnp.asarray(heating_power, dtype=jnp.float64) / _MEGAWATT
-    ) ** _ISS04_POWER_EXPONENT
-    return (
-        _iss04_power_free_factor(
-            minor_radius,
-            major_radius,
-            line_averaged_density,
-            magnetic_field_strength,
-            rotational_transform,
-            confinement_enhancement,
-        )
-        * power_factor
+    power_in_megawatts = jnp.asarray(heating_power, dtype=jnp.float64) / _MEGAWATT
+    # A power of zero with an exponent below 1 is zero with an infinite slope.
+    return guarded_formula(
+        lambda power, *factors: _iss04_power_free_factor(*factors) * power**_ISS04_POWER_EXPONENT,
+        power_in_megawatts,
+        minor_radius,
+        major_radius,
+        line_averaged_density,
+        magnetic_field_strength,
+        rotational_transform,
+        confinement_enhancement,
+        is_smooth=_none_is_zero(
+            major_radius, line_averaged_density, magnetic_field_strength, rotational_transform
+        ),
     )
 
 
@@ -220,7 +227,9 @@ def iss04_loss_power(
         The power lost by transport, in W, with the broadcast shape of the arguments.
         A negative length, density, field strength or transform gives ``nan``. So does
         a negative energy or a negative enhancement, unless both are negative, which
-        gives a positive power with no meaning.
+        gives a positive power with no meaning. A length, density, field strength,
+        transform or enhancement of zero gives ``inf``. An energy of zero gives zero
+        with a derivative of zero, which is the slope there.
 
     Notes
     -----
@@ -254,7 +263,8 @@ def iss04_loss_power(
     >>> float(loss_power * confinement_time)
     5e+08
     """
-    power_free_factor = _iss04_power_free_factor(
+    energy_in_megajoules = jnp.asarray(thermal_energy, dtype=jnp.float64) / _MEGAWATT
+    scaling_arguments = (
         minor_radius,
         major_radius,
         line_averaged_density,
@@ -262,9 +272,16 @@ def iss04_loss_power(
         rotational_transform,
         confinement_enhancement,
     )
-    energy_in_megajoules = jnp.asarray(thermal_energy, dtype=jnp.float64) / _MEGAWATT
-    return _MEGAWATT * (energy_in_megajoules / power_free_factor) ** (
-        1.0 / (1.0 + _ISS04_POWER_EXPONENT)
+    # An infinite factor of the scaling gives a loss of zero, whose derivative is the
+    # product of a zero and an infinite slope.
+    return guarded_formula(
+        lambda energy, *factors: (
+            _MEGAWATT
+            * (energy / _iss04_power_free_factor(*factors)) ** (1.0 / (1.0 + _ISS04_POWER_EXPONENT))
+        ),
+        energy_in_megajoules,
+        *scaling_arguments,
+        is_smooth=jnp.isfinite(_iss04_power_free_factor(*scaling_arguments)),
     )
 
 
@@ -295,7 +312,9 @@ def sudo_density_limit(
         shape of the arguments. The formula takes the square root of the product of
         power and field strength over major radius, so one negative value among those
         three gives ``nan``, and two give a positive number with no meaning. A zero
-        major radius gives ``inf`` and a negative minor radius a negative density.
+        major radius gives ``inf`` and a negative minor radius a negative density. A
+        power or a field strength of zero gives zero. The slope with respect to it is
+        infinite there, and every derivative is returned as zero.
 
     Notes
     -----
@@ -330,11 +349,16 @@ def sudo_density_limit(
     power_in_megawatts = jnp.asarray(absorbed_power, dtype=jnp.float64) / _MEGAWATT
     field_strength = jnp.asarray(magnetic_field_strength, dtype=jnp.float64)
     plasma_major_radius = jnp.asarray(major_radius, dtype=jnp.float64)
-    plasma_minor_radius = jnp.asarray(minor_radius, dtype=jnp.float64)
-    return (
-        _SUDO_PREFACTOR
-        * jnp.sqrt(power_in_megawatts * field_strength / plasma_major_radius)
-        / plasma_minor_radius
+    # The root of zero is zero with an infinite slope.
+    return guarded_formula(
+        lambda power, field, major, minor: (
+            _SUDO_PREFACTOR * jnp.sqrt(power * field / major) / minor
+        ),
+        power_in_megawatts,
+        field_strength,
+        plasma_major_radius,
+        minor_radius,
+        is_smooth=power_in_megawatts * field_strength / plasma_major_radius != 0.0,
     )
 
 
@@ -364,10 +388,11 @@ def thermal_energy(
     density_peaking : ArrayLike
         Exponent :math:`\alpha_n` of the density profiles, dimensionless. A negative
         value describes a density that is infinite at the plasma edge and gives ``nan``.
+        The derivative at zero is the slope from the positive side.
     temperature_peaking : ArrayLike
         Exponent :math:`\alpha_T` of the temperature profiles, dimensionless. A
         negative value describes a temperature that is infinite at the plasma edge and
-        gives ``nan``.
+        gives ``nan``. The derivative at zero is the slope from the positive side.
 
     Returns
     -------
@@ -387,9 +412,8 @@ def thermal_energy(
             {1 + \alpha_n + \alpha_T}.
 
     Where a negative exponent gives ``nan``, ``jax.grad`` returns zero for every
-    argument, unless the two exponents add up to -1, so an optimizer that reads only
-    the gradient can take such a point for a stationary one. Section 9.9 of
-    ``docs/validation.md`` gives the points sampled.
+    argument, so an optimizer that reads only the gradient can take such a point for a
+    stationary one. Section 9.9 of ``docs/validation.md`` gives the points sampled.
 
     References
     ----------
@@ -407,20 +431,16 @@ def thermal_energy(
     >>> float(bforge.thermal_energy(1.0, 1e20, 1e20, hot, hot, 0.0, 0.0))
     4.8065e+05
     """
-    density_exponent = jnp.asarray(density_peaking, dtype=jnp.float64)
-    temperature_exponent = jnp.asarray(temperature_peaking, dtype=jnp.float64)
-    electron_density = jnp.asarray(core_electron_density, dtype=jnp.float64)
-    ion_density = jnp.asarray(core_ion_density, dtype=jnp.float64)
-    electron_temperature = jnp.asarray(core_electron_temperature, dtype=jnp.float64)
-    ion_temperature = jnp.asarray(core_ion_temperature, dtype=jnp.float64)
-    core_pressure = electron_density * electron_temperature + ion_density * ion_temperature
-    energy = (
-        1.5
-        * core_pressure
-        * jnp.asarray(plasma_volume, dtype=jnp.float64)
-        / (1.0 + density_exponent + temperature_exponent)
+    return guarded_formula(
+        _thermal_energy_of_profiles,
+        plasma_volume,
+        core_electron_density,
+        core_ion_density,
+        core_electron_temperature,
+        core_ion_temperature,
+        density_peaking,
+        temperature_peaking,
     )
-    return nan_outside_profile_domain(energy, density_exponent, temperature_exponent)
 
 
 def plasma_beta(
@@ -471,13 +491,12 @@ def plasma_beta(
     >>> float(bforge.plasma_beta(1e6, 1.0, 5.0))
     0.067021
     """
-    field_strength = jnp.asarray(magnetic_field_strength, dtype=jnp.float64)
-    average_pressure = (
-        2.0
-        * jnp.asarray(thermal_energy, dtype=jnp.float64)
-        / (3.0 * jnp.asarray(plasma_volume, dtype=jnp.float64))
+    return guarded_formula(
+        lambda energy, volume, field: 2.0 * MU_0 * (2.0 * energy / (3.0 * volume)) / field / field,
+        thermal_energy,
+        plasma_volume,
+        magnetic_field_strength,
     )
-    return 2.0 * MU_0 * average_pressure / field_strength / field_strength
 
 
 def bremsstrahlung_power(
@@ -498,8 +517,9 @@ def bremsstrahlung_power(
         Electron density on the magnetic axis, in m^-3. It is squared, so a negative
         value gives the power of its magnitude.
     core_electron_temperature : ArrayLike
-        Electron temperature on the magnetic axis, as the energy :math:`k_B T`, in J. A
-        negative value gives ``nan``.
+        Electron temperature on the magnetic axis, as the energy :math:`k_B T`, in J.
+        Zero gives zero power. The slope is infinite there, and every derivative is
+        returned as zero. A negative value gives ``nan``.
     effective_charge : ArrayLike
         Effective ion charge :math:`Z_\mathrm{eff} = \sum_j Z_j^2 n_j / n_e`,
         dimensionless. It is 1 for a pure hydrogen plasma. Zero gives the part of
@@ -508,10 +528,11 @@ def bremsstrahlung_power(
     density_peaking : ArrayLike
         Exponent :math:`\alpha_n` of the density profile, dimensionless. A negative
         value describes a density that is infinite at the plasma edge and gives ``nan``.
+        The derivative at zero is the slope from the positive side.
     temperature_peaking : ArrayLike
         Exponent :math:`\alpha_T` of the temperature profile, dimensionless. A negative
         value describes a temperature that is infinite at the plasma edge and gives
-        ``nan``.
+        ``nan``. The derivative at zero is the slope from the positive side.
 
     Returns
     -------
@@ -551,10 +572,10 @@ def bremsstrahlung_power(
     substitution :math:`u = s^4`, as in `fusion_power`. For peaking exponents between
     0 and 3 the result agrees with an adaptive quadrature to 1e-9.
 
-    Where an exponent between -3 and 0 gives ``nan``, ``jax.grad`` returns zero for
-    every argument, unless :math:`a` or :math:`a + \alpha_T` is -1, so an optimizer
-    that reads only the gradient can take such a point for a stationary one. Section
-    9.9 of ``docs/validation.md`` gives the points sampled.
+    Where a negative exponent or a negative temperature gives ``nan``, ``jax.grad``
+    returns zero for every argument, so an optimizer that reads only the gradient can
+    take such a point for a stationary one. Section 9.9 of ``docs/validation.md`` gives
+    the points sampled.
 
     It is the only radiation loss computed so far: line radiation from impurities and
     synchrotron radiation are not included. Sections 9.2 and 10 of
@@ -577,38 +598,32 @@ def bremsstrahlung_power(
     """
     density_exponent = jnp.asarray(density_peaking, dtype=jnp.float64)
     temperature_exponent = jnp.asarray(temperature_peaking, dtype=jnp.float64)
-    charge = jnp.asarray(effective_charge, dtype=jnp.float64)
+    volume = jnp.asarray(plasma_volume, dtype=jnp.float64)
+    core_density = jnp.asarray(core_electron_density, dtype=jnp.float64)
     core_temperature = jnp.asarray(core_electron_temperature, dtype=jnp.float64)
-    scaled_density = (
-        jnp.asarray(core_electron_density, dtype=jnp.float64) / _BREMSSTRAHLUNG_DENSITY_UNIT
+    charge = jnp.asarray(effective_charge, dtype=jnp.float64)
+    has_finite_profiles = is_in_profile_domain(density_exponent, temperature_exponent)
+    # The power is not finite where the volume, the density, the temperature or the
+    # charge is not, and the root of the temperature has no finite slope at zero. The
+    # power there, and the nan of a negative temperature, are those of the formula
+    # itself.
+    power = guarded(
+        _bremsstrahlung_power_of_profiles,
+        jnp.isfinite(volume)
+        & jnp.isfinite(core_density)
+        & jnp.isfinite(core_temperature)
+        & jnp.isfinite(charge)
+        & has_finite_profiles
+        & (core_temperature > 0.0),
+        volume,
+        core_density,
+        core_temperature,
+        charge,
+        density_exponent,
+        temperature_exponent,
+        hold=True,
     )
-    core_power_density = (
-        _BREMSSTRAHLUNG_COEFFICIENT
-        * scaled_density
-        * scaled_density
-        * jnp.sqrt(core_temperature / KEV)
-    )
-    # Z_eff X_rel = Z_eff + 2 tau (Z_eff + 2) - 2 tau / (1 + tau), with
-    # tau = tau_0 u**alpha_T: the first two terms are powers of u.
-    core_temperature_ratio = core_temperature / _ELECTRON_REST_ENERGY
-    emission_exponent = 2.0 * density_exponent + 0.5 * temperature_exponent
-    relativistic_exponent = emission_exponent + temperature_exponent
-    saturating_term = profile_integral(
-        relativistic_exponent,
-        lambda shape: (
-            1.0
-            / (1.0 + core_temperature_ratio[..., None] * shape ** temperature_exponent[..., None])
-        ),
-    )
-    charge_weighted_factor = (
-        charge / (1.0 + emission_exponent)
-        + 2.0 * core_temperature_ratio * (charge + 2.0) / (1.0 + relativistic_exponent)
-        - 2.0 * core_temperature_ratio * saturating_term
-    )
-    power = (
-        core_power_density * jnp.asarray(plasma_volume, dtype=jnp.float64) * charge_weighted_factor
-    )
-    return nan_outside_profile_domain(power, density_exponent, temperature_exponent)
+    return jnp.where(has_finite_profiles, power, jnp.nan)
 
 
 def auxiliary_heating_power(
@@ -673,15 +688,14 @@ def auxiliary_heating_power(
     >>> float(bforge.auxiliary_heating_power(4e8, 1.5e8, 2e9, 1.0))
     1.4511e+08
     """
-    alpha_heating = (
-        jnp.asarray(alpha_heating_fraction, dtype=jnp.float64)
-        * (DT_ALPHA_ENERGY / DT_FUSION_ENERGY)
-        * jnp.asarray(fusion_power, dtype=jnp.float64)
-    )
-    return (
-        jnp.asarray(heating_power, dtype=jnp.float64)
-        + jnp.asarray(bremsstrahlung_power, dtype=jnp.float64)
-        - alpha_heating
+    return guarded_formula(
+        lambda transport, radiation, fusion, fraction: (
+            transport + radiation - fraction * (DT_ALPHA_ENERGY / DT_FUSION_ENERGY) * fusion
+        ),
+        heating_power,
+        bremsstrahlung_power,
+        fusion_power,
+        alpha_heating_fraction,
     )
 
 
@@ -726,3 +740,121 @@ def _iss04_power_free_factor(
         * jnp.asarray(magnetic_field_strength, dtype=jnp.float64) ** _ISS04_FIELD_EXPONENT
         * jnp.asarray(rotational_transform, dtype=jnp.float64) ** _ISS04_TRANSFORM_EXPONENT
     )
+
+
+def _thermal_energy_of_profiles(
+    plasma_volume: Array,
+    core_electron_density: Array,
+    core_ion_density: Array,
+    core_electron_temperature: Array,
+    core_ion_temperature: Array,
+    density_exponent: Array,
+    temperature_exponent: Array,
+) -> Array:
+    """Integrate the pressure of a plasma over its profiles.
+
+    Parameters
+    ----------
+    plasma_volume : Array
+        Volume of the plasma, in m^3.
+    core_electron_density : Array
+        Electron density on the magnetic axis, in m^-3.
+    core_ion_density : Array
+        Density of all ion species together on the magnetic axis, in m^-3.
+    core_electron_temperature : Array
+        Electron temperature on the magnetic axis, as the energy, in J.
+    core_ion_temperature : Array
+        Ion temperature on the magnetic axis, as the energy, in J.
+    density_exponent : Array
+        Exponent of the density profiles, dimensionless.
+    temperature_exponent : Array
+        Exponent of the temperature profiles, dimensionless.
+
+    Returns
+    -------
+    Array
+        The thermal energy of `thermal_energy`, in J, with the broadcast shape of the
+        arguments, and ``nan`` where a profile is infinite at the plasma edge.
+    """
+    core_pressure = (
+        core_electron_density * core_electron_temperature + core_ion_density * core_ion_temperature
+    )
+    energy = 1.5 * core_pressure * plasma_volume / (1.0 + density_exponent + temperature_exponent)
+    return jnp.where(is_in_profile_domain(density_exponent, temperature_exponent), energy, jnp.nan)
+
+
+def _none_is_zero(*quantities: ArrayLike) -> Array:
+    """Find where none of some quantities is zero.
+
+    Parameters
+    ----------
+    *quantities : ArrayLike
+        The quantities, in any units, of shapes that broadcast.
+
+    Returns
+    -------
+    Array
+        Whether no quantity is zero, with the broadcast shape of the quantities.
+    """
+    is_not_zero = jnp.asarray(True)
+    for quantity in quantities:
+        is_not_zero = is_not_zero & (jnp.asarray(quantity, dtype=jnp.float64) != 0.0)
+    return is_not_zero
+
+
+def _bremsstrahlung_power_of_profiles(
+    plasma_volume: Array,
+    core_electron_density: Array,
+    core_electron_temperature: Array,
+    effective_charge: Array,
+    density_exponent: Array,
+    temperature_exponent: Array,
+) -> Array:
+    """Integrate the bremsstrahlung over profiles that are finite at the plasma edge.
+
+    Parameters
+    ----------
+    plasma_volume : Array
+        Volume of the plasma, in m^3.
+    core_electron_density : Array
+        Electron density on the magnetic axis, in m^-3.
+    core_electron_temperature : Array
+        Electron temperature on the magnetic axis, as the energy, in J, above zero.
+    effective_charge : Array
+        Effective ion charge, dimensionless.
+    density_exponent : Array
+        Exponent of the density profile, dimensionless, zero or positive.
+    temperature_exponent : Array
+        Exponent of the temperature profile, dimensionless, zero or positive.
+
+    Returns
+    -------
+    Array
+        The radiated power of `bremsstrahlung_power`, in W, with the broadcast shape of
+        the arguments.
+    """
+    scaled_density = core_electron_density / _BREMSSTRAHLUNG_DENSITY_UNIT
+    core_power_density = (
+        _BREMSSTRAHLUNG_COEFFICIENT
+        * scaled_density
+        * scaled_density
+        * jnp.sqrt(core_electron_temperature / KEV)
+    )
+    # Z_eff X_rel = Z_eff + 2 tau (Z_eff + 2) - 2 tau / (1 + tau), with
+    # tau = tau_0 u**alpha_T: the first two terms are powers of u.
+    core_temperature_ratio = core_electron_temperature / _ELECTRON_REST_ENERGY
+    emission_exponent = 2.0 * density_exponent + 0.5 * temperature_exponent
+    relativistic_exponent = emission_exponent + temperature_exponent
+    saturating_term = profile_integral(
+        relativistic_exponent,
+        lambda shape: (
+            1.0
+            / (1.0 + core_temperature_ratio[..., None] * shape ** temperature_exponent[..., None])
+        ),
+    )
+    charge_weighted_factor = (
+        effective_charge / (1.0 + emission_exponent)
+        + 2.0 * core_temperature_ratio * (effective_charge + 2.0) / (1.0 + relativistic_exponent)
+        - 2.0 * core_temperature_ratio * saturating_term
+    )
+    return core_power_density * plasma_volume * charge_weighted_factor

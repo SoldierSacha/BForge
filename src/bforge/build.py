@@ -4,6 +4,8 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded_formula
+
 
 def coil_plasma_distance(
     major_radius: ArrayLike,
@@ -74,18 +76,17 @@ def coil_plasma_distance(
     >>> float(bforge.coil_plasma_distance(11.0, 0.9, 22.0, 1.8, 1.9, -1.6))
     0.95
     """
-    size_ratio = jnp.asarray(major_radius, dtype=jnp.float64) / jnp.asarray(
-        reference_major_radius, dtype=jnp.float64
-    )
-    scaled_reference_minor_radius = size_ratio * jnp.asarray(
-        reference_minor_radius, dtype=jnp.float64
-    )
-    minor_radius_excess = (
-        jnp.asarray(minor_radius, dtype=jnp.float64) - scaled_reference_minor_radius
-    )
-    return (
-        size_ratio * jnp.asarray(reference_coil_plasma_distance, dtype=jnp.float64)
-        + jnp.asarray(coil_plasma_distance_slope, dtype=jnp.float64) * minor_radius_excess
+    return guarded_formula(
+        lambda major, major_reference, minor, minor_reference, distance, slope: (
+            major / major_reference * distance
+            + slope * (minor - major / major_reference * minor_reference)
+        ),
+        major_radius,
+        reference_major_radius,
+        minor_radius,
+        reference_minor_radius,
+        reference_coil_plasma_distance,
+        coil_plasma_distance_slope,
     )
 
 
@@ -270,11 +271,12 @@ def coil_toroidal_thickness(
     >>> float(bforge.coil_toroidal_thickness(0.75, 1.5, 0.0625, 0.0125))
     0.65
     """
-    return (
-        jnp.asarray(winding_pack_width, dtype=jnp.float64)
-        / jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
-        + 2.0 * jnp.asarray(winding_pack_insulation_thickness, dtype=jnp.float64)
-        + 2.0 * jnp.asarray(coil_case_thickness, dtype=jnp.float64)
+    return guarded_formula(
+        lambda width, ratio, case, insulation: width / ratio + 2.0 * insulation + 2.0 * case,
+        winding_pack_width,
+        winding_pack_ratio,
+        coil_case_thickness,
+        winding_pack_insulation_thickness,
     )
 
 
@@ -377,13 +379,15 @@ def coil_coil_gap(
     >>> float(bforge.coil_coil_gap(11.0, 22.0, 0.5, 0.25, 1.0, 0.0, -1.0))
     0.25
     """
-    size_ratio = jnp.asarray(major_radius, dtype=jnp.float64) / jnp.asarray(
-        reference_major_radius, dtype=jnp.float64
-    )
-    return (
-        size_ratio * jnp.asarray(reference_coil_coil_distance, dtype=jnp.float64)
-        + jnp.asarray(coil_coil_gap_radial_slope, dtype=jnp.float64)
-        * jnp.asarray(coil_thickness, dtype=jnp.float64)
-        + jnp.asarray(coil_coil_gap_toroidal_slope, dtype=jnp.float64)
-        * jnp.asarray(coil_toroidal_thickness, dtype=jnp.float64)
+    return guarded_formula(
+        lambda major, major_reference, distance, radial_slope, radial, toroidal_slope, toroidal: (
+            major / major_reference * distance + radial_slope * radial + toroidal_slope * toroidal
+        ),
+        major_radius,
+        reference_major_radius,
+        reference_coil_coil_distance,
+        coil_coil_gap_radial_slope,
+        coil_thickness,
+        coil_coil_gap_toroidal_slope,
+        coil_toroidal_thickness,
     )

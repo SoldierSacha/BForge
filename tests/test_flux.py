@@ -18,6 +18,8 @@ divergence and the far-field limit do not apply: the functions take a field and 
 one number.
 """
 
+from collections.abc import Callable
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -277,6 +279,51 @@ def test_point_without_a_field_has_no_relative_flux() -> None:
     assert np.isnan(float(relative_squared_flux(field, NORMAL, AREA)))
     # The squared flux of that point is zero: half of 9 * 0.5 is left.
     assert_allclose(squared_flux(field, NORMAL, AREA), 2.25, rtol=1e-15)
+
+
+@pytest.mark.parametrize(
+    ("flux", "missing"),
+    [
+        (squared_flux, np.nan),
+        (squared_flux, np.inf),
+        (relative_squared_flux, np.nan),
+        (relative_squared_flux, np.inf),
+        (relative_squared_flux, 0.0),
+    ],
+)
+def test_flux_that_is_not_finite_leaves_the_derivatives_of_another_flux(
+    flux: Callable[..., jax.Array], missing: float
+) -> None:
+    # Two fluxes through one surface, as two results of a coil set are. The field of the
+    # second is not finite at one point, as that of a coil is on it, or zero there, and
+    # its flux is not finite. Reverse mode passes a zero back through it, which must
+    # leave the derivatives of the first flux with respect to the normal and the area
+    # that the two share. With s = 1 for the squared flux and s = |B|^2 for the
+    # relative one, these are (B . n) dS B / s and (B . n)^2 / (2 s).
+    field, normal, area = random_case(9)
+    without_a_field = np.where(np.arange(9)[:, None] == 4, missing, field)
+
+    def both(plasma_surface_normal: jax.Array, element_area: jax.Array) -> jax.Array:
+        return jnp.stack(
+            [
+                flux(field, plasma_surface_normal, element_area),
+                flux(without_a_field, plasma_surface_normal, element_area),
+            ]
+        )
+
+    arguments = (jnp.asarray(normal), jnp.asarray(area))
+    values = np.asarray(both(*arguments))
+    by_normal, by_area = jax.jacrev(both, argnums=(0, 1))(*arguments)
+
+    assert np.isfinite(values[0])
+    assert not np.isfinite(values[1])
+    normal_field = np.sum(field * normal, axis=1)
+    scale = np.ones(9) if flux is squared_flux else np.sum(field**2, axis=1)
+    assert_allclose(by_normal[0], (normal_field * area / scale)[:, None] * field, rtol=1e-13)
+    assert_allclose(by_area[0], 0.5 * normal_field**2 / scale, rtol=1e-13)
+    # The flux that is not finite passes no derivative on.
+    assert_allclose(by_normal[1], np.zeros((9, 3)), atol=0.0)
+    assert_allclose(by_area[1], np.zeros(9), atol=0.0)
 
 
 def test_no_points_give_no_flux() -> None:

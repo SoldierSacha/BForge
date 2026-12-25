@@ -10,7 +10,7 @@ from bforge._smooth import smooth_minimum
 from bforge._validation import as_vectors
 from bforge.curve import _curve_derivative
 from bforge.tape import _periodic_derivative, _rotation_and_rate
-from bforge.winding_pack import _frame_at_points, _from_centroid
+from bforge.winding_pack import _frame_at_points, _from_centroid, _is_finite_vector
 
 # The four corners of a cross-section, as the signs of their offsets along the normal
 # and the binormal of the winding pack. The axes are the corner, the point and the
@@ -277,10 +277,11 @@ def winding_pack_bend_radius(
     # velocity and of the rotation there, and its rate along the curve a function of
     # these and of their rates. Differentiating that function along the curve once
     # more gives the second rate of the frame.
+    from_centroid = _from_centroid(coefficients, point_count)
     (_, normal_rate, binormal_rate), (_, normal_second_rate, binormal_second_rate) = jax.jvp(
         _frame_rate,
         (
-            _from_centroid(coefficients, point_count),
+            from_centroid,
             velocity,
             acceleration,
             rotation,
@@ -304,6 +305,10 @@ def winding_pack_bend_radius(
         + half_width * _CORNER_NORMAL_SIGN * normal_second_rate
         + half_height * _CORNER_BINORMAL_SIGN * binormal_second_rate,
     )
+    # The rates of a frame that is nan are zero, because a point without a frame passes
+    # no derivative on: the cross-section is given its nan here.
+    _, normal, _ = _frame_at_points(from_centroid, velocity, rotation)
+    radius = jnp.where(_is_finite_vector(normal)[:, 0], radius, jnp.nan)
     return smooth_minimum(radius, smoothing_length)
 
 

@@ -1669,10 +1669,16 @@ arXiv:2003.02154, Eq. (3) and Sec. II A).
 
 `fusion_power`, `line_averaged_density`, `thermal_energy` and `bremsstrahlung_power`
 return `nan` for a negative profile exponent, and `fusion_power` and
-`bremsstrahlung_power` for a negative temperature on the axis. `jax.grad` does not
-always return `nan` there. Where it returns zero, an optimizer that reads only the
-gradient sees a stationary point. Reported only, sampled on 2026-11-30 and asserted by
-no test:
+`bremsstrahlung_power` for a negative temperature on the axis. Since 2026-12-25 (issue
+116) the derivative of each with respect to every argument is zero there, in forward
+and in reverse mode, so that the `nan` of one entry of an array makes no derivative of
+another entry `nan`. An optimizer that reads only the gradient sees a stationary point
+there. `tests/test_plasma.py` and `tests/test_fusion.py` assert it at points of each
+function, and `tests/test_edge_derivatives.py` beside entries inside the domain.
+
+Before that change `jax.grad` returned zero at some of these points and `nan` at
+others. What follows was sampled on 2026-11-30, was asserted by no test, and describes
+the code up to 2026-12-25:
 
 - *The points.* `fusion_power(425.0, 1e20, 1e20, 15 * KEV, α_n, α_T)`,
   `line_averaged_density(3e20, α_n)`,
@@ -1712,6 +1718,31 @@ given, in m^2, with the parameter running from 0 to 1. With one interval for eac
 that is `4 pi^2` times the variance of the speed here, and `curve_speed_variance` is it
 over the square of the length of the curve as the grid sums it. No test compares the
 two, and no run of SIMSOPT for it is recorded here.
+
+(validation-reverse-mode-of-a-thin-conductor)=
+### 9.11 The derivatives of the self-field of a thin conductor in reverse mode: reported only
+
+With respect to the coefficients of the curve, reverse-mode differentiation of
+`curve_self_magnetic_field` and of `curve_self_force_per_length` loses digits where the
+conductor is thin against the coil. Forward mode does not.
+`validation/thin_conductor_derivatives.py` takes the derivative of a weighted sum of each
+result along one change of a coil about 2 m across, with 64 points, in three ways: in
+forward mode, in reverse mode and by a central difference with a step of 1e-6 m. The
+central difference is within 4.9e-9 of forward mode, relative to it, at every radius.
+Reverse mode differs from forward mode by this much of it:
+
+| Conductor radius | The field | The force |
+|---|---|---|
+| 0.1 m | 5.7e-15 | 7.5e-15 |
+| 1 cm | 1.3e-12 | 2.2e-12 |
+| 1 mm | 9.9e-10 | 2.6e-9 |
+| 0.1 mm | 6.8e-7 | 1.0e-5 |
+| 10 µm | 5.1e-4 | 8.8e-3 |
+| 1 µm | 1.5 | 4.0 |
+
+Run on 2026-12-25 with JAX 0.12.1, and asserted by no test. The functions of a rectangular
+winding pack evaluate the same expression with another length in it (section 5) and were
+not measured. Issue 116 of the repository reported the loss.
 
 ## 10. An audit of the sources of the fits and tables of constants
 
@@ -1988,10 +2019,19 @@ of the field times `S = R(273 K) / R(T)`.
   is inside that from 4 K to 300 K. At 5 T it leaves it above 157 K.
 - *Below its plot.* The fit does not vanish without a field: it is smallest, 0.0020,
   where the field times `S` is 0.59 T, and rises again below, to 9.1 at 0.01 T.
-  `copper_resistivity` applies it down to that smallest value and takes no rise below,
-  so that the resistivity without a field is that of Eq. (8-1) and steps by 0.2% where
-  the fit begins. PROCESS applies the fit wherever the field is above 0.01 T. Decided
-  by the maintainer on 2026-12-01.
+  `copper_resistivity` applies it down to that smallest value. Below, it takes that
+  smallest rise times the square of the field times `S` over 0.59 T, so that the
+  resistivity without a field is that of Eq. (8-1) and does not step where the fit
+  begins. The square is that of a simple metal in a weak field, whose magnetoresistance
+  depends on the field times `S` alone by the rule of Kohler (M. K. Chan et al., Phys.
+  Rev. Lett. 113, 177005 (2014), p. 1). This continuation is the choice of this package:
+  the monograph has none. The slope of the resistivity with the field steps where the fit
+  begins, because the fit is level there. PROCESS applies the fit wherever the field is
+  above 0.01 T. Up to 2026-12-25 `copper_resistivity` took no rise below the fit, as the
+  maintainer decided on 2026-12-01, and the resistivity stepped by 0.2% there. The
+  maintainer decided the continuation on 2026-12-24, with issue 116, because the step
+  made the derivative of the quench limit with the field wrong in a weak field: section
+  11.2.
 - *Which `S`.* It is the specimen's own ratio. `copper_resistivity` takes the
   resistivity at 273 K of Eq. (8-1) itself, 15.58 nΩ m for a ratio of 100, where
   PROCESS takes 15.53 nΩ m: the resistivity at 4.2 K and 12 T is 0.24% higher.
@@ -2083,12 +2123,22 @@ tolerances were set with the results known.
   the temperature, and the tolerance is 1e-8.
 - *Over the temperature.* The two integrals of Eq. (B.14) of Lion et al. (2021) are
   taken by QUADPACK, interval by interval, and the limit formed from them. Four cases
-  in which the resistivity is continuous over the range: the largest difference is 1e-12
-  of the limit, and the tolerance is 1e-9. One case at 0.4 T, from 4.5 K to 250 K, in
-  which the step of 0.2% of the magnetoresistance of section 11.1 lies inside the
-  range: the difference is 1.2e-6, and the tolerance is 1e-5. A fixed quadrature does
-  not resolve a step, so that at fields below 0.7 T, where the step can lie inside the
-  range, the limit carries an error of that size.
+  in which the fit of the magnetoresistance holds over the whole range: the largest
+  difference is 1e-12 of the limit, and the tolerance is 1e-9. Two cases in which the
+  fit begins inside the range, where the slope of the resistivity steps (section 11.1),
+  which a fixed quadrature does not resolve. At 0.4 T, from 4.5 K to 250 K, the
+  difference is 4.8e-9, and the tolerance is 1e-7. At 0.106 T, from 77 K to 100 K
+  without helium, where that place is in a short range, it is 1.4e-6, and the tolerance
+  is 1e-5. The fit can begin inside the range at fields below 0.7 T.
+- *The derivative with the field.* The derivative of the limit with respect to the field
+  is compared with the central difference of the limit by QUADPACK, with a step of 1e-3
+  of the field, for the conductor of the first cases from 4.2 K to 150 K. It is within
+  1e-5 at 0.4 T and at 12 T. Where the fit begins inside the range, the derivative is off
+  by 6.5% at 0.01 T, 0.4% at 0.05 T and 0.1% at 0.2 T, against tolerances of 10%, 1% and
+  1%, which were set with these results known. Up to 2026-12-25 the resistivity stepped
+  by 0.2% where the fit begins. The difference of the case at 0.4 T was then 1.2e-6 and
+  that of the case at 0.106 T 6.7e-5, and the derivative left out that the step moves
+  with the field: at 0.01 T it was a quarter of the right one (issue 116).
 - *The two functions invert each other.* The hot spot at the limit is the temperature
   limit within 2e-15 in twelve cases, at a tolerance of 1e-12.
 

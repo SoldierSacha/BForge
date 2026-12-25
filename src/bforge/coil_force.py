@@ -6,6 +6,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
 from bforge._validation import as_vectors
 from bforge.constants import MU_0
 from bforge.curve import _curve_derivative, _norm, curve_tangent
@@ -100,6 +101,11 @@ def curve_self_magnetic_field(
     amplitude. Until the grid resolves that width, the error of the sum falls about
     as :math:`N^{-2}`, and geometrically after that. Section 9.7 of
     ``docs/validation.md`` gives its size.
+
+    With respect to the curve, reverse-mode differentiation of the result loses digits
+    where the conductor is thin against the coil, and forward mode does not.
+    :ref:`The validation record <validation-reverse-mode-of-a-thin-conductor>` has the
+    sizes.
 
     The last term is the integral of the subtracted term in the limit of a small
     conductor, Eq. (25) of [1]_, so this result differs from the first integral by
@@ -198,8 +204,7 @@ def _regularized_magnetic_field(
     velocity = _curve_derivative(curve_coefficients, point_count, 1)
     acceleration = _curve_derivative(curve_coefficients, point_count, 2)
     regularization = regularization_length**2
-    speed = _norm(velocity)
-    curvature_binormal = jnp.cross(velocity, acceleration) / speed[:, None] ** 3
+    speed = _norm(velocity)[:, None]
 
     # The first axis runs over the field points and the second over the source points.
     separation = position[:, None, :] - position[None, :, :]
@@ -209,19 +214,27 @@ def _regularized_magnetic_field(
     grid_size = max(point_count, 1)
     point = jnp.arange(max(point_count, 0))
     one_minus_cosine = 2.0 * jnp.sin(jnp.pi * (point[:, None] - point[None, :]) / grid_size) ** 2
-    peak_width_squared = regularization / (2.0 * speed[:, None] ** 2)
-    peak = one_minus_cosine / (2.0**1.5 * (one_minus_cosine + peak_width_squared) ** 1.5)
-    subtracted_kernel = curvature_binormal[:, None, :] * peak[:, :, None]
+    current = jnp.asarray(coil_current, dtype=jnp.float64)
 
-    smooth_integral = 2.0 * jnp.pi / grid_size * jnp.sum(kernel - subtracted_kernel, axis=1)
-    peak_integral = (
-        curvature_binormal * (jnp.log(8.0 * speed / regularization_length) - 1.0)[:, None]
-    )
-    return (
-        MU_0
-        * jnp.asarray(coil_current, dtype=jnp.float64)
-        / (4.0 * jnp.pi)
-        * (smooth_integral + peak_integral)
+    def _field_where_the_curve_moves(moving_speed: Array, turning: Array) -> Array:
+        """Regularized field at the points whose speed is not zero, in T."""
+        curvature_binormal = turning / moving_speed**3
+        peak_width_squared = regularization / (2.0 * moving_speed**2)
+        peak = one_minus_cosine / (2.0**1.5 * (one_minus_cosine + peak_width_squared) ** 1.5)
+        subtracted_kernel = curvature_binormal[:, None, :] * peak[:, :, None]
+        smooth_integral = 2.0 * jnp.pi / grid_size * jnp.sum(kernel - subtracted_kernel, axis=1)
+        peak_integral = curvature_binormal * (
+            jnp.log(8.0 * moving_speed / regularization_length) - 1.0
+        )
+        return MU_0 * current / (4.0 * jnp.pi) * (smooth_integral + peak_integral)
+
+    # At a point where the speed is zero the terms of that point divide by it.
+    return guarded(
+        _field_where_the_curve_moves,
+        speed > 0.0,
+        speed,
+        jnp.cross(velocity, acceleration),
+        otherwise=jnp.nan,
     )
 
 
@@ -301,7 +314,15 @@ def curve_force_per_length(
     """
     field = as_vectors(magnetic_field, "magnetic_field")
     tangent = curve_tangent(curve_coefficients, point_count)
-    return jnp.asarray(coil_current, dtype=jnp.float64) * jnp.cross(tangent, field)
+    current = jnp.asarray(coil_current, dtype=jnp.float64)
+    # A product with a tangent or a field that is not finite has a derivative that is not.
+    is_finite = jnp.all(jnp.isfinite(tangent) & jnp.isfinite(field), axis=-1, keepdims=True)
+    return guarded(
+        lambda direction, field_at_point: current * jnp.cross(direction, field_at_point),
+        is_finite,
+        tangent,
+        field,
+    )
 
 
 def curve_self_force_per_length(
@@ -358,7 +379,10 @@ def curve_self_force_per_length(
 
     A coil exerts no net force on itself. The sum of this result along the coil is
     zero only to the order of :math:`(a / |\mathbf{r}'|)^2 \ln(|\mathbf{r}'| / a)`, for
-    the reason given in `curve_self_magnetic_field`.
+    the reason given in `curve_self_magnetic_field`. As for that field, reverse-mode
+    differentiation with respect to the curve loses digits where the conductor is thin
+    against the coil, by what
+    :ref:`the validation record <validation-reverse-mode-of-a-thin-conductor>` has.
 
     References
     ----------

@@ -4,6 +4,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded_formula
 from bforge.constants import DT_ALPHA_ENERGY, DT_FUSION_ENERGY, DT_NEUTRON_ENERGY
 
 # Temperature at which a cryogenic plant rejects its heat, in K, as PROCESS has it.
@@ -65,14 +66,16 @@ def thermal_power(
     >>> float(bforge.thermal_power(2.7e9, 0.0, 1.2))
     3.13068e+09
     """
-    fusion = jnp.asarray(fusion_power, dtype=jnp.float64)
-    neutron_heat = (
-        jnp.asarray(blanket_energy_multiplication, dtype=jnp.float64)
-        * (DT_NEUTRON_ENERGY / DT_FUSION_ENERGY)
-        * fusion
+    return guarded_formula(
+        lambda fusion, heating, multiplication: (
+            multiplication * (DT_NEUTRON_ENERGY / DT_FUSION_ENERGY) * fusion
+            + (DT_ALPHA_ENERGY / DT_FUSION_ENERGY) * fusion
+            + heating
+        ),
+        fusion_power,
+        auxiliary_heating_power,
+        blanket_energy_multiplication,
     )
-    alpha_heat = (DT_ALPHA_ENERGY / DT_FUSION_ENERGY) * fusion
-    return neutron_heat + alpha_heat + jnp.asarray(auxiliary_heating_power, dtype=jnp.float64)
 
 
 def coolant_pumping_power(thermal_power: ArrayLike, coolant_pumping_fraction: ArrayLike) -> Array:
@@ -124,9 +127,7 @@ def coolant_pumping_power(thermal_power: ArrayLike, coolant_pumping_fraction: Ar
     >>> float(bforge.coolant_pumping_power(3e9, 0.03))
     9e+07
     """
-    return jnp.asarray(coolant_pumping_fraction, dtype=jnp.float64) * jnp.asarray(
-        thermal_power, dtype=jnp.float64
-    )
+    return guarded_formula(jnp.multiply, coolant_pumping_fraction, thermal_power)
 
 
 def gross_electric_power(
@@ -179,10 +180,12 @@ def gross_electric_power(
     >>> float(bforge.gross_electric_power(3e9, 9e7, 0.4))
     1.236e+09
     """
-    heat = jnp.asarray(thermal_power, dtype=jnp.float64) + jnp.asarray(
-        coolant_pumping_power, dtype=jnp.float64
+    return guarded_formula(
+        lambda heat, pumping, efficiency: efficiency * (heat + pumping),
+        thermal_power,
+        coolant_pumping_power,
+        thermal_efficiency,
     )
-    return jnp.asarray(thermal_efficiency, dtype=jnp.float64) * heat
 
 
 def heating_electric_power(
@@ -227,9 +230,7 @@ def heating_electric_power(
     >>> float(bforge.heating_electric_power(5e7, 0.5))
     1e+08
     """
-    return jnp.asarray(auxiliary_heating_power, dtype=jnp.float64) / jnp.asarray(
-        heating_efficiency, dtype=jnp.float64
-    )
+    return guarded_formula(jnp.divide, auxiliary_heating_power, heating_efficiency)
 
 
 def cryogenic_electric_power(
@@ -288,13 +289,14 @@ def cryogenic_electric_power(
     >>> float(bforge.cryogenic_electric_power(1e5, 4.5, 0.13))
     4.93419e+07
     """
-    temperature = jnp.asarray(conductor_temperature, dtype=jnp.float64)
-    ideal_work = (
-        jnp.asarray(cryogenic_heat_load, dtype=jnp.float64)
-        * (_ROOM_TEMPERATURE - temperature)
-        / temperature
+    return guarded_formula(
+        lambda heat_load, temperature, efficiency: (
+            heat_load * (_ROOM_TEMPERATURE - temperature) / temperature / efficiency
+        ),
+        cryogenic_heat_load,
+        conductor_temperature,
+        cryogenic_efficiency,
     )
-    return ideal_work / jnp.asarray(cryogenic_efficiency, dtype=jnp.float64)
 
 
 def net_electric_power(

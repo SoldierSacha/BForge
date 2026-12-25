@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from bforge._guard import guarded
 from bforge.coil_set import curve_set_magnetic_field
 
 # Points of a line along half a turn about the z axis, which its field periods share, and
@@ -118,7 +119,7 @@ def magnetic_axis(
         ``nan`` where the closed line is no axis. And the residue of the closed line,
         dimensionless, a scalar. It is ``nan`` where no closed line is found within the
         minor radius, or where the points do not resolve the field along it, as close to a
-        coil. Where a result is ``nan``, so are its derivatives.
+        coil. Where a result is ``nan``, its derivatives are zero.
 
     Notes
     -----
@@ -218,12 +219,12 @@ def magnetic_axis(
         + line[1:, :1] * half_period.toroidal
         + last.slope[:, 1:] * _VERTICAL
     )
-    # A product, and no choice between two values, so that the derivatives are `nan` too.
-    axis_or_nan = jnp.where(is_axis, 1.0, jnp.nan)
+    # A choice between two values, and no product with nan: the derivatives of a result
+    # that is nan are then zero, and it passes none to the results that are not.
     return (
-        axis_or_nan * position,
-        axis_or_nan * tangent * half_period.weight[:, None],
-        jnp.where(is_found, 1.0, jnp.nan) * last.residue,
+        jnp.where(is_axis, position, jnp.nan),
+        jnp.where(is_axis, tangent * half_period.weight[:, None], jnp.nan),
+        jnp.where(is_found, last.residue, jnp.nan),
     )
 
 
@@ -336,7 +337,16 @@ def _line_slopes(
         field = curve_set_magnetic_field(
             coil_set_coefficients, point_count, coil_currents, position[None, :]
         )[0]
-        slope = one_place[0] * jnp.stack([field @ radial, field[2]]) / (field @ toroidal)
+        toroidal_field = field @ toroidal
+        # Where the field is not finite or has no toroidal part, the slope is not finite
+        # and passes no derivative on.
+        slope = guarded(
+            lambda distance, across, along: distance * across / along,
+            jnp.all(jnp.isfinite(field)) & (toroidal_field != 0.0),
+            one_place[0],
+            jnp.stack([field @ radial, field[2]]),
+            toroidal_field,
+        )
         return slope, slope
 
     slope_change, slope = jax.lax.map(
@@ -379,9 +389,21 @@ def _newton_pass(
     _Pass
         The line after the pass.
     """
+    count = line.shape[0] - 1
+    slope, slope_change = slopes(line[1:])
+    # A pass from a line, or with slopes, that are not finite gives nan. It is worked out
+    # from zeros, so that a product with what is not finite passes no derivative on, and
+    # the nan is put in at its end.
+    is_defined = (
+        jnp.all(jnp.isfinite(line))
+        & jnp.all(jnp.isfinite(slope))
+        & jnp.all(jnp.isfinite(slope_change))
+    )
+    line = jnp.where(is_defined, line, 0.0)
     place = line[1:]
-    count = place.shape[0]
-    slope, slope_change = slopes(place)
+    slope_or_nan, slope_change_or_nan = slope, slope_change
+    slope = jnp.where(is_defined, slope, 0.0)
+    slope_change = jnp.where(is_defined, slope_change, 0.0)
     # In turn: the line from the same start, and what a unit of distance and of height at the
     # start adds to it. Linearized, the slope at a place is `level + slope_change @ place`.
     level = slope - jnp.einsum("nij,nj->ni", slope_change, place)
@@ -410,11 +432,17 @@ def _newton_pass(
     share = jnp.minimum(1.0, largest_move / jnp.where(length > 0.0, length, 1.0))
     turning = distance_by_height * height_by_distance
     return _Pass(
-        line=line + share * step,
-        move=jnp.maximum(length, jnp.abs(end_height + shift * height_by_distance)),
-        residue=-turning / (distance_by_distance * height_by_height - turning),
-        slope=slope,
-        slope_change=slope_change,
+        line=jnp.where(is_defined, line + share * step, jnp.nan),
+        move=jnp.where(
+            is_defined,
+            jnp.maximum(length, jnp.abs(end_height + shift * height_by_distance)),
+            jnp.nan,
+        ),
+        residue=jnp.where(
+            is_defined, -turning / (distance_by_distance * height_by_height - turning), jnp.nan
+        ),
+        slope=slope_or_nan,
+        slope_change=slope_change_or_nan,
     )
 
 

@@ -7,6 +7,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
 from bforge._validation import as_scalar_set, as_vector_sets, as_vectors
 from bforge.coil_force import (
     _CIRCULAR_REGULARIZATION,
@@ -17,6 +18,7 @@ from bforge.constants import MU_0
 from bforge.curve import _curve_derivative, _norm
 from bforge.winding_pack import (
     _conductor_magnetic_field,
+    _peak_over_places,
     _regularization_length,
     _surface_fractions,
     _surface_places,
@@ -478,7 +480,7 @@ def winding_pack_set_peak_field(
     field_strength = _first_coils_field_strength(
         coefficients, point_count, currents, winding_pack, side_point_count
     )
-    return jnp.max(field_strength, axis=1)
+    return _peak_over_places(field_strength, 1)
 
 
 def _first_coils_field_strength(
@@ -610,8 +612,8 @@ def winding_pack_set_stress(
     Array
         The stress at each cross-section of each coil, in Pa, of shape ``(C, N)``. It
         is zero or positive, and ``inf`` or ``nan`` where
-        `winding_pack_set_force_per_length` is. Its derivatives are ``nan`` where the
-        force is zero.
+        `winding_pack_set_force_per_length` is. It is not differentiable where the
+        force is zero, and its derivative is returned as zero there.
 
     Raises
     ------
@@ -677,7 +679,14 @@ def winding_pack_set_stress(
     side_along_binormal = jnp.asarray(winding_pack_width, dtype=jnp.float64) / jnp.asarray(
         winding_pack_ratio, dtype=jnp.float64
     )
-    return _norm(force_per_length) / side_along_binormal
+    force_strength = _norm(force_per_length)
+    # A quotient of a force that is nan has a derivative with respect to the side that is.
+    return guarded(
+        lambda force: force / side_along_binormal,
+        ~jnp.isnan(force_strength),
+        force_strength,
+        otherwise=jnp.nan,
+    )
 
 
 def _coil_set(coil_set_coefficients: ArrayLike, coil_currents: ArrayLike) -> tuple[Array, Array]:
@@ -878,16 +887,25 @@ def _other_coils_magnetic_field(
         group_coil, group_position = group
         # The axes are the field point, the coil and the point of the coil.
         is_other = (coil != group_coil)[None, :, None]
-        separation = group_position[:, None, None, :] - source_position[None, :, :, :]
+        # A field point that is not finite is put at the origin, and its field replaced
+        # by nan below: a product with it would pass a derivative of nan to the others.
+        is_a_place = jnp.all(jnp.isfinite(group_position), axis=-1)
+        place = jnp.where(is_a_place[:, None], group_position, 0.0)
+        separation = place[:, None, None, :] - source_position[None, :, :, :]
+        squared_separation = jnp.sum(separation**2, axis=-1)
         # The coil that is left out is given a distance of one, so that a field point
-        # on it does not divide by zero, and no current.
-        squared_distance = jnp.where(is_other, jnp.sum(separation**2, axis=-1), 1.0)
+        # on it does not divide by zero, and no current. A field point on a point of
+        # another coil is given that distance too, and its field replaced by nan below,
+        # so that the division passes no derivative to the other field points.
+        is_apart = is_other & (squared_separation > 0.0)
         kernel = (
             jnp.cross(source_velocity[None, :, :, :], separation)
-            / squared_distance[..., None] ** 1.5
+            / jnp.where(is_apart, squared_separation, 1.0)[..., None] ** 1.5
         )
         weight = jnp.where(is_other, coil_currents[None, :, None], 0.0)
-        return jnp.sum(weight[..., None] * kernel, axis=(1, 2))
+        field = jnp.sum(weight[..., None] * kernel, axis=(1, 2))
+        is_on_a_coil = jnp.any(is_other & ~is_apart, axis=(1, 2))
+        return jnp.where((is_a_place & ~is_on_a_coil)[:, None], field, jnp.nan)
 
     # One group at a time, so that the memory needed grows as the number of coils and
     # not as its square.

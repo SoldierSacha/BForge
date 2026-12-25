@@ -4,6 +4,8 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded_formula
+
 # Generic reactor model of Sheffield and Spong: the factor by which the modular coils
 # of a stellarator are longer than a circle of their average radius, and the peak
 # field in T at which the structure of a coil takes the volume of its winding pack.
@@ -57,9 +59,7 @@ def torus_volume(major_radius: ArrayLike, minor_radius: ArrayLike) -> Array:
     >>> float(bforge.torus_volume(12.74, 1.3))
     424.997
     """
-    plasma_major_radius = jnp.asarray(major_radius, dtype=jnp.float64)
-    plasma_minor_radius = jnp.asarray(minor_radius, dtype=jnp.float64)
-    return 2.0 * jnp.pi**2 * plasma_major_radius * plasma_minor_radius * plasma_minor_radius
+    return guarded_formula(_torus_volume, major_radius, minor_radius)
 
 
 def plasma_surface_area(
@@ -120,16 +120,15 @@ def plasma_surface_area(
     >>> float(bforge.plasma_surface_area(11.0, 0.9, 22.0, 1.8, 1960.0))
     490.0
     """
-    major_radius_ratio = jnp.asarray(major_radius, dtype=jnp.float64) / jnp.asarray(
-        reference_major_radius, dtype=jnp.float64
-    )
-    minor_radius_ratio = jnp.asarray(minor_radius, dtype=jnp.float64) / jnp.asarray(
-        reference_minor_radius, dtype=jnp.float64
-    )
-    return (
-        jnp.asarray(reference_plasma_surface_area, dtype=jnp.float64)
-        * major_radius_ratio
-        * minor_radius_ratio
+    return guarded_formula(
+        lambda area, major, major_reference, minor, minor_reference: (
+            area * (major / major_reference) * (minor / minor_reference)
+        ),
+        reference_plasma_surface_area,
+        major_radius,
+        reference_major_radius,
+        minor_radius,
+        reference_minor_radius,
     )
 
 
@@ -182,12 +181,11 @@ def first_wall_area(
     >>> float(bforge.first_wall_area(1960.0, 1.8, 0.3))
     2286.67
     """
-    plasma_minor_radius = jnp.asarray(minor_radius, dtype=jnp.float64)
-    wall_minor_radius = plasma_minor_radius + jnp.asarray(scrape_off_thickness, dtype=jnp.float64)
-    return (
-        jnp.asarray(plasma_surface_area, dtype=jnp.float64)
-        * wall_minor_radius
-        / plasma_minor_radius
+    return guarded_formula(
+        lambda area, radius, thickness: area * (radius + thickness) / radius,
+        plasma_surface_area,
+        minor_radius,
+        scrape_off_thickness,
     )
 
 
@@ -248,16 +246,22 @@ def blanket_volume(
     >>> float(bforge.blanket_volume(22.0, 1.8, 0.2, 0.05, 0.7))
     1547.06
     """
-    wall_minor_radius = jnp.asarray(minor_radius, dtype=jnp.float64) + jnp.asarray(
-        scrape_off_thickness, dtype=jnp.float64
-    )
-    outer_minor_radius = (
-        wall_minor_radius
-        + jnp.asarray(first_wall_thickness, dtype=jnp.float64)
-        + jnp.asarray(blanket_thickness, dtype=jnp.float64)
-    )
-    return torus_volume(major_radius, outer_minor_radius) - torus_volume(
-        major_radius, wall_minor_radius
+
+    def _volume(
+        major: Array, minor: Array, scrape_off: Array, first_wall: Array, blanket: Array
+    ) -> Array:
+        """Volume between the torus of the first wall and that of the blanket, in m^3."""
+        wall_minor_radius = minor + scrape_off
+        outer_minor_radius = wall_minor_radius + first_wall + blanket
+        return _torus_volume(major, outer_minor_radius) - _torus_volume(major, wall_minor_radius)
+
+    return guarded_formula(
+        _volume,
+        major_radius,
+        minor_radius,
+        scrape_off_thickness,
+        first_wall_thickness,
+        blanket_thickness,
     )
 
 
@@ -325,16 +329,34 @@ def shield_volume(
     >>> float(bforge.shield_volume(22.0, 1.8, 0.2, 22.1, 4.7, 0.6, 1547.06))
     5161.43
     """
-    wall_minor_radius = jnp.asarray(minor_radius, dtype=jnp.float64) + jnp.asarray(
-        scrape_off_thickness, dtype=jnp.float64
-    )
-    coil_inner_radius = jnp.asarray(coil_minor_radius, dtype=jnp.float64) - 0.5 * jnp.asarray(
-        winding_pack_width, dtype=jnp.float64
-    )
-    return (
-        torus_volume(coil_major_radius, coil_inner_radius)
-        - torus_volume(major_radius, wall_minor_radius)
-        - jnp.asarray(blanket_volume, dtype=jnp.float64)
+
+    def _volume(
+        major: Array,
+        minor: Array,
+        scrape_off: Array,
+        coil_major: Array,
+        coil_minor: Array,
+        width: Array,
+        blanket: Array,
+    ) -> Array:
+        """Volume inside the coils less the chamber and the blanket, in m^3."""
+        wall_minor_radius = minor + scrape_off
+        coil_inner_radius = coil_minor - 0.5 * width
+        return (
+            _torus_volume(coil_major, coil_inner_radius)
+            - _torus_volume(major, wall_minor_radius)
+            - blanket
+        )
+
+    return guarded_formula(
+        _volume,
+        major_radius,
+        minor_radius,
+        scrape_off_thickness,
+        coil_major_radius,
+        coil_minor_radius,
+        winding_pack_width,
+        blanket_volume,
     )
 
 
@@ -360,7 +382,7 @@ def coil_volume(
         Average minor radius of the coils, in m.
     peak_coil_field : ArrayLike
         Largest magnetic field strength on the conductor, in T. A negative value
-        gives ``nan``.
+        gives ``nan``. The derivative at zero is the slope from the positive side.
 
     Returns
     -------
@@ -398,18 +420,19 @@ def coil_volume(
     >>> float(bforge.coil_volume(50.0, 0.6, 1.2, 4.7, 12.8))
     1489.5
     """
-    radial_width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
-    winding_pack_area = (
-        jnp.asarray(coil_count, dtype=jnp.float64)
-        * radial_width
-        * radial_width
-        / jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+    return guarded_formula(
+        lambda count, width, ratio, minor_radius, field: (
+            _COIL_LENGTH_FACTOR
+            * (count * width * width / ratio)
+            * (1.0 + (field / _COIL_STRUCTURE_FIELD) ** _COIL_STRUCTURE_EXPONENT)
+            * (2.0 * jnp.pi * minor_radius)
+        ),
+        coil_count,
+        winding_pack_width,
+        winding_pack_ratio,
+        coil_minor_radius,
+        peak_coil_field,
     )
-    structure_ratio = (
-        jnp.asarray(peak_coil_field, dtype=jnp.float64) / _COIL_STRUCTURE_FIELD
-    ) ** _COIL_STRUCTURE_EXPONENT
-    circle_length = 2.0 * jnp.pi * jnp.asarray(coil_minor_radius, dtype=jnp.float64)
-    return _COIL_LENGTH_FACTOR * winding_pack_area * (1.0 + structure_ratio) * circle_length
 
 
 def structure_volume(
@@ -465,12 +488,15 @@ def structure_volume(
     >>> float(bforge.structure_volume(22.1, 4.7, 0.6, 1489.5))
     3989.81
     """
-    radial_width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
-    minor_radius = jnp.asarray(coil_minor_radius, dtype=jnp.float64)
-    shell_volume = torus_volume(coil_major_radius, minor_radius + radial_width) - torus_volume(
-        coil_major_radius, minor_radius - radial_width
+
+    def _volume(major: Array, minor: Array, width: Array, coils: Array) -> Array:
+        """Volume of the shell around the coils less that of the coils, in m^3."""
+        shell_volume = _torus_volume(major, minor + width) - _torus_volume(major, minor - width)
+        return shell_volume - coils / _COIL_LENGTH_FACTOR
+
+    return guarded_formula(
+        _volume, coil_major_radius, coil_minor_radius, winding_pack_width, coil_volume
     )
-    return shell_volume - jnp.asarray(coil_volume, dtype=jnp.float64) / _COIL_LENGTH_FACTOR
 
 
 def fusion_island_volume(
@@ -518,8 +544,30 @@ def fusion_island_volume(
     >>> float(bforge.fusion_island_volume(22.1, 4.7, 0.6))
     23072.2
     """
-    outer_extent = jnp.asarray(coil_minor_radius, dtype=jnp.float64) + 0.5 * jnp.asarray(
-        winding_pack_width, dtype=jnp.float64
-    )
-    cylinder_radius = jnp.asarray(coil_major_radius, dtype=jnp.float64) + outer_extent
-    return jnp.pi * cylinder_radius * cylinder_radius * 2.0 * outer_extent
+
+    def _volume(major: Array, minor: Array, width: Array) -> Array:
+        """Volume of the cylinder that reaches the outer side of the coils, in m^3."""
+        outer_extent = minor + 0.5 * width
+        cylinder_radius = major + outer_extent
+        return jnp.pi * cylinder_radius * cylinder_radius * 2.0 * outer_extent
+
+    return guarded_formula(_volume, coil_major_radius, coil_minor_radius, winding_pack_width)
+
+
+def _torus_volume(major_radius: Array, minor_radius: Array) -> Array:
+    """Volume of a torus with a circular cross-section, without a guard.
+
+    Parameters
+    ----------
+    major_radius : Array
+        Major radius of the torus, in m.
+    minor_radius : Array
+        Minor radius of the torus, in m.
+
+    Returns
+    -------
+    Array
+        The volume, in m^3, as `torus_volume` describes it. A radius that is ``nan``
+        makes the derivative with respect to the other ``nan``.
+    """
+    return 2.0 * jnp.pi**2 * major_radius * minor_radius * minor_radius

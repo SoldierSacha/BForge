@@ -4,8 +4,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.lax import stop_gradient
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded, guarded_formula, none_is_nan
 from bforge.conductor import (
     HIGHEST_HELIUM_TEMPERATURE,
     LOWEST_HELIUM_TEMPERATURE,
@@ -106,14 +108,20 @@ def dump_time(
     >>> float(bforge.dump_time(130e9, 50, 180e3, 3e3))
     9.62963
     """
-    return (
-        2.0
-        * jnp.asarray(stored_magnetic_energy, dtype=jnp.float64)
-        / (
-            jnp.asarray(coil_count, dtype=jnp.float64)
-            * jnp.asarray(dump_voltage, dtype=jnp.float64)
-            * jnp.asarray(conductor_current, dtype=jnp.float64)
-        )
+    # Coils without number, voltage or current beyond any bound discharge at once: the
+    # time is zero there, and so is its slope.
+    discharge_power = (
+        jnp.asarray(coil_count, dtype=jnp.float64)
+        * jnp.asarray(dump_voltage, dtype=jnp.float64)
+        * jnp.asarray(conductor_current, dtype=jnp.float64)
+    )
+    return guarded_formula(
+        lambda energy, count, voltage, current: 2.0 * energy / (count * voltage * current),
+        stored_magnetic_energy,
+        coil_count,
+        dump_voltage,
+        conductor_current,
+        is_smooth=jnp.isfinite(discharge_power),
     )
 
 
@@ -147,11 +155,15 @@ def quench_current_density_limit(
     hot_spot_temperature_limit : ArrayLike
         Highest temperature that the conductor may reach, in K. A value above 300 K
         gives ``nan``, and one at or below ``conductor_temperature`` gives zero, or
-        ``nan`` where the sum of the times of the Returns is zero.
+        ``nan`` where the sum of the times of the Returns is zero. The slope of the
+        limit is infinite where the two temperatures are equal, and its derivatives are
+        returned as zero there.
     copper_fraction : ArrayLike
         Fraction of the winding pack cross-section that is copper, dimensionless. Zero
         gives a limit of zero, or ``nan`` where the sum of the times of the Returns is
-        zero.
+        zero. Where ``helium_fraction`` is zero too, the derivative with respect to
+        the copper fraction is there the slope from above. With helium that slope is
+        infinite, and the derivative is returned as zero.
     helium_fraction : ArrayLike
         Fraction of the winding pack cross-section that is helium, dimensionless.
     superconductor_fraction : ArrayLike
@@ -240,8 +252,67 @@ def quench_current_density_limit(
     >>> float(limit)
     2.2625e+08
     """
-    starting_temperature = jnp.asarray(conductor_temperature, dtype=jnp.float64)
-    limit_temperature = jnp.asarray(hot_spot_temperature_limit, dtype=jnp.float64)
+    arguments = (
+        dump_time,
+        quench_detection_time,
+        conductor_temperature,
+        hot_spot_temperature_limit,
+        copper_fraction,
+        helium_fraction,
+        superconductor_fraction,
+        residual_resistivity_ratio,
+        peak_coil_field,
+    )
+    # An argument that is nan passes no derivative on, and neither does a field that is not
+    # finite, for which the limit is nan.
+    is_defined = none_is_nan(*arguments) & jnp.isfinite(
+        jnp.asarray(peak_coil_field, dtype=jnp.float64)
+    )
+    return guarded(_limit_of_numbers, is_defined, *arguments, hold=True)
+
+
+def _limit_of_numbers(
+    dump_time: Array,
+    quench_detection_time: Array,
+    conductor_temperature: Array,
+    hot_spot_temperature_limit: Array,
+    copper_fraction: Array,
+    helium_fraction: Array,
+    superconductor_fraction: Array,
+    residual_resistivity_ratio: Array,
+    peak_coil_field: Array,
+) -> Array:
+    """Compute `quench_current_density_limit`, whose arguments and units these are.
+
+    Parameters
+    ----------
+    dump_time : Array
+        Time constant of the discharge, in s.
+    quench_detection_time : Array
+        Time from the quench to the start of the discharge, in s.
+    conductor_temperature : Array
+        Temperature of the conductor before the quench, in K.
+    hot_spot_temperature_limit : Array
+        Highest temperature that the conductor may reach, in K.
+    copper_fraction : Array
+        Fraction of the winding pack that is copper, dimensionless.
+    helium_fraction : Array
+        Fraction of the winding pack that is helium, dimensionless.
+    superconductor_fraction : Array
+        Fraction of the winding pack that is superconductor, dimensionless.
+    residual_resistivity_ratio : Array
+        Resistivity of the copper at 273 K over that at 4 K, dimensionless.
+    peak_coil_field : Array
+        Magnetic field strength at the conductor, in T.
+
+    Returns
+    -------
+    Array
+        The limit on the current density in the superconductor, in A/m^2, with the
+        broadcast shape of the arguments.
+    """
+    starting_temperature = conductor_temperature
+    limit_temperature = hot_spot_temperature_limit
     # Outside the range of the properties the integral is taken over a stand-in, so that
     # neither the value nor its derivatives are nan, and the result replaced by nan.
     is_in_range = _is_in_property_range(starting_temperature) & (
@@ -251,25 +322,45 @@ def quench_current_density_limit(
     # Where the conductor may not warm, the integral ends where it begins, so that the
     # logarithm of a limit of 0 K or below is not taken.
     may_warm = is_in_range & (limit_temperature > starting_temperature)
+    copper = copper_fraction
+    helium = helium_fraction
+    heating_time = _heating_time(dump_time, quench_detection_time)
+    # Without helium the limit is the copper fraction times the limit of copper alone, and
+    # has a finite slope where there is no copper. There it is taken in that form, from the
+    # heating of copper alone, because the root below returns a slope of zero.
+    is_without_conductor = (copper == 0.0) & (helium == 0.0) & (heating_time > 0.0)
     heating = _quench_heating(
         finite_temperature,
         jnp.where(may_warm, limit_temperature, finite_temperature),
-        jnp.asarray(copper_fraction, dtype=jnp.float64),
-        jnp.asarray(helium_fraction, dtype=jnp.float64),
-        jnp.asarray(residual_resistivity_ratio, dtype=jnp.float64),
-        jnp.asarray(peak_coil_field, dtype=jnp.float64),
+        jnp.where(is_without_conductor, 1.0, copper),
+        helium,
+        residual_resistivity_ratio,
+        peak_coil_field,
     )
-    squared_current_density = heating / _heating_time(dump_time, quench_detection_time)
-    # The square root has an infinite slope at zero, where the limit is zero.
-    is_zero = squared_current_density == 0.0
-    winding_pack_current_density = jnp.where(
-        is_zero, 0.0, jnp.sqrt(jnp.where(is_zero, 1.0, squared_current_density))
+    superconductor = superconductor_fraction
+
+    def _current_density_limit(heat: Array, time: Array, fraction: Array) -> Array:
+        """Limit on the current density in the superconductor for a heating, in A/m^2."""
+        squared_current_density = heat / time
+        is_zero = squared_current_density == 0.0
+        return jnp.where(is_zero, 0.0, jnp.sqrt(squared_current_density)) / fraction
+
+    # The square root has an infinite slope at zero, where the limit is zero, and the
+    # quotients are undefined for a time or a fraction of zero.
+    limit = guarded(
+        _current_density_limit,
+        (heating > 0.0)
+        & (heating_time > 0.0)
+        & jnp.isfinite(heating_time)
+        & (superconductor != 0.0),
+        heating,
+        heating_time,
+        superconductor,
     )
-    return jnp.where(
-        is_in_range,
-        winding_pack_current_density / jnp.asarray(superconductor_fraction, dtype=jnp.float64),
-        jnp.nan,
+    limit = guarded(
+        jnp.multiply, is_without_conductor, copper, stop_gradient(limit), otherwise=limit
     )
+    return jnp.where(is_in_range, limit, jnp.nan)
 
 
 def hot_spot_temperature(
@@ -371,10 +462,69 @@ def hot_spot_temperature(
     >>> float(hot_spot)
     67.8034
     """
-    winding_pack_current_density = jnp.asarray(
-        superconductor_current_density, dtype=jnp.float64
-    ) * jnp.asarray(superconductor_fraction, dtype=jnp.float64)
-    starting_temperature = jnp.asarray(conductor_temperature, dtype=jnp.float64)
+    arguments = (
+        superconductor_current_density,
+        dump_time,
+        quench_detection_time,
+        conductor_temperature,
+        copper_fraction,
+        helium_fraction,
+        superconductor_fraction,
+        residual_resistivity_ratio,
+        peak_coil_field,
+    )
+    # An argument that is nan passes no derivative on, and neither does a current density,
+    # a discharge time or a field that is not finite, for which the temperature is nan.
+    is_defined = none_is_nan(*arguments) & jnp.isfinite(
+        jnp.asarray(superconductor_current_density, dtype=jnp.float64)
+        * jnp.asarray(dump_time, dtype=jnp.float64)
+        * jnp.asarray(peak_coil_field, dtype=jnp.float64)
+    )
+    return guarded(_hot_spot_of_numbers, is_defined, *arguments, hold=True)
+
+
+def _hot_spot_of_numbers(
+    superconductor_current_density: Array,
+    dump_time: Array,
+    quench_detection_time: Array,
+    conductor_temperature: Array,
+    copper_fraction: Array,
+    helium_fraction: Array,
+    superconductor_fraction: Array,
+    residual_resistivity_ratio: Array,
+    peak_coil_field: Array,
+) -> Array:
+    """Compute `hot_spot_temperature`, whose arguments and units these are.
+
+    Parameters
+    ----------
+    superconductor_current_density : Array
+        Current density in the superconductor before the quench, in A/m^2.
+    dump_time : Array
+        Time constant of the discharge, in s.
+    quench_detection_time : Array
+        Time from the quench to the start of the discharge, in s.
+    conductor_temperature : Array
+        Temperature of the conductor before the quench, in K.
+    copper_fraction : Array
+        Fraction of the winding pack that is copper, dimensionless.
+    helium_fraction : Array
+        Fraction of the winding pack that is helium, dimensionless.
+    superconductor_fraction : Array
+        Fraction of the winding pack that is superconductor, dimensionless.
+    residual_resistivity_ratio : Array
+        Resistivity of the copper at 273 K over that at 4 K, dimensionless.
+    peak_coil_field : Array
+        Magnetic field strength at the conductor, in T.
+
+    Returns
+    -------
+    Array
+        The highest temperature of the conductor, in K, with the broadcast shape of
+        the arguments.
+    """
+    winding_pack_current_density = superconductor_current_density * superconductor_fraction
+    starting_temperature = conductor_temperature
     # Outside the range of the properties the equation is solved from a stand-in, so that
     # neither the value nor its derivatives are nan, and the result replaced by nan.
     is_in_range = _is_in_property_range(starting_temperature)
@@ -383,10 +533,10 @@ def hot_spot_temperature(
         * winding_pack_current_density
         * _heating_time(dump_time, quench_detection_time),
         jnp.where(is_in_range, starting_temperature, LOWEST_HELIUM_TEMPERATURE),
-        jnp.asarray(copper_fraction, dtype=jnp.float64),
-        jnp.asarray(helium_fraction, dtype=jnp.float64),
-        jnp.asarray(residual_resistivity_ratio, dtype=jnp.float64),
-        jnp.asarray(peak_coil_field, dtype=jnp.float64),
+        copper_fraction,
+        helium_fraction,
+        residual_resistivity_ratio,
+        peak_coil_field,
     )
     largest_heating = _quench_heating(
         finite_temperature, jnp.asarray(HIGHEST_HELIUM_TEMPERATURE), *conductor

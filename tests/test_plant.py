@@ -713,6 +713,31 @@ def test_every_derivative_of_the_cost_of_electricity_is_finite() -> None:
     assert all(bool(jnp.isfinite(derivative)) for derivative in gradient.values())
 
 
+@pytest.mark.parametrize("cost_name", ["fusion_island_cost", "direct_capital_cost"])
+def test_costs_of_a_plant_without_tritium_or_heating_have_finite_derivatives(
+    cost_name: str,
+) -> None:
+    # Without tritium and without heating the plant has no thermal power, and the costs
+    # that go as its power 0.6 have an infinite slope with it, for which zero is taken.
+    # Their derivatives with every input are then finite, and those with the size of the
+    # plasma, which sets the volumes, are the central differences with a step of 1e-5 of
+    # the input. The peaking of the density enters through the power alone.
+    plant = stellarator_plant()
+    point = {name: jnp.asarray(float(value)) for name, value in PLANT_INPUTS.items()}
+    point |= {"core_tritium_density": jnp.asarray(0.0), "auxiliary_heating_power": jnp.asarray(0.0)}
+    cost = jax.jit(lambda inputs: plant.evaluate(inputs)[cost_name])
+
+    slope = jax.grad(cost)(point)
+
+    assert all(np.isfinite(float(part)) for part in slope.values())
+    assert_allclose(slope["density_peaking"], 0.0, atol=0.0)
+    for name in ("major_radius", "minor_radius"):
+        step = 1.0e-5 * float(point[name])
+        raised = cost({**point, name: point[name] + step})
+        lowered = cost({**point, name: point[name] - step})
+        assert_allclose(slope[name], (raised - lowered) / (2.0 * step), rtol=1e-6)
+
+
 def test_an_extra_model_adds_a_quantity(plant_values: dict[str, jax.Array]) -> None:
     def negative_net_electric_power(net_electric_power: jax.Array) -> jax.Array:
         return -net_electric_power

@@ -5,8 +5,10 @@ from collections.abc import Callable
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.lax import stop_gradient
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
 from bforge._validation import as_vectors
 
 FieldFunction = Callable[[Array], Array]
@@ -39,7 +41,10 @@ def trace_field_line(
     Array
         The points of each line, in m, of shape ``(step_count + 1, N, 3)``. The first
         entry is ``start_position``. From the step at which a line meets a point
-        where the field is zero or not finite, the rest of that line is ``nan``.
+        where the field is zero or not finite, the rest of that line is ``nan``. Such
+        a line leaves the derivatives of the other lines finite, unless
+        ``field_function`` itself returns a derivative that is not finite for the
+        point at which it has no field.
 
     Raises
     ------
@@ -84,21 +89,27 @@ def trace_field_line(
     start = as_vectors(start_position, "start_position")
     step = jnp.asarray(step_length, dtype=jnp.float64)
 
-    def _unit_tangent(_: Array, points: Array) -> Array:
-        """Return the direction of the field at each point; the arc length does not enter."""
-        field = field_function(points)
+    def _direction(field: Array) -> Array:
+        """Return each field over its strength."""
         # Dividing by the largest component first keeps the squares in the norm from
         # underflowing for a weak field or overflowing for a strong one.
         scaled_field = field / jnp.max(jnp.abs(field), axis=-1, keepdims=True)
         magnitude: Array = jnp.linalg.norm(scaled_field, axis=-1, keepdims=True)
         return scaled_field / magnitude
 
-    def _advance(points: Array, _: None) -> tuple[Array, Array]:
-        """Move every line one step and record where it is."""
-        next_points = _runge_kutta_step(_unit_tangent, jnp.zeros(()), points, step)
-        return next_points, next_points
+    def _unit_tangent(_: Array, points: Array) -> tuple[Array, Array]:
+        """Return the direction of the field at each point; the arc length does not enter."""
+        return _finite_slope(_direction, field_function(points))
 
-    _, traced = jax.lax.scan(_advance, start, None, length=max(step_count, 0))
+    def _advance(lines: tuple[Array, Array], _: None) -> tuple[tuple[Array, Array], Array]:
+        """Move every line one step and record where it is."""
+        points, is_traced = _advance_lines(_unit_tangent, jnp.zeros(()), lines, step)
+        return (points, is_traced), jnp.where(is_traced, points, jnp.nan)
+
+    every_line = jnp.ones((start.shape[0], 1), dtype=bool)
+    _, traced = jax.lax.scan(
+        _advance, (_held_where_not_finite(start), every_line), None, length=max(step_count, 0)
+    )
     return jnp.concatenate([start[None, :, :], traced])
 
 
@@ -137,7 +148,9 @@ def poincare_section(
         that starts on the z axis, where the toroidal angle is undefined, is ``nan``
         throughout. From the turn in which a line meets a point where the toroidal
         field is zero or the field is not finite, the rest of that line is ``nan``
-        or ``inf``.
+        or ``inf``. Such a line leaves the derivatives of the other lines finite,
+        unless ``field_function`` itself returns a derivative that is not finite for
+        the point at which it has no field.
 
     Raises
     ------
@@ -182,75 +195,195 @@ def poincare_section(
     >>> float(section[-1, 0, 2])
     0.62832
     """
-    start = as_vectors(start_position, "start_position")
-    start_radius = jnp.hypot(start[:, 0], start[:, 1])
-    start_angle = jnp.arctan2(start[:, 1], start[:, 0])
+    start = _held_where_not_finite(as_vectors(start_position, "start_position"))
+    # A line that starts on the z axis has no toroidal angle. It is held at its start,
+    # and its points are set to nan at the end.
+    off_axis = ((start[:, 0] != 0.0) | (start[:, 1] != 0.0))[:, None]
+    start_radius = guarded(jnp.hypot, off_axis, start[:, :1], start[:, 1:2], otherwise=0.0)
+    start_angle = guarded(jnp.arctan2, off_axis, start[:, 1:2], start[:, :1], otherwise=0.0)
+    start_state = jnp.concatenate([start_radius, start[:, 2:]], axis=-1)
     angle_step = 2.0 * jnp.pi / jnp.maximum(steps_per_turn, 1)
 
-    def _cylindrical_slope(angle_offset: Array, radius_and_height: Array) -> Array:
-        """Return the derivative of each line's radius and height in toroidal angle."""
-        radius, height = radius_and_height[:, 0], radius_and_height[:, 1]
+    def _field_on_lines(angle_offset: Array, radius_and_height: Array) -> tuple[Array, ...]:
+        """Return each line's radius, the field on it, and the cosine and sine of its angle."""
+        radius, height = radius_and_height[:, :1], radius_and_height[:, 1:]
         cosine = jnp.cos(start_angle + angle_offset)
         sine = jnp.sin(start_angle + angle_offset)
-        field = field_function(jnp.stack([radius * cosine, radius * sine, height], axis=-1))
-        radial_field = field[:, 0] * cosine + field[:, 1] * sine
-        toroidal_field = field[:, 1] * cosine - field[:, 0] * sine
-        slope_ratio = jnp.stack([radial_field, field[:, 2]], axis=-1) / toroidal_field[:, None]
-        return radius[:, None] * slope_ratio
+        field = field_function(jnp.concatenate([radius * cosine, radius * sine, height], axis=-1))
+        return radius, field, cosine, sine
 
-    def _advance_one_step(radius_and_height: Array, step_index: Array) -> tuple[Array, None]:
-        """Move every line one step in toroidal angle."""
-        next_state = _runge_kutta_step(
-            _cylindrical_slope, step_index * angle_step, radius_and_height, angle_step
+    def _slope(radius: Array, field: Array, cosine: Array, sine: Array) -> Array:
+        """Return the derivative of each line's radius and height in toroidal angle."""
+        radial_field = field[:, :1] * cosine + field[:, 1:2] * sine
+        toroidal_field = field[:, 1:2] * cosine - field[:, :1] * sine
+        slope_ratio = jnp.concatenate([radial_field, field[:, 2:]], axis=-1) / toroidal_field
+        return radius * slope_ratio
+
+    def _held_slope(angle_offset: Array, radius_and_height: Array) -> tuple[Array, Array]:
+        """Return the slope of each line, zero where it is not finite, and whether it is."""
+        return _finite_slope(_slope, *_field_on_lines(angle_offset, radius_and_height))
+
+    def _free_slope(angle_offset: Array, radius_and_height: Array) -> tuple[Array, Array]:
+        """Return the slope of each line as it is, without derivatives, and call it finite."""
+        slope = _slope(*_field_on_lines(angle_offset, radius_and_height))
+        return stop_gradient(slope), jnp.ones_like(off_axis)
+
+    def _turn_states(
+        slope: Callable[[Array, Array], tuple[Array, Array]], start_state: Array, is_followed: Array
+    ) -> tuple[Array, Array]:
+        """Return the radius and height of every line after each turn, and whether it goes on."""
+
+        def _advance_one_step(
+            lines: tuple[Array, Array], step_index: Array
+        ) -> tuple[tuple[Array, Array], None]:
+            """Move every line one step in toroidal angle."""
+            return _advance_lines(slope, step_index * angle_step, lines, angle_step), None
+
+        def _advance_one_turn(
+            lines: tuple[Array, Array], _: None
+        ) -> tuple[tuple[Array, Array], tuple[Array, Array]]:
+            """Move every line one full turn and record where it is."""
+            lines, _ = jax.lax.scan(_advance_one_step, lines, jnp.arange(max(steps_per_turn, 0)))
+            return lines, lines
+
+        _, (turn_states, turn_is_traced) = jax.lax.scan(
+            _advance_one_turn, (start_state, is_followed), None, length=max(turn_count, 0)
         )
-        return next_state, None
-
-    def _advance_one_turn(radius_and_height: Array, _: None) -> tuple[Array, Array]:
-        """Move every line one full turn and record where it is."""
-        next_state, _ = jax.lax.scan(
-            _advance_one_step, radius_and_height, jnp.arange(max(steps_per_turn, 0))
+        return (
+            jnp.concatenate([start_state[None, :, :], turn_states]),
+            jnp.concatenate([is_followed[None, :, :], turn_is_traced]),
         )
-        return next_state, next_state
 
-    start_state = jnp.stack([start_radius, start[:, 2]], axis=-1)
-    _, turn_states = jax.lax.scan(_advance_one_turn, start_state, None, length=max(turn_count, 0))
-    states = jnp.concatenate([start_state[None, :, :], turn_states])
-    section = jnp.stack(
-        [
-            states[:, :, 0] * jnp.cos(start_angle),
-            states[:, :, 0] * jnp.sin(start_angle),
-            states[:, :, 1],
-        ],
-        axis=-1,
+    states, is_traced = _turn_states(_held_slope, start_state, off_axis)
+    # What a line that has ended gives depends on the field at the places that are not
+    # finite to which it was taken. When there is such a line, the lines are followed a
+    # second time for it, without being held and without derivatives.
+    ended_states = jax.lax.cond(
+        jnp.all(is_traced | ~off_axis),
+        lambda: stop_gradient(states),
+        lambda: _turn_states(_free_slope, stop_gradient(start_state), jnp.ones_like(off_axis))[0],
     )
-    return jnp.where((start_radius == 0.0)[None, :, None], jnp.nan, section)
+    states = jnp.where(is_traced, states, ended_states)
+    section = guarded(
+        lambda radius, height, cosine, sine: jnp.concatenate(
+            [radius * cosine, radius * sine, height], axis=-1
+        ),
+        is_traced,
+        states[:, :, :1],
+        states[:, :, 1:],
+        jnp.cos(start_angle),
+        jnp.sin(start_angle),
+    )
+    return jnp.where(off_axis, section, jnp.nan)
 
 
-def _runge_kutta_step(
-    slope: Callable[[Array, Array], Array], parameter: Array, state: Array, step: Array
-) -> Array:
-    """Advance an ordinary differential equation by one classical Runge-Kutta step.
+def _held_where_not_finite(start: Array) -> Array:
+    """Cut the derivatives with respect to the starting points that are not finite.
 
     Parameters
     ----------
-    slope : Callable[[Array, Array], Array]
-        The derivative of the state with respect to the independent parameter, as a
-        function of the parameter and the state.
+    start : Array
+        Starting point of each line, in m, of shape ``(N, 3)``.
+
+    Returns
+    -------
+    Array
+        The same points. A line whose start has a coordinate that is ``nan`` or
+        infinite is followed from it as it is, and passes no derivative on to it: the
+        field at such a place has none.
+    """
+    is_finite = jnp.all(jnp.isfinite(start), axis=-1, keepdims=True)
+    return jnp.where(is_finite, start, stop_gradient(start))
+
+
+def _finite_slope(operation: Callable[..., Array], *arguments: Array) -> tuple[Array, Array]:
+    """Slope of each line, with zero in the place of one that is not finite.
+
+    Parameters
+    ----------
+    operation : Callable[..., Array]
+        The slope of the lines, of shape ``(N, K)``, as a function of ``arguments``.
+    *arguments : Array
+        Arguments of the operation, each with ``N`` rows.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The slope of each line, of shape ``(N, K)``, and whether every component of it
+        is finite, of shape ``(N, 1)``. Where one is not, the slope is zero and has
+        derivatives of zero.
+    """
+    is_finite = jnp.all(jnp.isfinite(operation(*arguments)), axis=-1, keepdims=True)
+    return guarded(operation, is_finite, *arguments, otherwise=0.0), is_finite
+
+
+def _advance_lines(
+    slope: Callable[[Array, Array], tuple[Array, Array]],
+    parameter: Array,
+    lines: tuple[Array, Array],
+    step: Array,
+) -> tuple[Array, Array]:
+    """Advance every line that has not ended by one step, and hold the others.
+
+    Parameters
+    ----------
+    slope : Callable[[Array, Array], tuple[Array, Array]]
+        The derivative of the state of each line with respect to the independent
+        parameter, and whether it is finite, as `_runge_kutta_step` takes it.
     parameter : Array
         The independent parameter at the start of the step, a scalar in its own
         units.
-    state : Array
-        The state at the start of the step, in its own units, of any shape.
+    lines : tuple[Array, Array]
+        The state of each line at the start of the step, in its own units and of shape
+        ``(N, K)``, and whether the line has not ended, of shape ``(N, 1)``.
     step : Array
         The step in the independent parameter, a scalar in the parameter's units.
 
     Returns
     -------
-    Array
-        The state after the step, in the units and shape of ``state``.
+    tuple[Array, Array]
+        The state of each line after the step and whether the line has not ended. A
+        line ends in the step in which its slope is not finite. From then on its state
+        is the last one before that step, which stands in for it and is finite.
     """
-    first = slope(parameter, state)
-    second = slope(parameter + 0.5 * step, state + 0.5 * step * first)
-    third = slope(parameter + 0.5 * step, state + 0.5 * step * second)
-    fourth = slope(parameter + step, state + step * third)
-    return state + step / 6.0 * (first + 2.0 * second + 2.0 * third + fourth)
+    state, is_traced = lines
+    next_state, is_finite = _runge_kutta_step(slope, parameter, state, step)
+    is_traced = is_traced & is_finite
+    return jnp.where(is_traced, next_state, state), is_traced
+
+
+def _runge_kutta_step(
+    slope: Callable[[Array, Array], tuple[Array, Array]],
+    parameter: Array,
+    state: Array,
+    step: Array,
+) -> tuple[Array, Array]:
+    """Advance an ordinary differential equation by one classical Runge-Kutta step.
+
+    Parameters
+    ----------
+    slope : Callable[[Array, Array], tuple[Array, Array]]
+        The derivative of the state with respect to the independent parameter, and
+        whether it is finite, of shape ``(N, 1)``, as a function of the parameter and
+        the state.
+    parameter : Array
+        The independent parameter at the start of the step, a scalar in its own
+        units.
+    state : Array
+        The state at the start of the step, in its own units, of shape ``(N, K)``.
+    step : Array
+        The step in the independent parameter, a scalar in the parameter's units.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The state after the step, in the units and shape of ``state``, and whether
+        the slope was finite at each of the four places at which the step takes it, of
+        shape ``(N, 1)``.
+    """
+    first, first_is_finite = slope(parameter, state)
+    second, second_is_finite = slope(parameter + 0.5 * step, state + 0.5 * step * first)
+    third, third_is_finite = slope(parameter + 0.5 * step, state + 0.5 * step * second)
+    fourth, fourth_is_finite = slope(parameter + step, state + step * third)
+    next_state = state + step / 6.0 * (first + 2.0 * second + 2.0 * third + fourth)
+    return next_state, first_is_finite & second_is_finite & third_is_finite & fourth_is_finite

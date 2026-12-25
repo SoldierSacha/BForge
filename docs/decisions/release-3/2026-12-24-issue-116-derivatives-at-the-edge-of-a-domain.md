@@ -1,0 +1,116 @@
+# Derivatives at the edge of a domain
+
+Decided 2026-12-24, by the maintainer, with issue 116: a rule on derivatives at the edge
+of a domain, which `CLAUDE.md` has under "Physics conventions". Where a value is finite at
+the edge of a domain, its derivative is the slope from inside, or zero where there is no
+finite one, and the docstring says which. An output that is `nan` makes no derivative of
+another output `nan`, in forward or in reverse mode. The rule on overflow is for values
+and does not cover derivatives: `iss04_loss_power`, `loop_magnetic_field` and
+`loop_vector_potential` at magnitudes near 1e30 keep the derivatives they had.
+
+The maintainer decided with it how the cases of the issue are settled:
+
+1. **The field on a face of a winding pack.** The derivative of
+   `winding_pack_magnetic_field` at a place on a face is the slope from inside. The
+   arctangent of a zero denominator has its limit from inside the conductor, and a place
+   that rounding has put past a face, within the four machine epsilons that the function
+   allows, is put on the face with its derivative kept. At a corner only the docstring
+   changes: the number that is returned there for the derivative with respect to an
+   offset is finite and is no slope, where the rule would have zero, and the derivative
+   at a place that moves with the corner is right.
+2. **One undefined point among others.** It is fixed and not only documented, by a
+   guard before the division, the root or the logarithm, through one shared helper, and
+   wherever a sweep over the public functions finds the fault. A coil whose current
+   reaches zero matters most, since an optimizer can take it there.
+3. **A bending strain of zero.** Its derivative is zero, as the docstring of
+   `tape_bending_strain` said.
+4. **The resistivity of copper in a weak field.** `copper_resistivity` no longer steps
+   where the fit of the magnetoresistance begins. Below the smallest value of the fit
+   the rise falls as the square of the field times `S`, as in the limit of a weak field,
+   and is no longer zero. That is the choice of this package and not that of NIST
+   Monograph 177. It changes the resistivity in a weak field, by up to the 0.2% of the
+   step, and what is computed from it, `quench_current_density_limit` and
+   `hot_spot_temperature`. At 12 T nothing changes. Sections 11.1 and 11.2 of
+   `docs/validation.md` have the sizes.
+5. **The smaller cases.** A quotient is written as a product where that removes the
+   division, as in `operating_cost` and in `superconductor_current_density`, whose values
+   move by rounding. The norm of a zero vector has a derivative of zero, in `curve_length`,
+   `curve_speed_variance`, `surface_element_area` and the two radii of the coils of
+   `stellarator_coils`. The derivative of `curve_set_deviation_sensitivity` with respect to
+   an infinite `correlation_angle` is zero. The digits that reverse mode loses in the
+   self-field of a thin conductor are stated in the docstrings and not recovered.
+6. **One test walks every public function that computes a quantity**, and holds the rule
+   at the edges that its docstring names, in both modes: `tests/test_edge_derivatives.py`.
+7. **No value changes by more than rounding**, except `copper_resistivity` in a weak
+   field and what is computed from it, and the gradient of `stellarator_coils` takes at
+   most 5% longer.
+
+Added 2026-12-25, with the pull request of issue 116: how the rule is kept. The helper is
+`guarded` of `src/bforge/_guard.py`. It evaluates an operation where it is defined and gives
+a constant with a derivative of zero elsewhere. It either replaces the arguments by 1
+there, or, with `hold`, leaves them their values and cuts their derivatives, for an
+operation that has no value at arguments of 1, as one of the shape of a coil. A result
+that is `nan` or `inf` is put in by a choice between two values and not by a product,
+because the derivative of a product with `nan` is `nan`: a product that follows a guard is
+inside it. `guarded_formula` holds a cheap formula of scalars wherever its own value is not
+finite, which it takes first.
+
+Added 2026-12-25, with the pull request of issue 116: what the sweep found beyond the
+scripts of the issue, and how each was settled.
+
+- About forty functions of scalars had the fault at an argument of zero or below. Each has
+  the guard, and its docstring says what the derivative is where the value is finite.
+- A plant gives the result of one model to the next as an argument. A function of scalars
+  therefore keeps the rule for an argument that is `nan`, and for one that is `inf` where
+  the value is then not finite. A value that stays finite at an infinite argument is held
+  only where another model can compute that argument: an infinite net electric power in
+  `cost_of_electricity`, an infinite discharge time in `quench_current_density_limit`. An
+  infinite argument that only a caller can give is outside the magnitudes that `CLAUDE.md`
+  covers, and its derivative is as it was.
+- `quench_current_density_limit` has its slope from above with respect to the copper
+  fraction where there is neither copper nor helium, and zero where there is helium, whose
+  slope is infinite.
+- A result that is `nan` has derivatives of zero, where some had `nan`. The magnetic axis
+  of `stellarator_coils` returned its `nan` by a product since pull request 124, so that
+  its derivatives were `nan` too, and in reverse mode that product made the derivatives of
+  every other result `nan` whenever they were taken together. A value that is `nan` cannot
+  have a derivative of `nan` and pass none on in reverse mode, because both go by the same
+  product. `optimize` gives a point up by its values, which are unchanged.
+- The distances and the clearances of a coil set are `nan` for a coil with a point without
+  a tangent or a frame, and for a smoothing length of zero, through many products. They
+  find such a set from the segments or the pieces that stand for it, and give the result
+  without a derivative. A pass of the search for the magnetic axis that meets a field that
+  is not finite, or without a toroidal part, is worked out from zeros and set to `nan` at
+  its end.
+- A field line that meets a place without a field, or without a toroidal part in
+  `poincare_section`, ends there. It is held at its last place while the other lines go on,
+  so that the field is not asked for at a place that is not finite, and its points are set
+  at the end. What `poincare_section` returned for such a line, `nan`, `inf` or a number
+  that depends on the field function at places that are not finite, is kept: when a line
+  has ended, the lines are followed a second time for it, as before and without
+  derivatives. Returning `nan` alone for such a line would save that second pass and would
+  change those values, which the decisions above do not allow.
+- A field function of the caller that itself turns a derivative of zero into `nan` at the
+  place where it has no field, as a product of its `nan` with one of its own parameters
+  does, still passes that on: the docstrings of `trace_field_line` and of
+  `poincare_section` say so. The fields of this package do not.
+
+Added 2026-12-25, with the pull request of issue 116: what was measured against `main` at
+6ce2832, on one machine, with scripts that are not committed.
+
+- **The values.** The public functions were called at ordinary arguments and at edges, with
+  and without compilation, and the results compared number by number. Apart from
+  `copper_resistivity` in a weak field and what is computed from it, a value differs by at
+  most 1.5e-14 of itself, and a derivative that was finite by at most 1e-12 of the largest
+  entry of its array. The exceptions are results that rounding makes: a Poincaré section
+  of lines in a field without a toroidal part, whose radii of 1e17 m and beyond differ from
+  the last bit up and already move by factors of 8 to 3.6e20 on `main` when a start moves
+  by one unit in its last place, and `curve_set_deviation_sensitivity` for two coils on one
+  centre line with opposite currents, which its docstring says has no meaning.
+- **The time.** The compiled gradient of a sum of every finite result of
+  `stellarator_coils`, in reverse mode, with `main` and the branch called in turn in one
+  process and the median taken of the ratios of a turn, over 60 turns. For 50 coils of 64
+  points without a magnetic axis it takes 0.6% longer by the wall clock and 0.8% by the
+  processor time. For the 8 coils with an axis of `tests/test_coils.py`, 0.7% and 1.3%.
+  The quarters of each run are between -1.7% and +3.6%. Two processes called one after the
+  other differed by more than that on the machine, which other work was loading.

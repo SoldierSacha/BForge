@@ -522,6 +522,77 @@ def test_gradient_with_respect_to_vertices_matches_finite_differences() -> None:
     assert_allclose(gradient, finite_difference, rtol=1e-6, atol=1e-6 * np.abs(gradient).max())
 
 
+@pytest.mark.parametrize("filament_function", [filament_magnetic_field, filament_vector_potential])
+def test_point_on_the_conductor_leaves_the_derivatives_at_another_point(
+    filament_function: FilamentFunction,
+) -> None:
+    # One point on a segment and one on a vertex, beside a point off the coil. Reverse mode
+    # passes a zero back through the two points on the conductor, which must leave the
+    # derivatives at the third point as they are: the result over the current, to which
+    # it is proportional, and central differences in the vertices.
+    on_a_segment = 0.5 * (DYADIC_POLYLINE[1] + DYADIC_POLYLINE[2])
+    position = jnp.asarray(np.vstack([on_a_segment, OFF_CONDUCTOR_POINTS[0], DYADIC_POLYLINE[3]]))
+    coil_current = 40.0
+
+    def off_the_conductor(filament_vertices: FloatArray) -> FloatArray:
+        return np.asarray(filament_function(position, filament_vertices, coil_current)[1])
+
+    by_vertices, by_current = jax.jacrev(
+        lambda vertices, current: filament_function(position, vertices, current)[1], argnums=(0, 1)
+    )(jnp.asarray(DYADIC_POLYLINE), jnp.asarray(coil_current))
+
+    assert_allclose(by_current, off_the_conductor(DYADIC_POLYLINE) / coil_current, rtol=1e-13)
+    step = 1e-6
+    finite_difference = np.empty((3, *DYADIC_POLYLINE.shape))
+    for index in np.ndindex(*DYADIC_POLYLINE.shape):
+        offset = np.zeros_like(DYADIC_POLYLINE)
+        offset[index] = step
+        finite_difference[(slice(None), *index)] = (
+            off_the_conductor(DYADIC_POLYLINE + offset)
+            - off_the_conductor(DYADIC_POLYLINE - offset)
+        ) / (2.0 * step)
+    assert_allclose(
+        by_vertices, finite_difference, rtol=1e-6, atol=1e-6 * np.abs(finite_difference).max()
+    )
+
+
+@pytest.mark.parametrize("filament_function", [filament_magnetic_field, filament_vector_potential])
+@pytest.mark.parametrize("missing", [np.nan, np.inf])
+def test_point_that_is_not_finite_leaves_the_derivatives_at_another_point(
+    filament_function: Callable[..., jax.Array], missing: float
+) -> None:
+    # A point that another function hands over can be nan, as one of a field line that
+    # has ended is. It gets nan, and the result at the point beside it keeps its
+    # derivative with respect to the current, which is the result over the current.
+    position = jnp.asarray([OFF_CONDUCTOR_POINTS[0], [missing, 0.0, 0.5]])
+
+    def result(coil_current: jax.Array) -> jax.Array:
+        return filament_function(position, OPEN_POLYLINE, coil_current)
+
+    values = np.asarray(result(jnp.asarray(40.0)))
+    by_current = np.asarray(jax.jacrev(result)(jnp.asarray(40.0)))
+
+    assert np.all(np.isnan(values[1]))
+    assert_allclose(by_current[0], values[0] / 40.0, rtol=1e-13)
+
+
+@pytest.mark.parametrize("filament_function", [filament_magnetic_field, filament_vector_potential])
+@pytest.mark.parametrize("coil_current", [np.nan, np.inf])
+def test_current_that_is_not_finite_passes_no_derivative_on(
+    filament_function: Callable[..., jax.Array], coil_current: float
+) -> None:
+    # A product with such a current has it as its derivative with respect to the
+    # vertices. The result is not finite and passes none on.
+    def result(filament_vertices: jax.Array) -> jax.Array:
+        return filament_function(OFF_CONDUCTOR_POINTS, filament_vertices, coil_current)
+
+    values = np.asarray(result(jnp.asarray(OPEN_POLYLINE)))
+    by_vertices = np.asarray(jax.jacrev(result)(jnp.asarray(OPEN_POLYLINE)))
+
+    assert not np.any(np.isfinite(values))
+    assert_allclose(by_vertices, np.zeros((*values.shape, *OPEN_POLYLINE.shape)), atol=0.0)
+
+
 def test_compiled_function_matches_the_interpreted_one() -> None:
     compiled = jax.jit(filament_magnetic_field)
 

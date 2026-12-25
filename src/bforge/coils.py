@@ -10,6 +10,7 @@ from jax import Array
 from numpy.typing import ArrayLike
 
 from bforge._axis import magnetic_axis
+from bforge._guard import guarded, none_is_nan
 from bforge._smooth import smooth_maximum, smooth_minimum
 from bforge._validation import as_scalar_set, as_surface_coefficients, as_vector_sets
 from bforge.assembly import Assembly, ModelFunction, assemble
@@ -150,7 +151,9 @@ def stellarator_coils(
       the plasma boundary;
     - ``coil_major_radius``, in m, the mean distance of the centroids of the coils from the
       ``z`` axis, and ``coil_minor_radius``, in m, the mean distance of a coil from its
-      centroid;
+      centroid. A distance is not differentiable where it is zero, as for a centroid on
+      the ``z`` axis and for a point of a coil on its centroid, and its derivative is
+      taken as zero there;
     - ``coil_plasma_distance_slope``, dimensionless: the derivative of
       ``coil_plasma_distance`` with respect to ``minor_radius``, with the coils held.
 
@@ -200,20 +203,21 @@ def stellarator_coils(
         largest current of zero, and ``nan`` for the relative squared flux, the strength of
         the field, the residue, the inductance, the variance of the speed and the two radii
         of the coils. Coils without a current give ``nan`` for the first four of these.
-        The strength of the field and its derivatives are ``nan`` where the closed line near
-        the centre line of the boundary is no magnetic axis. The lines beside it run away from
-        it where the residue is below 0 or from 1 on. A residue of zero, to within 2.5e-7, does
-        not tell whether they turn about it, and the strength is ``nan`` there too. That is
-        the residue without rotational transform, as between circular coils in planes through
-        the ``z`` axis with their centres at the height zero, and with a transform that is a
-        multiple of the number of field periods. The strength and the residue are ``nan``
-        where no closed line is found within the minor radius of the centre line, as between
-        loops about the ``z`` axis, and where the points of the line do not resolve the field
-        along it: close to a coil, and between many evenly spaced circles, where the field
-        changes by ripple alone.
-        A quantity is ``nan`` or ``inf`` where a function that it is taken from is,
-        and the derivative of a largest force is ``nan`` where the force on a point of
-        a coil is zero.
+        The strength of the field is ``nan``, and its derivatives are zero, where the closed
+        line near the centre line of the boundary is no magnetic axis. The lines beside it run
+        away from it where the residue is below 0 or from 1 on. A residue of zero, to within
+        2.5e-7, does not tell whether they turn about it, and the strength is ``nan`` there
+        too. That is the residue without rotational transform, as between circular coils in
+        planes through the ``z`` axis with their centres at the height zero, and with a
+        transform that is a multiple of the number of field periods. The strength and the
+        residue are ``nan``, with derivatives of zero, where no closed line is found within
+        the minor radius of the centre line, as between loops about the ``z`` axis, and where
+        the points of the line do not resolve the field along it: close to a coil, and between
+        many evenly spaced circles, where the field changes by ripple alone.
+        A quantity is ``nan`` or ``inf`` where a function that it is taken from is.
+        The force on a point of a coil is not differentiable where it is zero, as on a
+        coil without a current: its derivative is taken as zero there, and the largest
+        force has the derivative of the forces on the other points.
 
     Raises
     ------
@@ -310,8 +314,8 @@ def stellarator_coils(
     / N_p)` asks for a rotational transform of at least :math:`\iota`, for an :math:`\iota`
     of up to :math:`N_p / 2`. There the residue is 1, and beyond it the residue falls as the
     transform rises. At the circular coils named above such constraints give a search no
-    direction, because the residue and its first derivatives are zero there or ``nan``. A
-    search from such coils can end without an axis.
+    direction, because the residue is zero there or ``nan`` and its first derivatives are
+    zero. A search from such coils can end without an axis.
 
     **The sizes.** The radii of the boundary are those of the circular torus with the same
     volume and the same mean area of the cross-sections at each toroidal angle,
@@ -1214,9 +1218,28 @@ def _magnetic_field_strength(
         coil_set_coefficients, coil_currents, grid.field_period_count
     )
     position, line_element, _ = _axis_near_the_boundary(coefficients, currents, grid, boundary)
-    field = curve_set_magnetic_field(coefficients, grid.point_count, currents, position)
-    element_length = _norm(line_element)
-    return jnp.sum(_norm(field) * element_length) / jnp.sum(element_length)
+
+    def _mean_field_strength(
+        centre_lines: Array, each_current: Array, axis_position: Array, axis_element: Array
+    ) -> Array:
+        """Mean over the length of a line of the strength of the field of the coils on it."""
+        field = curve_set_magnetic_field(
+            centre_lines, grid.point_count, each_current, axis_position
+        )
+        element_length = _norm(axis_element)
+        return jnp.sum(_norm(field) * element_length) / jnp.sum(element_length)
+
+    # Without an axis the strength is nan and passes no derivative on: a product with a
+    # position that is nan would have a derivative that is.
+    return guarded(
+        _mean_field_strength,
+        jnp.all(jnp.isfinite(position)) & jnp.all(jnp.isfinite(line_element)),
+        coefficients,
+        currents,
+        position,
+        line_element,
+        hold=True,
+    )
 
 
 def _largest_current(coil_currents: ArrayLike) -> Array:
@@ -1271,7 +1294,13 @@ def _inductance_of_energy(stored_magnetic_energy: ArrayLike, coil_current: Array
         Twice the energy over the square of the current, in H, a scalar.
     """
     current = jnp.asarray(coil_current, dtype=jnp.float64)
-    return 2.0 * jnp.asarray(stored_magnetic_energy, dtype=jnp.float64) / current**2
+    return guarded(
+        lambda energy, largest_current: 2.0 * energy / largest_current**2,
+        none_is_nan(stored_magnetic_energy, current) & (current != 0.0),
+        stored_magnetic_energy,
+        current,
+        hold=True,
+    )
 
 
 def _centroids(coil_set_coefficients: ArrayLike, grid: _Grid) -> tuple[Array, Array]:
