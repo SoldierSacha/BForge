@@ -955,11 +955,12 @@ def _surface_places(
         If ``curve_coefficients`` does not have shape ``(M, 3)``.
     """
     width, ratio, rotation = winding_pack
-    # Sides that are not above zero have no places: a ratio of zero divides by it. The
-    # places are then given as they come out, and pass no derivative on.
+    # A ratio of zero gives a side that is not finite, and no places. They are then
+    # given as they come out, and pass no derivative on. A width of zero has places, at
+    # the centre of each cross-section.
     return guarded(
         partial(_places_of_sides, point_count=point_count),
-        all_positive(width, ratio),
+        jnp.isfinite(stop_gradient(width) / stop_gradient(ratio)),
         as_vectors(curve_coefficients, "curve_coefficients"),
         width,
         ratio,
@@ -979,7 +980,7 @@ def _places_of_sides(
     binormal_fraction: Array,
     point_count: int,
 ) -> Array:
-    """Evaluate `_surface_places` for sides above zero.
+    """Evaluate `_surface_places` for sides that are finite.
 
     Parameters
     ----------

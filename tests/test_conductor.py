@@ -344,7 +344,9 @@ def test_derivative_of_the_resistivity_with_a_weak_field_is_that_of_the_square()
 
 def test_resistivity_outside_its_domain() -> None:
     assert np.isnan(float(copper_resistivity(-4.0, 100.0, 0.0)))
-    assert np.isinf(float(copper_resistivity(4.0, 0.0, 0.0)))
+    assert np.isposinf(float(copper_resistivity(4.0, 0.0, 0.0)))
+    # The residual resistivity is a quotient by the ratio, and has the sign of a zero.
+    assert np.isneginf(float(copper_resistivity(4.0, -0.0, 0.0)))
 
 
 @pytest.mark.parametrize("peak_coil_field", [0.0, 0.3, 12.0])

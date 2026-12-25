@@ -72,12 +72,15 @@ scripts of the issue, and how each was settled.
 - `quench_current_density_limit` has its slope from above with respect to the copper
   fraction where there is neither copper nor helium, and zero where there is helium, whose
   slope is infinite.
-- A result that is `nan` has derivatives of zero, where some had `nan`. The magnetic axis
-  of `stellarator_coils` returned its `nan` by a product since pull request 124, so that
-  its derivatives were `nan` too, and in reverse mode that product made the derivatives of
-  every other result `nan` whenever they were taken together. A value that is `nan` cannot
-  have a derivative of `nan` and pass none on in reverse mode, because both go by the same
-  product. `optimize` gives a point up by its values, which are unchanged.
+- A result that a guard gives as `nan` has derivatives of zero, where some had `nan`. Where a
+  sum only adds a `nan` to finite terms, as on the diagonal of the inductance matrix of
+  conductors without a cross-section, the derivative is that of the finite terms, and means
+  nothing either. The magnetic axis of `stellarator_coils` returned its `nan` by a product
+  since pull request 124, so that its derivatives were `nan` too, and in reverse mode that
+  product made the derivatives of every other result `nan` whenever they were taken
+  together. A value that is `nan` cannot have a derivative of `nan` and pass none on in
+  reverse mode, because both go by the same product. `optimize` gives a point up by its
+  values, which are unchanged.
 - The distances and the clearances of a coil set are `nan` for a coil with a point without
   a tangent or a frame, and for a smoothing length of zero, through many products. They
   find such a set from the segments or the pieces that stand for it, and give the result
@@ -104,11 +107,10 @@ in the first round, and how each was settled.
   came through a logarithm and quotients whose derivatives are not finite, so that in ten
   public functions and in three results of `stellarator_coils` a design of such a size made
   the reverse-mode derivatives of the results beside it `nan`, as on `main`. The field of a
-  conductor, the places on a winding pack and the regularization length are now given as
-  they come out for such a size, with `hold`, and pass no derivative on. A ratio of zero, at
-  which a winding pack has no second side, is held in the same way in the two clearances
-  and in `winding_pack_bend_radius`: their values there are as before, and their derivatives
-  are zero.
+  conductor and the regularization length are now given as they come out for such a size,
+  with `hold`, and pass no derivative on. A ratio of zero, at which a winding pack has no
+  second side, is held in the same way in the places on a winding pack, in the clearance
+  between winding packs and in `winding_pack_bend_radius`, which are `nan` there.
 - `quench_current_density_limit` without copper, helium or superconductor is `nan`. Its
   slope with the copper fraction was a product with the limit of copper alone, which is
   infinite without superconductor, and made the slope of a cable beside it `nan` in reverse
@@ -122,6 +124,26 @@ in the first round, and how each was settled.
   The finite results beside them have derivatives of `nan` in reverse mode, as on `main`.
   No model computes such a coil set, `CLAUDE.md` asks nothing of an input that is no number,
   and its rule on overflow does not cover derivatives.
+
+Added 2026-12-25, in the review of the pull request of issue 116: what the reviewers found
+in the second round, on the fixes of the first.
+
+- The first fix had held the places on a winding pack for every size that is not above zero.
+  A width of zero has places, at the centre of each cross-section, and so has a negative
+  side: the clearance between winding packs is a number there, and lost the part of its
+  slope that goes through the places, while its value stayed.
+  The places are now held at a ratio of zero alone. The derivatives of the functions that
+  take a size were then compared with `main` at every size inside and outside the domain,
+  in both modes: none that was finite on `main` has changed, but for results that are `nan`.
+- `winding_pack_set_plasma_clearance` is finite at a ratio of zero: it is the limit as the
+  ratio goes to zero from above, because the second side is then beyond every point of the
+  plasma. Its derivatives are now the slopes from inside, as the rule asks, and not zero as
+  after the first fix or `nan` as on `main`: the one quotient by the ratio is guarded, and
+  nothing else is held.
+- The condition on the sizes in `winding_pack_set_stress` did nothing, because the force is
+  `nan` at such a size, and is gone. Each case of a size in `tests/test_edge_derivatives.py`
+  now returns its sizes beside its results, so that a result without a value that passed a
+  derivative on to its own size would show.
 
 Added 2026-12-25, with the pull request of issue 116: what was measured against `main` at
 6ce2832, on one machine, with scripts that are not committed.

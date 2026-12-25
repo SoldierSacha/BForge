@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
-from bforge._guard import all_positive, guarded
+from bforge._guard import guarded
 from bforge._validation import as_scalar_set, as_vector_sets, as_vectors
 from bforge.coil_force import (
     _CIRCULAR_REGULARIZATION,
@@ -683,7 +683,7 @@ def winding_pack_set_stress(
     # and so has one by a side that is not above zero.
     return guarded(
         lambda force, width, ratio: force / (width / ratio),
-        ~jnp.isnan(force_strength) & all_positive(winding_pack_width, winding_pack_ratio),
+        ~jnp.isnan(force_strength),
         force_strength,
         winding_pack_width,
         winding_pack_ratio,

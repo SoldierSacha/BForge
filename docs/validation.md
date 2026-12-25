@@ -8857,10 +8857,10 @@ met with room. The points of the axis are within 3e-13 m of SciPy's line, and it
 of the length are within 8e-7 of the differences. The transform on the axis of the coils of
 Wechsung et al. is 0.4233.
 
-Since 2026-12-25 (issue 116) a result that is `nan` has derivatives of zero, so that it makes
-no derivative of another result `nan`. The strength of the 36 coils is still `nan`, and its
-derivative along the change is now zero, which `tests/test_coils.py` asserts in the place of
-the `nan` of the table.
+Since 2026-12-25 (issue 116) the strength of a coil set without a magnetic axis, which is
+`nan`, has derivatives of zero, so that it makes no derivative of another result `nan`. The
+strength of the 36 coils is still `nan`, and its derivative along the change is now zero,
+which `tests/test_coils.py` asserts in the place of the `nan` of the table.
 
 For the boundary of Landreman and Paul `validation/simsopt_surface_radii.py` printed a minor
 radius of 0.168312 m and a major radius of 1.009874 m, the same on 64 by 64 and on 128 by 128

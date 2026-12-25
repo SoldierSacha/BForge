@@ -1706,7 +1706,7 @@ SIZED: dict[str, SizedCase] = {
         (0.06, 1.5),
         PACK_WITHOUT_A_SIZE,
     ),
-    # The currents do not enter these three: they are differentiated by the coils alone.
+    # The currents do not enter these three.
     "winding_pack_bend_radius": (
         lambda curve, _, width, ratio: bforge.winding_pack_bend_radius(
             curve, 8, width, ratio, 0.2, 1.0e-3
@@ -1738,15 +1738,21 @@ SIZED: dict[str, SizedCase] = {
 
 
 def beside_a_good_size(
-    call: Callable[..., jax.Array], good: tuple[float, ...], without: tuple[float, ...]
-) -> Callable[[jax.Array, jax.Array], jax.Array]:
-    """The result at sizes inside the domain, followed by that at sizes outside it."""
+    call: Callable[..., jax.Array], good: tuple[float, ...]
+) -> Callable[..., jax.Array]:
+    """The result at sizes inside the domain, that at the sizes given, and those sizes.
 
-    def both(geometry: jax.Array, current: jax.Array) -> jax.Array:
+    The sizes come back as results of their own, whose derivative with respect to
+    themselves is 1: a result without a value that passed a derivative on to its own size
+    would spoil it in reverse mode, as it would for any other result that shares the size.
+    """
+
+    def both(geometry: jax.Array, current: jax.Array, *sizes: jax.Array) -> jax.Array:
         return jnp.concatenate(
             [
                 jnp.ravel(call(geometry, current, *good)),
-                jnp.ravel(call(geometry, current, *without)),
+                jnp.ravel(call(geometry, current, *sizes)),
+                jnp.stack(sizes),
             ]
         )
 
@@ -1757,8 +1763,8 @@ EDGES += [
     Edge(
         function,
         f"{label}, beside a conductor with a size",
-        beside_a_good_size(call, good, sizes),
-        (geometry, current),
+        beside_a_good_size(call, good),
+        (geometry, current, *(np.asarray(size) for size in sizes)),
     )
     for function, (call, geometry, current, good, without) in SIZED.items()
     for label, sizes in without.items()

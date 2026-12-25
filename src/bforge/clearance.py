@@ -606,8 +606,8 @@ def winding_pack_set_plasma_clearance(
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
-        has no end, and a negative value have no meaning. At zero the derivatives of
-        the result are returned as zero.
+        has no end, and a negative value have no meaning. At zero the result is its
+        limit as the ratio goes to zero from above, and so are its derivatives.
     winding_pack_rotation : ArrayLike
         Angle by which each winding pack is turned about the tangent from the
         centroid frame of its coil, in rad, a scalar or one value for each point of
@@ -747,7 +747,13 @@ def winding_pack_set_plasma_clearance(
         length: Array,
     ) -> Array:
         """Smallest gap from the points to the pieces of the winding packs, in m."""
-        half_sides = (0.5 * pack_width, 0.5 * pack_width / pack_ratio)
+        # At a ratio of zero the second side has no end. The gaps are then their limits
+        # as the ratio goes to zero from above, and do not change with that side: it is
+        # given as it comes out, without a derivative.
+        half_sides = (
+            0.5 * pack_width,
+            guarded(jnp.divide, pack_ratio != 0.0, 0.5 * pack_width, pack_ratio),
+        )
         # The gaps to one coil are worked out again where a gradient needs them, so that
         # they are not kept for every coil.
         smallest_gap = jax.checkpoint(
@@ -760,11 +766,9 @@ def winding_pack_set_plasma_clearance(
             length,
         )
 
-    # A ratio of zero gives sides that are not finite.
     is_defined = _has_a_result(
         smoothing_length,
         plasma,
-        stop_gradient(width) / stop_gradient(ratio),
         *_winding_pack_pieces(stop_gradient(coefficients), point_count, stop_gradient(rotation)),
     )
     return guarded(
