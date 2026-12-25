@@ -1,12 +1,12 @@
 # BForge
 
 Python platform for designing and optimizing fusion reactors, built on JAX and
-starting with stellarators. The first release is magnetic field calculations. This
-is a public repository: every commit must be clean, documented, tested, and
-consistent. The long-term vision is in `docs/proposal.md`; the chosen direction,
-the roadmap and the decisions that hold for every release are in
-`docs/investigation.md`. What each release decided is in a file of
-`docs/decisions/`.
+starting with stellarators. This is a public repository: every commit must be
+clean, documented, tested, and consistent. The long-term vision is in
+`docs/proposal.md`; the chosen direction, the roadmap, which says what each release
+delivers, and the decisions that hold for every release are in
+`docs/investigation.md`. What a release decided is in `docs/decisions/`, and
+"Decisions" below says how it is recorded there.
 
 # Commands
 
@@ -16,13 +16,17 @@ the roadmap and the decisions that hold for every release are in
 - All checks (ruff format, ruff check, mypy, pylint duplicate-code and
   disallowed-name, silenced-check ban, pytest, numpydoc validation, gitleaks):
   `uv run pre-commit run --all-files --hook-stage manual`. The manual stage adds
-  the gitleaks scan of the git history; without it gitleaks sees only staged
-  changes. `.pre-commit-config.yaml` is the single source of truth for these; CI
-  runs the same hooks.
+  the tests and the gitleaks scan of the git history; without it the tests do not
+  run and gitleaks sees only staged changes. A `git commit` runs the hooks without
+  that stage, because /verify has just run it on the same tree.
+  `.pre-commit-config.yaml` is the single source of truth for these; CI runs the
+  same hooks.
 
 # Before every commit
 
-1. Run /verify.
+1. Run /verify. It runs every check on the tree as it will be committed. The tests
+   are the one check that it leaves out, and only for a commit that cannot change
+   their result: the skill says how to tell. CI runs every check on each push.
 2. Never silence a failing check (`# noqa`, `# type: ignore`, `# pragma: no cover`,
    skipped tests, config changes) without asking me first. Fix the root cause.
    The `no-silenced-checks` hook rejects these; once I approve an exception, add
@@ -35,7 +39,8 @@ before the PR is opened.
 
 Run /review-pr on the committed branch. It runs the code-simplifier agent once on
 the branch's Python files, reviews the branch, fixes the findings that must be fixed, and
-opens or updates the PR with its report as the description.
+opens or updates the PR with its report as the description. It also says how a branch
+takes in `main`, how my answers are recorded and when a session merges the PR.
 
 # Workflow
 
@@ -78,9 +83,14 @@ opens or updates the PR with its report as the description.
   rate per year is given per s: write `0.078 / YEAR`.
 - Points and vectors are arrays of shape `(N, 3)` in Cartesian `(x, y, z)`.
   A single point is `(1, 3)`, not `(3,)`.
-- Library code computes with `jax.numpy`, so that every public function can be
-  differentiated, vectorized and compiled by JAX. Public functions accept NumPy or
-  JAX arrays and return JAX arrays.
+- Library code computes with `jax.numpy`, so that JAX can differentiate, vectorize
+  and compile every public function that computes a quantity. Such a function accepts
+  NumPy or JAX arrays and returns JAX arrays. The rule is for those functions alone.
+  It does not cover a function that reads a file, as `read_makegrid_coils` does, one
+  that makes an object for another function to take, as `assemble` and the constraint
+  functions `at_least`, `at_most` and `equal_to` do, or one that runs the optimizer,
+  as `optimize` does. An assembly computes its quantities under the rule, in its
+  `evaluate`.
 - The names of quantities are in `docs/quantities.md`. Read it before naming a
   quantity, use its names in every file, and add a row when introducing a new one. A
   model's parameter names are these names: `assemble` connects models through them.
@@ -140,11 +150,50 @@ opens or updates the PR with its report as the description.
   `docs/validation.md` names it. Write the tolerance of a comparison into
   `docs/validation.md` before the script is run: `validation/README.md` has the
   steps.
+- A section of `docs/validation.md` is cited by a label and not by its number,
+  because a number moves when another branch adds a section first. A new section,
+  and every new numbered subsection, has one line above its heading:
+  `(validation-words-about-the-subject)=`. A label is lowercase words, begins with
+  `validation-`, holds no section number, and is never changed or given to another
+  section once it is in use. A docstring cites it with the `ref` role
+  (``:ref:`The validation record <validation-words-about-the-subject>` ``), a
+  Markdown file with a link to it
+  (``[`validation-words-about-the-subject`](#validation-words-about-the-subject)``),
+  and a file that the documentation does not show, such as a test or a script, with
+  the label as plain text. A section that has no label yet is still cited by its
+  number.
+
+# Decisions
+
+- A decision is recorded in a file of its own, which the branch that records it
+  creates. Two branches that each record a decision then write two files, and
+  cannot conflict there.
+- The file is `docs/decisions/<folder>/<date>-<subject>.md`. The folder is the
+  release that the decision belongs to, as `release-3`, or its subject when it
+  belongs to no release, as `workflow`. The date is the day of the decision, as
+  `2026-12-19`. The subject is a few lowercase words, after `issue-<number>-` or
+  `pull-request-<number>-` when the decision came with one.
+- The file has a title. Its text opens as an entry of the earlier records does, with
+  who decided and when: "Decided `<date>`, by the maintainer", or "Added `<date>`,
+  with pull request `<number>`" for what a pull request settled itself. Then it says
+  what was decided and why.
+- What comes later about the same decision is added to its file, dated: my answer to
+  a question that it records, a confirmation, a correction.
+- A file keeps its name and its folder once it is on `main`, because other files cite
+  a decision by its path.
+- `docs/decisions/release-1.md` and `docs/decisions/release-3.md` hold what was
+  decided before decisions had a file each, as dated entries. No entry is added to
+  them. An entry of theirs is still corrected where it stands.
 
 # Git
 
 - Work on a branch and open a PR. Never commit to `main`.
+- A branch takes in `main` by a merge, never by a rebase once a review has read it.
+  /review-pr says how a conflict is resolved and when a session merges a PR.
 - One logical change per commit. Imperative-mood messages ("Add loop field solver").
+- Sign a commit only with a key that is on my GitHub account, and leave it unsigned
+  otherwise. Where a machine signs by default with a key of its own, as a cloud
+  workspace does, turn that off in the clone: `git config commit.gpgsign false`.
 - Never commit secrets, `.env` files, or generated output (write it to `output/`).
   The one exception is the cell outputs of the notebooks in `examples/`, which are
   committed so that the notebooks can be read without running them.

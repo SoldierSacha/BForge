@@ -20,7 +20,8 @@ sampling over 36 winding packs, with what Eq. (57) of Lion et al. (2021) gives f
 On the maintainer's Mac ``table`` took 4.6 GB at the most, ``gaps`` 1.7 GB and ``turned``
 0.9 GB.
 
-``notebook`` and ``finer`` are for section 22 of ``docs/validation.md``: the six numbers that
+``notebook`` and ``finer`` are for the section of ``docs/validation.md`` with the label
+``validation-notebook-coils-and-quench-limit``: the six numbers that
 ``examples/net_electric_power_sensitivities.ipynb`` takes from these coils, three of the peak
 field and three of the gap. ``notebook`` takes them at the winding pack of issue 120, finds the
 smallest plant of the notebook's section 3 with them, takes them again at the design where it

@@ -1,9 +1,10 @@
 # Decisions of release 3: magnet depth
 
 Decided 2026-11-27: release 3 is ten pull requests, each with its own approved plan.
-Below the list, each pull request adds what it decided, dated. `docs/investigation.md`
-has the direction of the project and, in its section 13, the decisions that hold for
-every release.
+Below the list, each pull request added what it decided, dated, until decisions got a
+file each. A later decision of release 3 is a file of its own, as `CLAUDE.md` says under
+"Decisions". `docs/investigation.md` has the direction of the project and, in its
+section 13, the decisions that hold for every release.
 
 1. Coil centre lines as Fourier curves: position, tangent, curvature, torsion,
    length and the closed polyline for the filament functions. Validated against
@@ -3125,47 +3126,3 @@ every release.
   1.6e-14, 1.02 cm and 1.08 cm. The mode `table` took 4.6 GB at the most on the maintainer's
   Mac, which the script and `validation/README.md` now say in the place of an estimate of 5 GB.
   No time is recorded, because the machine had other work.
-- Decided 2026-12-24, by the maintainer, for issue 45
-  (<https://github.com/SoldierSacha/BForge/issues/45>) and issue 120
-  (<https://github.com/SoldierSacha/BForge/issues/120>): the notebook of `examples/` changes
-  once, as the entry of 2026-12-22 on issue 104 says, and takes the quench limit as a requirement.
-  1. Its problem is the smallest plant with 1000 MW of net electric power. The major radius is
-     minimized, with the minor radius following it at the notebook's aspect ratio. Free are the
-     five variables that it had, the major radius from 15 to 30 m and `winding_pack_ratio` from
-     0.3 to 1.5. The requirements are the six that it had, the quench limit, a `coil_coil_gap`
-     of at least zero and the net power. The problem that it had would show little: by the
-     maintainer's scratch figures it ends at 1429 MW with the new inputs, and the wall load
-     alone holds it.
-  2. The dump is that of HSR50a: 6.4 kV, 86 kA, 2 s. The hot spot is 250 K with a
-     `helium_fraction` of zero.
-  3. The peak field and the spacing come from the coils of W7-X at four times their size, by
-     `coil_set_reference`. They are taken at the winding pack at which the problem ends, and not
-     at the 0.5 m by 0.676 m of issue 120: solve, take the numbers there, and solve again until
-     the sides stay within 1 cm. The numbers are written into the notebook with their source,
-     since the coil files are not committed. The four numbers of the plasma boundary stay those
-     of the preset, and the notebook says that its plant combines two coil sets.
-  4. The notebook says in its section 1 that the HELIAS 5-B point does not pass. Its section 3
-     says that the room between the plasma and the coils sets the size, and not the power, with
-     a figure of the smallest major radius against the net power. Its section 4 checks the
-     multiplier of the fluence limit, a number that can be moved.
-  A script prints the numbers, and a section of `docs/validation.md` records them. They were
-  seen first, so that the section is a record and no validation.
-- Decided 2026-12-24, by the maintainer: the same pull request settles item 3 of issue 118
-  (<https://github.com/SoldierSacha/BForge/issues/118>). The notebook said that the field, the
-  coils and the radial build do not appear among the inputs that the net electric power
-  responds to. The temperature of the conductor does, with an elasticity of +0.109, because it
-  sets the power of the cryogenic plant.
-- Added 2026-12-25, with issues 45 and 120: what the change found, in section 22 of
-  `docs/validation.md`.
-  - With the numbers of issue 120 and of section 21.4 the smallest plant has a major radius of
-    21.08 m and makes 1000 MW, as the maintainer's scratch figures have it. With the numbers
-    taken at the winding pack where the problem ends, after five passes, it has 21.01 m, with a
-    winding pack of 0.335 m by 0.810 m, and makes 1059 MW: the 1000 MW do not hold it, and the
-    beta limit does in their place. Sixteen random starts end there, and the plant is the same
-    within 2 mm on three grids of the coils.
-  - The notebook has a second set of six numbers, for the HELIAS 5-B point, taken at the
-    winding pack of that point. The decision names one set. With the numbers of the smallest
-    plant the plant has 13.7 T at the winding pack of the HELIAS 5-B point, 2.8% below the
-    14.1 T of the coils, and the superconductor at 97% of its critical current, where the coils
-    give 106%.
-  - The three questions of issue 45 are answered in section 22.5 of `docs/validation.md`.

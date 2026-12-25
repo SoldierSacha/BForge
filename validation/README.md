@@ -21,7 +21,9 @@ and 16 of `docs/validation.md`.
 
 1. Write the case and its tolerance into `docs/validation.md` first. A tolerance that is
    set after the result is known makes the comparison a consistency check, and the
-   document must then call it one.
+   document must then call it one. A new section or numbered subsection gets its label
+   with its heading, and is cited by that label from then on: `CLAUDE.md` says how, under
+   "Reference codes and sources".
 2. Put the script in this directory. It prints what the reference code computes and
    takes nothing from `bforge`.
 3. Run it with the reference code's interpreter, for example
@@ -29,7 +31,7 @@ and 16 of `docs/validation.md`.
    `stellopt_coils_reader.py` needs no reference code but gfortran, with which it
    compiles the program beside it: `python3 validation/stellopt_coils_reader.py`.
 4. Copy the printed numbers into the test, with a comment that names the script and the
-   section, and assert the tolerance of step 1.
+   section, by its label if it has one, and assert the tolerance of step 1.
 5. Record the result in `docs/validation.md`.
 
 ## Data of other projects
@@ -125,7 +127,7 @@ minutes and 5.4 GB.
 | `twisted_bar.py` | The field along its axis that a straight bar has because it twists, over its surface | 19.4 |
 | `process_force_form.py` | The largest force and the stress of `helias_5b` by the form of PROCESS and by the plant, against what PROCESS prints | 7.3 |
 | `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them and against two sets of made-up coils at other winding packs, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, the loop where that changes, and the plant's gap between neighbouring coils on the made-up coils | 20.2, 20.4 to 20.6, 21.2, 21.3 |
-| `w7x_coil_spacing.py` | The gap between the coils of W7-X with their cases at four times their size, by `coil_coil_clearance` and by a sampling in NumPy, and the plant's `coil_coil_gap` against both; and the six numbers of those coils in the notebook of `examples/`, with the smallest plant that the notebook finds | 21.4, 22 |
+| `w7x_coil_spacing.py` | The gap between the coils of W7-X with their cases at four times their size, by `coil_coil_clearance` and by a sampling in NumPy, and the plant's `coil_coil_gap` against both; and the six numbers of those coils in the notebook of `examples/`, with the smallest plant that the notebook finds | 21.4, `validation-notebook-coils-and-quench-limit` |
 | `axis_from_circles.py` | `optimize` from circles to coils with a magnetic axis and a given field strength | 20.7 |
 | `axis_scan.py` | The magnetic axis and the field strength along it on 800 coil sets drawn at random, against closed field lines of SciPy | 20.8 |
 | `clearance_lines.py` | The time and the memory of a clearance between winding packs and of its gradient, the largest change of its derivative as one coil passes another, two quantities of the coils of section 19.2 bit for bit, the overlaps like a plus sign that have a positive clearance, the gap between the eighteen coils with more points, the gaps from the corners of twisting winding packs to their pieces, the gaps beside those winding packs against the distance to them, the clearances of the coils of NCSX, HSX and W7-X against the swept winding packs of `simsopt_swept_packs.py`, and how far the place that the search of a line finds is above its lowest place | 12.5, 12.8, 20.5 |

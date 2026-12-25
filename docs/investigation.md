@@ -295,9 +295,9 @@ disciplines.
 
 What the choice means in practice:
 
-- Library code computes with `jax.numpy`. Public functions accept NumPy or JAX arrays
-  and return JAX arrays. Returning NumPy arrays would cut the gradient between one
-  model and the next.
+- Library code computes with `jax.numpy`. The public functions that compute a quantity
+  accept NumPy or JAX arrays and return JAX arrays. Returning NumPy arrays would cut
+  the gradient between one model and the next.
 - JAX computes in 32-bit unless 64-bit mode is switched on, and the switch is
   process-wide. `bforge` switches it on at import, as the project's `float64` rule
   requires. Other JAX code in the same process is affected.
@@ -451,9 +451,9 @@ them is users of releases 1 to 3.
 
 ## 13. Decisions
 
-The decisions that hold for every release are here. Those of one release are in a
-file of `docs/decisions/`, to which each pull request of the release adds what it
-decided.
+The decisions that hold for every release are here. Those of one release, and those
+on a subject that belongs to no release, are in `docs/decisions/`, where a pull
+request records what it decided. `CLAUDE.md` says how, under "Decisions".
 
 1. **Differentiation backbone.** Decided 2026-11-24: JAX is a core dependency. See
    section 8.
