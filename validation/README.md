@@ -71,11 +71,13 @@ of the sources included, goes to `output/audits/`, which git ignores.
 
 ## Scripts that evaluate published numbers or `bforge`
 
-Nine scripts run with the project's interpreter, from the root of the repository, and
+Eleven scripts run with the project's interpreter, from the root of the repository, and
 run no reference code. `stellaris_sudo_ratios.py` evaluates the limit of Sudo
 et al. with the numbers of a published table, and takes from `bforge` only the
 reactivity, for the profile of the helium ash, and does not evaluate the plant.
 `other_coil_sum_error.py` measures the error of a sum of `bforge` against a closed form.
+`thin_conductor_derivatives.py` measures the derivatives of a field of `bforge` in reverse
+mode against those in forward mode.
 `winding_pack_tangential.py` measures a field of `bforge` against a bundle of filaments,
 which it takes from `stage_two_coils.py`, below. `twisted_bar.py` evaluates a closed form
 for a field that `bforge` leaves out, with a field of `bforge` in it, against bundles of
@@ -118,6 +120,7 @@ up to 4.6 GB.
 |---|---|---|
 | `stellaris_sudo_ratios.py` | The Sudo limit at the points of Table 5 of Lion et al. (2025), with each power that the paper prints or that its balance gives | 2.3 |
 | `other_coil_sum_error.py` | The sum for the field of another coil, against the closed form of a circular loop | 9.7 |
+| `thin_conductor_derivatives.py` | The derivatives of the self-field and of the self-force of a coil in reverse mode, against forward mode and a central difference, for conductors down to 1 µm | [`validation-reverse-mode-of-a-thin-conductor`](#validation-reverse-mode-of-a-thin-conductor) |
 | `winding_pack_tangential.py` | The field along the tangent of one coil in its own conductor, where the field of each cross-section peaks, against that of a bundle of filaments that fills the conductor | 5.2 |
 | `twisted_bar.py` | The field along its axis that a straight bar has because it twists, over its surface | 19.4 |
 | `process_force_form.py` | The largest force and the stress of `helias_5b` by the form of PROCESS and by the plant, against what PROCESS prints | 7.3 |

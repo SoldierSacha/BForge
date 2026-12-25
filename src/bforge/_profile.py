@@ -57,15 +57,11 @@ def profile_integral(exponent: Array, integrand: Callable[[Array], Array]) -> Ar
     )
 
 
-def nan_outside_profile_domain(
-    value: Array, density_exponent: Array, temperature_exponent: Array
-) -> Array:
-    """Replace a profile integral with nan where a profile is infinite at the edge.
+def is_in_profile_domain(density_exponent: Array, temperature_exponent: Array) -> Array:
+    """Find where neither profile of a plasma is infinite at its edge.
 
     Parameters
     ----------
-    value : Array
-        The integral, in its own units.
     density_exponent : Array
         Exponent of the density profile, dimensionless.
     temperature_exponent : Array
@@ -74,8 +70,9 @@ def nan_outside_profile_domain(
     Returns
     -------
     Array
-        The integral where both exponents are zero or positive, and ``nan`` elsewhere,
-        in the units of ``value``.
+        Whether both exponents are zero or positive, with their broadcast shape. A
+        negative exponent is a profile that is infinite at the plasma edge. The fixed
+        points of `profile_integral` never reach the edge, so its sum over such a
+        profile is finite and has no meaning.
     """
-    is_physical_profile = (density_exponent >= 0.0) & (temperature_exponent >= 0.0)
-    return jnp.where(is_physical_profile, value, jnp.nan)
+    return (density_exponent >= 0.0) & (temperature_exponent >= 0.0)

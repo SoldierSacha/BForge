@@ -6,6 +6,8 @@ from jax import Array
 from jax.scipy.special import logsumexp
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
+
 
 @jax.custom_jvp
 def _exponents(values: Array, length: Array) -> Array:
@@ -123,9 +125,16 @@ def smooth_minimum(values: ArrayLike, smoothing_length: ArrayLike) -> Array:
        Eqs. (3) to (6), https://ntrs.nasa.gov/citations/19890007408.
     """
     length = jnp.asarray(smoothing_length, dtype=jnp.float64)
-    exponent = _exponents(jnp.ravel(jnp.asarray(values, dtype=jnp.float64)), length)
-    smooth: Array = -length * logsumexp(exponent)
-    return smooth
+    flat_values = jnp.ravel(jnp.asarray(values, dtype=jnp.float64))
+    # A value of nan and a length of zero make the result nan, which then has no
+    # derivative to pass on.
+    return guarded(
+        lambda defined_values, scale: -scale * logsumexp(_exponents(defined_values, scale)),
+        ~jnp.any(jnp.isnan(flat_values)) & (length != 0.0),
+        flat_values,
+        length,
+        hold=True,
+    )
 
 
 def smooth_maximum(values: ArrayLike, smoothing_scale: ArrayLike) -> Array:

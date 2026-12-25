@@ -727,24 +727,34 @@ def test_derivatives_of_the_axis_are_those_of_the_closed_line() -> None:
     assert_allclose(second, (slope(ahead) - slope(behind)) / (2.0 * step_size), rtol=1e-5)
 
 
-def test_derivatives_are_nan_where_the_results_are() -> None:
-    # The hyperbolic line has a residue, with its derivative, and no axis.
+def test_result_that_is_nan_passes_no_derivative_to_one_that_is_not() -> None:
+    # The hyperbolic line has a residue, with its derivative, and no axis, so that the
+    # length is nan. In reverse mode the residue passes a zero back to the length, and
+    # its derivative is that of forward mode and of the differences all the same.
     results = length_and_residue(HYPERBOLIC_COILS)
-    length_slope, residue_slope = jax.jacfwd(results)(jnp.asarray(0.0))
-    assert np.isnan(length_slope)
+    assert np.isnan(results(jnp.asarray(0.0))[0])
     step_size = 1e-4
     ahead, behind = results(jnp.asarray(step_size)), results(jnp.asarray(-step_size))
     difference = (ahead[1] - behind[1]) / (2.0 * step_size)
-    assert_allclose(residue_slope, difference, rtol=1e-5, equal_nan=False)
+    for mode in (jax.jacfwd, jax.jacrev):
+        _, residue_slope = mode(results)(jnp.asarray(0.0))
+        assert_allclose(residue_slope, difference, rtol=1e-5, equal_nan=False)
 
-    # An axis outside the minor radius has neither, forward and in reverse.
+
+def test_derivatives_of_a_result_that_is_nan_are_zero() -> None:
+    # An axis outside the minor radius has neither a place nor a residue. Each is nan by
+    # a choice between two values, whose derivative is zero, forward and in reverse.
     coils, currents = TWO_COILS.coils(), TWO_COILS.currents()
 
-    def residue_of(scale: jax.Array) -> jax.Array:
-        return axis_of(coils * scale, currents, TWO_COILS.field_periods, CIRCLE, 0.02).residue
+    def results_of(scale: jax.Array) -> jax.Array:
+        axis = axis_of(coils * scale, currents, TWO_COILS.field_periods, CIRCLE, 0.02)
+        return jnp.concatenate(
+            [jnp.ravel(axis.position), jnp.ravel(axis.line_element), axis.residue[None]]
+        )
 
-    assert np.isnan(jax.jacfwd(residue_of)(jnp.asarray(1.0)))
-    assert np.isnan(jax.grad(residue_of)(jnp.asarray(1.0)))
+    assert np.all(np.isnan(results_of(jnp.asarray(1.0))))
+    for mode in (jax.jacfwd, jax.jacrev):
+        assert_allclose(mode(results_of)(jnp.asarray(1.0)), 0.0, atol=0.0)
 
 
 def test_axis_does_not_change_with_where_it_is_looked_for() -> None:

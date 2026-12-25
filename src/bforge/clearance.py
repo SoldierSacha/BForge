@@ -1,19 +1,21 @@
 """Clearances between the coils of a set and from the coils to the plasma."""
 
 from collections.abc import Callable
-from functools import partial
+from functools import partial, reduce
 from typing import Any
 
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.lax import stop_gradient
 from jax.scipy.special import logsumexp
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
 from bforge._smooth import smooth_minimum
 from bforge._validation import as_vector_sets, as_vectors
 from bforge.coil_set import _coil_set_derivative
-from bforge.curve import _norm
+from bforge.curve import _norm, _unit_vectors
 from bforge.winding_pack import _frame, _surface_fractions, _surface_places
 
 # The smooth minimum of the gaps from points of one coil, or of the plasma, to one
@@ -214,13 +216,20 @@ def curve_set_plasma_distance(
     """
     coefficients = as_vector_sets(coil_set_coefficients, "coil_set_coefficients")
     plasma = as_vectors(plasma_surface_position, "plasma_surface_position")
-    segments = _tangent_segments(coefficients, point_count)
-    return _smallest_gap_to_points(
-        plasma,
-        segments,
-        partial(_smallest_segment_gap, smoothing_length=smoothing_length),
-        smoothing_length,
+
+    def _distance(centre_lines: Array, points: Array, length: Array) -> Array:
+        """Smallest gap from the points to the tangent segments of the coils, in m."""
+        return _smallest_gap_to_points(
+            points,
+            _tangent_segments(centre_lines, point_count),
+            partial(_smallest_segment_gap, smoothing_length=length),
+            length,
+        )
+
+    is_defined = _has_a_result(
+        smoothing_length, plasma, *_tangent_segments(stop_gradient(coefficients), point_count)
     )
+    return guarded(_distance, is_defined, coefficients, plasma, smoothing_length, hold=True)
 
 
 def winding_pack_set_coil_clearance(
@@ -264,7 +273,8 @@ def winding_pack_set_coil_clearance(
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
-        has no end, and a negative value have no meaning.
+        has no end, and a negative value have no meaning. At zero the derivatives of
+        the result are returned as zero.
     winding_pack_rotation : ArrayLike
         Angle by which each winding pack is turned about the tangent from the
         centroid frame of its coil, in rad, a scalar or one value for each point of
@@ -596,7 +606,10 @@ def winding_pack_set_plasma_clearance(
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
-        has no end, and a negative value have no meaning.
+        has no end, and a negative value have no meaning. At zero, for a width above
+        zero, the result is its limit as the ratio goes to zero from above, and so are
+        its derivatives. A ratio of minus zero gives ``nan`` for a width of zero or
+        above, and so does a ratio of zero for a width of zero or below.
     winding_pack_rotation : ArrayLike
         Angle by which each winding pack is turned about the tangent from the
         centroid frame of its coil, in rad, a scalar or one value for each point of
@@ -726,17 +739,58 @@ def winding_pack_set_plasma_clearance(
         winding_pack_ratio,
         winding_pack_rotation,
     )
-    half_sides = (0.5 * width, 0.5 * width / ratio)
-    # The gaps to one coil are worked out again where a gradient needs them, so that
-    # they are not kept for every coil.
-    smallest_gap = jax.checkpoint(
-        partial(_smallest_piece_gap, half_sides=half_sides, smoothing_length=smoothing_length)
+
+    def _clearance(
+        centre_lines: Array,
+        pack_width: Array,
+        pack_ratio: Array,
+        pack_rotation: Array,
+        points: Array,
+        length: Array,
+    ) -> Array:
+        """Smallest gap from the points to the pieces of the winding packs, in m."""
+        # At a ratio of zero the second side has no end. The gaps are then their limits
+        # as the ratio goes to zero from above, and do not change with that side: it is
+        # given as it comes out, without a derivative.
+        half_sides = (
+            0.5 * pack_width,
+            guarded(jnp.divide, pack_ratio != 0.0, 0.5 * pack_width, pack_ratio),
+        )
+        # The gaps to one coil are worked out again where a gradient needs them, so that
+        # they are not kept for every coil.
+        smallest_gap = jax.checkpoint(
+            partial(_smallest_piece_gap, half_sides=half_sides, smoothing_length=length)
+        )
+        return _smallest_gap_to_points(
+            points,
+            _winding_pack_pieces(centre_lines, point_count, pack_rotation),
+            smallest_gap,
+            length,
+        )
+
+    # The second side is the width over the ratio. A side that is plus infinity, which a
+    # ratio of zero gives a width above zero, has no end and has a result. One that is
+    # no number or that is minus infinity has none: the result is then given as it comes
+    # out, and passes no derivative on.
+    second_side = stop_gradient(width) / stop_gradient(ratio)
+    has_sides = jnp.isfinite(second_side) | (
+        (second_side == jnp.inf) & jnp.isfinite(stop_gradient(width))
     )
-    return _smallest_gap_to_points(
-        plasma,
-        _winding_pack_pieces(coefficients, point_count, rotation),
-        smallest_gap,
+    is_defined = has_sides & _has_a_result(
         smoothing_length,
+        plasma,
+        *_winding_pack_pieces(stop_gradient(coefficients), point_count, stop_gradient(rotation)),
+    )
+    return guarded(
+        _clearance,
+        is_defined,
+        coefficients,
+        width,
+        ratio,
+        rotation,
+        plasma,
+        smoothing_length,
+        hold=True,
     )
 
 
@@ -765,13 +819,21 @@ def _first_coils_distance(
         ``F`` coils to every tangent segment of every other coil of the set, in m, a
         scalar. With ``F = C`` it is `curve_set_coil_distance`.
     """
-    segments = _tangent_segments(coefficients, point_count)
-    return _smallest_gap_between_coils(
-        segments[0][:first_coil_count],
-        segments,
-        partial(_smallest_segment_gap, smoothing_length=smoothing_length),
-        smoothing_length,
+
+    def _distance(centre_lines: Array, length: Array) -> Array:
+        """Smallest gap between the tangent segments of two coils, in m."""
+        segments = _tangent_segments(centre_lines, point_count)
+        return _smallest_gap_between_coils(
+            segments[0][:first_coil_count],
+            segments,
+            partial(_smallest_segment_gap, smoothing_length=length),
+            length,
+        )
+
+    is_defined = _has_a_result(
+        smoothing_length, *_tangent_segments(stop_gradient(coefficients), point_count)
     )
+    return guarded(_distance, is_defined, coefficients, smoothing_length, hold=True)
 
 
 def _first_coils_clearance(
@@ -813,23 +875,72 @@ def _first_coils_clearance(
     """
     width, ratio, rotation = winding_pack
     normal_fraction, binormal_fraction = _surface_fractions(side_point_count)
-    place: Array = jax.vmap(
-        lambda curve, coil_rotation: _surface_places(
-            curve, point_count, (width, ratio, coil_rotation), normal_fraction, binormal_fraction
+
+    def _clearance(
+        centre_lines: Array,
+        pack_width: Array,
+        pack_ratio: Array,
+        pack_rotation: Array,
+        length: Array,
+    ) -> Array:
+        """Smallest gap between the winding packs of two coils, in m."""
+        place: Array = jax.vmap(
+            lambda curve, coil_rotation: _surface_places(
+                curve,
+                point_count,
+                (pack_width, pack_ratio, coil_rotation),
+                normal_fraction,
+                binormal_fraction,
+            )
+        )(centre_lines[:first_coil_count], pack_rotation[:first_coil_count])
+        half_sides = (0.5 * pack_width, 0.5 * pack_width / pack_ratio)
+        # The gaps between two coils are worked out again where a gradient needs them, so
+        # that they are not kept for every pair of coils.
+        smallest_gap = jax.checkpoint(
+            partial(_smallest_pack_gap, half_sides=half_sides, smoothing_length=length)
         )
-    )(coefficients[:first_coil_count], rotation[:first_coil_count])
-    half_sides = (0.5 * width, 0.5 * width / ratio)
-    # The gaps between two coils are worked out again where a gradient needs them, so
-    # that they are not kept for every pair of coils.
-    smallest_gap = jax.checkpoint(
-        partial(_smallest_pack_gap, half_sides=half_sides, smoothing_length=smoothing_length)
-    )
-    return _smallest_gap_between_coils(
-        place,
-        _winding_pack_pieces(coefficients, point_count, rotation),
-        smallest_gap,
+        return _smallest_gap_between_coils(
+            place,
+            _winding_pack_pieces(centre_lines, point_count, pack_rotation),
+            smallest_gap,
+            length,
+        )
+
+    # A ratio of zero gives sides that are not finite.
+    is_defined = _has_a_result(
         smoothing_length,
+        stop_gradient(width) / stop_gradient(ratio),
+        *_winding_pack_pieces(stop_gradient(coefficients), point_count, stop_gradient(rotation)),
     )
+    return guarded(
+        _clearance, is_defined, coefficients, width, ratio, rotation, smoothing_length, hold=True
+    )
+
+
+def _has_a_result(smoothing_length: ArrayLike, *arrays: Array) -> Array:
+    """Whether a distance or a clearance of a coil set is a number.
+
+    They are ``nan`` for a smoothing length of zero, and for a coil set with a point at
+    which a tangent or a frame is undefined, through many products with it. Such a set
+    is found here from the segments or the pieces that stand for it, so that the result
+    can be given without a derivative.
+
+    Parameters
+    ----------
+    smoothing_length : ArrayLike
+        Length of the smooth minimum, in m, a scalar.
+    *arrays : Array
+        The segments or the pieces of the coils, and the points of the plasma, in any
+        units and of any shapes.
+
+    Returns
+    -------
+    Array
+        True where the smoothing length is not zero and no entry of any array is ``nan``
+        or infinite, a scalar.
+    """
+    is_smoothed = jnp.asarray(smoothing_length, dtype=jnp.float64) != 0.0
+    return reduce(jnp.logical_and, (jnp.all(jnp.isfinite(array)) for array in arrays), is_smoothed)
 
 
 def _winding_pack(
@@ -894,11 +1005,10 @@ def _tangent_segments(coefficients: Array, point_count: int) -> tuple[Array, Arr
         along the coil, in m and of shape ``(C, N)``.
     """
     velocity = _coil_set_derivative(coefficients, point_count, 1)
-    speed = _norm(velocity)
     return (
         _coil_set_derivative(coefficients, point_count, 0),
-        velocity / speed[..., None],
-        jnp.pi * speed / max(point_count, 1),
+        _unit_vectors(velocity),
+        jnp.pi * _norm(velocity) / max(point_count, 1),
     )
 
 

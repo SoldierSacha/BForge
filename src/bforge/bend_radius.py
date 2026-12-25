@@ -1,16 +1,20 @@
 """The smallest bend radius of a coil and of the turns of its winding pack."""
 
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.lax import stop_gradient
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
 from bforge._smooth import smooth_minimum
 from bforge._validation import as_vectors
 from bforge.curve import _curve_derivative
 from bforge.tape import _periodic_derivative, _rotation_and_rate
-from bforge.winding_pack import _frame_at_points, _from_centroid
+from bforge.winding_pack import _frame_at_points, _from_centroid, _is_finite_vector
 
 # The four corners of a cross-section, as the signs of their offsets along the normal
 # and the binormal of the winding pack. The axes are the corner, the point and the
@@ -162,7 +166,8 @@ def winding_pack_bend_radius(
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
-        has no end, and a negative value have no meaning.
+        has no end, and a negative value have no meaning. At zero the derivatives of
+        the result are returned as zero.
     winding_pack_rotation : ArrayLike
         Angle by which the winding pack is turned about the tangent from the
         centroid frame, in rad, a scalar or one value for each point, of shape
@@ -271,16 +276,69 @@ def winding_pack_bend_radius(
     """
     coefficients = as_vectors(curve_coefficients, "curve_coefficients")
     rotation, rotation_rate = _rotation_and_rate(winding_pack_rotation, point_count)
+    width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+    # A ratio of zero gives a side that is not finite. The radius is then given as it
+    # comes out, and passes no derivative on.
+    return guarded(
+        partial(_smallest_turn_radius, point_count=point_count),
+        jnp.isfinite(stop_gradient(width) / stop_gradient(ratio)),
+        coefficients,
+        width,
+        ratio,
+        rotation,
+        rotation_rate,
+        smoothing_length,
+        hold=True,
+    )
+
+
+def _smallest_turn_radius(
+    coefficients: Array,
+    winding_pack_width: Array,
+    winding_pack_ratio: Array,
+    rotation: Array,
+    rotation_rate: Array,
+    smoothing_length: Array,
+    point_count: int,
+) -> Array:
+    """Evaluate `winding_pack_bend_radius` for sides that are finite.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    winding_pack_width : Array
+        Width of the winding pack, in m, a scalar.
+    winding_pack_ratio : Array
+        The width over the other side, dimensionless, a scalar.
+    rotation : Array
+        Rotation of the winding pack at each point, in rad, of shape ``(N,)``.
+    rotation_rate : Array
+        Its derivative with respect to the curve parameter, in rad per rad, of shape
+        ``(N,)``.
+    smoothing_length : Array
+        Length of the smooth minimum, in m, a scalar.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+
+    Returns
+    -------
+    Array
+        The smooth minimum of the radii of curvature of the corner turn, in m, a
+        scalar.
+    """
     velocity = _curve_derivative(coefficients, point_count, 1)
     acceleration = _curve_derivative(coefficients, point_count, 2)
     # The frame at a point is a function of the vector from the centroid, of the
     # velocity and of the rotation there, and its rate along the curve a function of
     # these and of their rates. Differentiating that function along the curve once
     # more gives the second rate of the frame.
+    from_centroid = _from_centroid(coefficients, point_count)
     (_, normal_rate, binormal_rate), (_, normal_second_rate, binormal_second_rate) = jax.jvp(
         _frame_rate,
         (
-            _from_centroid(coefficients, point_count),
+            from_centroid,
             velocity,
             acceleration,
             rotation,
@@ -294,8 +352,8 @@ def winding_pack_bend_radius(
             _periodic_derivative(rotation_rate),
         ),
     )
-    half_width = 0.5 * jnp.asarray(winding_pack_width, dtype=jnp.float64)
-    half_height = half_width / jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
+    half_width = 0.5 * winding_pack_width
+    half_height = half_width / winding_pack_ratio
     radius = _radius_of_curvature(
         velocity
         + half_width * _CORNER_NORMAL_SIGN * normal_rate
@@ -304,6 +362,10 @@ def winding_pack_bend_radius(
         + half_width * _CORNER_NORMAL_SIGN * normal_second_rate
         + half_height * _CORNER_BINORMAL_SIGN * binormal_second_rate,
     )
+    # The rates of a frame that is nan are zero, because a point without a frame passes
+    # no derivative on: the cross-section is given its nan here.
+    _, normal, _ = _frame_at_points(from_centroid, velocity, rotation)
+    radius = jnp.where(_is_finite_vector(normal)[:, 0], radius, jnp.nan)
     return smooth_minimum(radius, smoothing_length)
 
 

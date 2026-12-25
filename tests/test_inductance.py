@@ -22,12 +22,14 @@ Zero divergence does not apply: an inductance is one number for a pair of coils,
 field.
 """
 
+from collections.abc import Callable
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 from scipy.special import ellipe, ellipk
 
 from bforge import (
@@ -779,6 +781,134 @@ def test_coils_that_touch_have_no_finite_mutual_inductance() -> None:
     assert not np.isfinite(matrix[0, 1])
     assert not np.isfinite(matrix[1, 0])
     assert np.all(np.isfinite(np.diag(matrix)))
+
+
+def test_energy_of_coils_that_touch_passes_no_derivative_on() -> None:
+    # Two coils on one centre line have a mutual inductance that is not finite, and so is
+    # the energy of the set. Its derivative with respect to a current would be a flux
+    # that is not finite either, and reverse mode would carry the product of it with zero
+    # to every other result that the currents enter. The energy passes none on: beside
+    # it, the entries of the matrix keep their derivative with respect to the currents,
+    # which is zero.
+    coefficients = np.stack([GENERAL_CURVE, GENERAL_CURVE, OTHER_CURVE])
+
+    def matrix_and_energy(coil_currents: jax.Array) -> jax.Array:
+        matrix = curve_inductance_matrix(coefficients, 8, CONDUCTOR_RADIUS)
+        return jnp.concatenate(
+            [matrix.ravel(), coil_set_magnetic_energy(matrix, coil_currents)[None]]
+        )
+
+    coil_currents = jnp.asarray([3.0e5, -1.7e5, 2.0e5])
+    values = np.asarray(matrix_and_energy(coil_currents))
+    by_currents = np.asarray(jax.jacrev(matrix_and_energy)(coil_currents))
+
+    assert not np.isfinite(values[-1])
+    assert_allclose(by_currents, np.zeros((10, 3)), atol=0.0)
+
+
+@pytest.mark.parametrize("current", [np.nan, np.inf, -np.inf])
+def test_energy_of_a_current_that_is_not_finite_passes_no_derivative_on(current: float) -> None:
+    matrix = curve_inductance_matrix(TWO_COILS, 8, CONDUCTOR_RADIUS)
+
+    energy, (by_matrix, by_currents) = jax.value_and_grad(coil_set_magnetic_energy, argnums=(0, 1))(
+        matrix, jnp.asarray([3.0e5, current])
+    )
+
+    assert not np.isfinite(energy)
+    assert_allclose(by_matrix, np.zeros((2, 2)), atol=0.0)
+    assert_allclose(by_currents, np.zeros(2), atol=0.0)
+
+
+def central_difference(
+    entry: Callable[[jax.Array], jax.Array], coefficients: FloatArray, index: tuple[int, int, int]
+) -> float:
+    """Central difference of a function of a coil set in one of its coefficients."""
+    offset = np.zeros_like(coefficients)
+    offset[index] = 1e-6
+    return float(
+        (entry(jnp.asarray(coefficients + offset)) - entry(jnp.asarray(coefficients - offset)))
+        / 2e-6
+    )
+
+
+def test_coils_that_touch_leave_the_derivatives_of_the_other_entries() -> None:
+    # The first two coils are on one centre line, so their mutual inductance is not finite.
+    # The self-inductance of the third coil and its mutual inductance with the first are.
+    # Neither depends on the second coil, and their derivatives in the other two are
+    # compared with central differences.
+    coefficients = np.stack([GENERAL_CURVE, GENERAL_CURVE, OTHER_CURVE])
+
+    def finite_entries(coil_set_coefficients: jax.Array) -> jax.Array:
+        matrix = curve_inductance_matrix(coil_set_coefficients, 16, CONDUCTOR_RADIUS)
+        return matrix[2, 2] + 0.5 * matrix[0, 2]
+
+    gradient = np.asarray(jax.grad(finite_entries)(jnp.asarray(coefficients)))
+
+    assert_allclose(gradient[1], np.zeros_like(GENERAL_CURVE), atol=0.0)
+    for index in [(0, 0, 1), (0, 2, 0), (2, 1, 1), (2, 4, 2)]:
+        assert_allclose(
+            gradient[index],
+            central_difference(finite_entries, coefficients, index),
+            rtol=1e-6,
+            atol=1e-6 * np.abs(gradient).max(),
+        )
+
+
+@pytest.mark.parametrize("conductor_radius", [0.0, -0.05])
+def test_conductor_radius_that_is_not_positive_leaves_the_derivatives_of_a_mutual_inductance(
+    conductor_radius: float,
+) -> None:
+    # A mutual inductance does not depend on the radius of the conductors, so its
+    # derivative with respect to it is zero, and those in the coefficients are compared
+    # with central differences.
+    def mutual_inductance(coil_set_coefficients: jax.Array, radius: ArrayLike) -> jax.Array:
+        return curve_inductance_matrix(coil_set_coefficients, 8, radius)[0, 1]
+
+    by_coefficients, by_radius = jax.grad(mutual_inductance, argnums=(0, 1))(
+        jnp.asarray(TWO_COILS), jnp.asarray(conductor_radius)
+    )
+
+    assert_allclose(by_radius, 0.0, atol=0.0)
+    for index in [(0, 0, 1), (0, 2, 0), (1, 1, 1), (1, 4, 2)]:
+        assert_allclose(
+            by_coefficients[index],
+            central_difference(
+                lambda coefficients: mutual_inductance(coefficients, conductor_radius),
+                TWO_COILS,
+                index,
+            ),
+            rtol=1e-6,
+            atol=1e-6 * float(jnp.max(jnp.abs(by_coefficients))),
+        )
+
+
+@pytest.mark.parametrize(("width", "ratio"), [(0.0, 1.5), (-0.06, 1.5), (0.06, 0.0), (0.06, -1.5)])
+def test_winding_pack_that_is_not_positive_leaves_the_derivatives_of_a_mutual_inductance(
+    width: float, ratio: float
+) -> None:
+    # As for a round conductor: no mutual inductance depends on the cross-section.
+    def mutual_inductance(
+        coil_set_coefficients: jax.Array, pack_width: ArrayLike, pack_ratio: ArrayLike
+    ) -> jax.Array:
+        matrix = winding_pack_inductance_matrix(coil_set_coefficients, 8, pack_width, pack_ratio)
+        return matrix[0, 1]
+
+    by_coefficients, by_width, by_ratio = jax.grad(mutual_inductance, argnums=(0, 1, 2))(
+        jnp.asarray(TWO_COILS), jnp.asarray(width), jnp.asarray(ratio)
+    )
+
+    assert_allclose([by_width, by_ratio], 0.0, atol=0.0)
+    for index in [(0, 0, 1), (1, 4, 2)]:
+        assert_allclose(
+            by_coefficients[index],
+            central_difference(
+                lambda coefficients: mutual_inductance(coefficients, width, ratio),
+                TWO_COILS,
+                index,
+            ),
+            rtol=1e-6,
+            atol=1e-6 * float(jnp.max(jnp.abs(by_coefficients))),
+        )
 
 
 @pytest.mark.parametrize("point_count", [0, -2])

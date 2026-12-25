@@ -425,6 +425,28 @@ def test_strains_are_finite_where_the_curve_is_straight() -> None:
     assert np.all(np.isfinite(jax.grad(strain_at_the_straight_point)(coefficients)))
 
 
+@pytest.mark.parametrize("function", [tape_bending_strain, tape_strain])
+@pytest.mark.parametrize("mode", [jax.jacfwd, jax.jacrev], ids=["forward", "reverse"])
+def test_derivative_of_a_bending_strain_of_zero_is_zero(
+    function: StrainFunction, mode: Callable[..., Callable[..., jax.Array]]
+) -> None:
+    # On a circle of radius R in a plane, the curvature has the part sin(rotation) / R in
+    # the plane of a tape turned by the rotation, so that the bending strain is
+    # w |sin(rotation)| / (2 R) for a tape of the width w: 0.002 |sin(rotation)| for 4 mm
+    # on 1 m. At a rotation of zero it is zero, with slopes of -0.002 and 0.002 per rad
+    # to the two sides and no derivative, for which zero is returned. The winding pack
+    # does not twist, so the whole strain is the bending strain.
+    circle = [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]
+
+    def strain(winding_pack_rotation: jax.Array) -> jax.Array:
+        return function(circle, 4, winding_pack_rotation, 0.004)[0]
+
+    assert_allclose(strain(jnp.asarray(0.0)), 0.0, atol=1e-18)
+    assert_allclose(mode(strain)(jnp.asarray(0.0)), 0.0, atol=0.0)
+    assert_allclose(mode(strain)(jnp.asarray(1.0e-3)), 0.002 * np.cos(1.0e-3), rtol=1e-12)
+    assert_allclose(mode(strain)(jnp.asarray(-1.0e-3)), -0.002 * np.cos(1.0e-3), rtol=1e-12)
+
+
 @pytest.mark.parametrize("function", STRAIN_FUNCTIONS)
 def test_strains_are_nan_where_the_curve_passes_through_its_centroid(
     function: StrainFunction,

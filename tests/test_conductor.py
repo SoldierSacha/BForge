@@ -250,20 +250,103 @@ def test_resistivity_is_the_same_for_either_direction_of_the_field() -> None:
     )
 
 
-def test_resistivity_does_not_rise_in_a_field_below_the_minimum_of_the_fit() -> None:
+def weak_field_rise(peak_coil_field: float) -> jax.Array:
+    """Rise of the resistivity of copper at 273 K, where S is 1, in a field."""
+    without_field = copper_resistivity(273.0, 100.0, 0.0)
+    return copper_resistivity(273.0, 100.0, peak_coil_field) / without_field - 1.0
+
+
+def smallest_rise_of_the_fit() -> tuple[float, float]:
+    """Field times S, in T, at which Eq. (8-7) is smallest, and its value there.
+
+    The minimum is the real root of the derivative of the polynomial of Eq. (8-7), whose
+    coefficients are those the monograph prints, found by NumPy.
+    """
+    polynomial = np.polynomial.Polynomial([-2.662, 0.3168, 0.6229, -0.1839, 0.01827])
+    stationary = polynomial.deriv().roots()
+    log_field_product = float(stationary[np.isreal(stationary)].real.min())
+    return 10.0**log_field_product, 10.0 ** float(polynomial(log_field_product))
+
+
+def test_fit_of_the_magnetoresistance_is_smallest_where_the_audit_found_it() -> None:
     # The audit found the smallest rise of Eq. (8-7), 0.0020, where the field times S
-    # is 0.59 T, and a rise that grows again below that. This package applies the fit
-    # down to that minimum and no rise below it. At 273 K, S is 1.
+    # is 0.59 T, and a rise that grows again below that.
+    field_product, rise = smallest_rise_of_the_fit()
+
+    assert_allclose(field_product, 0.59, rtol=1e-2)
+    assert_allclose(rise, 0.0020, rtol=5e-2)
+    assert_allclose(weak_field_rise(0.6), 0.0020, rtol=5e-2)
+
+
+@pytest.mark.parametrize("peak_coil_field", [0.5, 0.1, 0.01])
+def test_resistivity_rises_as_the_square_of_a_field_below_the_minimum_of_the_fit(
+    peak_coil_field: float,
+) -> None:
+    # This package applies the fit down to its minimum. Below it the rise is the
+    # smallest one times the square of the field times S over its value at the minimum:
+    # the magnetoresistance of a simple metal goes as the square of a weak field (Chan
+    # et al., Phys. Rev. Lett. 113, 177005 (2014), p. 1). That continuation is a choice
+    # of this package and not of the monograph. The rise is a difference of two nearly
+    # equal resistivities, which rounding leaves known to 1e-16.
+    field_product, smallest_rise = smallest_rise_of_the_fit()
+
+    expected = smallest_rise * (peak_coil_field / field_product) ** 2
+
+    assert_allclose(weak_field_rise(peak_coil_field), expected, rtol=1e-9, atol=1e-15)
+
+
+def test_weak_field_rise_goes_with_the_field_times_the_ratio_of_the_resistivities() -> None:
+    # The rise is a function of the field times S, the resistivity at 273 K over that at
+    # the temperature, both without a field. At 77 K a copper of ratio 100 has an S of
+    # about 8, so 0.05 T there is below the minimum of the fit, 0.59 T, and has the rise
+    # of a field of 0.05 S at 273 K. The tests above are at 273 K, where S is 1, and
+    # would pass with S left out of the continuation.
+    without_field = copper_resistivity(77.0, 100.0, 0.0)
+    resistivity_ratio = float(copper_resistivity(273.0, 100.0, 0.0) / without_field)
+    field_product, smallest_rise = smallest_rise_of_the_fit()
+
+    expected = smallest_rise * (0.05 * resistivity_ratio / field_product) ** 2
+
+    assert 4.0 < resistivity_ratio < 12.0
+    assert 0.05 * resistivity_ratio < field_product
+    assert_allclose(
+        copper_resistivity(77.0, 100.0, 0.05) / without_field - 1.0, expected, rtol=1e-9
+    )
+
+
+def test_resistivity_does_not_step_where_the_fit_of_the_magnetoresistance_begins() -> None:
+    # Up to 2026-12 the rise was zero below the minimum of the fit, and the resistivity
+    # stepped by 0.2% there. One part in 1e9 to either side of the minimum, where the fit
+    # is stationary and the rise below changes by 2e-9 of itself, the two rises agree.
+    field_product, _ = smallest_rise_of_the_fit()
+
+    below = weak_field_rise(field_product * (1.0 - 1.0e-9))
+    above = weak_field_rise(field_product * (1.0 + 1.0e-9))
+
+    assert_allclose(below, above, rtol=1e-8)
+
+
+def test_resistivity_without_a_field_has_no_rise() -> None:
     without_field = copper_resistivity(273.0, 100.0, 0.0)
 
-    assert_allclose(copper_resistivity(273.0, 100.0, 0.5), without_field, rtol=1e-15)
     assert_allclose(copper_resistivity(273.0, 100.0, 1.0e-30), without_field, rtol=1e-15)
-    assert_allclose(copper_resistivity(273.0, 100.0, 0.6) / without_field - 1.0, 0.0020, rtol=5e-2)
+
+
+def test_derivative_of_the_resistivity_with_a_weak_field_is_that_of_the_square() -> None:
+    # Below the minimum of the fit the rise is c B^2, with c the smallest rise over the
+    # square of the field at the minimum, so that its derivative is 2 c B.
+    field_product, smallest_rise = smallest_rise_of_the_fit()
+
+    slope = jax.grad(weak_field_rise)(0.3)
+
+    assert_allclose(slope, 2.0 * smallest_rise * 0.3 / field_product**2, rtol=1e-9)
 
 
 def test_resistivity_outside_its_domain() -> None:
     assert np.isnan(float(copper_resistivity(-4.0, 100.0, 0.0)))
-    assert np.isinf(float(copper_resistivity(4.0, 0.0, 0.0)))
+    assert np.isposinf(float(copper_resistivity(4.0, 0.0, 0.0)))
+    # The residual resistivity is a quotient by the ratio, and has the sign of a zero.
+    assert np.isneginf(float(copper_resistivity(4.0, -0.0, 0.0)))
 
 
 @pytest.mark.parametrize("peak_coil_field", [0.0, 0.3, 12.0])

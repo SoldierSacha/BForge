@@ -48,6 +48,18 @@ def wire_and_vertical_field(
     return wire_field(position, coil_current) + uniform_field(position, (0.0, 0.0, vertical_field))
 
 
+def rising_field(position: jax.Array, pitch: float | jax.Array) -> jax.Array:
+    """The field (-y, x, p), whose lines circle the z axis and rise by ``pitch`` per radian.
+
+    A line keeps its radius R, because the field has no radial component, and Frerichs,
+    arXiv:2402.05225, Eq. (13) gives dz/dphi = R B_z / B_phi = p: after k turns the line
+    is 2 pi k p above its start.
+    """
+    return jnp.stack(
+        [-position[:, 1], position[:, 0], pitch * jnp.ones_like(position[:, 0])], axis=-1
+    )
+
+
 def helix_rise_per_turn(radius: float, coil_current: float, vertical_field: float) -> float:
     """Rise in z per turn about the wire of a field line of `wire_and_vertical_field`.
 
@@ -348,6 +360,92 @@ def test_gradient_of_a_traced_line_with_respect_to_its_start() -> None:
     jacobian = jax.jacfwd(end_point)(jnp.asarray([1.0, 2.0, 3.0]))
 
     assert_allclose(jacobian, np.eye(3), rtol=0.0, atol=1e-13)
+
+
+def test_line_that_ends_leaves_the_derivatives_of_the_other_lines() -> None:
+    # In a uniform field along z a line is at its start plus k steps along z after k
+    # steps, so that point changes with the step length by k along z and with its own
+    # start by one. The field is not known above z = 1 m, where it is nan: the second
+    # line is at z = 0.9 m after two steps and ends in its third. Reverse mode passes a
+    # zero back through the points after its end, which must leave the other derivatives
+    # as they are.
+    def field_function(position: jax.Array) -> jax.Array:
+        return jnp.where(position[:, 2:] > 1.0, jnp.nan, uniform_field(position, (0.0, 0.0, 1.0)))
+
+    def traced(step_length: jax.Array, start_position: jax.Array) -> jax.Array:
+        return trace_field_line(field_function, start_position, step_length, 4)
+
+    arguments = (jnp.asarray(0.25), jnp.asarray([[0.0, 0.0, -3.0], [1.0, 0.0, 0.4]]))
+    points = np.asarray(traced(*arguments))
+    by_step, by_start = (
+        np.asarray(part) for part in jax.jacrev(traced, argnums=(0, 1))(*arguments)
+    )
+
+    assert np.all(np.isfinite(points[:, 0]))
+    assert np.all(np.isfinite(points[:3, 1]))
+    assert np.all(np.isnan(points[3:, 1]))
+    steps_along_z = np.arange(5)[:, None] * np.array([0.0, 0.0, 1.0])
+    assert_allclose(by_step[:, 0], steps_along_z, rtol=1e-13, atol=1e-13)
+    assert_allclose(by_step[:3, 1], steps_along_z[:3], rtol=1e-13, atol=1e-13)
+    assert_allclose(by_start[:, 0, :, 0, :], np.tile(np.eye(3), (5, 1, 1)), rtol=0.0, atol=1e-13)
+    assert_allclose(by_start[:, 0, :, 1, :], np.zeros((5, 3, 3)), atol=0.0)
+
+
+def test_section_of_a_line_that_ends_leaves_the_derivatives_of_the_other_lines() -> None:
+    # A line of `rising_field` is 2 pi k p above its start after k turns. So its points
+    # change with its own start by one, and with p by 2 pi k along z. Above z = 2.5 m
+    # the field is along z and has no toroidal part. The first line stays below, the
+    # second meets that part in its first turn and ends, and the third starts on the z
+    # axis. Reverse mode passes a zero back through the points of the last two.
+    def section(start_position: jax.Array, pitch: jax.Array) -> jax.Array:
+        def field_function(position: jax.Array) -> jax.Array:
+            return jnp.where(
+                position[:, 2:] > 2.5,
+                uniform_field(position, (0.0, 0.0, 1.0)),
+                rising_field(position, pitch),
+            )
+
+        return poincare_section(field_function, start_position, 3, 8)
+
+    arguments = (jnp.asarray([[0.6, 0.8, 0.0], [1.0, 0.0, 2.2], [0.0, 0.0, 0.3]]), jnp.asarray(0.1))
+    points = np.asarray(section(*arguments))
+    by_start, by_pitch = (
+        np.asarray(part) for part in jax.jacrev(section, argnums=(0, 1))(*arguments)
+    )
+
+    assert np.all(np.isfinite(points[:, 0]))
+    assert np.all(np.isfinite(points[0, 1]))
+    assert not np.any(np.isfinite(points[1:, 1, [0, 2]]))
+    assert np.all(np.isnan(points[:, 2]))
+    turns_along_z = 2.0 * np.pi * np.arange(4)[:, None] * np.array([0.0, 0.0, 1.0])
+    assert_allclose(by_pitch[:, 0], turns_along_z, rtol=1e-12, atol=1e-12)
+    assert_allclose(by_start[:, 0, :, 0, :], np.tile(np.eye(3), (4, 1, 1)), rtol=0.0, atol=1e-12)
+    assert_allclose(by_start[:, 0, :, 1:, :], np.zeros((4, 3, 2, 3)), atol=0.0)
+    # The start of the second line is a point of its section too.
+    assert_allclose(by_start[0, 1, :, 1, :], np.eye(3), rtol=0.0, atol=1e-13)
+
+
+def test_start_that_is_not_finite_leaves_the_derivatives_of_the_other_lines() -> None:
+    # A start that another function hands over can be nan, as a point of a line that has
+    # ended is. The line beside it keeps its derivatives: in `rising_field` it is
+    # 2 pi k p above its start after k turns, and in a uniform field along z it is k steps
+    # along z from its start after k steps.
+    start_position = jnp.asarray([[0.6, 0.8, 0.0], [np.nan, 0.3, 0.1]])
+
+    def heights(pitch: jax.Array) -> jax.Array:
+        return poincare_section(partial(rising_field, pitch=pitch), start_position, 3, 8)[:, :, 2]
+
+    def traced(step_length: jax.Array) -> jax.Array:
+        return trace_field_line(
+            partial(uniform_field, field_vector=(0.0, 0.0, 1.0)), start_position, step_length, 3
+        )
+
+    by_pitch = np.asarray(jax.jacrev(heights)(jnp.asarray(0.1)))
+    by_step = np.asarray(jax.jacrev(traced)(jnp.asarray(0.25)))
+
+    assert_allclose(by_pitch[:, 0], 2.0 * np.pi * np.arange(4), rtol=1e-12, atol=1e-12)
+    steps_along_z = np.arange(4)[:, None] * np.array([0.0, 0.0, 1.0])
+    assert_allclose(by_step[:, 0], steps_along_z, rtol=1e-13, atol=1e-13)
 
 
 def test_compiled_functions_match_the_interpreted_ones() -> None:

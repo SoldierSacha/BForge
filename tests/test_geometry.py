@@ -196,6 +196,34 @@ def test_local_coil_structure_grows_with_the_peak_field_to_the_power_three_halve
     assert_allclose(structure[1] / structure[0], 2.0**1.5, rtol=1e-12)
 
 
+def test_coil_volume_without_a_field_has_the_slopes_of_the_winding_packs() -> None:
+    # (B / 12)**1.5 has a slope of zero at B = 0 from the positive side. What is left is
+    # the volume of the winding packs, which is proportional to their number.
+    without_field = coil_volume(10.0, 0.5, 2.0, 3.0, 0.0)
+
+    count_slope, field_slope = jax.grad(coil_volume, argnums=(0, 4))(
+        jnp.asarray(10.0), 0.5, 2.0, 3.0, jnp.asarray(0.0)
+    )
+
+    assert_allclose(without_field, 1.6 * 1.25 * 6.0 * np.pi, rtol=1e-13)
+    assert_allclose(count_slope, 1.6 * 0.125 * 6.0 * np.pi, rtol=1e-13)
+    assert_allclose(field_slope, 0.0, atol=0.0)
+
+
+def test_a_wall_around_no_plasma_leaves_the_derivatives_of_other_walls() -> None:
+    # dA/d(gap) = S / a for each wall. The one at a minor radius of zero has no finite
+    # area, and its derivative is zero.
+    minor_radii = jnp.asarray([1.8, 0.0, 0.9])
+
+    for jacobian in (jax.jacfwd, jax.jacrev):
+        area_slope, gap_slope = jacobian(first_wall_area, (0, 2))(
+            jnp.asarray(1960.0), minor_radii, jnp.asarray(0.3)
+        )
+
+        assert_allclose(area_slope, [2.1 / 1.8, 0.0, 1.2 / 0.9], rtol=1e-14)
+        assert_allclose(gap_slope, [1960.0 / 1.8, 0.0, 1960.0 / 0.9], rtol=1e-14)
+
+
 def test_structure_volume_is_a_shell_around_the_coils_less_the_coils() -> None:
     # Sheffield and Spong (2016), Eq. (A.9): a toroidal shell from the minor radius
     # a_c - c_t to a_c + c_t, less the volume of the coils and their local structure

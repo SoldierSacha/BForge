@@ -19,6 +19,8 @@ tolerance fixed in advance, and the one with the conductor of the thesis that th
 comes from is a consistency check: sections 8.2 and 8.3 of ``docs/validation.md``.
 """
 
+from collections.abc import Callable
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -65,6 +67,9 @@ HELIAS_PEAK_FIELD = 11.49413032
 STRAND_SUPERCONDUCTOR_AREA = np.pi * (0.41e-3) ** 2 * 0.5
 UPPER_CRITICAL_FIELD = 32.97
 CRITICAL_TEMPERATURE = 16.06
+
+# `jax.jacfwd` or `jax.jacrev`: the derivatives at the edge of a domain are held in both.
+JacobianMode = Callable[..., Callable[..., tuple[Array, ...]]]
 
 
 def test_coil_current_at_the_reference_point_is_the_reference_current() -> None:
@@ -230,6 +235,86 @@ def test_peak_field_at_extreme_ratios_is_finite_and_grows_with_the_ratio(ratio: 
     assert own_peak_field(ratio, 1.0, 1.0) < own_peak_field(2.0 * ratio, 1.0, 1.0)
 
 
+def peak_field_at_a_ratio(ratio: Array, coil_current: Array, exponent: Array | float) -> Array:
+    """`peak_coil_field` of 50 coils as a function of the ratio and the current, in T."""
+    return peak_coil_field(
+        coil_current, 50.0, 22.0, 0.8, ratio, 22.0, 22.2, 4.7, 1.2, 0.03, 0.06, exponent
+    )
+
+
+# The field of the ideal toroid of `peak_field_at_a_ratio` per ampere in a coil, in T/A.
+IDEAL_TOROID_FIELD_PER_CURRENT = MU_0 * 50.0 / (2.0 * np.pi * (22.2 - 4.7))
+
+
+@pytest.mark.parametrize("jacobian", [jax.jacfwd, jax.jacrev])
+def test_peak_field_has_the_slopes_of_the_power_of_the_bar_field(jacobian: JacobianMode) -> None:
+    # The part of the field that follows the winding pack is
+    # F = B_ideal a_2 R_c / w (h(r) / h(r_ref))**q, with h(r) = [r atan(1 / (2 r))
+    # + ln(1 + 4 r^2) / 4] / pi. The derivative of h is atan(1 / (2 r)) / pi, because what
+    # the arctangent and the logarithm add to it cancels. So dF/dr = F q h'(r) / h(r) and
+    # dF/dq = F ln(h(r) / h(r_ref)).
+    def bar_field(ratio: float) -> float:
+        return float((ratio * np.arctan(0.5 / ratio) + 0.25 * np.log(1.0 + 4.0 * ratio**2)) / np.pi)
+
+    followed_field = (
+        IDEAL_TOROID_FIELD_PER_CURRENT
+        * 10.0e6
+        * 0.06
+        * 22.2
+        / 0.8
+        * (bar_field(1.5) / bar_field(1.2)) ** 1.3
+    )
+
+    ratio_slope, exponent_slope = jacobian(peak_field_at_a_ratio, (0, 2))(
+        jnp.asarray(1.5), jnp.asarray(10.0e6), jnp.asarray(1.3)
+    )
+
+    assert_allclose(
+        ratio_slope,
+        followed_field * 1.3 * np.arctan(1.0 / 3.0) / np.pi / bar_field(1.5),
+        rtol=1e-12,
+    )
+    assert_allclose(
+        exponent_slope, followed_field * np.log(bar_field(1.5) / bar_field(1.2)), rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize("jacobian", [jax.jacfwd, jax.jacrev])
+def test_peak_field_at_a_ratio_of_zero_has_the_slope_from_the_positive_side(
+    jacobian: JacobianMode,
+) -> None:
+    # With an exponent of 1 the part of the field that follows the winding pack is
+    # B_ideal a_2 R_c / w h(r) / h(r_ref), with h(r) = [r atan(1 / (2 r))
+    # + ln(1 + 4 r^2) / 4] / pi. At r = 0 the bar field h is zero and its slope from the
+    # positive side is atan(inf) / pi = 1 / 2, so that of the peak field is
+    # B_ideal a_2 R_c / (2 w h(r_ref)).
+    reference_bar_field = (1.2 * np.arctan(1.0 / 2.4) + 0.25 * np.log(1.0 + 4.0 * 1.44)) / np.pi
+    ideal = IDEAL_TOROID_FIELD_PER_CURRENT * 10.0e6
+
+    slope, current_slope = jacobian(peak_field_at_a_ratio, (0, 1))(
+        jnp.asarray(0.0), jnp.asarray(10.0e6), 1.0
+    )
+
+    assert_allclose(slope, ideal * 0.06 * 22.2 / 0.8 * 0.5 / reference_bar_field, rtol=1e-13)
+    assert_allclose(current_slope, IDEAL_TOROID_FIELD_PER_CURRENT * 0.03, rtol=1e-14)
+
+
+@pytest.mark.parametrize("jacobian", [jax.jacfwd, jax.jacrev])
+@pytest.mark.parametrize("exponent", [0.5, 1.7])
+def test_peak_field_at_a_ratio_of_zero_has_no_slope_for_another_exponent(
+    exponent: float, jacobian: JacobianMode
+) -> None:
+    # (h(r) / h(r_ref))**q goes as r**q near r = 0. For q > 1 its slope there is zero.
+    # For q < 1 it is infinite, and the derivative is returned as zero. What is left of
+    # the field, B_ideal a_1, keeps its slope with respect to the current.
+    slope, current_slope = jacobian(peak_field_at_a_ratio, (0, 1))(
+        jnp.asarray(0.0), jnp.asarray(10.0e6), exponent
+    )
+
+    assert_allclose(slope, 0.0, atol=0.0)
+    assert_allclose(current_slope, IDEAL_TOROID_FIELD_PER_CURRENT * 0.03, rtol=1e-14)
+
+
 def test_current_density_is_the_current_over_the_superconductor_area() -> None:
     # A winding pack 0.8 m wide radially and 0.8 / 1.6 = 0.5 m toroidally has an area
     # of 0.4 m^2. With a quarter of it superconductor, 12 MA flow through 0.1 m^2.
@@ -244,6 +329,22 @@ def test_current_density_is_linear_in_the_coil_current() -> None:
     assert_allclose(
         superconductor_current_density(-36.0e6, 0.8, 1.2, 0.2), -3.0 * reference, rtol=1e-14
     )
+
+
+@pytest.mark.parametrize("jacobian", [jax.jacfwd, jax.jacrev])
+def test_current_density_at_a_ratio_of_zero_keeps_its_slope_with_respect_to_the_ratio(
+    jacobian: JacobianMode,
+) -> None:
+    # J = I r / (w^2 f) is linear in the ratio r. At r = 0 its derivative with respect to
+    # the ratio is I / (w^2 f) = 12e6 / (0.64 * 0.25) = 7.5e7 A/m^2, and those with
+    # respect to the current, the width and the fraction, which hold the factor r, are
+    # zero.
+    derivatives = jacobian(superconductor_current_density, (0, 1, 2, 3))(
+        jnp.asarray(12.0e6), jnp.asarray(0.8), jnp.asarray(0.0), jnp.asarray(0.25)
+    )
+
+    assert_allclose(derivatives[2], 7.5e7, rtol=1e-14)
+    assert_allclose(np.asarray(derivatives)[[0, 1, 3]], 0.0, atol=0.0)
 
 
 def test_critical_current_of_the_iter_strand_at_its_test_point() -> None:
@@ -382,6 +483,48 @@ def test_critical_currents_of_a_warm_conductor_have_a_zero_gradient_in_a_weak_fi
 
     assert_allclose(np.asarray(nb3sn_gradient), 0.0, atol=0.0)
     assert_allclose(np.asarray(rebco_gradient), 0.0, atol=0.0)
+
+
+@pytest.mark.parametrize("jacobian", [jax.jacfwd, jax.jacrev])
+def test_critical_currents_of_a_warm_conductor_have_a_zero_gradient_without_a_field(
+    jacobian: JacobianMode,
+) -> None:
+    # Above the critical temperatures, 16.06 K and 90 K, the critical current density is
+    # zero at every field, zero included, so its slope with respect to each argument is
+    # zero.
+    nb3sn_gradient = jacobian(nb3sn_critical_current_density, (0, 1, 2))(
+        jnp.asarray(0.0), jnp.asarray(20.0), jnp.asarray(0.0)
+    )
+    rebco_gradient = jacobian(rebco_critical_current_density, (0, 1))(
+        jnp.asarray(0.0), jnp.asarray(95.0)
+    )
+
+    assert_allclose(np.asarray(nb3sn_gradient), 0.0, atol=0.0)
+    assert_allclose(np.asarray(rebco_gradient), 0.0, atol=0.0)
+
+
+@pytest.mark.parametrize("jacobian", [jax.jacfwd, jax.jacrev])
+def test_critical_current_at_zero_temperature_has_the_slopes_of_the_fit(
+    jacobian: JacobianMode,
+) -> None:
+    # At zero temperature and without strain Eq. (2) of Bottura and Bordini is
+    # I_c = C / B b**p (1 - b)**q with b = B / 32.97 T. Its derivative with respect to the
+    # field is I_c ((p - 1) / B - q / (32.97 T - B)). The temperature enters as t**1.52
+    # and t**2, whose slopes from the positive side are zero at t = 0.
+    strand_current = (
+        16500.0
+        / 12.0
+        * (12.0 / UPPER_CRITICAL_FIELD) ** 0.63
+        * (1.0 - 12.0 / UPPER_CRITICAL_FIELD) ** 2.1
+    )
+    field_slope = strand_current * (-0.37 / 12.0 - 2.1 / (UPPER_CRITICAL_FIELD - 12.0))
+
+    gradient = jacobian(nb3sn_critical_current_density, (0, 1))(
+        jnp.asarray(12.0), jnp.asarray(0.0), 0.0
+    )
+
+    assert_allclose(gradient[0] * STRAND_SUPERCONDUCTOR_AREA, field_slope, rtol=1e-13)
+    assert_allclose(gradient[1], 0.0, atol=0.0)
 
 
 def test_critical_current_outside_the_domain_of_the_fit() -> None:
@@ -946,6 +1089,37 @@ def test_rebco_temperature_margin_without_current_or_without_field() -> None:
     assert_allclose(rebco_temperature_margin(0.0, 20.0, 3.0e10), 70.0, rtol=1e-13)
     assert_allclose(rebco_temperature_margin(1.0e-30, 20.0, 3.0e10), 70.0, rtol=1e-6)
     assert_allclose(rebco_temperature_margin(0.0, 20.0, 0.0), 70.0, rtol=1e-13)
+
+
+@pytest.mark.parametrize("jacobian", [jax.jacfwd, jax.jacrev])
+def test_rebco_temperature_margin_without_current_or_without_field_has_finite_derivatives(
+    jacobian: JacobianMode,
+) -> None:
+    # With no current the margin is T_c0 (1 - (B / B_irr0)**(1 / alpha)) - T, whose slope
+    # with respect to the field is -T_c0 / (alpha B) (B / B_irr0)**(1 / alpha). That with
+    # respect to the current density is infinite there, because the margin falls as
+    # J**(1 / q) with 1 / q < 1, and is returned as zero. With no field the margin is
+    # T_c0 - T at every current density, and its slope with respect to the field is
+    # infinite, and returned as zero.
+    field_slope = (
+        -REBCO_CRITICAL_TEMPERATURE
+        / (REBCO_TEMPERATURE_EXPONENT * 12.0)
+        * (12.0 / REBCO_IRREVERSIBILITY_FIELD) ** (1.0 / REBCO_TEMPERATURE_EXPONENT)
+    )
+
+    without_current = jacobian(rebco_temperature_margin, (0, 1, 2))(
+        jnp.asarray(12.0), jnp.asarray(20.0), jnp.asarray(0.0)
+    )
+    without_field = jacobian(rebco_temperature_margin, (0, 1, 2))(
+        jnp.asarray(0.0), jnp.asarray(20.0), jnp.asarray(3.0e10)
+    )
+
+    assert_allclose(without_current[0], field_slope, rtol=1e-13)
+    assert_allclose(without_current[1], -1.0, rtol=1e-14)
+    assert_allclose(without_current[2], 0.0, atol=0.0)
+    assert_allclose(without_field[0], 0.0, atol=0.0)
+    assert_allclose(without_field[1], -1.0, rtol=1e-14)
+    assert_allclose(without_field[2], 0.0, atol=0.0)
 
 
 def test_rebco_temperature_margin_of_a_current_or_field_that_is_negative_is_nan() -> None:

@@ -7,6 +7,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded, guarded_formula
 from bforge.constants import MU_0
 from bforge.winding_pack import _regularization_length
 
@@ -107,13 +108,16 @@ def coil_current(
     >>> float(bforge.coil_current(9.0, 11.0, 13e6, 5.6, 22.0))
     1.04464e+07
     """
-    field_ratio = jnp.asarray(magnetic_field_strength, dtype=jnp.float64) / jnp.asarray(
-        reference_magnetic_field_strength, dtype=jnp.float64
+    return guarded_formula(
+        lambda current, field, field_reference, major, major_reference: (
+            current * (field / field_reference) * (major / major_reference)
+        ),
+        reference_coil_current,
+        magnetic_field_strength,
+        reference_magnetic_field_strength,
+        major_radius,
+        reference_major_radius,
     )
-    size_ratio = jnp.asarray(major_radius, dtype=jnp.float64) / jnp.asarray(
-        reference_major_radius, dtype=jnp.float64
-    )
-    return jnp.asarray(reference_coil_current, dtype=jnp.float64) * field_ratio * size_ratio
 
 
 def peak_coil_field(
@@ -139,12 +143,17 @@ def peak_coil_field(
     coil_count : ArrayLike
         Number of coils, dimensionless.
     major_radius : ArrayLike
-        Major radius of the plasma, in m. The coils are scaled with it.
+        Major radius of the plasma, in m. The coils are scaled with it. Zero gives
+        ``inf`` or ``nan``.
     winding_pack_width : ArrayLike
         Radial width of the winding pack, in m. Zero gives ``inf`` or ``nan``.
     winding_pack_ratio : ArrayLike
         Radial width of the winding pack over its toroidal width, dimensionless. A
-        negative value has no meaning.
+        negative value has no meaning. At zero and with a positive exponent, only the
+        part of the field that does not follow the winding pack is left. The derivative
+        with respect to the ratio is then the slope from the positive side where the
+        exponent is at least 1. Where it is below 1 the slope is infinite, and the
+        derivative is returned as zero.
     reference_major_radius : ArrayLike
         Major radius of the plasma at the reference point, in m. Zero gives ``inf`` or
         ``nan``.
@@ -226,27 +235,59 @@ def peak_coil_field(
     >>> float(peak_field)
     11.7533
     """
-    size_ratio = jnp.asarray(major_radius, dtype=jnp.float64) / jnp.asarray(
-        reference_major_radius, dtype=jnp.float64
+
+    def _field(
+        current: Array,
+        count: Array,
+        major: Array,
+        width: Array,
+        ratio: Array,
+        major_reference: Array,
+        coil_major_reference: Array,
+        coil_minor_reference: Array,
+        ratio_reference: Array,
+        offset: Array,
+        slope: Array,
+        exponent: Array,
+    ) -> Array:
+        """Peak field of a coil set scaled from its reference, in T."""
+        size_ratio = major / major_reference
+        coil_major_radius = size_ratio * coil_major_reference
+        coil_minor_radius = size_ratio * coil_minor_reference
+        ideal_toroid_field = (
+            MU_0 * (count * current) / (2.0 * jnp.pi * (coil_major_radius - coil_minor_radius))
+        )
+        bar_field = _bar_field_factor(ratio)
+        reference_bar_field = _bar_field_factor(ratio_reference)
+        # The power can be finite where a derivative of it is not: at a base of zero
+        # with an exponent below 1, where its slope is infinite, and at a negative
+        # base. It passes no derivative on there, and the rest of the field keeps its
+        # own.
+        ratio_factor = guarded(
+            lambda bar, bar_reference, power: (bar / bar_reference) ** power,
+            (bar_field * reference_bar_field > 0.0) | ((bar_field == 0.0) & (exponent >= 1.0)),
+            bar_field,
+            reference_bar_field,
+            exponent,
+            hold=True,
+        )
+        return ideal_toroid_field * (offset + slope * coil_major_radius / width * ratio_factor)
+
+    return guarded_formula(
+        _field,
+        coil_current,
+        coil_count,
+        major_radius,
+        winding_pack_width,
+        winding_pack_ratio,
+        reference_major_radius,
+        reference_coil_major_radius,
+        reference_coil_minor_radius,
+        reference_winding_pack_ratio,
+        peak_field_offset,
+        peak_field_slope,
+        peak_field_ratio_exponent,
     )
-    coil_major_radius = size_ratio * jnp.asarray(reference_coil_major_radius, dtype=jnp.float64)
-    coil_minor_radius = size_ratio * jnp.asarray(reference_coil_minor_radius, dtype=jnp.float64)
-    total_current = jnp.asarray(coil_count, dtype=jnp.float64) * jnp.asarray(
-        coil_current, dtype=jnp.float64
-    )
-    ideal_toroid_field = (
-        MU_0 * total_current / (2.0 * jnp.pi * (coil_major_radius - coil_minor_radius))
-    )
-    ratio_factor = (
-        _bar_field_factor(winding_pack_ratio) / _bar_field_factor(reference_winding_pack_ratio)
-    ) ** jnp.asarray(peak_field_ratio_exponent, dtype=jnp.float64)
-    winding_pack_factor = jnp.asarray(peak_field_offset, dtype=jnp.float64) + (
-        jnp.asarray(peak_field_slope, dtype=jnp.float64)
-        * coil_major_radius
-        / jnp.asarray(winding_pack_width, dtype=jnp.float64)
-        * ratio_factor
-    )
-    return ideal_toroid_field * winding_pack_factor
 
 
 def superconductor_current_density(
@@ -306,14 +347,15 @@ def superconductor_current_density(
     >>> float(bforge.superconductor_current_density(12e6, 0.8, 1.6, 0.25))
     1.2e+08
     """
-    radial_width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
-    superconductor_area = (
-        radial_width
-        * radial_width
-        / jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
-        * jnp.asarray(superconductor_fraction, dtype=jnp.float64)
+    # The current times the ratio over w^2 f, and not the current over the area
+    # w^2 f / r: a ratio of zero then divides nothing.
+    return guarded_formula(
+        lambda current, width, ratio, fraction: current * ratio / (width * width * fraction),
+        coil_current,
+        winding_pack_width,
+        winding_pack_ratio,
+        superconductor_fraction,
     )
-    return jnp.asarray(coil_current, dtype=jnp.float64) / superconductor_area
 
 
 def coil_set_inductance(
@@ -423,23 +465,12 @@ def coil_set_inductance(
     >>> float(inductance)
     0.00083
     """
-    minor_radius_ratio = jnp.asarray(coil_minor_radius, dtype=jnp.float64) / jnp.asarray(
-        reference_coil_minor_radius, dtype=jnp.float64
-    )
-    inverse_size_ratio = jnp.asarray(reference_major_radius, dtype=jnp.float64) / jnp.asarray(
-        major_radius, dtype=jnp.float64
-    )
-    log_distance_ratio = _log_distance_ratio(
+    return _scaled_with_winding_pack(
+        (reference_coil_set_inductance, inductance_slope),
+        (coil_minor_radius, reference_coil_minor_radius),
+        (major_radius, reference_major_radius),
         (winding_pack_width, winding_pack_ratio),
         (reference_winding_pack_width, reference_winding_pack_ratio),
-        inverse_size_ratio,
-    )
-    return (
-        jnp.asarray(reference_coil_set_inductance, dtype=jnp.float64)
-        * minor_radius_ratio
-        * minor_radius_ratio
-        * inverse_size_ratio
-        * (1.0 + jnp.asarray(inductance_slope, dtype=jnp.float64) * log_distance_ratio)
     )
 
 
@@ -496,8 +527,11 @@ def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLi
     >>> float(bforge.stored_magnetic_energy(12.5e6, 1.6e-3))
     1.25e+11
     """
-    current = jnp.asarray(coil_current, dtype=jnp.float64)
-    return 0.5 * jnp.asarray(coil_set_inductance, dtype=jnp.float64) * current * current
+    return guarded_formula(
+        lambda current, inductance: 0.5 * inductance * current * current,
+        coil_current,
+        coil_set_inductance,
+    )
 
 
 def peak_force_per_length(
@@ -607,23 +641,12 @@ def peak_force_per_length(
     >>> float(force)
     4.98519e+07
     """
-    current_ratio = jnp.asarray(coil_current, dtype=jnp.float64) / jnp.asarray(
-        reference_coil_current, dtype=jnp.float64
-    )
-    inverse_size_ratio = jnp.asarray(reference_major_radius, dtype=jnp.float64) / jnp.asarray(
-        major_radius, dtype=jnp.float64
-    )
-    log_distance_ratio = _log_distance_ratio(
+    return _scaled_with_winding_pack(
+        (reference_peak_force_per_length, peak_force_slope),
+        (coil_current, reference_coil_current),
+        (major_radius, reference_major_radius),
         (winding_pack_width, winding_pack_ratio),
         (reference_winding_pack_width, reference_winding_pack_ratio),
-        inverse_size_ratio,
-    )
-    return (
-        jnp.asarray(reference_peak_force_per_length, dtype=jnp.float64)
-        * current_ratio
-        * current_ratio
-        * inverse_size_ratio
-        * (1.0 + jnp.asarray(peak_force_slope, dtype=jnp.float64) * log_distance_ratio)
     )
 
 
@@ -683,10 +706,11 @@ def peak_winding_pack_stress(
     >>> float(bforge.peak_winding_pack_stress(57.8e6, 0.6, 1.2))
     1.156e+08
     """
-    return (
-        jnp.asarray(peak_force_per_length, dtype=jnp.float64)
-        * jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
-        / jnp.asarray(winding_pack_width, dtype=jnp.float64)
+    return guarded_formula(
+        lambda force, width, ratio: force * ratio / width,
+        peak_force_per_length,
+        winding_pack_width,
+        winding_pack_ratio,
     )
 
 
@@ -704,8 +728,9 @@ def nb3sn_critical_current_density(
     conductor_temperature : ArrayLike
         Temperature of the superconductor, in K. Unlike a plasma temperature it is not
         given as an energy. A negative value gives ``nan``, or zero with a strain for
-        which :math:`s` of the notes is negative. Adding a margin to the operating
-        temperature gives the critical current density with that margin.
+        which :math:`s` of the notes is negative. The derivative at zero is the slope
+        from the positive side. Adding a margin to the operating temperature gives the
+        critical current density with that margin.
     conductor_strain : ArrayLike
         Intrinsic longitudinal strain of the superconductor, dimensionless: the
         applied strain less the strain at which the critical current is largest.
@@ -717,7 +742,9 @@ def nb3sn_critical_current_density(
         The critical current density in the superconductor itself, without the copper
         of the strand, in A/m^2, with the broadcast shape of the arguments. It is zero
         at and beyond the critical surface, where the field strength reaches the
-        upper critical field or the temperature the critical temperature.
+        upper critical field or the temperature the critical temperature. Its
+        derivatives are zero there: at a field above zero that is the slope from inside
+        the surface, and at zero field there is no finite one.
 
     Notes
     -----
@@ -775,31 +802,14 @@ def nb3sn_critical_current_density(
     7.04028e+08
     """
     field_strength = jnp.asarray(peak_coil_field, dtype=jnp.float64)
-    strain_factor = _nb3sn_strain_factor(jnp.asarray(conductor_strain, dtype=jnp.float64))
-    reduced_temperature = jnp.asarray(conductor_temperature, dtype=jnp.float64) / (
-        _NB3SN_CRITICAL_TEMPERATURE * jnp.cbrt(strain_factor)
-    )
-    temperature_factor = 1.0 - reduced_temperature**_NB3SN_TEMPERATURE_EXPONENT
-    upper_critical_field = _NB3SN_UPPER_CRITICAL_FIELD * strain_factor * temperature_factor
-
-    # Beyond the critical surface the expression below has no meaning. It is evaluated
-    # there with a stand-in for the critical field, so that neither the value nor its
-    # derivatives are nan, and then replaced by zero.
+    temperature = jnp.asarray(conductor_temperature, dtype=jnp.float64)
+    strain = jnp.asarray(conductor_strain, dtype=jnp.float64)
+    _, _, temperature_factor, upper_critical_field = _nb3sn_critical_surface(temperature, strain)
+    # Beyond the critical surface the fit has no meaning, and zero takes its place.
     is_normal = (temperature_factor <= 0.0) | (field_strength >= upper_critical_field)
-    finite_critical_field = jnp.where(is_normal, 2.0 * field_strength + 1.0, upper_critical_field)
-    reduced_field = field_strength / finite_critical_field
-    # C / B * b**p is written as B**(p - 1) / B_c2**p, which is infinite at zero field
-    # as the fit is, where the product would be infinity times zero.
-    strand_current = (
-        _NB3SN_SCALING_CONSTANT
-        * strain_factor
-        * temperature_factor
-        * (1.0 - reduced_temperature * reduced_temperature)
-        * field_strength ** (_NB3SN_LOW_FIELD_EXPONENT - 1.0)
-        / finite_critical_field**_NB3SN_LOW_FIELD_EXPONENT
-        * (1.0 - reduced_field) ** _NB3SN_HIGH_FIELD_EXPONENT
+    return jnp.where(
+        is_normal, 0.0, guarded_formula(_nb3sn_fit, field_strength, temperature, strain)
     )
-    return jnp.where(is_normal, 0.0, strand_current / _NB3SN_STRAND_SUPERCONDUCTOR_AREA)
 
 
 def rebco_critical_current_density(
@@ -835,7 +845,9 @@ def rebco_critical_current_density(
         substrate, the silver and the copper of the tape, in A/m^2, with the broadcast
         shape of the arguments. It is zero at and beyond the critical surface, where
         the temperature reaches the critical temperature or the field strength the
-        field at which the fit vanishes.
+        field at which the fit vanishes. Its derivatives are zero there: at a field
+        above zero that is the slope from inside the surface, and at zero field there is
+        no finite one.
 
     Notes
     -----
@@ -889,30 +901,11 @@ def rebco_critical_current_density(
     3.9289e+10
     """
     field_strength = jnp.asarray(peak_coil_field, dtype=jnp.float64)
-    temperature_factor = (
-        1.0 - jnp.asarray(conductor_temperature, dtype=jnp.float64) / _REBCO_CRITICAL_TEMPERATURE
-    )
-    # Beyond the critical surface the expression below has no meaning. It is evaluated
-    # there with stand-ins for the temperature factor and for the field at which the fit
-    # vanishes, so that neither the value nor its derivatives are nan, and then replaced
-    # by zero.
-    is_above_critical_temperature = temperature_factor <= 0.0
-    irreversibility_field = (
-        _REBCO_IRREVERSIBILITY_FIELD
-        * jnp.where(is_above_critical_temperature, 1.0, temperature_factor)
-        ** _REBCO_TEMPERATURE_EXPONENT
-    )
-    is_normal = is_above_critical_temperature | (field_strength >= irreversibility_field)
-    finite_field = jnp.where(is_normal, 2.0 * field_strength + 1.0, irreversibility_field)
-    # A / B * b**p is written as B**(p - 1) / B_irr**p, which is infinite at zero field
-    # as the fit is, where the product would be infinity times zero.
-    critical_current_density = (
-        _REBCO_SCALING_CONSTANT
-        * field_strength ** (_REBCO_LOW_FIELD_EXPONENT - 1.0)
-        * finite_field ** (_REBCO_FIELD_EXPONENT - _REBCO_LOW_FIELD_EXPONENT)
-        * (1.0 - field_strength / finite_field) ** _REBCO_HIGH_FIELD_EXPONENT
-    )
-    return jnp.where(is_normal, 0.0, critical_current_density)
+    temperature = jnp.asarray(conductor_temperature, dtype=jnp.float64)
+    temperature_factor, irreversibility_field = _rebco_critical_surface(temperature)
+    # Beyond the critical surface the fit has no meaning, and zero takes its place.
+    is_normal = (temperature_factor <= 0.0) | (field_strength >= irreversibility_field)
+    return jnp.where(is_normal, 0.0, guarded_formula(_rebco_fit, field_strength, temperature))
 
 
 def rebco_temperature_margin(
@@ -935,14 +928,17 @@ def rebco_temperature_margin(
     ----------
     peak_coil_field : ArrayLike
         Magnetic field strength at the superconductor, in T, taken to be perpendicular
-        to the tape. Zero gives the margin to the critical temperature, 90 K. A
-        negative value gives ``nan``.
+        to the tape. Zero gives the margin to the critical temperature, 90 K. The
+        slope with respect to the field is infinite there, and the derivative is
+        returned as zero. A negative value gives ``nan``.
     conductor_temperature : ArrayLike
         Temperature of the superconductor, in K.
     superconductor_current_density : ArrayLike
         Current density in the layer of REBCO, in A/m^2. Zero gives the margin to the
-        temperature at which the fit vanishes at the field. A negative value gives
-        ``nan``.
+        temperature at which the fit vanishes at the field. The slope with respect to
+        the current density is infinite there, and the derivative is returned as zero.
+        A negative value gives ``nan`` at a field above zero, and the margin to the
+        critical temperature at a field of zero.
 
     Returns
     -------
@@ -975,8 +971,9 @@ def rebco_temperature_margin(
     :math:`\ln(x / (1 - x))`, in which the logarithm of the left side is concave with a
     slope between :math:`-q` and :math:`-(\beta - p)`, so that the method converges
     from any start. Eight steps are taken, where four reach the root to rounding over
-    the range of the fit. The derivatives of the margin are those of the root, by the
-    implicit function theorem, and not those of the steps.
+    the range of the fit. At a field and a current density above zero the derivatives
+    of the margin are those of the root, by the implicit function theorem, and not
+    those of the steps.
 
     Where the current density is above what the fit gives at zero temperature, the root
     is at a negative temperature: the fit is continued there, so that the margin stays
@@ -1003,26 +1000,17 @@ def rebco_temperature_margin(
     """
     field_strength = jnp.asarray(peak_coil_field, dtype=jnp.float64)
     current_density = jnp.asarray(superconductor_current_density, dtype=jnp.float64)
-    # At zero field and at zero current density the root is at an end of its interval.
-    # The equation is solved there with stand-ins, and the result replaced by its limit.
-    has_no_field = field_strength == 0.0
-    has_no_current = current_density == 0.0
-    log_field = jnp.log(jnp.where(has_no_field, 1.0, field_strength))
-    log_ratio = (
-        jnp.log(jnp.where(has_no_current, 1.0, current_density))
-        + (1.0 - _REBCO_FIELD_EXPONENT) * log_field
-        - math.log(_REBCO_SCALING_CONSTANT)
-    )
-    # ln(x) = -softplus(-y) for x = 1 / (1 + exp(-y)), and x = 1 without a current.
-    log_reduced_field = jnp.where(
-        has_no_current, 0.0, -jax.nn.softplus(-_rebco_reduced_field_logit(log_ratio))
-    )
-    field_ratio = jnp.exp(
-        (log_field - log_reduced_field - math.log(_REBCO_IRREVERSIBILITY_FIELD))
-        / _REBCO_TEMPERATURE_EXPONENT
-    )
-    current_sharing_temperature = _REBCO_CRITICAL_TEMPERATURE * (
-        1.0 - jnp.where(has_no_field, 0.0, field_ratio)
+    # The equation has a root at a field and a current density that are finite and not
+    # negative. It is solved once, and passes a derivative on only there.
+    current_sharing_temperature = guarded(
+        _rebco_current_sharing_temperature,
+        (field_strength >= 0.0)
+        & (field_strength < jnp.inf)
+        & (current_density >= 0.0)
+        & (current_density < jnp.inf),
+        field_strength,
+        current_density,
+        hold=True,
     )
     return current_sharing_temperature - jnp.asarray(conductor_temperature, dtype=jnp.float64)
 
@@ -1053,34 +1041,141 @@ def _bar_field_factor(winding_pack_ratio: ArrayLike) -> Array:
     return (ratio * jnp.arctan2(0.5, ratio) + 0.25 * jnp.log1p(4.0 * ratio * ratio)) / jnp.pi
 
 
-def _log_distance_ratio(
+def _scaled_with_winding_pack(
+    reference_value_and_slope: tuple[ArrayLike, ArrayLike],
+    squared_quantity: tuple[ArrayLike, ArrayLike],
+    major_radii: tuple[ArrayLike, ArrayLike],
     winding_pack: tuple[ArrayLike, ArrayLike],
     reference_winding_pack: tuple[ArrayLike, ArrayLike],
-    inverse_size_ratio: Array,
 ) -> Array:
-    r"""Logarithm of how a winding pack has grown more than the device it belongs to.
+    r"""Scale a quantity of a coil set from a reference size and winding pack.
 
     Parameters
     ----------
+    reference_value_and_slope : tuple[ArrayLike, ArrayLike]
+        The quantity at the reference point, in its units, and its derivative with
+        respect to the logarithm of the geometric mean distance of the winding pack,
+        over the quantity, dimensionless.
+    squared_quantity : tuple[ArrayLike, ArrayLike]
+        What the quantity goes with the square of, and the same at the reference
+        point, in the same units.
+    major_radii : tuple[ArrayLike, ArrayLike]
+        Major radius of the plasma and that at the reference point, in m.
     winding_pack : tuple[ArrayLike, ArrayLike]
         Radial width of the winding pack, in m, and its ratio to the toroidal width,
         dimensionless.
     reference_winding_pack : tuple[ArrayLike, ArrayLike]
         The same at the reference point.
-    inverse_size_ratio : Array
-        Major radius at the reference point over the major radius, dimensionless.
 
     Returns
     -------
     Array
-        :math:`\ln[(\lambda / R) / (\hat\lambda / \hat R)]`, dimensionless, with
-        :math:`\lambda` the geometric mean distance of the winding pack from itself and
-        :math:`R` the major radius. It is zero for a device enlarged as a whole.
+        :math:`\hat X (u / \hat u)^2 (\hat R / R) (1 + \sigma \ln[(\lambda / R)
+        / (\hat\lambda / \hat R)])`, in the units of the reference value, with
+        :math:`\lambda` the geometric mean distance of the winding pack from itself.
+        The logarithm is zero for a device enlarged as a whole. Where a division or
+        the logarithm is undefined the result is ``inf`` or ``nan`` and its
+        derivatives are zero.
     """
-    distance_ratio = _regularization_length(*winding_pack) / _regularization_length(
-        *reference_winding_pack
+
+    def _scaled(
+        value: Array,
+        rate: Array,
+        part: Array,
+        part_reference: Array,
+        major: Array,
+        major_reference: Array,
+        side: Array,
+        sides_ratio: Array,
+        side_reference: Array,
+        sides_ratio_reference: Array,
+    ) -> Array:
+        """Quantity scaled from its reference, in the units of the reference value."""
+        part_ratio = part / part_reference
+        inverse_size_ratio = major_reference / major
+        # How the winding pack has grown more than the device that it belongs to.
+        relative_distance = (
+            _regularization_length(side, sides_ratio)
+            / _regularization_length(side_reference, sides_ratio_reference)
+            * inverse_size_ratio
+        )
+        return (
+            value
+            * part_ratio
+            * part_ratio
+            * inverse_size_ratio
+            * (1.0 + rate * jnp.log(relative_distance))
+        )
+
+    return guarded_formula(
+        _scaled,
+        *reference_value_and_slope,
+        *squared_quantity,
+        *major_radii,
+        *winding_pack,
+        *reference_winding_pack,
     )
-    return jnp.log(distance_ratio * inverse_size_ratio)
+
+
+def _nb3sn_critical_surface(temperature: Array, strain: Array) -> tuple[Array, Array, Array, Array]:
+    """Factors of the ITER-2008 parameterization of Nb3Sn that its critical surface is made of.
+
+    Parameters
+    ----------
+    temperature : Array
+        Temperature of the superconductor, in K.
+    strain : Array
+        Intrinsic longitudinal strain of the superconductor, dimensionless.
+
+    Returns
+    -------
+    tuple[Array, Array, Array, Array]
+        The strain function ``s``, the reduced temperature ``t`` and the factor
+        ``1 - t**1.52``, all dimensionless, and the upper critical field, in T. A
+        strain function of zero or a reduced temperature below zero gives ``inf`` or
+        ``nan`` for the last two.
+    """
+    strain_factor = _nb3sn_strain_factor(strain)
+    reduced_temperature = temperature / (_NB3SN_CRITICAL_TEMPERATURE * jnp.cbrt(strain_factor))
+    temperature_factor = 1.0 - reduced_temperature**_NB3SN_TEMPERATURE_EXPONENT
+    upper_critical_field = _NB3SN_UPPER_CRITICAL_FIELD * strain_factor * temperature_factor
+    return strain_factor, reduced_temperature, temperature_factor, upper_critical_field
+
+
+def _nb3sn_fit(field_strength: Array, temperature: Array, strain: Array) -> Array:
+    """Evaluate the ITER-2008 parameterization of Nb3Sn inside its critical surface.
+
+    Parameters
+    ----------
+    field_strength : Array
+        Magnetic field strength at the superconductor, in T.
+    temperature : Array
+        Temperature of the superconductor, in K.
+    strain : Array
+        Intrinsic longitudinal strain of the superconductor, dimensionless.
+
+    Returns
+    -------
+    Array
+        The critical current density in the superconductor, in A/m^2. Beyond the
+        critical surface it is ``nan`` or a number without a meaning, which
+        `nb3sn_critical_current_density` replaces by zero.
+    """
+    strain_factor, reduced_temperature, temperature_factor, upper_critical_field = (
+        _nb3sn_critical_surface(temperature, strain)
+    )
+    # C / B * b**p is written as B**(p - 1) / B_c2**p, which is infinite at zero field
+    # as the fit is, where the product would be infinity times zero.
+    strand_current = (
+        _NB3SN_SCALING_CONSTANT
+        * strain_factor
+        * temperature_factor
+        * (1.0 - reduced_temperature * reduced_temperature)
+        * field_strength ** (_NB3SN_LOW_FIELD_EXPONENT - 1.0)
+        / upper_critical_field**_NB3SN_LOW_FIELD_EXPONENT
+        * (1.0 - field_strength / upper_critical_field) ** _NB3SN_HIGH_FIELD_EXPONENT
+    )
+    return strand_current / _NB3SN_STRAND_SUPERCONDUCTOR_AREA
 
 
 def _nb3sn_strain_factor(strain: Array) -> Array:
@@ -1108,6 +1203,97 @@ def _nb3sn_strain_factor(strain: Array) -> Array:
         _NB3SN_STRAIN_CONSTANT_1 * (unstrained_term - strained_term)
         - _NB3SN_STRAIN_CONSTANT_2 * strain
     ) / (1.0 - _NB3SN_STRAIN_CONSTANT_1 * _NB3SN_RESIDUAL_STRAIN)
+
+
+def _rebco_critical_surface(temperature: Array) -> tuple[Array, Array]:
+    """Factor of the temperature in the fit of REBCO and the field at which the fit vanishes.
+
+    Parameters
+    ----------
+    temperature : Array
+        Temperature of the superconductor, in K.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        One less the temperature over the critical temperature, dimensionless, and
+        132.5 T times that factor to the power 1.54121, in T. Above the critical
+        temperature the field is ``nan``.
+    """
+    temperature_factor = 1.0 - temperature / _REBCO_CRITICAL_TEMPERATURE
+    irreversibility_field = (
+        _REBCO_IRREVERSIBILITY_FIELD * temperature_factor**_REBCO_TEMPERATURE_EXPONENT
+    )
+    return temperature_factor, irreversibility_field
+
+
+def _rebco_fit(field_strength: Array, temperature: Array) -> Array:
+    """Evaluate the fit of the critical current density of REBCO inside its critical surface.
+
+    Parameters
+    ----------
+    field_strength : Array
+        Magnetic field strength at the superconductor, in T.
+    temperature : Array
+        Temperature of the superconductor, in K.
+
+    Returns
+    -------
+    Array
+        The critical current density in the layer of REBCO, in A/m^2. Beyond the
+        critical surface it is ``nan``, which `rebco_critical_current_density`
+        replaces by zero.
+    """
+    _, irreversibility_field = _rebco_critical_surface(temperature)
+    # A / B * b**p is written as B**(p - 1) / B_irr**p, which is infinite at zero field
+    # as the fit is, where the product would be infinity times zero.
+    return (
+        _REBCO_SCALING_CONSTANT
+        * field_strength ** (_REBCO_LOW_FIELD_EXPONENT - 1.0)
+        * irreversibility_field ** (_REBCO_FIELD_EXPONENT - _REBCO_LOW_FIELD_EXPONENT)
+        * (1.0 - field_strength / irreversibility_field) ** _REBCO_HIGH_FIELD_EXPONENT
+    )
+
+
+def _rebco_current_sharing_temperature(field_strength: Array, current_density: Array) -> Array:
+    """Temperature at which a tape of REBCO reaches its critical current.
+
+    Parameters
+    ----------
+    field_strength : Array
+        Magnetic field strength at the superconductor, in T. A negative value gives
+        ``nan``.
+    current_density : Array
+        Current density in the layer of REBCO, in A/m^2. A negative value gives
+        ``nan`` at a field above zero.
+
+    Returns
+    -------
+    Array
+        The current sharing temperature, in K, as `rebco_temperature_margin` describes
+        it. At zero field its derivatives are zero. At zero current density that with
+        respect to the current density is zero, and that with respect to the field is
+        the slope along that edge.
+    """
+    # At zero field and at zero current density the root is at an end of its interval.
+    # The equation is solved there with stand-ins, and the result replaced by its limit.
+    has_no_field = field_strength == 0.0
+    has_no_current = current_density == 0.0
+    log_field = jnp.log(jnp.where(has_no_field, 1.0, field_strength))
+    log_ratio = (
+        jnp.log(jnp.where(has_no_current, 1.0, current_density))
+        + (1.0 - _REBCO_FIELD_EXPONENT) * log_field
+        - math.log(_REBCO_SCALING_CONSTANT)
+    )
+    # ln(x) = -softplus(-y) for x = 1 / (1 + exp(-y)), and x = 1 without a current.
+    log_reduced_field = jnp.where(
+        has_no_current, 0.0, -jax.nn.softplus(-_rebco_reduced_field_logit(log_ratio))
+    )
+    field_ratio = jnp.exp(
+        (log_field - log_reduced_field - math.log(_REBCO_IRREVERSIBILITY_FIELD))
+        / _REBCO_TEMPERATURE_EXPONENT
+    )
+    return _REBCO_CRITICAL_TEMPERATURE * (1.0 - jnp.where(has_no_field, 0.0, field_ratio))
 
 
 def _rebco_residual_slope(logit: Array) -> Array:
