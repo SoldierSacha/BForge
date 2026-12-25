@@ -135,6 +135,4 @@ written once there are contributors from outside.
   merges it itself, with a merge commit, when GitHub's checks are green. That is the
   maintainer's word for the merge. The session does not wait for the line that a tool
   adds below the description, which is taken out afterwards. It stops only if a check
-  fails that the merge of `main` does not explain, or if a rule has to change. The
-  report still listed, as an item, a command of step 8 that no reviewer could run. The
-  word was given with it listed, and the report now has it under "Work to follow".
+  fails that the merge of `main` does not explain, or if a rule has to change.
