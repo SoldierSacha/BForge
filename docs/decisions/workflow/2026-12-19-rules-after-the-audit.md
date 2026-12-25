@@ -127,3 +127,14 @@ written once there are contributors from outside.
   arises after it was armed. An answer that a session gives in the maintainer's place
   is not the maintainer's word to make a pushed merge commit again. Steps 8 and 7 of
   the review skill say so.
+- Decided 2026-12-25, by the maintainer: the hold on pull request 111 is over, since
+  pull request 126, of issue 84, has merged. The branch takes in `main` by a merge, as
+  step 6 of the review skill says, and its statements are checked against the `main` of
+  that day.
+- Decided 2026-12-25, by the maintainer: the session marks pull request 111 ready and
+  merges it itself, with a merge commit, when GitHub's checks are green. That is the
+  maintainer's word for the merge. The session does not wait for the line that a tool
+  adds below the description, which is taken out afterwards. It stops only if a check
+  fails that the merge of `main` does not explain, or if a rule has to change. The
+  report still listed, as an item, a command of step 8 that no reviewer could run. The
+  word was given with it listed, and the report now has it under "Work to follow".
