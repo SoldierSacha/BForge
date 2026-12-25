@@ -1,10 +1,11 @@
-"""Tests of the points, the normal and the element areas of a plasma boundary.
+"""Tests of the points, the normal, the element areas and the average radii of a boundary.
 
 The boundary is the Fourier series of J. Lion et al., Nucl. Fusion 61, 126021 (2021),
 Eqs. (1) and (2), and its normal is that of M. Landreman and E. Paul, arXiv:1803.03187,
-Eqs. (16) and (C1). Expected values are closed forms of a torus and of a rotating
-ellipse, points worked out by hand, the series as a test writes it out term by term, and
-the tangents that JAX takes from that series. None comes from the code under test.
+Eqs. (16) and (C1). Expected values are closed forms of a torus, also with a term of a
+high toroidal order, and of a rotating ellipse, points worked out by hand, the series as a
+test writes it out term by term, and the tangents that JAX takes from that series. None
+comes from the code under test.
 
 The cases and the tolerances of the tests named after section 14.1 of
 ``docs/validation.md`` were committed there before this code existed. The comparison
@@ -29,6 +30,7 @@ from numpy.testing import assert_allclose
 from numpy.typing import NDArray
 
 from bforge import surface_element_area, surface_normal, surface_position
+from bforge.surface import _average_radii
 
 FloatArray = NDArray[np.float64]
 SurfaceFunction = Callable[..., jax.Array]
@@ -304,6 +306,30 @@ def test_normal_and_element_area_of_a_torus() -> None:
     )
     assert_allclose(normal, expected_normal, rtol=1e-13, atol=1e-14)
     assert_allclose(element_area, expected_area, rtol=1e-13)
+
+
+def test_one_poloidal_point_stands_for_the_whole_turn() -> None:
+    # The point is on the outer side of the torus, theta = 0, so its element is
+    # a (R0 + a) = 4 m^2 times the turn 2 pi and the half field period pi.
+    element_area = jax.jit(surface_element_area, static_argnums=(1, 2, 3))(TORUS, 1, 1, 1)
+
+    assert_allclose(element_area, [8.0 * np.pi**2], rtol=1e-13)
+
+
+def test_average_radii_of_a_surface_with_a_high_toroidal_order() -> None:
+    # With the terms of the torus and 0.1 m at the poloidal order 1 and the toroidal order
+    # 12, R + i Z = 3 + exp(i theta) (1 + 0.1 exp(-12 i phi)). Every cross-section is a circle
+    # about R = 3 m, with the squared radius 1.01 + 0.2 cos(12 phi) m^2. The squared average
+    # minor radius is the mean of that over the toroidal angle, 1.01 m^2, and the volume is
+    # 2 pi 3 m times the mean area, so the average major radius is 3 m.
+    boundary = np.zeros((2, 25, 2))
+    boundary[:, 12] = TORUS[:, 0]
+    boundary[1, 24] = 0.1
+
+    major_radius, minor_radius = jax.jit(_average_radii, static_argnums=1)(boundary, 1)
+
+    assert_allclose(major_radius, TORUS_MAJOR_RADIUS, rtol=1e-13)
+    assert_allclose(minor_radius, np.sqrt(1.01), rtol=1e-13)
 
 
 # Symmetry.

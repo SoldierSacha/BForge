@@ -152,7 +152,9 @@ def peak_coil_field(
         Average major radius of the coils at the reference point, in m.
     reference_coil_minor_radius : ArrayLike
         Average minor radius of the coils at the reference point, in m. A value equal
-        to the major radius of the coils gives ``inf`` or ``nan``.
+        to the major radius of the coils gives ``inf`` or ``nan``, or an immense field of
+        either sign where the function is compiled and rounding keeps the two scaled radii
+        apart.
     reference_winding_pack_ratio : ArrayLike
         Ratio of the sides of the winding pack for which the three parameters below
         hold, dimensionless. Zero gives ``inf`` or ``nan``.
@@ -169,7 +171,8 @@ def peak_coil_field(
     -------
     Array
         The peak field strength on the conductor, in T, with the broadcast shape of
-        the arguments. It has the sign of the current.
+        the arguments. It has the sign of the current where the minor radius of the
+        coils is below their major radius.
 
     Notes
     -----
@@ -441,7 +444,7 @@ def coil_set_inductance(
 
 
 def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLike) -> Array:
-    r"""Magnetic energy stored in a coil set whose coils carry the same current.
+    r"""Magnetic energy stored in a coil set whose currents have the same magnitude.
 
     Parameters
     ----------
@@ -449,7 +452,7 @@ def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLi
         Current in each coil, summed over its turns, in A.
     coil_set_inductance : ArrayLike
         Inductance of the coil set, in H: the sum of all entries of the inductance
-        matrix of the coils.
+        matrix of the coils, with the signs of both currents on each entry.
 
     Returns
     -------
@@ -459,17 +462,18 @@ def stored_magnetic_energy(coil_current: ArrayLike, coil_set_inductance: ArrayLi
 
     Notes
     -----
-    With the same current :math:`I` in every coil, the energy
-    :math:`\tfrac{1}{2} \sum_i \sum_j L_{ij} I_i I_j` of a coil set with the
-    inductance matrix :math:`L_{ij}` is [1]_
+    With the currents :math:`I_i = s_i I`, of the same magnitude and of the signs
+    :math:`s_i = \pm 1`, the energy :math:`\tfrac{1}{2} \sum_i \sum_j L_{ij} I_i I_j`
+    of a coil set with the inductance matrix :math:`L_{ij}` is [1]_
 
     .. math::
 
-        W = \frac{1}{2} L I^2, \qquad L = \sum_i \sum_j L_{ij}.
+        W = \frac{1}{2} L I^2, \qquad L = \sum_i \sum_j s_i s_j L_{ij}.
 
-    For currents that differ from coil to coil the energy is
-    `coil_set_magnetic_energy`. Section 1 of ``docs/validation.md`` compares the
-    expression with Eq. (50) of [2]_.
+    In a set of `symmetric_coil_set` half of the coils carry a current of the opposite
+    sign, so the plain sum of the matrix is not the inductance of the set. For currents
+    whose magnitudes differ from coil to coil the energy is `coil_set_magnetic_energy`.
+    Section 1 of ``docs/validation.md`` compares the expression with Eq. (50) of [2]_.
 
     The energy has to be removed from the coils when one of them quenches, which is
     what limits the current density of a large coil: `dump_time` is the time that
@@ -694,12 +698,14 @@ def nb3sn_critical_current_density(
     Parameters
     ----------
     peak_coil_field : ArrayLike
-        Magnetic field strength at the superconductor, in T. Zero gives ``inf``,
-        because the fit diverges there, and a negative value gives ``nan``.
+        Magnetic field strength at the superconductor, in T. Below the critical
+        temperature zero gives ``inf``, because the fit diverges there, and a negative
+        value gives ``nan``.
     conductor_temperature : ArrayLike
         Temperature of the superconductor, in K. Unlike a plasma temperature it is not
-        given as an energy. A negative value gives ``nan``. Adding a margin to the
-        operating temperature gives the critical current density with that margin.
+        given as an energy. A negative value gives ``nan``, or zero with a strain for
+        which :math:`s` of the notes is negative. Adding a margin to the operating
+        temperature gives the critical current density with that margin.
     conductor_strain : ArrayLike
         Intrinsic longitudinal strain of the superconductor, dimensionless: the
         applied strain less the strain at which the critical current is largest.
@@ -747,9 +753,9 @@ def nb3sn_critical_current_density(
     The form was tested on measurements of several strands that together span 2.35
     to 16 K, 0.5 to 19 T and intrinsic strains of -1.5% to 0.4%, and its strain
     function holds down to about -0.8% [1]_. A strain far outside that range, for
-    which :math:`s` is negative, gives ``nan``. Sections 9.5 and 10 of
-    ``docs/validation.md`` compare the parameters with those the PROCESS code
-    evaluates.
+    which :math:`s` is negative, gives ``nan`` at a positive temperature and zero at any
+    other. Sections 9.5 and 10 of ``docs/validation.md`` compare the parameters with
+    those the PROCESS code evaluates.
 
     References
     ----------
@@ -815,8 +821,8 @@ def rebco_critical_current_density(
     ----------
     peak_coil_field : ArrayLike
         Magnetic field strength at the superconductor, in T, taken to be perpendicular
-        to the tape. Zero gives ``inf``, because the fit diverges there. A negative
-        value gives ``nan`` below the critical temperature.
+        to the tape. Below the critical temperature zero gives ``inf``, because the fit
+        diverges there, and a negative value gives ``nan``.
     conductor_temperature : ArrayLike
         Temperature of the superconductor, in K. Unlike a plasma temperature it is not
         given as an energy. A negative value continues the fit. Adding a margin to the

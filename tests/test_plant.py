@@ -3,9 +3,9 @@
 The plant adds no physics, so the field invariants CLAUDE.md lists do not apply: it
 has no divergence, no symmetry and no far-field limit. What must hold is that every
 quantity is the value its model gives for the quantities it is computed from, that
-the plant asks for the inputs it should and no others, and that derivatives pass
-through it. Its values are compared with a published design and with the PROCESS
-code in ``tests/test_plant_validation.py``.
+these are the quantities of the model's equation, that the plant asks for the inputs it
+should and no others, and that derivatives pass through it. Its values are compared
+with a published design and with the PROCESS code in ``tests/test_plant_validation.py``.
 """
 
 import inspect
@@ -45,6 +45,9 @@ PLANT_INPUTS = {
     "reference_plasma_surface_area": 1950.0,
     "reference_coil_plasma_distance": 1.9,
     "coil_plasma_distance_slope": -1.6,
+    "reference_coil_coil_distance": 1.1,
+    "coil_coil_gap_radial_slope": -0.3,
+    "coil_coil_gap_toroidal_slope": -0.9,
     "reference_coil_current": 13.0e6,
     "reference_magnetic_field_strength": 5.6,
     "reference_coil_major_radius": 22.2,
@@ -107,6 +110,8 @@ QUANTITIES_NAMED_AFTER_THEIR_MODEL = (
     "coil_plasma_distance",
     "coil_thickness",
     "required_coil_distance",
+    "coil_toroidal_thickness",
+    "coil_coil_gap",
     "coil_current",
     "peak_coil_field",
     "superconductor_current_density",
@@ -136,6 +141,275 @@ QUANTITIES_NAMED_AFTER_THEIR_MODEL = (
     "cost_of_electricity",
 )
 
+# What the model of each quantity of the plant takes, in the order of its arguments: the
+# quantities in its equation, by their names in ``docs/quantities.md``. `assemble` gives a
+# parameter the quantity of its name, so a model whose parameter has the name of another
+# quantity of the same unit takes that one. The table is therefore written by hand from the
+# equations, and not read from the models.
+QUANTITIES_IN_THE_EQUATION_OF_A_MODEL = {
+    "plasma_volume": ("major_radius", "minor_radius"),
+    "fusion_power": (
+        "plasma_volume",
+        "core_deuterium_density",
+        "core_tritium_density",
+        "core_ion_temperature",
+        "density_peaking",
+        "temperature_peaking",
+    ),
+    "thermal_energy": (
+        "plasma_volume",
+        "core_electron_density",
+        "core_ion_density",
+        "core_electron_temperature",
+        "core_ion_temperature",
+        "density_peaking",
+        "temperature_peaking",
+    ),
+    "line_averaged_density": ("core_electron_density", "density_peaking"),
+    # The power lost by transport, for the confinement time of ISS04.
+    "heating_power": (
+        "thermal_energy",
+        "minor_radius",
+        "major_radius",
+        "line_averaged_density",
+        "magnetic_field_strength",
+        "rotational_transform",
+        "confinement_enhancement",
+    ),
+    "absorbed_power": ("heating_power", "bremsstrahlung_power"),
+    "required_heating_power": (
+        "heating_power",
+        "bremsstrahlung_power",
+        "fusion_power",
+        "alpha_heating_fraction",
+    ),
+    "sudo_density_limit": (
+        "absorbed_power",
+        "magnetic_field_strength",
+        "major_radius",
+        "minor_radius",
+    ),
+    "plasma_beta": ("thermal_energy", "plasma_volume", "magnetic_field_strength"),
+    # The electrons radiate, at their own temperature.
+    "bremsstrahlung_power": (
+        "plasma_volume",
+        "core_electron_density",
+        "core_electron_temperature",
+        "effective_charge",
+        "density_peaking",
+        "temperature_peaking",
+    ),
+    "plasma_surface_area": (
+        "major_radius",
+        "minor_radius",
+        "reference_major_radius",
+        "reference_minor_radius",
+        "reference_plasma_surface_area",
+    ),
+    "first_wall_area": ("plasma_surface_area", "minor_radius", "scrape_off_thickness"),
+    "coil_plasma_distance": (
+        "major_radius",
+        "minor_radius",
+        "reference_major_radius",
+        "reference_minor_radius",
+        "reference_coil_plasma_distance",
+        "coil_plasma_distance_slope",
+    ),
+    "coil_thickness": (
+        "winding_pack_width",
+        "coil_case_thickness",
+        "winding_pack_insulation_thickness",
+    ),
+    "required_coil_distance": (
+        "scrape_off_thickness",
+        "first_wall_thickness",
+        "blanket_thickness",
+        "shield_thickness",
+        "vessel_thickness",
+        "vessel_coil_gap",
+        "coil_thickness",
+    ),
+    "coil_toroidal_thickness": (
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "coil_case_thickness",
+        "winding_pack_insulation_thickness",
+    ),
+    "coil_coil_gap": (
+        "major_radius",
+        "reference_major_radius",
+        "coil_thickness",
+        "coil_toroidal_thickness",
+        "reference_coil_coil_distance",
+        "coil_coil_gap_radial_slope",
+        "coil_coil_gap_toroidal_slope",
+    ),
+    "coil_major_radius": ("major_radius", "reference_major_radius", "reference_coil_major_radius"),
+    "coil_minor_radius": ("major_radius", "reference_major_radius", "reference_coil_minor_radius"),
+    "coil_current": (
+        "magnetic_field_strength",
+        "major_radius",
+        "reference_coil_current",
+        "reference_magnetic_field_strength",
+        "reference_major_radius",
+    ),
+    "peak_coil_field": (
+        "coil_current",
+        "coil_count",
+        "major_radius",
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "reference_major_radius",
+        "reference_coil_major_radius",
+        "reference_coil_minor_radius",
+        "reference_winding_pack_ratio",
+        "peak_field_offset",
+        "peak_field_slope",
+        "peak_field_ratio_exponent",
+    ),
+    "superconductor_current_density": (
+        "coil_current",
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "superconductor_fraction",
+    ),
+    "critical_current_density": ("peak_coil_field", "conductor_temperature", "conductor_strain"),
+    "coil_set_inductance": (
+        "major_radius",
+        "coil_minor_radius",
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "reference_major_radius",
+        "reference_coil_minor_radius",
+        "reference_winding_pack_width",
+        "reference_winding_pack_ratio",
+        "reference_coil_set_inductance",
+        "inductance_slope",
+    ),
+    "stored_magnetic_energy": ("coil_current", "coil_set_inductance"),
+    # The current is that of one turn.
+    "dump_time": ("stored_magnetic_energy", "coil_count", "conductor_current", "dump_voltage"),
+    "quench_current_density_limit": (
+        "dump_time",
+        "quench_detection_time",
+        "conductor_temperature",
+        "hot_spot_temperature_limit",
+        "copper_fraction",
+        "helium_fraction",
+        "superconductor_fraction",
+        "residual_resistivity_ratio",
+        "peak_coil_field",
+    ),
+    "peak_force_per_length": (
+        "coil_current",
+        "major_radius",
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "reference_coil_current",
+        "reference_major_radius",
+        "reference_winding_pack_width",
+        "reference_winding_pack_ratio",
+        "reference_peak_force_per_length",
+        "peak_force_slope",
+    ),
+    "peak_winding_pack_stress": (
+        "peak_force_per_length",
+        "winding_pack_width",
+        "winding_pack_ratio",
+    ),
+    "neutron_wall_load": ("fusion_power", "first_wall_area", "wall_load_peaking"),
+    "coil_neutron_fluence": (
+        "neutron_wall_load",
+        "first_wall_thickness",
+        "blanket_thickness",
+        "shield_thickness",
+        "coil_case_thickness",
+        "full_power_time",
+    ),
+    "thermal_power": ("fusion_power", "auxiliary_heating_power", "blanket_energy_multiplication"),
+    # The heat deposited in the coolant, which is more than the fusion power.
+    "coolant_pumping_power": ("thermal_power", "coolant_pumping_fraction"),
+    "gross_electric_power": ("thermal_power", "coolant_pumping_power", "thermal_efficiency"),
+    # The power delivered to the plasma, and not that of the systems installed.
+    "heating_electric_power": ("auxiliary_heating_power", "heating_efficiency"),
+    "cryogenic_electric_power": (
+        "cryogenic_heat_load",
+        "conductor_temperature",
+        "cryogenic_efficiency",
+    ),
+    "net_electric_power": (
+        "gross_electric_power",
+        "heating_electric_power",
+        "coolant_pumping_power",
+        "cryogenic_electric_power",
+        "base_electric_power",
+    ),
+    "blanket_volume": (
+        "major_radius",
+        "minor_radius",
+        "scrape_off_thickness",
+        "first_wall_thickness",
+        "blanket_thickness",
+    ),
+    "shield_volume": (
+        "major_radius",
+        "minor_radius",
+        "scrape_off_thickness",
+        "coil_major_radius",
+        "coil_minor_radius",
+        "winding_pack_width",
+        "blanket_volume",
+    ),
+    "coil_volume": (
+        "coil_count",
+        "winding_pack_width",
+        "winding_pack_ratio",
+        "coil_minor_radius",
+        "peak_coil_field",
+    ),
+    "structure_volume": (
+        "coil_major_radius",
+        "coil_minor_radius",
+        "winding_pack_width",
+        "coil_volume",
+    ),
+    "fusion_island_volume": ("coil_major_radius", "coil_minor_radius", "winding_pack_width"),
+    # The heating systems are bought at the power installed.
+    "fusion_island_cost": (
+        "thermal_power",
+        "coil_volume",
+        "shield_volume",
+        "structure_volume",
+        "blanket_volume",
+        "installed_heating_power",
+    ),
+    "direct_capital_cost": (
+        "fusion_island_cost",
+        "fusion_island_volume",
+        "thermal_power",
+        "net_electric_power",
+    ),
+    "capital_cost": ("direct_capital_cost", "capitalization_factor", "construction_time"),
+    "operating_cost": (
+        "blanket_volume",
+        "neutron_wall_load",
+        "installed_heating_power",
+        "net_electric_power",
+        "plant_availability",
+        "blanket_fluence_limit",
+        "fixed_charge_rate",
+        "capitalization_factor",
+        "construction_time",
+    ),
+    "cost_of_electricity": (
+        "capital_cost",
+        "operating_cost",
+        "net_electric_power",
+        "fixed_charge_rate",
+        "plant_availability",
+    ),
+}
+
 
 @pytest.fixture(scope="module")
 def plant_values() -> dict[str, jax.Array]:
@@ -156,6 +430,16 @@ def test_quantity_is_the_value_of_the_model_of_its_name(
     expected = model(*(plant_values[parameter] for parameter in parameters))
 
     assert_allclose(plant_values[name], expected, rtol=1e-14)
+
+
+@pytest.mark.parametrize("name", stellarator_plant().outputs)
+def test_model_takes_the_quantities_of_its_equation(name: str) -> None:
+    # The test above reads the names from the model, and passes where one of them is wrong. A
+    # comparison of values passes where the two quantities are equal in the plant of these
+    # tests, as the minor radius and its reference value are.
+    taken = stellarator_plant()._arguments[name]
+
+    assert taken == QUANTITIES_IN_THE_EQUATION_OF_A_MODEL[name]
 
 
 def test_plasma_volume_is_that_of_a_torus(plant_values: dict[str, jax.Array]) -> None:

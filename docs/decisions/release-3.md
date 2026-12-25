@@ -2531,9 +2531,9 @@ section 13, the decisions that hold for every release.
 - Added 2026-12-15, with the ten quantities of `stellarator_coils` that pull request 10 adds:
   - The magnetic axis is solved for in a private module, `bforge._axis`, and is no public
     function: `stellarator_coils` gives the mean field strength along it. Newton's method is
-    damped by 1e-7 of the size of its matrix. Without rotational transform every line near the
-    axis closes and the matrix is singular, and the damping then keeps the line whose mean
-    distance from the `z` axis is that of the centre line of the boundary.
+    damped by 1e-7 of the size of its matrix. Where every line near the axis closes, the
+    matrix is singular, and the damping then keeps the line whose mean distance from the `z`
+    axis is that of the centre line of the boundary.
   - `coil_current` is the largest current of any coil. The plant has one current for all its
     coils, and the largest is the one whose field and force it limits. Where the currents
     differ, the inductance is defined so that the plant stores the energy of the coil set.
@@ -2585,3 +2585,544 @@ section 13, the decisions that hold for every release.
   (<https://github.com/SoldierSacha/BForge/issues/105>), linked from issue 39, with the two
   problems of section 20.6 as its test cases. Its fix is for a later pull request. Damping
   the loop and a trust region are candidates, and how to fix it is for the plan of that issue.
+- Decided 2026-12-15, by the maintainer, with issue 84: both of its routes are taken. The
+  refinement is changed in what it concludes of a point that a bound holds weakly, section
+  13.7 of `docs/validation.md`, and the case of section 19.2 is then run again with it. The
+  same case with equalities on the parameter of each coil, in the place of the bound on
+  `speed_variance`, is recorded beside the approved one and not in its place, in a pull
+  request of its own.
+- Added 2026-12-15, with issue 84: the rule that the maintainer chose for the refinement was
+  found unsound before its bar was run, and the maintainer approved another in its place.
+  It set a refused move aside where the model rises along it for more than 4e-7 before it
+  falls, which says nothing of the directions between the moves that are tried, and it
+  verified saddles on problems made by hand. No battery had shown it, because they draw
+  gradients of whole numbers. The rule taken asks instead that no multiplier is negative
+  and that the Lagrangian, with the multipliers as they are, curves downward along no
+  direction that the release of the weakly held bounds opens. For a quadratic problem that
+  is a proof. It is asked only of a point that the refinement does not verify otherwise, so
+  that no result verified before can change.
+- Added 2026-12-15, with issue 84: two conditions were added to that rule after its
+  approval and before its bar was committed, and each makes it refuse more. The proof needs
+  every bound that has a multiplier to be met with equality at the point it is made at. So
+  the refinement takes its model to that point, and asks that it is within 1e-7: a third
+  reader had found an inequality that counted as holding the point and was 1e-4 away along
+  the variables that were free to reach it. And a bound that holds the point clearly only
+  as long as another is kept is released with that other. A slope along a level direction,
+  which the refinement otherwise takes for none where a move of 1e-7 could cancel it, makes
+  the rule refuse too.
+- Decided 2026-12-15, by the maintainer, with issue 84: an inequality whose multiplier is
+  positive beyond its rounding error, and no more, is still released. Not releasing it
+  verifies the case of section 19.2 as well, and 608 of the 48,000 results of the fuzz of
+  section 13.4 with a lower point within 3e-7, and it stops at the saddle of
+  `test_a_saddle_on_a_curved_constraint_beside_a_limit_all_but_reached`.
+- Added 2026-12-15, with issue 84: section 19.2 called the moves that stopped its run moves
+  along directions of negative curvature. The curvature of the model along them is below
+  zero, the refinement counts it as none, and it follows their slope. The curvatures are no
+  rounding either, so that issue 77 is not what stops that run. The 7.9 GB that the process
+  holds before its first evaluation, which issue 80 asks about, are reached in
+  `_margin_sizes`, which takes the first derivatives of every constraint at once. Both were
+  measured on 2026-12-12 with scratch scripts.
+- Added 2026-12-15, with issue 84: the refinement, before this change and after it, verifies
+  some points from which the cost falls, where a curved inequality holds them with a small
+  multiplier that counts as clearly positive. The curvature with the inequality held is
+  below zero by less than a move of 1e-7 could cancel, and counts as none. It is issue 101
+  (<https://github.com/SoldierSacha/BForge/issues/101>), which the maintainer wants fixed
+  before release 3 closes.
+- Added 2026-12-15, with issue 84: the bar of section 13.7 of `docs/validation.md` was run at
+  the commit that holds it, and every case meets it. 3,031 results turn from not converged to
+  converged, 3,026 of them in the two families that were drawn to reach the rule, and the
+  judge finds none with a lower point within 3e-7. Like seed 7097, 10 have a lower point
+  further out: 8 past a bound that clearly holds them, and 2 along a curved constraint, which
+  are no saddles. Like seed 1259, 6 are judged with the constraints moved to them. Four of
+  the 8 are a near miss, with a fall of 7.2 times the noise where one of 8 times would have
+  failed them, and by hand each of the four is a minimum.
+- Added 2026-12-15, with issue 84: the case of section 19.2 was run again from the published
+  start, and `optimize` verifies its minimum and returns its multipliers, -4.727798e-06 m²
+  per m for the length and -6.737177e-04 m² for the variance of the speed. The point and
+  every value on it are those of 2026-12-11. The minimum is verified because the multiplier
+  of the variance is positive, and not because of its size: with it at zero 41 curvatures
+  are below zero, and 0.30% of it is enough for none to be. Section 19.2 has what says that
+  it is positive without the refinement.
+- Added 2026-12-16, with issue 84: the reviews of the pull request, and the searches that they
+  led to, found six ways in which the rule of section 13.7 of `docs/validation.md` verified a
+  point that its proof does not cover, one of them a saddle with a curvature of -1. The proof
+  is as it was. How its conditions are asked is corrected, and every counterexample is a test.
+  The bar had been met in its first run because none of its families is drawn to give such a
+  problem. Two families were added that are.
+- Decided 2026-12-16, by the maintainer, with issue 84: the slope and the curvature are
+  measured along directions that cover everything that the release of the weakly held bounds
+  opens, each measurement with a bound on its error, in the place of tests with blind spots.
+  Where the bounds cannot decide, the point is not verified, and no further special case is
+  added. Section 13.7 has why no direction goes untested.
+- Added 2026-12-16, with issue 84: a reader who was asked to break that measurement found
+  errors that it did not count, and the third run of the bar was stopped for it after nine
+  minutes, with no result seen. Those errors are counted since. The fall that counts as none is
+  held to the rounding error of the value alone, which is stricter than line 5 of the bar: that
+  of the margins times their multipliers hid a saddle beside a constraint with large terms.
+  That a point is on its constraints only to the rounding of their margins is a stated limit.
+- Added 2026-12-16, with issue 84: the fourth run of the bar ended in its first case, on five
+  results of one problem, with a limit that held the point the wrong way. The condition that no
+  pull on a limit is negative had been replaced that morning by how far the cost can fall for
+  it. It is back as approved, and the bar is unchanged.
+- Added 2026-12-16, with issue 84: the fifth run of the bar met its first case and ended in the
+  second, on a right result that the judge took for infeasible by a rounding error. The script
+  had not moved the constraint to it, as the bar says, and does so now.
+- Added 2026-12-16, with issue 84: the maintainer amended line 3 of the bar, after a scan of
+  24,977 verified results outside it had given 13 false alarms. The script measures what holds a
+  point clearly by the proof's own definition: at the point of the proof, where a limit that
+  pulls with nothing holds nothing. The maintainer asked that the script be shown to flag every
+  result known to be wrong, as a permanent test. It did not flag them all before the amendment
+  either, so that line 3 has one more condition: that the Lagrangian falls by no more than
+  rounding along what is open, in rational arithmetic. The bar is run only after every case has
+  been rehearsed at its full size on other seeds.
+- Added 2026-12-16, with issue 84: the maintainer amended lines 4 to 6 of the bar, after two
+  rehearsals at the full size of the cases had given 6 failures among 9,033 results, all of them
+  right. Line 4 compares the multipliers at the point of the proof, as line 3 does. Lines 5 and 6
+  ask whether lower ground exists, and an exact proof that none exists beyond rounding within
+  the radius of the line settles a result that the search cannot, so that the bar is not amended
+  seed by seed. Lines 3 and 4 check the multipliers that the library returns, and no such proof
+  stands in for them. A lower point that the search found is not explained away, and a saddle
+  still fails line 6.
+- Added 2026-12-23, with issue 84: on four of the five test jobs of the pull request, on Linux
+  at `0c73c4c`, the refinement of seed 4001408, start 2, of `tangled` ended after nine steps at
+  another point than on the machine of the bar and did not verify it, and the two cases of one
+  test of the script that begin from that result failed. The two results of that test are now
+  kept as the machine of the bar gave them, as six of `coupled` are. Nothing of the library or
+  of the script is changed by it, and the bar is not run again for it.
+- Added 2026-12-23, with issue 84: the bar of section 13.7 is met by the rule, the script and
+  the bar as they are. Its eighth run, at `0c73c4c` and after the rehearsal of the entry
+  below, made every case to its end, and none failed, so that nothing was left for the
+  amendment of that entry to settle: 4,527 results turn on 370,800 starts, one call of
+  16,830 of the batteries, and the case of section 19.2, which `optimize` verifies with the
+  multipliers -4.727798e-06 m² per m and -6.737177e-04 m². Every count and every fall that
+  the script prints is that of the seventh run. One result is settled by exact arithmetic at
+  any distance, seed 16300, start 0, of `weak`. One has a lower point within the first radius
+  of 3e-7, seed 38, start 2, of `tangled`, and it is proven that within 2e-7 no feasible point
+  is lower by as much as counts as a fall. Section 13.7 has the table.
+- Decided 2026-12-23, by the maintainer, for issue 84: a result that fails the bar of section
+  13.7 is worked in exact arithmetic twice, by whoever runs the bar and by a reader who has none
+  of the scripts of the first working. If both show that no feasible point within 1e-4 is lower
+  than the result by more than the rounding of its constraints can buy at their multipliers, it
+  counts as meeting the bar and is listed by name with the calculation. Otherwise it stays a
+  failure and goes to the maintainer. Seed 8008992, start 4, of `weak` is settled so: of 4,520
+  results that turned in the rehearsal on seeds from 8,000,000 on it alone failed, and no
+  feasible point is lower than it by more than 1.84e-20, where one rounding error of its
+  constraint buys 2.2e-19. The judge takes a point for feasible where its margins as computed
+  are not negative, and the script counts the room that this leaves only for a constraint to
+  which the proof gives a multiplier. The rule and the judge stay as they are for this pull
+  request, and that weakness is corrected with issue 101, before its first rehearsal.
+- Decided 2026-12-22, by the maintainer, for issue 84: the script of the bar of section 13.7
+  looks from up to ten other random starts of the search for their multipliers for the two
+  proofs that a result can fail without. Whether that search finds them depends on the machine:
+  on Linux the maintainer found the proof for seed 4001408, start 2, of `tangled` within 1.02e-5
+  from 7 of 20 starts and not from the one of the script. A proof is worked out in rational
+  arithmetic whatever the start, so that this passes no result that is wrong. Three tests that
+  failed on Linux alone were made independent of how the machine rounds its sums.
+- Decided 2026-12-22, by the maintainer, after the fifth review, for issue 84: three changes to
+  the script of the bar of section 13.7, and one test over 93,312 paths of its judging. The list
+  of results with a lower point within the first radius has one label, and no longer says which
+  of them line 5 would have passed before 2026-12-22. A result that violates a constraint is
+  judged again on the problem with its constraints moved to it where it fails, as before, and
+  also where the first judging finds a lower point within any radius and no feasible point is
+  at hand beside the result. And a lower point that the search of the kept problem found counts
+  where that search failed within another radius, once a proof has settled every such radius,
+  which it has to wherever either problem has a lower point. The last two can only fail more.
+  The test has lines 5 and 6 written out apart from the script and compares the two on 93,312
+  paths.
+- Decided 2026-12-22, by the maintainer, after the fourth review, for issue 84: `converged` says
+  that the result passed the test of `optimize`: every constraint holds to within 1e-7 of its
+  scale, and no move is left of those that the test tries. The test looks for the first- and
+  second-order conditions of a local minimum and cannot prove them. The sentence of the entry
+  of the same day on `converged`, further down, that those conditions hold at a point within
+  1e-7, is false of the results of issue 101
+  and is taken out, and with it "a minimum is kept however small the region around it in which
+  nothing is lower". The notes of `optimize` say that a saddle can be reported as converged
+  where a very small coupling hides its curvature. `message` still says of such a result that
+  the second-order conditions hold. It is not changed, since line 1 of the bar compares it, and
+  its docstring says that it is the verdict of the test. Both are to be looked at again once
+  issue 101 is fixed.
+- Decided 2026-12-22, by the maintainer, after the fourth review, for issue 84: line 5 of the
+  bar fails no result for want of a radius, which the entry of the same day on line 5, further
+  down, had it do. The radius within
+  which nothing is proven to be lower is listed where there is one, and "none down to 1e-8"
+  otherwise: the reviewer's strict local minimum on a curved constraint has a lower point 1e-8
+  away. If line 5 lists more than ten results of the run apart, the maintainer sees the list
+  before the pull request is opened.
+- Decided 2026-12-22, by the maintainer, for issue 84: `converged` says that at a point within
+  1e-7 of the result the first- and second-order conditions for a local minimum hold, within
+  the tolerances that the notes of `optimize` list, and it says nothing of how near a lower
+  point can be. This replaces the decision of 2026-12-17 below. The statement of that day, that
+  nothing is lower within 2e-7, is false, and so is the "down to 1e-7" that the docstring had
+  before it: the third review of the pull request and the maintainer found three strict local
+  minima that `optimize` reports as converged, with the library of `main` too, with a lower
+  point that meets every limit and constraint 6.3e-8 to 1.5e-7 away. Every such distance is
+  removed from `optimize`, from `OptimizationResult` and from section 13 of
+  `docs/validation.md`, and three tests of `optimize` hold the three results.
+- Decided 2026-12-22, by the maintainer, for issue 84: line 5 of the bar of section 13.7 judges
+  the first radius of the judge as every other. A lower point within 3e-7 passes only past a
+  bound that clearly holds the result, or along a curved constraint that does where the result
+  is shown to be no saddle. Each such result is listed apart with the largest radius, from 2e-7
+  down to 1e-8, within which it is proven in rational arithmetic that nothing is lower by as
+  much as counts as a fall, and fails if there is none. It is the fifth amendment of the bar,
+  made because no distance follows from the conditions of the rule. The rule is not changed by
+  it. The bar is run again from its first case, every case to its end, after a rehearsal on
+  other seeds, and the review is finished before either.
+- Changed 2026-12-22, with issue 84, after the third review: the errors of the first derivatives
+  of the Lagrangian at the point `x` of a proof are those of their terms before the move to `x`,
+  which the move may cancel. They were counted from the terms after it, and the rule verified a
+  point whose Lagrangian falls, in rational arithmetic, by 14 times what counts as none. No
+  error is smaller than it was, so that the rule only refuses more. On the second derivatives
+  of the problem of section 19.2 that were kept on 2026-12-12 it verifies the point as before.
+- Added 2026-12-18, with issue 84: the bar of section 13.7 is met. Its seventh run, at `c4acd42`
+  and after a clean rehearsal of every seeded case at full size on other seeds, made every case
+  to its end, and none failed: 4,527 results turn on 370,800 starts, one call of 16,830 of the
+  batteries, and the case of section 19.2, which `optimize` verifies with the multipliers
+  -4.727798e-06 m² per m and -6.737177e-04 m². Two results are settled by exact arithmetic and
+  listed apart. Six runs before it ended early: two on results that are right and that the bar
+  could not tell, three on faults of the script or of the rule that were corrected, and one on a
+  distance that the rule and the bar did not share. Section 13.7 has each.
+- Decided 2026-12-17, by the maintainer, for issue 84: what `converged` says of lower ground is
+  stated once, in the notes of `optimize` and in section 13.7 of `docs/validation.md`. A point
+  within 1e-7 of the result meets every constraint, and no point that meets them within 2e-7 of
+  it is lower beyond rounding. Line 5 of the bar tests exactly that. It was amended after seed
+  38 of `tangled`, whose lower ground begins 2.1e-7 away past a bound that clearly holds it: the
+  distance of the rule, 2e-7, and that of line 5, 3e-7, were never the same. The rule is kept as
+  approved.
+- Decided 2026-12-17, by the maintainer, for issue 84: a run of the bar makes every case to its
+  end and reports all failures together, after a rehearsal at full size on other seeds, and
+  nothing goes forward unless every case passes.
+- Decided 2026-12-16, by the maintainer, for issue 84: an approved condition of the rule is kept
+  exactly as approved. If one seems wrong, the maintainer is asked before it is changed.
+- Added 2026-12-16, with issue 84: where the second derivatives mix level directions with the
+  others, the bounds are too wide to tell many minima from about 20 variables on with one such
+  direction, and from fewer with more of them. The rule refuses them, and the library did not
+  verify them before the change either. Section 13.7 has the figures.
+- Decided 2026-12-16, by the maintainer, with issue 84: the bar of section 13.7 is amended
+  after a failure. Its second run ended in its first case, with one result of 1,461, seed
+  16300 of `weak`, at which the random search of the judge fails. The result is right, as a
+  proof in rational arithmetic shows. Where a search fails and none has found a lower point,
+  the script now tries that proof: what it proves passes and is listed apart with its count,
+  and the rest fails as before. The proof is tested on cases with lower ground, which it
+  refuses. The whole bar is then run again from its first case, and the case of section 19.2
+  after it.
+- Added 2026-12-16, with issue 84: the library verifies saddles in the same way where it does
+  not need this rule: a coupling of 1e-8 can hide a curvature of -1 from `_tangent_moves`. It
+  is added to issue 101 and not changed here.
+- Decided 2026-12-22, by the maintainer, at the approval of the plan of issue 114
+  (<https://github.com/SoldierSacha/BForge/issues/114>), with its four recommendations:
+  1. The `magnetic_field_strength` of `stellarator_coils` is `nan` where the closed field line
+     that is found near the centre line of the boundary is no magnetic axis: where the field has
+     no rotational transform, and where the line is hyperbolic. The other two directions of the
+     issue, a line through a held point and the closed line at the least distance, repair the
+     derivative without transform and leave a finite number on a hyperbolic line.
+  2. It is `nan` too where the axis is further from the centre line than the minor radius of the
+     boundary. This adds to the three conditions of the comment on the issue, which are kept: a
+     margin of 1e-6 at a trace of 2, the trace along the closed line itself, and a test that the
+     line closes. Section 20.8 of `docs/validation.md` says how far away an axis can be without
+     this limit.
+  3. A solver on Gauss-Legendre points takes the place of the two series of order 24 and of their
+     damping, which the entries of 2026-12-15 decided. One closed line now gives the strength, its
+     derivatives and the test, and the derivatives no longer depend on how well a series follows
+     the line. A field strength takes 12, 28 and 48 ms on eight coils, on sixteen and on the fifty
+     of W7-X, where it took 4, 11 and 56 ms, and its gradient 23, 62 and 76 ms, where it took 6, 18
+     and 66 ms, all on one machine.
+  4. The plant is compared with a coil set at other winding packs on the coils and at the
+     tolerances of before, with a given current in the place of the field strength, since these
+     coils have no axis. The tolerance of 0.01% on the force holds for them alone.
+
+  The maintainer added: that `optimize` counts a constraint whose quantity turns `nan` as met is
+  an issue of its own, 122 (<https://github.com/SoldierSacha/BForge/issues/122>), for after issue
+  84, and the docstring of `stellarator_coils` warns of it until then; the counts of a scan stand
+  in `docs/validation.md` only with a committed script, and in no docstring; and a residue of
+  `sin²(π ι / Np)` asks for a rotational transform only up to `Np / 2`.
+- Added 2026-12-22, with issue 114: `stellarator_coils` gains `closed_line_residue`, an eleventh
+  quantity beside the ten of pull request 10. It is the residue and not the transform, because it
+  has a value and a slope on a hyperbolic line too, so that a constraint can take it there. A
+  design that asks for an axis needs both ends, as the review found: a residue above 1 meets a
+  lower bound too, and is that of a hyperbolic line. The axis is still solved for in the private
+  module `bforge._axis`.
+- Added 2026-12-22, with issue 114: the coils of three cases have changed, because their field had
+  no axis: the two coils of section 18.1 of `docs/validation.md`, the eighteen of section 20.2 at
+  the design, and the example of `coil_set_reference`. The plant around the eighteen coils has
+  another optimum for it (section 20.3), with a gap of 1.04 m between neighbouring winding packs
+  where the entry of 2026-12-15 has 1.70 m.
+- Added 2026-12-22, with issue 114: what the test leaves open. It says what lines infinitely close
+  to the closed line do, and not how far from it lines still turn about it. The search gives `nan`
+  for some coils that have an axis: where a hyperbolic line is nearer to the centre line, where
+  the axis passes close to a coil, and where it is far from the centre line for the minor radius.
+  It missed 1 of the 230 axes of section 20.8. The margin gives up an axis whose transform is within
+  `1.6e-4 Np` of a multiple of `Np`, 0 among them. Two axes that are the image of each other are not
+  looked for. No finite strength without an axis is known.
+- Added 2026-12-23, with issue 112: the exponent `-g / l` of the smooth minimum has a derivative
+  rule of its own, which takes a value of `inf` as zero in the term `g / l^2` of the derivative in
+  the smoothing length. Such a value has no weight, and zero times `inf` made the derivative in
+  `smoothing_length` `nan`: that of the distance and of the clearance between coils, in which a
+  coil has the value `inf` for itself, and that of the bend radius of a coil with a straight
+  point. The value and the derivative in the values are those of the formula in every bit, so no
+  result of the release changes. A second mask on the values was tried first and not taken: it
+  changed the gradient of `bend_radius` by 9e-14 of itself, and the run of issue 84 goes on from
+  those numbers.
+- Added 2026-12-23, with issue 115: a winding pack stands as one straight piece for each
+  cross-section, which ends in the planes of the cross-sections half a step before and after it,
+  where a box had a length from the curvature and ended at a right angle to its tangent. The
+  planes need no curvature and no absolute value, so the clearance of a flat coil has no kink at
+  a rotation of zero, neighbouring pieces end in the same plane, and the bound stated for a gap
+  that is too small at a winding pack that twists holds, which the boxes exceeded by up to 1.67
+  times. The entry of
+  2026-12-02 on the boxes is replaced by this one. Where the tangent of a coil turns by a right
+  angle or more within half a step, and with one or two points on a coil, the planes bound no
+  piece and both clearances are `nan`: the boxes gave a number there.
+- Added 2026-12-23, with issue 115: the gap to a piece is one of two expressions, chosen by whether
+  the point is beside the piece. For a piece with the ends of a box it has the values of the gap
+  of pull request 8. Written as a root plus a minimum with zero, the derivative of that gap on a
+  side was half the slope, and the multiplier that `optimize` reports for a clearance of zero
+  twice too large.
+- Added 2026-12-23, with issue 115: the clearance between winding packs also takes the straight
+  line from each sampled place to the same place of the next cross-section, at the place on it
+  that lies deepest in each piece of the other coil. Two winding packs that crossed between their
+  cross-sections had a positive clearance where the cross-sections were farther apart than the
+  sides: 0.072 m for an overlap of 0.025 m, with 64 points on a coil and sides of 0.05 m. A line
+  counts with `max(exp(-g / l) - E_n - E_(n+1), 0)` in the sum of the smooth
+  minimum, `E` being the terms of its two ends: nothing where it is no lower than its ends, so
+  that every value that was right stays within the offset `l ln K`, and `K` grows from `4 S N^2`
+  to `4 S N (N + 1)` for a pair of coils. Taken with its whole weight, a line would have lowered
+  every clearance by up to `l ln 2`. The lines were not given to the clearance to the plasma,
+  which is known at its points alone, nor to `curve_set_coil_distance`, whose values the run of
+  issue 84 uses: that it misses a crossing between points is left to an issue of its own.
+- Added 2026-12-23, with issue 115: what the lines leave open, each stated in the docstring. An
+  overlap shallower than the sagitta of a line or of a piece can have a positive clearance.
+  Winding packs that are turned against each other and overlap like a plus sign are found for
+  certain only with `side_point_count` of at least 1 plus the longer side over the shorter, which
+  the maintainer found in the check of the plan: lines across a side were not added for it,
+  since they would be as many gaps again. The derivative of a clearance jumps where a line begins
+  to count. A width of zero gives the distance of the centre lines only to the second order of
+  the step where a line counts and to the third elsewhere, where the plan said the third.
+- Added 2026-12-23, at the approval of the plan of issues 112 and 115: the gaps from one coil to
+  one other coil, and from the plasma to one coil, are worked out again in the backward pass of a
+  gradient with `jax.checkpoint` and not kept for every pair of coils, in the two clearances
+  alone. It changes no value. The maintainer measured it on `main` first: for the first 5 of 50
+  coils with 128 points the memory of a gradient fell from 8.75 to 0.50 GB.
+- Added 2026-12-23, with issue 115: the bars of the cost were fixed before the build, against
+  `main` on one machine: a call and a gradient may each take 2.5 times as long at the most, and a
+  gradient of the first 5 of 50 coils with 128 points 1 GB. Measured after it, with
+  `validation/clearance_lines.py cost`: a call takes 1.1 to 1.4 times as long, a gradient 1.7 to
+  1.85 times, and that gradient 0.50 GB where `main` takes 8.85 GB (section 12.8 of
+  `docs/validation.md`). The first build took 2.1 to 2.5 times as long for a call. Two changes
+  that alter no result beyond rounding brought it down: the three numbers of an end plane are kept
+  as three arrays, and the exponentials of the gaps from a place to the pieces are taken once.
+- Added 2026-12-23, with issue 115: what the build found. `coil_coil_distance` and `bend_radius`
+  on the starting coils of section 19.2, and their gradients, are the same in every bit as on
+  `main`, by `validation/clearance_lines.py pinned`. One expected value of a test, derived by
+  hand before the build, was wrong and was not kept: the clearance of winding packs that overlap
+  like a plus sign with their centres 0.075 m apart, for which the derivation had left out the
+  lines, 0.025 m where the line from an outer corner passes the other winding pack at 0.0044 m.
+  The test has another case, with centres 0.065 m and 0.06 m apart, whose value was derived by
+  hand with the lines and which the function matches to 1e-6. Of the twelve overlaps of that
+  test, 5 have a positive clearance with 3 places on a side and none with 4 or 5. The derivative
+  of a clearance changes by up to 0.22 between two steps of 0.2 mm where a line begins to count,
+  at a smoothing length of 1 cm, where `main` has 0.006. The gap between the winding packs of the
+  eighteen coils of section 20.5 is 1.033 m where the boxes gave 1.044 m with the same 64 points:
+  with 128 and with 256 points both give 1.033 m and 1.032 m, so the lines find what the places
+  missed. The gap of the coils of W7-X in that section and the 0.0726 m of section 19.2 need
+  files of `.reference/` and are still those of the boxes.
+- Added 2026-12-23, by the first review round of the pull request of issues 112 and 115: where
+  the frame of a winding pack twists, a gap is too large by up to `|omega| ds / 4` times the
+  longer side, and not the shorter, which the entry of 2026-12-02 on the boxes, section 12.1 of
+  `docs/validation.md` and the docstrings had. The shorter side holds in the plane midway between
+  two cross-sections alone. A little before that plane a corner of the winding pack is beyond its
+  own piece by the longer side's share and the next piece has not begun. The physics reviewer
+  measured corners of winding packs beyond the old bound. `validation/clearance_lines.py corners`
+  prints two such winding packs: their corners are 1.16 and 4.1 times the old bound from the
+  pieces, and 1.03 and 4.1 times from the boxes of `main`. No computed value changes. The test
+  of the bound took its points on a shell that does not come near the corners: two tests on the
+  corners themselves are added, one with a value derived by hand, 1.314e-2 m.
+- Added 2026-12-23, by the same review round: a limit of the fading of the depth. For a place
+  on a side of a piece or between its sides, the derivative of a clearance along the coil jumps
+  as the place passes the plane in which that piece ends: on one side of the plane the gap to
+  the piece is minus the depth, and on the other the depth fades. The jump does not fall with the
+  smoothing length. It needs a place on or inside a piece. The docstrings state it, and a test
+  holds it for a winding pack on a circle that does not twist. It was not removed: that would
+  change the gap of a piece, which the plan fixed.
+- Added 2026-12-23, by the same review round: the test of a piece with tilted ends had both ends
+  2 m from the cross-section, so that the fading could take the length of the wrong end with
+  every test passing. The ends are 2 m and 1.5 m from it now.
+- Added 2026-12-23, by the second review round of that pull request: the sentences on that jump
+  gave as its cause that a place is equally deep in the two pieces that end in a plane, and said
+  that the result is lower by `l ln 2` there. Both hold on a circle without a twist, which is the
+  case of the test. Where a frame twists, the two depths differ: the physics reviewer measured
+  0.0379 m and 0.0474 m at one place of a winding pack of 0.2 m by 0.3 m on a circle of radius
+  2 m, with no dip and with the jump that the deeper of the two gives, 1.484 for each metre. A
+  place on a side has the jump too, where the sentences named only a place inside a winding
+  pack. The docstrings, section 12.8 of `docs/validation.md` and the entry above are corrected.
+  The first entry of that round also quoted ranges of the reviewer's measurements that the
+  committed script does not print: it has the numbers of the script now.
+- Added 2026-12-23, by the third review round of that pull request: the sentences on that jump
+  said that it needs a place on or inside a winding pack, so that winding packs that are apart
+  do not have it. It needs a place on or inside a piece, and the pieces reach beyond the winding
+  pack on the outside of a bend and where the frame twists. The checker of that round took the
+  winding pack of the test and a point 0.010 m outside it, on the outside of the bend, in the
+  plane in which two pieces end: the point is 0.0123 m inside both pieces, and the derivative
+  jumps. Winding packs that are apart by less than the pieces reach beyond them can have the
+  jump. The docstrings, section 12.8 of `docs/validation.md` and the entry of the first round
+  are corrected.
+- Added 2026-12-24, at the approval of two changes to the plan of issues 112 and 115: a piece
+  turns about its tangent with the winding pack. The maintainer found the clearance of the first
+  version 0.4 to 1.8 cm too small at 13 twisting packs, and the check of section 21.4 of pull
+  request 125 outside its tolerance with it. The frame turns from one cross-section to the next
+  by the angle from the normal, carried over by the least turn that takes one tangent to the
+  next, to the next normal, and each of the two pieces that meet there gets half. Along a piece
+  the angle follows the parabola through zero at its cross-section and those values at its ends,
+  and the cosine and the sine are taken from the tangent of half the angle without a
+  trigonometric function. A corner then stands off a twisting pack in the second order of the
+  spacing, by `|d^2 theta / d phi^2| (2 pi / N)^2 / 16` times the longer side. Section 12.1 of
+  `docs/validation.md` has the bounds, which are derived there and have no source.
+- Added 2026-12-24, at the same approval: a line adds `max(X - E, 0)^2 / X` to the sum of the
+  smooth minimum, where it added `max(X - E, 0)`. The clearance has no kink where a line begins
+  to count, at which `optimize` had stopped in 2 of 7 cases of the maintainer. The result is then
+  above the gap of the place that the search finds on a line by `l ln(4 / 3)` at the most, so
+  winding packs that only a line passes through, less deep than that, can have a positive result.
+  The docstring states it.
+- Added 2026-12-24, with those changes, and not in the approval: the search of the lowest place
+  of a line takes the line as the straight line that touches its path in the turning frame in
+  the middle of the part of the line between the ends of the piece. The approval had the line as
+  it lies in the frame of the middle. A scan of lines past a corner of a twisting pack found
+  that search above the lowest place in the first order of the spacing, 3.3e-3 m with 256
+  points where this one has 3.2e-4 m, and a line along a piece was found at an end. Across a
+  piece the search of the approval is the nearer one: the four crossings of the test are found
+  within 6e-5 m with it and within 2.2e-4 m with this one. Section 12.8 has both, and the
+  maintainer decides at the pull request.
+- Added 2026-12-24, with those changes: the derivative of the lowest gap of a line is taken
+  through the one piece that holds it, with a rule of its own, so that a gradient does not
+  differentiate the search in every piece. Where two pieces hold it, the later one is taken.
+- Added 2026-12-24, with those changes: four statements of the first version are corrected. The
+  bound on the outside of a bend carries the distance from the centre line, `(ds^2 kappa / 8)
+  (1 + kappa D)` to leading order, where the sagitta alone was stated. Beside a twisting pack a
+  gap is too large by the factor `sqrt(1 + (omega D / (1 - kappa D))^2)`, which more points do
+  not reduce. A line stands off a twisting pack by the twist as well as by the bend. The
+  derivatives of a result of `inf` are zero in the coils, the winding pack and the plasma, and
+  `nan` or `inf` in the smoothing length. `side_point_count` of one or less counts as one place on a
+  side, which is the four corners.
+- Added 2026-12-24, with those changes: what the validations found. With SIMSOPT 1.11.1 the
+  clearances of 13 pairs of the coils of NCSX, HSX and W7-X that it ships, with twisting packs,
+  are 3e-5 to 1.9e-3 m below the distances between the swept packs with 128 points and at most
+  2.9e-4 m with 256, within tolerances written before the run. `coil_coil_distance` and
+  `bend_radius` on the coils of section 19.2 are the same in every bit. The case of the
+  maintainer converges with the multiplier 0.2255, which is the change of the least cost with
+  the bound. The time and the memory are within the bars of 2026-12-23, which stay. Section 12.8
+  of `docs/validation.md` has the numbers.
+- Added 2026-12-24, before the merge of the pull request of issues 112 and 115: the two
+  recorded values that need files of `.reference/` were taken on the maintainer's Mac, on the
+  branch with `main` merged into it, and by the same commands with the functions of `main`.
+  `validation/stage_two_coils.py compare` gives a `coil_coil_clearance` of 0.072616 m at the
+  coils of section 19.2, where the boxes give 0.072608 m, so the recorded 0.0726 m stands.
+  `validation/w7x_plant.py loop` gives a gap of 0.6595 m at the plant around the coils of W7-X,
+  where the boxes give 0.6471 m, and section 20.5 has the new one. The only other number that
+  either command prints differently is `coil_plasma_clearance` at the coils of section 19.2,
+  which no section records.
+- Added 2026-12-24, at the maintainer's word before that merge: the docstring of
+  `winding_pack_set_coil_clearance` names one more kind of jump of the derivative. Where a place
+  of one winding pack is equally deep below two sides of a piece of another, the nearest side
+  changes and the slope of the gap with it: midway between the longer sides, at a depth of half
+  the shorter side, and on the diagonals from the corners, at every smaller depth. The physics
+  reviewer of the pull request had reported a jump of 0.19 to 0.22 where a line passed the
+  middle of the other winding pack, outside the commit of its round. Two readings by the
+  fix-checker changed the first wording. It left out the diagonals. And it named the place found
+  on a line, whose gap the second reading measured on one piece: its slope does not jump while
+  that place stays equally deep below two sides. The docstring gives no figure for the size.
+  Section 12.8 of `docs/validation.md` has it among the limits.
+- Corrected 2026-12-24, at the maintainer's word: three sentences of pull request 108 that the
+  reviewers of pull request 124 saw outside its commits. The entry of 2026-12-15 on the solver
+  of the axis said that every line near the axis closes without rotational transform, which
+  says too much: it now names the case in which the matrix is singular. Section 20.4 of
+  `docs/validation.md` gave the loop 41 s, where the log of that day has 43 s. The docstring of
+  `validation/w7x_plant.py` said that `direct` takes the most time, where `grids` takes longer.
+- Decided 2026-12-22, by the maintainer, at the approval of the plan of issue 104
+  (<https://github.com/SoldierSacha/BForge/issues/104>): the plant holds the gap between two
+  coils with their insulation and their cases, `coil_coil_gap`, and not the distance of their
+  centre lines less a width, which is Eq. (57) of Lion et al. (2021). Where neighbouring coils
+  are turned against each other the cases come closer than the centre lines say: by 13 to 21 cm
+  on the coils of W7-X at four times their size, by the scratch figures of the comment of
+  2026-12-22 on the issue. The plan asked three questions, and the maintainer answered them and
+  changed five points.
+  1. The notebook. `tests/test_examples.py` runs it, and an assembly refuses a missing input, so
+     that a plant with new inputs needs them in its `design`. It gets three lines, the spacing
+     of PROCESS's preset as Eq. (57) has it, and no constraint: its problem and its results
+     stay as they are until it changes once, for issues 45 and 120.
+  2. The line with two slopes is a stated choice. Only Eq. (57) has a source.
+  3. The build ran beside the long run of issue 84, one check at a time.
+
+  The five changes: the line has three inputs and not five, because the reference lengths enter
+  in one combination, which is `reference_coil_coil_distance`; the branch is built on that of
+  pull request 124; the comparison over the whole table of winding packs on W7-X has no
+  tolerance, because the slopes change with the points on a coil, by the maintainer's own runs
+  (section 21 of `docs/validation.md`), and those slopes are given on three grids; the runs on
+  W7-X wait for the pull request of issues 112 and 115, which changes `coil_coil_clearance`; and
+  the checks run one at a time at the lowest priority.
+- Added 2026-12-22, the plan of issue 104 as approved. The form, the cases and the tolerances
+  are in section 21 of `docs/validation.md`. The names:
+
+  ```python
+  # new
+  coil_toroidal_thickness(winding_pack_width, winding_pack_ratio, coil_case_thickness,
+                          winding_pack_insulation_thickness) -> Array   # m
+  coil_coil_gap(major_radius, reference_major_radius, coil_thickness,
+                coil_toroidal_thickness, reference_coil_coil_distance,
+                coil_coil_gap_radial_slope, coil_coil_gap_toroidal_slope) -> Array   # m
+  # changed
+  coil_set_reference(coils, coil_values, major_radius, winding_pack_width,
+                     winding_pack_ratio, coil_case_thickness,
+                     winding_pack_insulation_thickness) -> dict[str, Array]   # 22 inputs of the plant
+  ```
+
+  The plant gains the two quantities and three inputs. `stellarator_coils` does not change:
+  `coil_set_reference` evaluates its `coil_coil_clearance` once more, with a winding pack that
+  has the insulation and the case of the design on, and differentiates it with respect to the
+  two sides.
+- Added 2026-12-22, with issue 104: one tolerance of the plan is not met. On two coaxial loops
+  that face each other the slopes were to be 0 and -1 within 1e-8, and are -4.1e-6 and -1 +
+  1.0e-6 at the smoothing length of those loops, 1e-4 m. The boxes beside the nearest one keep a
+  weight in the smooth minimum there, and their gaps change with the sides. At a smoothing
+  length of 1e-5 m the slopes are 0 and -1 to rounding. The tolerance stays recorded as not
+  met, and the test asserts 1e-5 at the one length and 1e-8 at the other, both set afterwards
+  (section 21.2 of `docs/validation.md`).
+- Added 2026-12-22, with issue 104: what is left out. The winding packs are not turned from the
+  frame that the coils are given. The slopes are those of the places that the grid of a coil
+  finds closest, and of the smooth minimum over them. `stellarator_coils` has no quantity of its
+  own for the gap with the cases on. The test of the derivative with respect to the major radius
+  takes one term from differences in the smoothing length, because JAX gives `nan` for it until
+  issue 112 is fixed. Section 21.4, the coils of W7-X, is not run until the pull request of
+  issues 112 and 115 has merged, and the notebook has no constraint on the gap yet.
+- Decided 2026-12-24, by the maintainer, after `main` with pull request 127
+  (<https://github.com/SoldierSacha/BForge/pull/127>) was merged into the branch of issue 104:
+  three more tolerances of the plan are recorded as not met. On the four coaxial loops of
+  section 21.2 of `docs/validation.md` the gap was to be 0.5 m, its slopes -0.8 and -0.6 and the
+  widest winding pack 0.3 m, each within 1e-6: the values of two rings, which the straight boxes
+  gave. The pieces and the lines that stand for a winding pack since pull request 127 stand off
+  a bent one, so that the gap is 0.497593 m with 64 points on a loop, 2.4e-3 m too small, which
+  is the safe side. The slopes are -0.797816 and -0.602902, and the widest winding pack is
+  0.298590 m. The tests hold the closed form of what is sampled, `hypot((1.5 m - t_r / 2) cos x
+  - (1 m + t_r / 2) sec x, 0.6 m - t_t)` with `x` half a step about the axis, within 1e-6: the
+  gap, both slopes and the widest winding pack with 64 points, and the gap with 128 points,
+  0.499398 m, where the miss is a fourth. These expected values were set after the result was
+  known, as those of the two loops were. The maintainer's own runs on a trial merge have the
+  closed form within 7e-8 m of the function in the gap, and at its two slopes to rounding, with
+  32, 64, 128 and 256 points.
+- Added 2026-12-24, with issue 104: what else the merge of pull request 127 changed in the
+  record of section 21. The slopes of the two loops are -3.2e-7 and -1 + 4.4e-7 at 1e-4 m, where
+  the boxes gave -4.1e-6 and -1 + 1.0e-6: the tolerance of 1e-8 stays recorded as not met, and
+  both tests stay. The eighteen coils with an axis are 0.939 m apart at the design, where the
+  boxes gave 0.951 m, and the plant is within 2.0 mm of the coils at the sixteen other winding
+  packs. The maintainer's own run against winding packs swept along the coils has 0.9404 m at
+  the design and an overlap of 1.7 mm at the ratio of 0.5, where the function has 0.9389 m and
+  1.6 mm. The test of the derivative with respect to the major radius takes the whole
+  derivative from JAX, and no term from differences: pull request 127 gave the derivative with
+  respect to the smoothing length (issue 112).
+- Added 2026-12-24, with issue 104: section 21.4, the coils of W7-X, was run on the merged code,
+  and its three tolerances are met. At the design the plant is within 2.5e-14 of the coils on
+  each of the three grids. At the eight winding packs next to the design it is below the coils
+  by 0.97 cm at the most, of the 1.5 cm allowed, and the clearance is within 0.66 cm of the
+  sampling at its five packs, of the 1.5 cm allowed. Before the merge, on 2026-12-23, the
+  maintainer ran the script at `f77df49` on Linux, with the boxes: the three held there too, at
+  1.6e-14, 1.02 cm and 1.08 cm. The mode `table` took 4.6 GB at the most on the maintainer's
+  Mac, which the script and `validation/README.md` now say in the place of an estimate of 5 GB.
+  No time is recorded, because the machine had other work.

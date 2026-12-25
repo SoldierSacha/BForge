@@ -3,9 +3,10 @@
 The loop lies in the plane z = 0, centred on the origin, with its current
 counter-clockwise seen from +z. Expected values come from Griffiths, Introduction to
 Electrodynamics, 4th edition, from 40-digit numerical integration of the defining
-integrals, or from the independent polygon solver in ``bforge.filament``. Every
-invariant CLAUDE.md lists applies and is tested: zero divergence, linearity in
-``coil_current``, symmetry and the far-field limit.
+integrals, from their quadrature by SciPy just inside the conductor, or from the
+independent polygon solver in ``bforge.filament``. Every invariant CLAUDE.md lists
+applies and is tested: zero divergence, linearity in ``coil_current``, symmetry and the
+far-field limit.
 """
 
 from collections.abc import Callable
@@ -17,6 +18,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 from numpy.typing import ArrayLike, NDArray
+from scipy.integrate import quad
 
 from bforge import (
     MU_0,
@@ -198,6 +200,41 @@ def test_field_close_to_the_loop_is_that_of_a_straight_wire() -> None:
 
     assert_allclose(magnetic_field[0], [0.0, 0.0, -expected], rtol=1e-3, atol=1e-3 * expected)
     assert_allclose(magnetic_field[1], [expected, 0.0, 0.0], rtol=1e-3, atol=1e-3 * expected)
+
+
+@pytest.mark.parametrize("distance", [1.0e-2, 1.0e-4, 1.0e-6])
+def test_field_just_inside_the_loop_matches_numerical_integration(distance: float) -> None:
+    # The law of Biot and Savart for a point of the plane of the loop, at the distance d from
+    # the conductor on its inner side: with phi the angle from it along the loop and
+    # s = 2 sin(phi / 2), B_z = MU_0 I R / (4 pi) times the integral over the loop of
+    # (d + rho s**2 / 2) / (d**2 + R rho s**2)**(3/2). The docstring promises a relative
+    # error of the order of the machine epsilon times R / d, which is 2e-10 at 1e-6.
+    coil_radius, coil_current = 1.0, 40.0
+    radial_distance = coil_radius - distance
+    exact_distance = coil_radius - radial_distance
+
+    def integrand(angle: float) -> float:
+        chord_squared = 4.0 * np.sin(0.5 * angle) ** 2
+        return float(
+            (exact_distance + 0.5 * radial_distance * chord_squared)
+            / (exact_distance**2 + coil_radius * radial_distance * chord_squared) ** 1.5
+        )
+
+    # The integrand falls off over angles of the order of d / R, so the interval is split there.
+    half_integral = quad(
+        integrand,
+        0.0,
+        np.pi,
+        points=np.geomspace(0.5 * distance, 0.5, 12),
+        epsabs=0.0,
+        epsrel=1e-12,
+        limit=200,
+    )[0]
+    expected = MU_0 * coil_current * coil_radius / (2.0 * np.pi) * half_integral
+
+    magnetic_field = loop_magnetic_field([[radial_distance, 0.0, 0.0]], coil_radius, coil_current)
+
+    assert_allclose(magnetic_field[0, 2], expected, rtol=1e-9)
 
 
 @pytest.mark.parametrize("point", OFF_CONDUCTOR_POINTS)

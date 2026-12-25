@@ -57,8 +57,10 @@ of the sources included, goes to `output/audits/`, which git ignores.
 | `simsopt_inductance.py` | SIMSOPT | 6.1 |
 | `simsopt_coil_set.py` | SIMSOPT | 7.1 |
 | `simsopt_tape_strain.py` | SIMSOPT | 8.1 |
+| `simsopt_swept_packs.py` | SIMSOPT, on the coils of NCSX, HSX and W7-X that it ships. It writes `output/simsopt_swept_packs.json`, which `clearance_lines.py swept` reads | 12.8 |
 | `process_rebco.py` | PROCESS | 8.2 |
 | `process_quench.py` | PROCESS | 11.3 |
+| `process_coil_spacing.py` | PROCESS | 21.1 |
 | `simsopt_stage_two.py` | SIMSOPT | 14.2 |
 | `simsopt_coil_order.py` | SIMSOPT | 14.4 |
 | `stellopt_coils_reader.py` | The statements with which STELLOPT reads a coils file, in `stellopt_coils_reader.f90` | 15.2 |
@@ -69,7 +71,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 
 ## Scripts that evaluate published numbers or `bforge`
 
-Six scripts run with the project's interpreter, from the root of the repository, and
+Nine scripts run with the project's interpreter, from the root of the repository, and
 run no reference code. `stellaris_sudo_ratios.py` evaluates the limit of Sudo
 et al. with the numbers of a published table, and takes from `bforge` only the
 reactivity, for the profile of the helium ash, and does not evaluate the plant.
@@ -85,6 +87,32 @@ beside that of the plant, at the point whose printed numbers the tests of the pl
 correction loop on a plant around them. It takes the plant and the loop from
 `tests/test_fidelity.py`. Each of its modes takes a few minutes at the most, but for `direct`,
 which takes about 20 minutes and 10 GB, and `grids`, which takes about 25 minutes and 5 GB.
+`axis_scan.py` compares the magnetic axis of `bforge` on coil sets drawn at random with closed
+field lines that SciPy finds through a field of its own, and `axis_from_circles.py` goes by
+`optimize` from the starting circles of the stage-two case, which have no axis, to coils with one.
+They take nine minutes and two. `clearance_lines.py` times the clearance between winding
+packs and its gradient, each case in a process of its own, scans the clearance of one
+coil that is moved past another for the largest change of its derivative, prints the
+distance between the starting coils of section 19.2 and their bend radius with every
+bit, counts the winding packs that overlap like a plus sign and have a positive
+clearance, prints the gap between the eighteen coils of section 20.5 with more points on
+a coil, and prints how far the corners of two twisting winding packs are from their
+pieces, how much larger the gaps beside those winding packs are than the distances to
+them, and how far the place that the search of a line finds in a twisting winding pack
+is above the lowest place of the line. Its `swept` prints the clearances of the coils of
+NCSX, HSX and W7-X beside the distances between their swept winding packs, which
+`simsopt_swept_packs.py` takes with SIMSOPT and writes to
+`output/simsopt_swept_packs.json`: run that script first. Its `cost` and its `search`
+call private functions of `src/bforge/clearance.py`, the first so that
+the coils of a part of a set are taken against all of them, as `stellarator_coils` takes
+them, and the second for the pieces of one coil and the gap of a place to them. `cost`,
+`slope`, `pinned`, `finer`, `corners`, `beside` and `swept` run on another revision of
+the package too, given with `PYTHONPATH`, which is how two revisions are compared. `cost`
+takes three minutes, `finer` five and the other modes less.
+`w7x_coil_spacing.py` evaluates the gap between the coils of Wendelstein 7-X with their cases, for
+a design of four times their size, against a sampling of their surfaces in NumPy, and the plant's
+`coil_coil_gap` against both. It takes the coils from `w7x_plant.py`. Its mode `table` takes
+up to 4.6 GB.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|
@@ -93,7 +121,11 @@ which takes about 20 minutes and 10 GB, and `grids`, which takes about 25 minute
 | `winding_pack_tangential.py` | The field along the tangent of one coil in its own conductor, where the field of each cross-section peaks, against that of a bundle of filaments that fills the conductor | 5.2 |
 | `twisted_bar.py` | The field along its axis that a straight bar has because it twists, over its surface | 19.4 |
 | `process_force_form.py` | The largest force and the stress of `helias_5b` by the form of PROCESS and by the plant, against what PROCESS prints | 7.3 |
-| `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, and the loop where that changes | 20.4 to 20.6 |
+| `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them and against two sets of made-up coils at other winding packs, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, the loop where that changes, and the plant's gap between neighbouring coils on the made-up coils | 20.2, 20.4 to 20.6, 21.2, 21.3 |
+| `w7x_coil_spacing.py` | The gap between the coils of W7-X with their cases at four times their size, by `coil_coil_clearance` and by a sampling in NumPy, and the plant's `coil_coil_gap` against both | 21.4 |
+| `axis_from_circles.py` | `optimize` from circles to coils with a magnetic axis and a given field strength | 20.7 |
+| `axis_scan.py` | The magnetic axis and the field strength along it on 800 coil sets drawn at random, against closed field lines of SciPy | 20.8 |
+| `clearance_lines.py` | The time and the memory of a clearance between winding packs and of its gradient, the largest change of its derivative as one coil passes another, two quantities of the coils of section 19.2 bit for bit, the overlaps like a plus sign that have a positive clearance, the gap between the eighteen coils with more points, the gaps from the corners of twisting winding packs to their pieces, the gaps beside those winding packs against the distance to them, the clearances of the coils of NCSX, HSX and W7-X against the swept winding packs of `simsopt_swept_packs.py`, and how far the place that the search of a line finds is above its lowest place | 12.5, 12.8, 20.5 |
 
 ## Batteries of the optimizer
 
@@ -117,6 +149,11 @@ times the same two ways. Its `split` comparison does the last without the coils,
 with the numbers of variables that the two packages take at once replaced by an eighth
 of them: it is written for the change of issue 82, and stops for a revision or a
 working tree whose texts are others.
+`optimizer_turned_results.py` compares the refinement with itself at a revision on seven
+families of problems, four of them drawn around points that a constraint holds weakly. It
+judges every result that turns from not converged to converged, and fails if one of them
+does not meet the bar of section 13.7 of `docs/validation.md` or if any other result
+changes.
 `optimizer_coil_size.py` is no battery: it runs `optimize` once on a set of coils, with
 their coefficients as one array of variables, and takes minutes.
 `optimizer_range_ends.py` runs no optimization: it calls the search for an end of the
@@ -167,12 +204,13 @@ functions of `src/bforge/_active_set.py`. A run takes about half a minute.
 | `optimizer_before_after.py` | The batteries with every call made two ways, and the table of the pairs | 13.2, 13.5, 13.6 |
 | `optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, at the size of a coil set | 13.6 |
 | `stage_two_optimization.py` | `optimize` on the published stage-two case of Wechsung et al., with the time and the memory of its two stages | 19.2 |
-| `stage_two_coils.py` | `bforge` on the published coils of that case and on the coils that the script above keeps, against the published log and what `simsopt_published_coils.py` printed, and the field of bundles of filaments on the coils found | 19.1 to 19.4 |
+| `stage_two_coils.py` | `bforge` on the published coils of that case and on the coils that the script above keeps, against the published log and what `simsopt_published_coils.py` printed, the rotational transform on the axis of the published coils, and the field of bundles of filaments on the coils found | 19.1 to 19.4, 20.1 |
 | `optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers, on programs made the way those are, against exact rational arithmetic | 13.6 |
 | `optimizer_range_units.py` | The ranges of the multipliers at points whose units are far apart or whose pulls cancel, against exact rational arithmetic | 13.6 |
 | `optimizer_degenerate_starts.py` | The refinement from beside degenerate stationary points | 13.3 |
 | `optimizer_differential.py` | The refinement against itself with one rule changed, or as at a revision | 13.4, 13.5 |
 | `optimizer_oracle.py` | The judges of a result, with and without feasibility slack | 13.1 |
+| `optimizer_exact_bound.py` | The proof in rational arithmetic that nothing feasible near a point is much lower than it | 13.7 |
 | `optimizer_problems.py` | The random quadratic problems of the last three | 13.1 |
 
 ## Sampling of the deviations of the coils

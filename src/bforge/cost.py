@@ -168,13 +168,16 @@ def direct_capital_cost(
     The first term is the balance of plant, about half of which is the turbines and
     their equipment and grows with the electric power. The second is the reactor
     building with its hot cells, vacuum systems, power supplies and cryogenic
-    systems. The factor 1.15 is a contingency. [1]_ states no range for these
-    scalings.
+    systems. The factor 1.15 is a contingency, as [2]_ calls it in an equation of the
+    same form for the costs of 1983. [1]_ states no range for these scalings.
 
     References
     ----------
     .. [1] J. Sheffield and D. A. Spong, "Catalyzed D-D stellarator reactor", Fusion
        Sci. Technol. 70, 36 (2016), DOI 10.13182/FST15-161, Eq. (A.11).
+    .. [2] J. Sheffield et al., "Cost assessment of a generic magnetic fusion reactor",
+       ORNL/TM-9311, Oak Ridge National Laboratory (1986), Eq. (3.6),
+       https://www.osti.gov/servlets/purl/6086979.
 
     Examples
     --------

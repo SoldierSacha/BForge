@@ -26,6 +26,8 @@ Corrections = Callable[[Mapping[str, ArrayLike]], Mapping[str, ArrayLike]]
 _WINDING_PACK = ("winding_pack_width", "winding_pack_ratio")
 # The results of a coil set that depend on its winding pack and that the plant models.
 _MODELLED = ("peak_coil_field", "peak_force_per_length", "coil_set_inductance")
+# The quantity of a coil set that the gap between the coils of the plant is taken from.
+_GAP = "coil_coil_clearance"
 # The inputs of the plant that are a quantity of the coil set as it is.
 _REFERENCE_QUANTITIES = {
     "coil_count": "coil_count",
@@ -55,14 +57,16 @@ def coil_set_reference(
     major_radius: ArrayLike,
     winding_pack_width: ArrayLike,
     winding_pack_ratio: ArrayLike,
+    coil_case_thickness: ArrayLike,
+    winding_pack_insulation_thickness: ArrayLike,
 ) -> dict[str, Array]:
     r"""Take the numbers that the plant's models of its magnets scale from off a coil set.
 
     The plant of `stellarator_plant` scales its coils from a reference point. This function
-    gives that point, as 19 inputs of the plant, for the coils of a stellarator with the
+    gives that point, as 22 inputs of the plant, for the coils of a stellarator with the
     winding pack of a design, so that at that design the plant has the peak field, the
     largest force per length, the inductance, the current and the distance to the plasma
-    of those coils, with their first derivatives.
+    of those coils and the gap between neighbouring ones, with their first derivatives.
 
     Parameters
     ----------
@@ -81,6 +85,15 @@ def coil_set_reference(
         or ``inf``.
     winding_pack_ratio : ArrayLike
         Radial width of that winding pack over its toroidal width, dimensionless, a scalar.
+    coil_case_thickness : ArrayLike
+        Thickness of the case on one side of the winding pack of the design, in m, a scalar.
+        It is not checked. It enters the three numbers of the gap alone, and only as its
+        sum with ``winding_pack_insulation_thickness``: a negative sum takes from the
+        winding pack, and those numbers have no meaning where a side that is left is not
+        positive.
+    winding_pack_insulation_thickness : ArrayLike
+        Thickness of the insulation on one side of that winding pack, in m, a scalar. It is
+        not checked either.
 
     Returns
     -------
@@ -94,9 +107,16 @@ def coil_set_reference(
         ``reference_winding_pack_ratio``, the winding pack at the size of the coils; and at
         that winding pack ``peak_field_offset``, ``peak_field_slope`` and
         ``peak_field_ratio_exponent``, ``reference_peak_force_per_length`` and
-        ``peak_force_slope``, ``reference_coil_set_inductance`` and ``inductance_slope``.
+        ``peak_force_slope``, ``reference_coil_set_inductance`` and ``inductance_slope``;
+        and for that winding pack inside its insulation and its case
+        ``reference_coil_coil_distance``, ``coil_coil_gap_radial_slope`` and
+        ``coil_coil_gap_toroidal_slope``.
         A number is ``nan`` where a quantity of the coils that it is taken from is, and the
-        exponent is not finite where the peak field does not change with the width.
+        exponent is not finite where the peak field does not change with the width. So
+        ``reference_magnetic_field_strength`` is ``nan`` where the coils have no magnetic axis
+        near the centre line of their boundary, as `stellarator_coils` says. The plant then has
+        no coil current for a field strength, and an `optimize_with_corrections` that is given
+        these numbers ends after that pass, not converged.
 
     Raises
     ------
@@ -136,8 +156,25 @@ def coil_set_reference(
     quantities depend on the winding pack through one length, the geometric mean distance
     of the winding pack from itself [1]_.
 
+    The gap between neighbouring coils is taken with their insulation and their cases on.
+    With :math:`t` the sum of ``coil_case_thickness`` and
+    ``winding_pack_insulation_thickness``, a coil of the design is a box of the sides
+    :math:`w + 2 t` and :math:`w / r + 2 t`. At the size of the coils these are
+    :math:`\hat t_r` and :math:`\hat t_t`, and :math:`\hat g` is the ``coil_coil_clearance``
+    of the coils with a winding pack of those two sides. The numbers of `coil_coil_gap` are
+    its two derivatives and the distance that they leave for coils without thickness:
+
+    .. math::
+
+        \sigma_r = \frac{\partial \hat g}{\partial \hat t_r}, \qquad
+        \sigma_t = \frac{\partial \hat g}{\partial \hat t_t}, \qquad
+        a = \hat g - \sigma_r \hat t_r - \sigma_t \hat t_t.
+
+    The slopes are those at the places where the coils are closest, and change with the
+    points that are sampled on a coil where several places are about as close.
+
     Away from the winding pack of the design the plant is an approximation to the coils:
-    sections 20.2 and 20.4 of ``docs/validation.md`` have how far off it is, and
+    sections 20.2, 20.4 and 21 of ``docs/validation.md`` have how far off it is, and
     `optimize_with_corrections` takes the numbers again at each new design. The function can
     be differentiated and compiled by JAX, with ``coils`` held.
 
@@ -150,19 +187,27 @@ def coil_set_reference(
 
     Examples
     --------
-    Four circular coils of radius 1 m about a torus of major radius 3 m, for a design of
-    ten times that size with winding packs 1 m wide:
+    Eight nearly circular coils of radius 1 m, for a design of ten times that size with winding
+    packs 1 m wide inside a case of 0.08 m and an insulation of 0.02 m. Their centres wind about
+    a circle of radius 3 m, once in each of two field periods, and they lean, which gives their
+    field a magnetic axis:
 
+    >>> import numpy as np
     >>> import bforge
-    >>> coils = bforge.stellarator_coils(2, 32, 3, [[[3, 0]], [[0.2, 0.2]]], 8, 3)
-    >>> half = 0.5**0.5
+    >>> circles = []
+    >>> for angle in np.pi / 8 * np.array([1, 3]):
+    ...     radial = np.array([np.cos(angle), np.sin(angle), 0])
+    ...     toroidal, vertical = np.array([-radial[1], radial[0], 0]), np.array([0, 0, 1])
+    ...     cosine, sine = np.cos(2 * angle), np.sin(2 * angle)
+    ...     centre = (3 + 0.3 * cosine) * radial - 0.3 * sine * vertical
+    ...     circles.append([centre, 0.5 * cosine * toroidal - vertical, radial])
+    >>> boundary = [[[0, 0], [3, 0], [0.2, -0.3]], [[0, 0], [0.4, 0.4], [0, 0]]]
+    >>> coils = bforge.stellarator_coils(2, 32, 3, boundary, 8, 3)
     >>> reference = bforge.coil_set_reference(
     ...     coils,
     ...     {
-    ...         "coil_set_coefficients": [
-    ...             [[3 * half, 3 * half, 0], [0, 0, -1], [half, half, 0]]
-    ...         ],
-    ...         "coil_currents": [1.0e5],
+    ...         "coil_set_coefficients": circles,
+    ...         "coil_currents": [1.0e5, 1.0e5],
     ...         "winding_pack_rotation": 0.0,
     ...         "tape_width": 0.004,
     ...         "smoothing_length": 1.0e-4,
@@ -173,9 +218,13 @@ def coil_set_reference(
     ...     30.0,
     ...     1.0,
     ...     1.2,
+    ...     0.08,
+    ...     0.02,
     ... )
     >>> print(f"{float(reference['coil_count']):.4f}")
-    4.0000
+    8.0000
+    >>> bool(np.isfinite(reference["reference_magnetic_field_strength"]))
+    True
     >>> print(f"{float(reference['reference_winding_pack_width']):.4f}")
     0.1000
     """
@@ -183,7 +232,7 @@ def coil_set_reference(
     absent = [name for name in _WINDING_PACK if name not in coils.inputs]
     absent += [
         name
-        for name in dict.fromkeys((*_REFERENCE_QUANTITIES.values(), *_MODELLED))
+        for name in dict.fromkeys((*_REFERENCE_QUANTITIES.values(), *_MODELLED, _GAP))
         if name not in known
     ]
     if absent:
@@ -195,7 +244,7 @@ def coil_set_reference(
     }
 
     def _reference(
-        inputs: dict[str, Array], radius: Array, width: Array, ratio: Array
+        inputs: dict[str, Array], radius: Array, width: Array, ratio: Array, cover: Array
     ) -> dict[str, Array]:
         """Take the numbers at one design, as one function that JAX compiles.
 
@@ -209,6 +258,9 @@ def coil_set_reference(
             Radial width of its winding pack, in m, a scalar.
         ratio : Array
             Ratio of the sides of its winding pack, dimensionless, a scalar.
+        cover : Array
+            Thickness of the insulation and the case on one side of that winding pack, in
+            m, a scalar.
 
         Returns
         -------
@@ -235,6 +287,24 @@ def coil_set_reference(
             )
             return jnp.stack([quantities[name] for name in _MODELLED]), quantities
 
+        def _gap(sides: Array) -> tuple[Array, Array]:
+            """Evaluate the gap between the coils with a winding pack of given sides.
+
+            Parameters
+            ----------
+            sides : Array
+                The radial and the toroidal side, in m, of shape ``(2,)``.
+
+            Returns
+            -------
+            tuple[Array, Array]
+                The gap between the winding packs, in m, a scalar, twice: once to be
+                differentiated and once to be returned beside its derivatives.
+            """
+            pack = (sides[0], sides[0] / sides[1])
+            gap = coils.evaluate({**inputs, **dict(zip(_WINDING_PACK, pack, strict=True))})[_GAP]
+            return gap, gap
+
         # The size of the coils does not depend on their winding pack.
         coil_size = _modelled(jnp.stack([width, ratio]))[1]["major_radius"]
         coil_width = width * coil_size / radius
@@ -252,6 +322,9 @@ def coil_set_reference(
             * quantities["coil_current"]
             / (2.0 * jnp.pi * (quantities["coil_major_radius"] - quantities["coil_minor_radius"]))
         )
+        # The winding pack inside its insulation and its case, at the size of the coils.
+        box = (jnp.stack([width, width / ratio]) + 2.0 * cover) * coil_size / radius
+        gap_slopes, gap = jax.jacfwd(_gap, has_aux=True)(box)
         return {
             **{name: quantities[quantity] for name, quantity in _REFERENCE_QUANTITIES.items()},
             "peak_field_offset": (quantities["peak_coil_field"] + field_change) / toroid_field,
@@ -264,6 +337,9 @@ def coil_set_reference(
             / bar_factor_derivative,
             "peak_force_slope": force_change / quantities["peak_force_per_length"],
             "inductance_slope": inductance_change / quantities["coil_set_inductance"],
+            "reference_coil_coil_distance": gap - gap_slopes @ box,
+            "coil_coil_gap_radial_slope": gap_slopes[0],
+            "coil_coil_gap_toroidal_slope": gap_slopes[1],
         }
 
     reference: dict[str, Array] = jax.jit(_reference)(
@@ -271,6 +347,8 @@ def coil_set_reference(
         jnp.asarray(major_radius, dtype=jnp.float64),
         jnp.asarray(winding_pack_width, dtype=jnp.float64),
         jnp.asarray(winding_pack_ratio, dtype=jnp.float64),
+        jnp.asarray(coil_case_thickness, dtype=jnp.float64)
+        + jnp.asarray(winding_pack_insulation_thickness, dtype=jnp.float64),
     )
     return reference
 
@@ -359,6 +437,9 @@ def optimize_with_corrections(
 
     Section 20.3 of ``docs/validation.md`` compares the loop with optima that are known
     otherwise.
+
+    The models run under JAX, but the optimizer does not: this function cannot itself be
+    differentiated or compiled, as `optimize` cannot.
 
     References
     ----------

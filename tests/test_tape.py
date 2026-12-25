@@ -194,6 +194,33 @@ def test_strain_of_a_tape_that_turns_along_a_circular_coil(point_count: int) -> 
     )
 
 
+def test_highest_harmonic_of_an_odd_number_of_points_twists_the_tape() -> None:
+    # Fifteen points hold the harmonics up to the seventh, and the trigonometric polynomial
+    # through samples of 0.1 sin(7 phi) + 0.05 cos(7 phi) is that function. On the circle of
+    # the test above the twist rate is its derivative over the radius.
+    coil_radius = 2.0
+    grid = angles(15)
+    rotation = 0.1 * np.sin(7.0 * grid) + 0.05 * np.cos(7.0 * grid)
+    twist_rate = (0.7 * np.cos(7.0 * grid) - 0.35 * np.sin(7.0 * grid)) / coil_radius
+    torsional = twist_rate**2 * TAPE_WIDTH**2 / 12.0
+    assert_allclose(
+        tape_torsional_strain(circle_coefficients(coil_radius), 15, rotation, TAPE_WIDTH),
+        torsional,
+        rtol=1e-12,
+        atol=1e-12 * np.max(torsional),
+    )
+
+
+def test_negative_width_reverses_the_bending_strain_and_leaves_the_torsional_one() -> None:
+    # Eq. (1) of Paz-Soldan is odd in the place across the tape and Eq. (2) even. On its side
+    # on a circle of radius 0.5 m a tape of 4 mm is bent by 0.4%, as above. On a circle of
+    # 2 m, turned by sin(phi), it twists by 0.5 rad/m at phi = 0.
+    bending = tape_bending_strain(circle_coefficients(0.5), 12, 0.5 * np.pi, -TAPE_WIDTH)
+    torsional = tape_torsional_strain(circle_coefficients(2.0), 16, np.sin(angles(16)), -TAPE_WIDTH)
+    assert_allclose(bending, -0.004, rtol=1e-13)
+    assert_allclose(torsional[0], 0.5**2 * TAPE_WIDTH**2 / 12.0, rtol=1e-12)
+
+
 def test_torsional_strain_follows_from_the_length_of_the_fibres_of_a_twisted_strip() -> None:
     # A strip of width w twisted at the rate theta per length: the fibre at the distance
     # x from the centre line is a helix, longer than the centre line by the fraction

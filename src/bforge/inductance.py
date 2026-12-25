@@ -101,7 +101,7 @@ def curve_inductance_matrix(
     conductor, :math:`2 |\mathbf{r}'| \ln(8 |\mathbf{r}'| / \lambda)`. This function
     adds back the integral itself, so its result converges to the double integral
     above as ``point_count`` grows, and not to a value that differs from it by the
-    order of :math:`(a / |\mathbf{r}'|)^2`.
+    order of :math:`(a / |\mathbf{r}'|)^2 \ln(|\mathbf{r}'| / a)`.
 
     Every integral is summed over the uniform grid. What is left of the integrand of
     the self-inductance after the subtraction has a corner at
@@ -272,9 +272,9 @@ def coil_set_magnetic_energy(inductance_matrix: ArrayLike, coil_currents: ArrayL
         W = \frac{1}{2} \sum_i \sum_j L_{ij} I_i I_j
           = \frac{1}{2} \sum_i L_i I_i^2 + \sum_i \sum_{j > i} M_{ij} I_i I_j.
 
-    With the same current :math:`I` in every coil this is :math:`L I^2 / 2`, with
-    :math:`L` the sum of all entries of the matrix, which is the
-    ``coil_set_inductance`` of `stored_magnetic_energy`.
+    With a current of the magnitude :math:`I` in every coil this is :math:`L I^2 / 2`.
+    Here :math:`L` is the sum of all entries of the matrix, with the signs of both
+    currents on each: the ``coil_set_inductance`` of `stored_magnetic_energy`.
 
     The derivative of the energy with respect to the current of a coil is the flux
     through that coil.

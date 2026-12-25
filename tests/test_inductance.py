@@ -35,6 +35,7 @@ from bforge import (
     coil_set_magnetic_energy,
     curve_filament_vertices,
     curve_inductance_matrix,
+    curve_length,
     curve_position,
     filament_vector_potential,
     loop_vector_potential,
@@ -294,6 +295,24 @@ def test_self_inductance_of_a_thin_circular_coil(conductor_radius: float) -> Non
     matrix = curve_inductance_matrix(circle, 1024, conductor_radius)
     expected = MU_0 * COIL_RADIUS * (np.log(8.0 * COIL_RADIUS / conductor_radius) - 1.75)
     assert_allclose(matrix[0, 0], expected, rtol=(conductor_radius / COIL_RADIUS) ** 2)
+
+
+@pytest.mark.parametrize("conductor_radius", [1.0e-15, 1.0e-20, 1.0e-30])
+def test_self_inductance_follows_the_logarithm_of_the_radius_of_the_thinnest_conductors(
+    conductor_radius: float,
+) -> None:
+    # Near its diagonal the integrand of Eq. (10) of arXiv:2310.09313 is
+    # s^2 / sqrt(s^2 u^2 + a^2 / sqrt(e)), with s the speed of the curve and u the difference
+    # of the two parameters. Its integral over u holds the radius a of a thin conductor in
+    # -2 s ln(a), so the inductance holds it in -mu_0 l ln(a) / (2 pi), with l the length of
+    # the coil. On the diagonal the integrand is s^2 e^(1/4) / a, and so is the peak that is
+    # taken out of it: their difference has to be free of rounding.
+    thicker_radius = 1.0e-6
+    thin = curve_inductance_matrix(GENERAL_CURVE[None], 64, conductor_radius)[0, 0]
+    thicker = curve_inductance_matrix(GENERAL_CURVE[None], 64, thicker_radius)[0, 0]
+    length = curve_length(GENERAL_CURVE, 64)
+    expected = MU_0 * length / (2.0 * np.pi) * np.log(thicker_radius / conductor_radius)
+    assert_allclose(thin - thicker, expected, rtol=1e-11)
 
 
 def test_shape_term_of_a_square_has_the_printed_values() -> None:

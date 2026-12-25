@@ -73,18 +73,23 @@ def printed_value(output_text: str, name: str) -> str:
     raise ValueError(message)
 
 
-def main() -> None:
-    """Run PROCESS on helias_5b and print the three comparisons."""
-    RUN_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    run_input = RUN_DIRECTORY / INPUT_PATH.name
+def run_helias_5b(run_directory: Path) -> str:
+    """Run PROCESS on a copy of its input helias_5b and return the text of its output file."""
+    run_directory.mkdir(parents=True, exist_ok=True)
+    run_input = run_directory / INPUT_PATH.name
     shutil.copyfile(INPUT_PATH, run_input)
     subprocess.run(
         [str(Path(sys.executable).parent / "process"), "-i", str(run_input)],
         check=True,
-        cwd=RUN_DIRECTORY,
+        cwd=run_directory,
         stdout=subprocess.DEVNULL,
     )
-    output_text = (RUN_DIRECTORY / "helias_5b.OUT.DAT").read_text()
+    return (run_directory / "helias_5b.OUT.DAT").read_text()
+
+
+def main() -> None:
+    """Run PROCESS on helias_5b and print the three comparisons."""
+    output_text = run_helias_5b(RUN_DIRECTORY)
     for name in PRINTED_NAMES:
         sys.stdout.write(f"{name} {printed_value(output_text, name)}\n")
 
