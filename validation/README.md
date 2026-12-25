@@ -114,10 +114,11 @@ a design of four times their size, against a sampling of their surfaces in NumPy
 `coil_coil_gap` against both. It takes the coils from `w7x_plant.py`. Its mode `table` takes
 up to 4.6 GB. Its modes `notebook` and `finer` take the six numbers of those coils that
 `examples/net_electric_power_sensitivities.ipynb` has, at the winding pack where the smallest
-plant of that notebook ends, and print that plant from other starts, for other net powers and
-against the coils themselves. They run the code cells of the notebook, from which they take the
-plant and its problem. `notebook` takes 8 to 13 minutes and up to 3.0 GB, and `finer` 28
-minutes and 5.4 GB.
+plant of that notebook ends: `notebook` on the grid of the coils that the notebook's numbers
+are from, and `finer` on two finer ones. `notebook` also prints that plant from other starts,
+for other net powers and against the coils themselves. Both run the code cells of the
+notebook, from which they take the plant and its problem. `notebook` takes 8 to 13 minutes and
+up to 3.0 GB, and `finer` 28 minutes and 5.4 GB.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|

@@ -9808,21 +9808,22 @@ from the field. The plant's gap is zero at every optimum.
 | 4 | 21.0065 m, 0.3354 m by 0.8101 m | 0.713209, 0.0272507, 0.963573 | 1.09133 m, -0.554231, -0.786993 | 21.0065 m, 5.459 T, 0.3354 m by 0.8101 m, 1058.7 MW | 11.7477 T, the plant -0.000%; +0.000 cm | 0.000 cm, 0.000 cm |
 
 The last column is how far the two sides of the winding pack of the optimum are from those
-that the numbers were taken at. The maintainer asked for sides that stay within 1 cm, which the
-third pass meets. The script goes on until they stay within 0.1 mm, so that the plant has the
-peak field and the gap of the coils at the design that the notebook shows.
+that the numbers were taken at. The maintainer asked for sides that stay within 1 cm, which
+pass 2 meets. The script goes on until they stay within 0.1 mm, so that the plant has the peak
+field and the gap of the coils at the design that the notebook shows.
 
-- *The first pass is the plant of the scratch figures:* 21.08 m at 5.49 T with a winding pack of
+- *Pass 0 is the plant of the scratch figures:* 21.08 m at 5.49 T with a winding pack of
   0.356 m by 0.778 m and a peak field of 11.82 T, where the coils have 1.72 cm between them. The
   script has 11.92 T on the coils there, where the scratch figure is 11.96 T.
-- *The gap closes two passes after the peak field.* Between the second and the third pass the
-  radial slope of the gap goes from -0.30 to -0.53 and the toroidal one from -0.93 to -0.83:
+- *The gap closes in pass 3, two passes after the peak field.* From the numbers of pass 1 to
+  those of pass 2 the radial slope of the gap goes from -0.30 to -0.53 and the toroidal one
+  from -0.93 to -0.83:
   another place of the coils is the closest for the wider winding pack, and the line through the
   one place is not the gap at the other. Section 21.5 says that the slopes jump where the
   closest place moves.
-- *The plant that the passes end at is 7.3 cm smaller than that of the first pass,* with a
+- *The plant that the passes end at is 7.3 cm smaller than that of pass 0,* with a
   winding pack 2.0 cm shallower and 3.3 cm wider. It also makes 1059 MW where 1000 MW are asked
-  for: from the third pass on the net electric power does not hold the optimum, and the beta
+  for: from pass 2 on the net electric power does not hold the optimum, and the beta
   limit does ([`validation-notebook-smallest-plant`](#validation-notebook-smallest-plant)).
 - *The loop of the library ends at the same plant.* `optimize_with_corrections` is given a
   function that takes the six numbers at a design. It starts from the HELIAS 5-B point and takes
@@ -9951,9 +9952,9 @@ the script within 1.9e-5 of a number.
 | The coils themselves, at the current of the plant | 14.091 T | | |
 
 The point does not pass with any of them: a design may have 0.70 of the critical current
-density, and the quench limit itself. Issue 120 and the decision of 2026-12-24 have 107% of the
-critical current and 1.39 times the quench limit for it, with the numbers of issue 120, which
-were taken at 0.5 m by 0.676 m.
+density, and the quench limit itself. Issue 120 has 107% of the critical current for it, and
+the decision of 2026-12-24 has 107% and 1.39 times the quench limit, with the numbers of issue
+120, which were taken at 0.5 m by 0.676 m.
 
 With the numbers of the smallest plant the peak field at this winding pack is 2.8% below that of
 the coils, and the superconductor would seem to be below its critical current. The ratio of the

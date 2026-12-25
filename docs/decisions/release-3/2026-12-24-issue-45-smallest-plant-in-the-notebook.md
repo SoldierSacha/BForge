@@ -21,10 +21,11 @@ the quench limit as a requirement.
    the sides stay within 1 cm. The numbers are written into the notebook with their source,
    since the coil files are not committed. The four numbers of the plasma boundary stay those
    of the preset, and the notebook says that its plant combines two coil sets.
-4. The notebook says in its section 1 that the HELIAS 5-B point does not pass. Its section 3
-   says that the room between the plasma and the coils sets the size, and not the power, with
-   a figure of the smallest major radius against the net power. Its section 4 checks the
-   multiplier of the fluence limit, a number that can be moved.
+4. The notebook says in its section 1 that the HELIAS 5-B point does not pass, at 107% of its
+   critical current and 1.39 times the quench limit. Its section 3 says that the room between
+   the plasma and the coils sets the size, and not the power, with a figure of the smallest
+   major radius against the net power. Its section 4 checks the multiplier of the fluence
+   limit, a number that can be moved.
 
 A script prints the numbers, and a section of `docs/validation.md` records them:
 [`validation-notebook-coils-and-quench-limit`](#validation-notebook-coils-and-quench-limit).
@@ -61,8 +62,10 @@ Added 2026-12-25, with pull request 130: what the record has beyond the decision
   winding pack of that point. The decision names one set. With the numbers of the smallest
   plant the plant has 13.7 T at the winding pack of the HELIAS 5-B point, 2.8% below the
   14.1 T of the coils, and the superconductor at 97% of its critical current, where the coils
-  give 106% ([`validation-notebook-helias-point`](#validation-notebook-helias-point)).
-- The passes go on until the sides of the winding pack stay within 0.1 mm, which is five
-  passes. The third meets the 1 cm of the decision.
+  give 106% ([`validation-notebook-helias-point`](#validation-notebook-helias-point)). The
+  notebook therefore says 106% and 1.39, where the decision has 107% and 1.39 from the
+  numbers of issue 120.
+- The passes go on until the sides of the winding pack stay within 0.1 mm, which takes five,
+  numbered 0 to 4 in the record. Pass 2 meets the 1 cm of the decision.
 - The three questions of issue 45 are answered in
   [`validation-notebook-questions-on-the-quench-limit`](#validation-notebook-questions-on-the-quench-limit).

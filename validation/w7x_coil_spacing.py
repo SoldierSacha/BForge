@@ -132,8 +132,11 @@ PRESET_FIT = {
 # The peak field that the preset stores for its reference point, in T (section 7.3).
 PRESET_PEAK_FIELD = 11.44
 # HSR50a of Schauer et al., Contrib. Plasma Phys. 50, 750 (2010): the major radius in m (Table
-# 1), the turns and the current of a cable in A and the largest field at the conductor in T
-# (Table 3), and the radial and the toroidal side of the winding pack in m (Fig. 2, left).
+# 1), and the turns and the current of a cable in A and the largest field at the conductor in T
+# (Table 3). The radial and the toroidal side of the winding pack in m are worked out from the
+# 13 by 12 turns of its Fig. 2, left, with the jacket and the insulations of Table 2 of Schauer
+# et al., Fusion Eng. Des. 86, 636 (2011), as the record says at the label
+# validation-notebook-peak-field-beside-published-values.
 HSR50A_MAJOR_RADIUS = 22.0
 HSR50A_COIL_CURRENT = 156 * 86.0e3
 HSR50A_PEAK_FIELD = 12.3
