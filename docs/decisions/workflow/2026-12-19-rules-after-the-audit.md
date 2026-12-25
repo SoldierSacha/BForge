@@ -107,9 +107,10 @@ written once there are contributors from outside.
 - Decided 2026-12-19, by the maintainer: the derivative that the second review found to
   be `nan` is not corrected in this pull request, which changes no code. Issue 112
   records it, in the maintainer's words. `jax.grad` of `curve_set_coil_distance` and of
-  `winding_pack_set_coil_clearance` with respect to `smoothing_length` returns `nan`.
+  `winding_pack_set_coil_clearance` with respect to `smoothing_length` returned `nan`.
   The maintainer's answer: "The cause is in the smooth functions, not in clearance.py,
-  and a fix there covers every caller."
+  and a fix there covers every caller." Added 2026-12-25: pull request 127 corrected
+  the derivative of the smooth minimum, and issue 112 is closed.
 - Decided 2026-12-20, by the maintainer: where a merge of `main` has no conflict but
   fails a check, because `main` changed something that the branch relies on, the
   adaptation goes into the merge commit, so that every commit passes, and the reviewers
