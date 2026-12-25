@@ -975,9 +975,11 @@ PACK = (
     "coil_case_thickness",
     "winding_pack_insulation_thickness",
 )
-# The mapping `design` of ``examples/net_electric_power_sensitivities.ipynb`` without what
-# the coil set gives, with the changes that section 20.3 lists. The densities and the
-# temperature of the ions are models below.
+# The mapping `design` that ``examples/net_electric_power_sensitivities.ipynb`` had until its
+# protection against a quench changed (section 22 of ``docs/validation.md``), without what
+# the coil set gives, with the changes that section 20.3 lists. This plant has no constraint
+# on the quench limit, so that its optimum does not depend on the dump and the hot spot that
+# it keeps. The densities and the temperature of the ions are models below.
 PLANT_DESIGN: dict[str, ArrayLike] = {
     "major_radius": DESIGN_RADIUS,
     "magnetic_field_strength": 5.5,

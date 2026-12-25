@@ -102,7 +102,11 @@ it was allowed, since a winding pack stands as straight pieces and lines in `coi
 (section 12.8), and the two slopes of that gap and the widest winding pack miss their tolerances
 with it. What the tests assert in the place of those four tolerances was set after the results
 were known. The tolerances of its sections 21.3 and 21.4, on the eighteen coils and on the coils
-of W7-X, are met.
+of W7-X, are met. Section 22 is about the notebook of `examples/`: the six numbers that it takes
+from the coils of Wendelstein 7-X at four times their size, the smallest plant that it finds with
+them and with the dump of a published design, and the answers to the three questions of issue 45
+on its quench limit. It is a record and no validation: its numbers were seen before it was
+written, it has no tolerance, and no test holds what comes from the coil files.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -544,9 +548,9 @@ result, it is asserted by no test and says nothing of the power that Lion et al.
 - **Line and synchrotron radiation**, which need atomic data
   (`docs/decisions/release-1.md`).
 - **The fidelity of the coils.** `examples/net_electric_power_sensitivities.ipynb`
-  shows that at the HELIAS 5-B point the room between the plasma and the coils is
-  among the requirements that cost the most net electric power. Release 3 computes
-  what release 1 takes from a fit.
+  shows that the room between the plasma and the coils sets the size of the smallest
+  plant with 1000 MW of net electric power: a centimetre of room is worth about ten of
+  major radius (section 22.2). Release 3 computes what release 1 takes from a fit.
 
 ## 4. SIMSOPT on two coils: the self-field and the forces
 
@@ -3694,7 +3698,7 @@ whichever of the sets (0, 2), (2, 0) and (1/2, 3/2) the point is given with. It 
 the rule for ends that are close together, each side of twice the tolerance: for a
 multiplier that the refinement gives, for one whose gradient depends on another, and for
 one that only the pull on a limit bounds. The notebook of `examples/` asserts that the
-six multipliers it reads have ranges of one number each.
+nine multipliers it reads have ranges of one number each.
 
 **The ends of the ranges.** The review of the pull request that added the ranges found
 ends that were wrong where the numbers of a problem differ much in size: with x + y >= 1
@@ -9600,8 +9604,9 @@ error of the boxes.
 
 ### 21.4 Wendelstein 7-X at four times its size
 
-The peak field of the notebook is to come from these coils (issue 120,
-<https://github.com/SoldierSacha/BForge/issues/120>), and the gap from the same ones. The coil
+The peak field of the notebook comes from these coils (issue 120,
+<https://github.com/SoldierSacha/BForge/issues/120>), and the gap from the same ones: section 22
+has the numbers that it takes, at other winding packs than the one of this section. The coil
 files are those of section 20.4 and are not committed, so that no test holds this section.
 `validation/w7x_coil_spacing.py` prints it. The results below are of 2026-12-24, with the
 pieces and the lines that `coil_coil_clearance` takes since the pull request of issues 112 and
@@ -9708,3 +9713,366 @@ Eq. (57) gives that less the toroidal side of a box.
 - *One coil set.* The three numbers are those of one coil set at one design. A plant that takes
   other numbers from another coil set, with another major radius, has to bring the reference
   distance to its own `reference_major_radius`: it goes as that radius, and the slopes stay.
+
+## 22. The coils and the quench limit of the notebook: Wendelstein 7-X at four times its size, HSR50a, and the three questions of issue 45
+
+`examples/net_electric_power_sensitivities.ipynb` takes the peak field on its coils and the gap
+between them from the coils of Wendelstein 7-X (issue 120,
+<https://github.com/SoldierSacha/BForge/issues/120>), holds its designs to the quench limit with
+the dump of a published design (issue 45, <https://github.com/SoldierSacha/BForge/issues/45>),
+and looks for the smallest plant with 1000 MW of net electric power. This section says where its
+numbers come from, what its results rest on, and what the three questions of issue 45 found.
+
+**It is a record and no validation.** Every number in it was seen before the section was written,
+and it has no tolerance. The coil files are those of section 20.4 and are not committed, so that
+no test holds a number that comes from them. `tests/test_examples.py` runs the notebook, which
+asserts that its optima converge, that each of the nine multipliers of its optimum is unique, and
+that the multiplier of the fluence limit is the finite difference of two more optima within 1e-4.
+`validation/w7x_coil_spacing.py` prints what the tables below have, with its modes `notebook` and
+`finer`. It takes the plant and its problem from the notebook, whose code cells it runs. The
+results are of 2026-12-24, and those of `finer` of the night that followed.
+
+**What was known beforehand.**
+
+- Issue 120 and the comment of 2026-12-22 on issue 45, from scratch scripts that are not in the
+  repository: the three numbers of the peak field at a winding pack of 0.5 m by 0.676 m, and a
+  smallest plant of 21.1 m with a spacing rule that stood in for `coil_coil_gap`.
+- Section 21.4: the three numbers of the gap at that winding pack.
+- The maintainer's scratch figures of 2026-12-24, taken with the numbers of issue 120 and of
+  section 21.4 and given with the task. The smallest plant has a major radius of 21.08 m at
+  5.49 T, with a winding pack of 0.356 m by 0.778 m and a peak field of 11.8 T. Sixteen random
+  starts end there, and every multiplier is unique. In major radius a centimetre of room is
+  worth 10.1 cm, a centimetre of spacing 2.9 cm, 1% of the quench limit 2.0 cm, 1e21 m⁻² of
+  fluence 7.7 cm, a megawatt of ignition 0.4 cm and 100 MW of net power 0.6 cm. The plant has
+  21.07 m at 500 and at 750 MW, 21.23 m at 1250 MW, 22.47 m at 1500 MW and 24.06 m at 1750 MW.
+  At its winding pack the coils themselves have 11.96 T where the plant has 11.82 T, and a gap
+  of 1.7 cm where the plant has none.
+
+The maintainer decided on 2026-12-24 what the notebook's problem is, which dump and which rule
+for the hot spot it takes, and that the numbers of the coils are taken at the winding pack at
+which the problem ends (`docs/decisions/release-3.md`).
+
+### 22.1 The six numbers, and the winding pack that they are taken at
+
+**What is taken.** The coils are the five modular coils of section 20.4 with their images, on the
+first grid of section 21.4, 128 points on a coil and 9 places on a side, with the case of 0.06 m
+and the insulation of 0.018 m that the notebook has. `coil_set_reference` is given a design, its
+major radius and the two sides of its winding pack, and returns 22 inputs of the plant. The
+notebook takes six of them: the three numbers of `peak_coil_field`, and the reference distance
+and the two slopes of `coil_coil_gap`. A design with a major radius of 22 m has these coils at
+3.991 times their size, the factor of four by which HSR50a is scaled from W7-X (section 22.4),
+and one of 21 m has them at 3.81 times.
+
+**The reference point stays that of the preset.** The notebook keeps the major radius of 22.2 m,
+the two radii of the coils and the ratio of 1.2 of PROCESS's preset "Helias 5b", and
+`coil_set_reference` gives its numbers beside those of the coils themselves. The script brings
+them to the preset's. `peak_coil_field` is
+
+    B = μ0 N I / (2π (R_c - a_c)) [a_1 + a_2 (R_c / w) (h(r) / h(r̂))^q],
+
+with the two radii of the coils scaled from the reference point by `R / R̂`. With a prime on the
+reference point of the coils, it is the same function of a design where `q` is kept and
+
+    a_1 = a_1' ℓ / ℓ',    a_2 = a_2' (ℓ / ℓ') (ρ' / ρ) (h(r̂) / h(r̂'))^q,
+    ℓ = (R̂_c - â_c) / R̂,    ρ = R̂_c / R̂.
+
+`coil_coil_gap` is the same function where the reference distance goes as the reference major
+radius and the slopes are kept (section 21.5). Issue 120 says that without this step the field
+comes out about 15% too low.
+
+The other numbers of the plant are the preset's, among them the current that a coil needs for a
+field strength. The coils of W7-X need 0.5% more: 1.74536 MA at 3 T and 5.512 m (section 20.4),
+where the preset has 13.06 MA at 5.6 T and 22.2 m.
+
+**The passes.** The numbers hold at the design that they are taken at, so the script takes them
+where the problem of the notebook ends, and solves again. The first pass takes them at a major
+radius of 22 m and the winding pack of issue 120, which gives the numbers of issue 120 and of the
+first grid of section 21.4, and starts from the HELIAS 5-B point. Each later pass starts from the
+optimum before it. "The coils there" are the peak field and the gap of the coils themselves at
+the design where the pass ended, brought to its size and its current, with how far the plant is
+from the field. The plant's gap is zero at every optimum.
+
+| Pass | Numbers taken at | Peak field: `a_1`, `a_2`, `q` | Gap: distance, radial and toroidal slope | Smallest plant | The coils there | The sides moved by |
+|---|---|---|---|---|---|---|
+| 0 | 22.0000 m, 0.5000 m by 0.6760 m | 0.610331, 0.0309772, 1.02479 | 1.08323 m, -0.266536, -0.955698 | 21.0795 m, 5.492 T, 0.3556 m by 0.7775 m, 1000.0 MW | 11.9162 T, the plant -0.770%; +1.717 cm | 14.436 cm, 10.155 cm |
+| 1 | 21.0795 m, 0.3556 m by 0.7775 m | 0.709431, 0.02741, 0.966409 | 1.09615 m, -0.301826, -0.931103 | 21.0313 m, 5.501 T, 0.3467 m by 0.7963 m, 1000.0 MW | 11.8611 T, the plant -0.002%; +0.303 cm | 0.892 cm, 1.877 cm |
+| 2 | 21.0313 m, 0.3467 m by 0.7963 m | 0.711709, 0.0273167, 0.964815 | 1.12363 m, -0.533492, -0.832969 | 21.0191 m, 5.456 T, 0.3377 m by 0.8050 m, 1058.5 MW | 11.7632 T, the plant -0.001%; +0.339 cm | 0.899 cm, 0.865 cm |
+| 3 | 21.0191 m, 0.3377 m by 0.8050 m | 0.712551, 0.027277, 0.963956 | 1.1084 m, -0.566558, -0.797447 | 21.0065 m, 5.459 T, 0.3354 m by 0.8101 m, 1058.8 MW | 11.7476 T, the plant -0.000%; +0.000 cm | 0.237 cm, 0.514 cm |
+| 4 | 21.0065 m, 0.3354 m by 0.8101 m | 0.713209, 0.0272507, 0.963573 | 1.09133 m, -0.554231, -0.786993 | 21.0065 m, 5.459 T, 0.3354 m by 0.8101 m, 1058.7 MW | 11.7477 T, the plant -0.000%; +0.000 cm | 0.000 cm, 0.000 cm |
+
+The last column is how far the two sides of the winding pack of the optimum are from those
+that the numbers were taken at. The maintainer asked for sides that stay within 1 cm, which the
+third pass meets. The script goes on until they stay within 0.1 mm, so that the plant has the
+peak field and the gap of the coils at the design that the notebook shows.
+
+- *The first pass is the plant of the scratch figures:* 21.08 m at 5.49 T with a winding pack of
+  0.356 m by 0.778 m and a peak field of 11.82 T, where the coils have 1.72 cm between them. The
+  script has 11.92 T on the coils there, where the scratch figure is 11.96 T.
+- *The gap closes two passes after the peak field.* Between the second and the third pass the
+  radial slope of the gap goes from -0.30 to -0.53 and the toroidal one from -0.93 to -0.83:
+  another place of the coils is the closest for the wider winding pack, and the line through the
+  one place is not the gap at the other. Section 21.5 says that the slopes jump where the
+  closest place moves.
+- *The plant that the passes end at is 7.3 cm smaller than that of the first pass,* with a
+  winding pack 2.0 cm shallower and 3.3 cm wider. It also makes 1059 MW where 1000 MW are asked
+  for: from the third pass on the net electric power does not hold the optimum, and the beta
+  limit does (section 22.2).
+- *The loop of the library ends at the same plant.* `optimize_with_corrections` is given a
+  function that takes the six numbers at a design. It starts from the HELIAS 5-B point and takes
+  its first numbers at the winding pack of that point, 0.516 m by 0.430 m, where the passes above
+  take them at that of issue 120. It ends after five passes, 7.7e-10 m from the last pass above
+  in major radius.
+
+**The numbers that the notebook has** are those of the last pass to five digits: 0.71321,
+0.027251 and 0.96357 for the peak field, and 1.0913 m, -0.55423 and -0.78699 for the gap. The
+largest difference is 2.6e-5 of a number, and the optimum of the notebook has a major radius
+8.7e-5 m from that of the last pass.
+
+**Other grids.** The mode `finer` makes the passes on the two finer grids of section 21.4, whose
+points are not those of the first.
+
+| Grid | Passes | Smallest plant | Peak field of the coils there | Peak field: `a_1`, `a_2`, `q` | Gap: distance, radial and toroidal slope | Saved per percentage point of beta, cm of room, 1e21 m⁻² of fluence, 1% of the quench limit and cm of gap |
+|---|---|---|---|---|---|---|
+| 128 points, 9 places | 5 | 21.0065 m, 5.459 T, 0.3354 m by 0.8101 m, 1058.7 MW | 11.7477 T | 0.713209, 0.0272507, 0.963573 | 1.09133 m, -0.554231, -0.786993 | 0.802, 9.751, 7.365, 2.294 and 3.731 cm |
+| 200 points, 11 places | 4 | 21.0085 m, 5.458 T, 0.3357 m by 0.8095 m, 1059.2 MW | 11.7690 T | 0.725364, 0.0265562, 0.939687 | 1.10471 m, -0.595722, -0.779434 | 1.450, 9.674, 7.307, 2.361 and 3.876 cm |
+| 480 points, 15 places | 4 | 21.0080 m, 5.458 T, 0.3355 m by 0.8097 m, 1059.5 MW | 11.7656 T | 0.722441, 0.0267555, 0.946797 | 1.07804 m, -0.6046, -0.748654 | 1.935, 9.616, 7.262, 2.412 and 4.122 cm |
+
+The six numbers differ from grid to grid: the three of the peak field and the reference distance
+by up to 2.6%, the radial slope by 0.05 and the toroidal one by 0.04, as section 21.5 says of the
+slopes. The plant that they give is the same within 2.0 mm of major radius, 0.6 mm of the sides
+of its winding pack and 0.8 MW: at the design that the numbers are taken at the plant has the
+peak field and the gap of the coils on that grid, whatever the six numbers are. The peak field
+of the coils at that design is 11.769 T and 11.766 T on the finer grids, where the first has
+11.748 T: section 20.4 says what the sampling changes of the peak field of these coils.
+
+The multipliers move with the grid more than the plant does. Over the three grids a centimetre
+of room saves 9.616 cm to 9.751 cm of major radius, 1e21 m⁻² of fluence 7.262 cm to 7.365 cm, 1%
+of the quench limit 2.294 cm to 2.412 cm and a centimetre of gap 3.731 cm to 4.122 cm. The
+multiplier of the beta limit goes from 0.802 cm to 1.935 cm for a percentage point. The notebook
+has those of the first grid.
+
+### 22.2 The smallest plant
+
+**Results,** with the numbers that the notebook has. The notebook prints the plant: a major
+radius of 21.01 m and a minor radius of 1.703 m, 5.46 T, a winding pack 0.335 m deep and 0.810 m
+wide, a shield of 0.305 m, 1059 MW, a peak field of 11.7 T at half the critical current, and a
+wall load of 2.14 MW/m².
+
+**From other starts.** 16 starts drawn between the limits of the seven variables all converge, to
+major radii between 21.006566 m and 21.006566 m, and every variable is within 3.3e-8 of the
+distance between its limits of the notebook's optimum.
+
+**The multipliers** are unique, each of the nine. In major radius, beside the scratch figures:
+
+| Requirement | Step of its bound | The notebook | The first pass | The scratch figures |
+|---|---|---|---|---|
+| Beta limit | A percentage point | 0.803 cm | 0 | None: it did not hold |
+| Ignition | 1 MW by which the plasma may fall short | 0.452 cm | 0.431 cm | 0.4 cm |
+| Room for the radial build | 1 cm | 9.751 cm | 10.133 cm | 10.1 cm |
+| Critical current fraction | A percentage point | 0 | 0 | None |
+| Wall load | 0.1 MW/m² | 0 | 0 | None |
+| Fluence at the coils | 1e21 m⁻² | 7.365 cm | 7.653 cm | 7.7 cm |
+| Quench limit | 1% of the limit | 2.294 cm | 2.041 cm | 2.0 cm |
+| Gap between the coils | 1 cm | 3.731 cm | 2.864 cm | 2.9 cm |
+| Net electric power | 100 MW | 0 | 0.596 cm | 0.6 cm |
+
+The first pass reproduces the scratch figures. Its step of the quench limit is 1% of the limit
+at its own optimum. What the numbers of the winding pack change most is the gap: its slopes at
+the winding pack of the optimum are -0.55 and -0.79, where those of section 21.4 are -0.27 and
+-0.96.
+
+**The room sets the size.** The preset has 1.9 m between the plasma and the centre line of a coil
+at a major radius of 22.2 m. With the minor radius at the aspect ratio of the notebook, 12.33,
+which is that of the preset within 2e-4 of it, the distance goes as the major radius: 8.6 cm for
+each metre. The layers of the build keep their thickness. By size alone a centimetre of room
+would therefore cost 11.7 cm of major radius, and the optimum finds it for 9.75 cm.
+
+**For other net powers,** as the figure of the notebook has them, with the peak field and the gap
+of the coils themselves at each design:
+
+| Net electric power asked for | Major radius | Net electric power | Winding pack | Saved per cm of room | Saved per 0.1 MW/m² of wall load | Peak field of the coils, and the plant from it | Gap of the coils, and of the plant |
+|---|---|---|---|---|---|---|---|
+| 500 to 1000 MW, five rows | 21.0066 m | 1058.7 MW | 0.335 m by 0.810 m | 9.751 cm | 0 | 11.748 T, +0.001% | +0.002 cm, 0 |
+| 1125 MW | 21.0422 m | 1125.0 MW | 0.335 m by 0.813 m | 9.734 cm | 0 | 11.733 T, +0.001% | +0.002 cm, 0 |
+| 1250 MW | 21.1527 m | 1250.0 MW | 0.342 m by 0.814 m | 9.703 cm | 0 | 11.808 T, +0.001% | 0, 0 |
+| 1375 MW | 21.6351 m | 1375.0 MW | 0.419 m by 0.732 m | 0 | 45.04 cm | 12.007 T, -0.068% | +6.08 cm, +4.63 cm |
+| 1500 MW | 22.4696 m | 1500.0 MW | 0.562 m by 0.554 m | 0 | 46.72 cm | 12.583 T, -1.648% | +23.46 cm, +14.78 cm |
+| 1625 MW | 23.2753 m | 1625.0 MW | 0.603 m by 0.546 m | 0 | 48.33 cm | 12.553 T, -1.852% | +27.30 cm, +17.08 cm |
+| 1750 MW | 24.0550 m | 1750.0 MW | 0.620 m by 0.563 m | 0 | 49.89 cm | 12.495 T, -1.867% | +28.97 cm, +18.59 cm |
+
+Up to the 1059 MW that the smallest plant makes, the plant is the same. Up to 1250 MW it grows by
+15 cm and the room still costs 9.7 cm for each centimetre. From 1375 MW on the wall load and the
+net power alone hold the major radius, and the optimum is not unique: for 1750 MW, three random
+starts end at the same 24.0550 m with fields of 5.57 T to 6.16 T, where the notebook's design has
+5.35 T, and with winding packs of 0.648 m by 0.617 m, 0.730 m by 0.624 m and 0.577 m by 0.830 m.
+The winding packs of those rows are far from the one that the numbers were taken at. There the
+plant's peak field is up to 1.9% below that of the coils and its gap up to 10.4 cm below theirs,
+and neither holds the optimum.
+
+With the numbers of the first pass the script has 21.0713 m at 500 and at 750 MW, 21.0795 m at
+1000 MW, 21.2271 m at 1250 MW, 22.4696 m at 1500 MW and 24.0550 m at 1750 MW, where the scratch
+figures are 21.07 m, 21.07 m, 21.08 m, 21.23 m, 22.47 m and 24.06 m.
+
+**How much the smallest plant makes is held weakly.** With the numbers of the first pass it makes
+757 MW where less is asked for, and 1000 MW cost it 0.8 cm of major radius. With those of the
+last pass it makes 1059 MW, at the beta limit. Between the two sets of numbers the size moves by
+7 cm and the power by 300 MW: the room sets the size, and the power follows from what else
+changes with the numbers. On the two finer grids the plant makes 1059.2 MW and 1059.5 MW.
+
+**With the heating free,** up to the 50 MW that the plant has installed: 20.92 m with 37.2 MW of
+heating and 1000 MW of net electric power, 8.4 cm smaller. The notebook says of its multiplier of
+ignition that a design with the heating as a variable should be smaller, and this is that design.
+It keeps the numbers of the notebook, with which its peak field is 0.06% below that of the coils
+at its own winding pack, 0.322 m by 0.814 m.
+
+### 22.3 The HELIAS 5-B point
+
+The notebook shows the HELIAS 5-B point, as PROCESS solves it, before it looks for a design. The
+winding pack of that point is 0.516 m by 0.430 m at a major radius of 22 m, with a ratio of its
+sides of 1.2, where that of the smallest plant has 0.41. The six numbers hold at the winding pack
+that they are taken at, so the notebook has a second set for this point: 0.62262, 0.030619 and
+1.0160 for the peak field, and 1.0273 m, -0.15243 and -0.97995 for the gap, which are those of
+the script within 1.9e-5 of a number.
+
+| Numbers of the coils | Peak field | Current density over the critical one | Over the quench limit |
+|---|---|---|---|
+| Taken at its own winding pack, as the notebook has them | 14.091 T | 1.064 | 1.387 |
+| Those of the smallest plant | 13.695 T | 0.973 | 1.383 |
+| The fit of PROCESS's preset, which the notebook had before, with the dump and the hot spot that it has now | 12.808 T | 0.803 | 1.374 |
+| The coils themselves, at the current of the plant | 14.091 T | | |
+
+The point does not pass with any of them: a design may have 0.70 of the critical current
+density, and the quench limit itself. Issue 120 and the decision of 2026-12-24 have 107% of the
+critical current and 1.39 times the quench limit for it, with the numbers of issue 120, which
+were taken at 0.5 m by 0.676 m.
+
+With the numbers of the smallest plant the peak field at this winding pack is 2.8% below that of
+the coils, and the superconductor would seem to be below its critical current. The ratio of the
+sides here is three times that of the calibration, and section 20.4 has how far one calibration
+falls below these coils at other ratios. That is the reason for the second set.
+
+**The room of the two coil sets.** From the plasma to the centre line of a coil at 22 m the plant
+has 1.882 m, with the numbers of the preset and a minor radius of 1.784 m. The coils of W7-X at
+3.991 times their size are 1.576 m from their own boundary, whose minor radius is 2.046 m there.
+The notebook combines the two: the room and the size of the plasma of the one, and the peak field
+and the gap of the other. No coil set whose coils are at hand has both. Issue 120 reports that
+with all the numbers of the coils of W7-X the plant of the notebook has no design.
+
+### 22.4 The peak field beside the value that the preset stores and that of HSR50a
+
+Issue 120 asks how far the notebook's peak field is from the value that the preset stores and
+from that of HSR50a. The coils are those of section 22.1 at the size and the current of each
+row, and the fit is `peak_coil_field` with the 0.688, 0.025 and 1 of the preset.
+
+| Winding pack and current | The coils of W7-X | The fit of the preset | Stored or published |
+|---|---|---|---|
+| The reference point of the preset: 13.06 MA at 22.2 m, 0.759 m by 0.633 m | 11.294 T | 10.542 T, 6.7% below the coils | 11.44 T, stored by the preset (section 7.3) |
+| HSR50a: 13.416 MA at 22 m, 0.728 m by 0.687 m | 11.505 T | 10.756 T, 6.5% below | 12.3 T, Schauer et al. (2010), Table 3 |
+| The HELIAS 5-B point of the notebook: 12.711 MA at 22 m, 0.516 m by 0.430 m | 14.091 T | 12.808 T, 9.1% below | None |
+
+The coils are 1.3% below the value that the preset stores, though the preset describes other
+coils, and 6.5% below the 12.3 T of HSR50a. The winding pack of HSR50a is not printed as two
+sides. Fig. 2 of the paper of 2010 shows 13 by 12 turns in a hollow of 746 mm by 705 mm, and
+Table 2 of the paper of 2011 gives a jacket of 53 mm, an insulation of the conductor of 1.5 mm
+and one of 3 mm between double pancakes: 13 turns of 56 mm are 728 mm, and 12 turns with five
+such insulations 687 mm, each 18 mm less than the hollow.
+
+**The 0.8 T between the coils and HSR50a are open.** By both papers the reactor evolves from
+W7-X by a scaling by a factor of four: of the main dimensions (2010, p. 750), and of the centre
+lines of the coils (2011, abstract). Its coil system was made with a code of its own, MODUCO
+(2010, p. 750), and its coils are not at hand. They are not exactly these: the tightest bend of
+their coil 2 has a radius of 1.11 m (2011, Fig. 2), where the coils of W7-X bend to 1.6 m at this
+size (section 21.5). The paper of 2010 writes "⩽ 12.3 T at the conductor" on p. 750. Issue 120
+has scratch estimates of what a tighter bend and the surface of a cable could account for, 0.2
+to 0.3 T each. No script of the repository prints them.
+
+### 22.5 The three questions of issue 45
+
+Issue 45 asked three questions before the quench limit became a requirement of the notebook. The
+comment of 2026-12-22 on the issue answers them from scratch scripts that are not in the
+repository. What is said below without that attribution was read again in the source for this
+section, and `validation/papers.md` lists each source.
+
+**1. Does the `helias_5b` design of PROCESS meet PROCESS's own quench constraint? No.**
+
+- *The constraint* is number 35, `constraint_equation_35` in
+  `process/core/solver/constraints.py`: the current density over the winding pack, `j_tf_wp`,
+  is at most `j_tf_wp_quench_heat_max`. Section 11.3 has both for this run: the winding pack
+  carries 5.727e7 A/m², and PROCESS prints a limit of 4.342e7 A/m².
+- *The input does not apply it.* Its constraints are 2, 11, 16 and 93, which are equalities, and
+  84 and 24, the two limits on beta. It sets neither the time constant of the discharge nor the
+  detection time. The 10 s and the 3 s are the defaults of `t_tf_superconductor_quench` and of
+  `t_tf_quench_detection` in `process/data_structure/tfcoil_variables.py`, so that the 10 s
+  that section 11.3 calls an input is one of PROCESS and not of this file.
+- *Nothing says that the quench was left out on purpose.* The file came into PROCESS with the
+  commit `67f90e68` of 2025-02-11, which removed `stellarator.IN.DAT`. That input applied the
+  constraints 34, 35 and 65, which it labels as the dump voltage, the quench and the stress in
+  the vacuum vessel, and iterated the dump time and the copper fraction of the cable. The issue
+  that the commit closes, issue 3530 of PROCESS, gives the reason: the regression test of the
+  stellarator goes back to the simpler one of an older PROCESS, which "converges easier and each
+  iteration runs significantly quicker". It does not mention the quench. The header of the file
+  dates it to 2019 and to a run of 2015.
+- *The published designs.* No winding pack of HELIAS 5-B was found. HSR50a has 156 turns of 86 kA
+  in the 0.728 m by 0.687 m of section 22.4: 13.4 MA in 0.500 m², or 2.68e7 A/m², where
+  `helias_5b` has 5.727e7 A/m² in 0.516 m by 0.430 m. The three designs of Table 2 of Lion et al.
+  (2021) carry 3.01e7 to 3.17e7 A/m², with the quench dumping time among the iteration
+  parameters, and their Helias 5 has a winding pack of 0.761 m by 0.634 m, 0.48 m². By the
+  comment on issue 45, HSR50a's conductor of 2011 carries 0.98 times what the model of PROCESS
+  allows with the 11 s and 2 s of the paper, and 1.01 times with the defaults of PROCESS.
+
+**2. What if the copper and the size of the winding pack are free?**
+
+- *In the notebook as it was,* with the toroidal side of the winding pack tied to the radial one
+  and a dump of 3 kV at 180 kA after 3 s, by the comment on issue 45: no design meets the quench
+  limit. Copper in the place of superconductor lowers the smallest voltage that has a design
+  from 6.6 kV to 4.8 kV. Copper in the place of steel reaches 3 kV and cannot be trusted:
+  `peak_winding_pack_stress` takes the force and the two sides of the winding pack, and no input
+  of the plant names the steel.
+- *In the notebook as it is,* both sides of the winding pack are variables, and the gap between
+  neighbouring coils bounds the toroidal one. The quench limit holds the optimum: 1% of it is
+  worth 2.3 cm of major radius.
+- *With the copper free as well.* The script lets copper and superconductor share their 0.494 of
+  the winding pack, with a copper fraction between 0.10 and 0.48: the smallest plant then has
+  20.83 m, 18 cm less, with 0.371 of copper and 0.123 of superconductor, at which the
+  superconductor carries 0.70 of its critical current. The trade ends where the critical current
+  holds. This plant keeps the numbers of the notebook, with which its peak field is 0.26% below
+  that of the coils at its own winding pack, 0.302 m by 0.822 m.
+
+**3. Is there a dump voltage from a published design? Yes, as an estimate.**
+
+- *HSR50a.* Schauer et al. (2010), pp. 754 and 755, take the discharge resistors after every
+  other coil and estimate the voltage as `U = 2 W / (I τ)` with the time constant of ITER, 11 s:
+  12.2 kV for a pair of coils of ITER, and 12.8 kV for HSR50a, with its 152 GJ in 50 coils and
+  its cable of 86 kA (Table 3). The formula gives 12.9 kV for the 6.08 GJ of two of its coils, so
+  that the 12.8 kV are over a pair, and 6.4 kV across a coil. The discharge starts 2 s after the
+  quench, and the paper adds that 1 s seems to be sufficient for a reactor that runs steadily. It
+  also says that the real discharge voltage of ITER is much lower than this estimate.
+- *Only the product counts.* `dump_time` is `2 W / (N U I)`, so the voltage and the current of
+  the conductor enter the plant as their product: 550 MW for the 6.4 kV at 86 kA of HSR50a, and
+  540 MW for the 3 kV at 180 kA that the notebook had.
+- *The hot spot.* Two rules are given as ITER's. One limits the hot spot to 150 K with every
+  material of the conductor taking up heat: superconductor, copper, helium, steel jacket and
+  insulation (Gade 2019, p. 40). The other is 250 K "as done in ITER" where only the copper and
+  the superconductor are counted, without the helium and the steel (Placido et al. 2023,
+  p. 15145). BForge leaves the steel and the insulation out of its heat balance, and the
+  superconductor too (section 11.4, and the entries of 2026-12-01 in
+  `docs/decisions/release-3.md`). So its rule is the second, with a `helium_fraction` of zero:
+  250 K for the copper alone, which is the stricter by the heat of the superconductor that it
+  does not count. The 150 K that the notebook had, with the copper and the helium and without
+  the steel, is neither rule.
+
+### 22.6 What stays open
+
+- *Two coil sets.* The room and the plasma are those of one coil set, and the peak field and the
+  gap those of another (section 22.3).
+- *The 0.8 T* between the coils of W7-X at this size and HSR50a (section 22.4).
+- *The dump of a real HELIAS.* HSR50a's is an estimate from the time constant of ITER.
+- *The steel of the winding pack.* `peak_winding_pack_stress` does not respond to it. By the
+  comment on issue 45, the winding pack of the notebook has 16% of steel where HSR50a has 32 to
+  48%.
+- *The six numbers hold at one winding pack.* The notebook's rows from 1375 MW on, and a design
+  with other inputs, have a plant that is an approximation to the coils, as section 22.2 says.
+  `optimize_with_corrections` takes the numbers again at each design where the coils are at
+  hand.
+- *The winding packs are not turned,* and the slopes of the gap depend on the grid (section
+  21.5).
