@@ -123,7 +123,7 @@ in the first round, and how each was settled.
 - Not covered: a coil set whose coefficients or currents, or a conductor whose size, are `nan`
   or infinite as the caller gives them, and a field of 1e30 T, at which the fit of the
   magnetoresistance overflows.
-  The finite results beside them have derivatives of `nan` in reverse mode, as on `main`.
+  The finite results beside them can have derivatives of `nan` in reverse mode, as on `main`.
   No model computes such a coil set, `CLAUDE.md` asks nothing of an input that is no number,
   and its rule on overflow does not cover derivatives.
 
@@ -151,16 +151,27 @@ Added 2026-12-25, in the review of the pull request of issue 116: what the revie
 in the third round, on the fixes of the second.
 
 - With the quotient alone guarded, `winding_pack_set_plasma_clearance` again passed a
-  derivative on from sizes at which it is `nan`: a ratio of minus zero, and a width of zero
-  or below at a ratio of zero. It is now held wherever its second side, the width over the
-  ratio, is no number or is minus infinity. Where that side has no end, at a ratio of zero
-  and a width above zero, it has its limit from above with its slopes, as before.
-- Every function that takes a size was then called at each pair of a width of 0.06 m, zero,
-  minus zero and -0.06 m with a ratio of 1.5, zero, minus zero and -1.5, and those of a round
-  conductor at a radius of zero, minus zero and -0.03 m, each beside a good size and with
-  its sizes among its results: 159 cases, in both modes. No finite result has a derivative
-  that is not finite. Against `main`, at the same sizes, no value is of another kind, and
-  no derivative that was finite has changed but on results that are `nan`.
+  derivative on from sizes at which it is `nan`: a ratio of minus zero at a width of zero or
+  above, and a ratio of zero at a width of zero or below. It is now held wherever its second
+  side, the width over the ratio, is no number or is minus infinity. Where that side has no
+  end, at a ratio of zero and a width above zero, it has its limit from above with its
+  slopes, as before.
+- The thirteen functions of the size cases of `tests/test_edge_derivatives.py` were then
+  called at each pair of a width of 0.06 m, zero, minus zero and -0.06 m with a ratio of 1.5,
+  zero, minus zero and -1.5, and those of a round conductor at a radius of zero, minus zero
+  and -0.03 m, each beside a good size and with its sizes among its results: 159 cases, in
+  both modes. No finite result has a derivative that is not finite. Against `main`, at the
+  same sizes, no value is of another kind, and no derivative that was finite has changed
+  but on results that are `nan`.
+
+Added 2026-12-25, in the review of the pull request of issue 116: the fourth round, on the
+fix of the third, found the code right and two things beside it. A sentence of the docstring
+of `winding_pack_set_plasma_clearance` said that a ratio of minus zero gives `nan`, which is
+so for a width of zero or above: a negative width over a ratio of minus zero is a side
+without an end, and gives a number without a meaning, as on `main`. And no test held the
+slopes of that clearance at a width of zero, where a guard on sides above zero would have
+kept the value and lost them: two cases of `tests/test_edge_derivatives.py` now compare
+them with the slope from inside.
 
 Added 2026-12-25, with the pull request of issue 116: what was measured against `main` at
 6ce2832, on one machine, with scripts that are not committed.

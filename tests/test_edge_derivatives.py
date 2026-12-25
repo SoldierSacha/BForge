@@ -1488,6 +1488,32 @@ EDGES: list[Edge] = [
         ),
         (RINGS, np.asarray(0.1), np.asarray(1.5), np.asarray(0.2), PLASMA, np.asarray(1.0e-3)),
     ),
+    # A width of zero puts a winding pack on its centre line, and the clearance is a number
+    # there, with a slope: a guard that held it would leave the value and lose the slope.
+    Edge(
+        "winding_pack_set_plasma_clearance",
+        "a width of zero, by the width",
+        lambda coils, width, ratio: bforge.winding_pack_set_plasma_clearance(
+            coils, 8, width, ratio, 0.2, PLASMA, 1.0e-3
+        ),
+        (RINGS, np.asarray(0.0), np.asarray(1.5)),
+        (np.zeros_like(RINGS), np.asarray(1.0), np.asarray(0.0)),
+        "inside",
+    ),
+    Edge(
+        "winding_pack_set_plasma_clearance",
+        "a width of zero, by the coils",
+        lambda coils, width, ratio: bforge.winding_pack_set_plasma_clearance(
+            coils, 8, width, ratio, 0.2, PLASMA, 1.0e-3
+        ),
+        (RINGS, np.asarray(0.0), np.asarray(1.5)),
+        (
+            0.01 * np.random.default_rng(12).normal(size=RINGS.shape),
+            np.asarray(0.0),
+            np.asarray(0.0),
+        ),
+        "inside",
+    ),
     # The plasma, the fusion power, the powers of the plant and the neutrons.
     # Two negative values give a number with no meaning, which is finite and has the
     # derivatives of the formula: the guard of the root must leave it alone.
