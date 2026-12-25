@@ -311,33 +311,30 @@ def _limit_of_numbers(
         The limit on the current density in the superconductor, in A/m^2, with the
         broadcast shape of the arguments.
     """
-    starting_temperature = conductor_temperature
-    limit_temperature = hot_spot_temperature_limit
     # Outside the range of the properties the integral is taken over a stand-in, so that
     # neither the value nor its derivatives are nan, and the result replaced by nan.
-    is_in_range = _is_in_property_range(starting_temperature) & (
-        limit_temperature <= HIGHEST_HELIUM_TEMPERATURE
+    is_in_range = _is_in_property_range(conductor_temperature) & (
+        hot_spot_temperature_limit <= HIGHEST_HELIUM_TEMPERATURE
     )
-    finite_temperature = jnp.where(is_in_range, starting_temperature, LOWEST_HELIUM_TEMPERATURE)
+    finite_temperature = jnp.where(is_in_range, conductor_temperature, LOWEST_HELIUM_TEMPERATURE)
     # Where the conductor may not warm, the integral ends where it begins, so that the
     # logarithm of a limit of 0 K or below is not taken.
-    may_warm = is_in_range & (limit_temperature > starting_temperature)
-    copper = copper_fraction
-    helium = helium_fraction
+    may_warm = is_in_range & (hot_spot_temperature_limit > conductor_temperature)
     heating_time = _heating_time(dump_time, quench_detection_time)
     # Without helium the limit is the copper fraction times the limit of copper alone, and
     # has a finite slope where there is no copper. There it is taken in that form, from the
     # heating of copper alone, because the root below returns a slope of zero.
-    is_without_conductor = (copper == 0.0) & (helium == 0.0) & (heating_time > 0.0)
+    is_without_conductor = (
+        (copper_fraction == 0.0) & (helium_fraction == 0.0) & (heating_time > 0.0)
+    )
     heating = _quench_heating(
         finite_temperature,
-        jnp.where(may_warm, limit_temperature, finite_temperature),
-        jnp.where(is_without_conductor, 1.0, copper),
-        helium,
+        jnp.where(may_warm, hot_spot_temperature_limit, finite_temperature),
+        jnp.where(is_without_conductor, 1.0, copper_fraction),
+        helium_fraction,
         residual_resistivity_ratio,
         peak_coil_field,
     )
-    superconductor = superconductor_fraction
 
     def _current_density_limit(heat: Array, time: Array, fraction: Array) -> Array:
         """Limit on the current density in the superconductor for a heating, in A/m^2."""
@@ -352,13 +349,13 @@ def _limit_of_numbers(
         (heating > 0.0)
         & (heating_time > 0.0)
         & jnp.isfinite(heating_time)
-        & (superconductor != 0.0),
+        & (superconductor_fraction != 0.0),
         heating,
         heating_time,
-        superconductor,
+        superconductor_fraction,
     )
     limit = guarded(
-        jnp.multiply, is_without_conductor, copper, stop_gradient(limit), otherwise=limit
+        jnp.multiply, is_without_conductor, copper_fraction, stop_gradient(limit), otherwise=limit
     )
     return jnp.where(is_in_range, limit, jnp.nan)
 
@@ -524,15 +521,14 @@ def _hot_spot_of_numbers(
         the arguments.
     """
     winding_pack_current_density = superconductor_current_density * superconductor_fraction
-    starting_temperature = conductor_temperature
     # Outside the range of the properties the equation is solved from a stand-in, so that
     # neither the value nor its derivatives are nan, and the result replaced by nan.
-    is_in_range = _is_in_property_range(starting_temperature)
+    is_in_range = _is_in_property_range(conductor_temperature)
     heating, finite_temperature, *conductor = jnp.broadcast_arrays(
         winding_pack_current_density
         * winding_pack_current_density
         * _heating_time(dump_time, quench_detection_time),
-        jnp.where(is_in_range, starting_temperature, LOWEST_HELIUM_TEMPERATURE),
+        jnp.where(is_in_range, conductor_temperature, LOWEST_HELIUM_TEMPERATURE),
         copper_fraction,
         helium_fraction,
         residual_resistivity_ratio,

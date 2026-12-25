@@ -360,17 +360,6 @@ def operating_cost(
     >>> float(rate * bforge.YEAR)
     1.155e+08
     """
-    arguments = (
-        blanket_volume,
-        neutron_wall_load,
-        installed_heating_power,
-        net_electric_power,
-        plant_availability,
-        blanket_fluence_limit,
-        fixed_charge_rate,
-        capitalization_factor,
-        construction_time,
-    )
 
     def _cost(
         volume: Array,
@@ -404,7 +393,18 @@ def operating_cost(
             + maintenance
         )
 
-    return guarded_formula(_cost, *arguments)
+    return guarded_formula(
+        _cost,
+        blanket_volume,
+        neutron_wall_load,
+        installed_heating_power,
+        net_electric_power,
+        plant_availability,
+        blanket_fluence_limit,
+        fixed_charge_rate,
+        capitalization_factor,
+        construction_time,
+    )
 
 
 def cost_of_electricity(

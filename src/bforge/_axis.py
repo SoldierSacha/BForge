@@ -390,20 +390,19 @@ def _newton_pass(
         The line after the pass.
     """
     count = line.shape[0] - 1
-    slope, slope_change = slopes(line[1:])
+    slope_or_nan, slope_change_or_nan = slopes(line[1:])
     # A pass from a line, or with slopes, that are not finite gives nan. It is worked out
     # from zeros, so that a product with what is not finite passes no derivative on, and
     # the nan is put in at its end.
     is_defined = (
         jnp.all(jnp.isfinite(line))
-        & jnp.all(jnp.isfinite(slope))
-        & jnp.all(jnp.isfinite(slope_change))
+        & jnp.all(jnp.isfinite(slope_or_nan))
+        & jnp.all(jnp.isfinite(slope_change_or_nan))
     )
     line = jnp.where(is_defined, line, 0.0)
     place = line[1:]
-    slope_or_nan, slope_change_or_nan = slope, slope_change
-    slope = jnp.where(is_defined, slope, 0.0)
-    slope_change = jnp.where(is_defined, slope_change, 0.0)
+    slope = jnp.where(is_defined, slope_or_nan, 0.0)
+    slope_change = jnp.where(is_defined, slope_change_or_nan, 0.0)
     # In turn: the line from the same start, and what a unit of distance and of height at the
     # start adds to it. Linearized, the slope at a place is `level + slope_change @ place`.
     level = slope - jnp.einsum("nij,nj->ni", slope_change, place)

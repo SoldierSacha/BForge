@@ -492,10 +492,8 @@ SCALAR_EDGES: list[tuple[str, str, float] | tuple[str, str, float, str, float]] 
     ("rebco_temperature_margin", "peak_coil_field", -12.0),
     ("rebco_temperature_margin", "superconductor_current_density", 0.0, "zero", 1.0),
     ("rebco_temperature_margin", "superconductor_current_density", -2.0e8),
-    # Filaments, loops, the inductance, the flux, field lines, surfaces and deviations.
 ]
 
-CIRCLE = np.array([[0.0, 0.0, 0.0], [0.0, 2.0, 0.0], [2.0, 0.0, 0.0]])
 # Rows of a curve: the constant, then the sine and the cosine of each order.
 # A cardioid, whose speed is zero at the first point of a grid.
 CARDIOID = np.array(
@@ -566,15 +564,6 @@ def change_of(function: str, **changed: ArrayLike) -> tuple[FloatArray, ...]:
     """Change of the arguments of a function of scalars, zero but for those named."""
     names = inspect.signature(getattr(bforge, function)).parameters
     return tuple(np.asarray(changed.get(name, 0.0)) for name in names)
-
-
-# Function, argument, its value at the edge, and for a finite value there the slope with
-# respect to that argument and the sign of the change that leads inside.
-
-# `Edge`, `scalar_edge`, `BASE`, `bforge`, `np`, `jnp` and `jax` are those of the test file.
-
-# Function, argument, its value at the edge, and for a finite value there the slope with
-# respect to that argument and the sign of the change that leads inside.
 
 
 def _peak_field_of_a_ratio(
@@ -1776,14 +1765,13 @@ COIL_CASES: dict[str, tuple[dict[str, ArrayLike], set[str]]] = {
 @pytest.fixture(scope="module")
 def coil_results() -> tuple[tuple[str, ...], Jacobian, Jacobian, Jacobian]:
     """The results of a coil set as one array, with its two Jacobians, each compiled once."""
-    coils = bforge.stellarator_coils(1, 16, 2, [[[1.0, 0.0]], [[0.3, 0.3]]], 4, 2)
 
     def results(inputs: dict[str, jax.Array]) -> jax.Array:
-        values = coils.evaluate(inputs)
-        return jnp.stack([values[name] for name in coils.outputs])
+        values = COIL_ASSEMBLY.evaluate(inputs)
+        return jnp.stack([values[name] for name in COIL_ASSEMBLY.outputs])
 
     return (
-        coils.outputs,
+        COIL_ASSEMBLY.outputs,
         jax.jit(results),
         jax.jit(jax.jacfwd(results)),
         jax.jit(jax.jacrev(results)),
