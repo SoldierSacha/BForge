@@ -8,7 +8,8 @@ them. Expected values come from three places, and none from the module:
 - closed forms on coaxial loops: the hoop force of a circular coil and its
   self-inductance, with the geometric mean distance of a rectangle from itself, the
   field and the mutual inductance of the other loop in complete elliptic integrals, and
-  the gap between two rings of rectangular cross-section;
+  the gap between two rings of rectangular cross-section, as rings and as the straight
+  pieces and lines that stand for them with a number of points;
 - the same coil set written out at the size and the currents of the design, which
   `stellarator_coils` evaluates as any other;
 - optima that are known otherwise: the roots of those closed forms, and `optimize` on a
@@ -87,9 +88,9 @@ LOOP_VALUES: dict[str, ArrayLike] = {
 }
 
 
-def two_loops_about_a_torus() -> Assembly:
+def two_loops_about_a_torus(point_count: int = 64) -> Assembly:
     """The loop and its image under the symmetry, 1.6 m apart, about a torus."""
-    return stellarator_coils(1, 64, 3, np.array([[[1.0, 0.0]], [[0.3, 0.3]]]), 8, 4)
+    return stellarator_coils(1, point_count, 3, np.array([[[1.0, 0.0]], [[0.3, 0.3]]]), 8, 4)
 
 
 @pytest.fixture(scope="module")
@@ -328,8 +329,8 @@ def test_gap_of_two_loops_face_to_face_is_that_of_the_spacing_rule(
     assert_allclose(sharper["coil_coil_gap_radial_slope"], 0.0, rtol=0, atol=1e-8)
     assert_allclose(sharper["coil_coil_gap_toroidal_slope"], -1.0, rtol=1e-8)
     # The plan allowed 1e-8 at the smoothing length of these loops, 1e-4 m, which is not met:
-    # the slopes are -4.1e-6 and -1 + 1.0e-6 there. A place of one face is beyond the end of
-    # the boxes beside the nearest one, which are 6.0e-4 m to 8.5e-4 m further and so keep a
+    # the slopes are -3.2e-7 and -1 + 4.4e-7 there. A place of one face is beyond the end of
+    # the pieces beside the nearest one, which are 7.2e-4 m to 8.5e-4 m further and so keep a
     # weight, and their gaps change with the sides (section 21.2 of docs/validation.md). The
     # 1e-5 below and the smoothing length of 1e-5 m above were set after that was seen.
     assert_allclose(loop_reference["coil_coil_gap_radial_slope"], 0.0, rtol=0, atol=1e-5)
@@ -357,51 +358,142 @@ FOUR_LOOP_VALUES: dict[str, ArrayLike] = {
     "smoothing_length": 1.0e-8,
 }
 RADIAL_DISTANCE, AXIAL_DISTANCE = 0.5, 0.6
+INNER_RADIUS, OUTER_RADIUS = 1.0, 1.5
 
 
 def corner_gap(radial_side: float, axial_side: float) -> float:
-    """Gap between two of the four loops as boxes of given sides, in m, in closed form.
+    """Gap between two of the four loops as rings of given sides, in m, in closed form.
 
     The cross-sections of two coaxial rings are rectangles in the plane through the axis,
-    with their sides along the radius and along the axis. While the boxes overlap along
+    with their sides along the radius and along the axis. While the rings overlap along
     neither, their nearest places are two corners.
     """
     return float(np.hypot(RADIAL_DISTANCE - radial_side, AXIAL_DISTANCE - axial_side))
 
 
-def test_gap_of_four_loops_is_that_of_their_nearest_corners(loops: Assembly) -> None:
-    # A winding pack of 0.08 m by 0.28 m inside 0.008 m of case and 0.002 m of insulation
-    # is a box of 0.1 m by 0.3 m. The nearest corners are 0.4 m apart along the radius and
+def sampled_corner_gap(
+    radial_side: float, axial_side: float, point_count: int
+) -> tuple[float, float, float]:
+    """Gap between the same two loops as a number of points samples them, in closed form.
+
+    A winding pack stands as straight pieces, one about each point of its coil, which end in
+    the planes midway between the points, and as the straight lines between the same places
+    of neighbouring cross-sections (section 12.8 of ``docs/validation.md``). The outer face
+    of a piece of the inner loop is a plane at ``1 m + side / 2`` from the axis, and the
+    line between two inner corners of the outer loop is a chord of the circle of radius
+    ``1.5 m - side / 2``. Half a step ``x = pi / point_count`` about the axis from a point,
+    two pieces meet in an edge that is ``(1 m + side / 2) sec(x)`` from the axis, beyond the
+    ring, and the middle of the chord is ``(1.5 m - side / 2) cos(x)`` from it, inside the
+    ring. The two are nearest there, and the gap is the hypotenuse of that radial distance
+    and of the axial one of ``corner_gap``.
+
+    Returns the gap, in m, and its derivatives with respect to the radial and to the axial
+    side.
+    """
+    cosine = np.cos(np.pi / point_count)
+    radial = (OUTER_RADIUS - 0.5 * radial_side) * cosine - (
+        INNER_RADIUS + 0.5 * radial_side
+    ) / cosine
+    axial = AXIAL_DISTANCE - axial_side
+    gap = float(np.hypot(radial, axial))
+    return gap, -0.5 * (cosine + 1.0 / cosine) * radial / gap, -axial / gap
+
+
+def test_sampled_gap_is_below_that_of_the_corners_by_the_half_step_squared() -> None:
+    # Rings of 0.1 m by 0.3 m have their nearest corners 0.4 m apart along the radius and
     # 0.3 m along the axis: a gap of 0.5 m, which falls by 0.4 / 0.5 of the radial side and
-    # by 0.3 / 0.5 of the other. Sides that were exchanged would give -0.6 and -0.8, and
-    # half a side in the place of a side a gap of 0.64 m.
+    # by 0.3 / 0.5 of the other. In powers of the half step x the radial distance of the
+    # sampled loops is 0.4 m - 1.25 m x^2 - 0.158 m x^4, and their gap
+    # 0.5 m - 1 m x^2 (1 - 0.44 x^2). It is 2.41e-3 m below that of the rings at 64 points,
+    # which is x^2 less 1.1e-3 of it, and 6.02e-4 m at 128 points: the first over the second
+    # is 4 less 8e-4 of it.
+    assert_allclose(corner_gap(0.1, 0.3), 0.5, rtol=1e-14)
+    gap, radial_slope, axial_slope = sampled_corner_gap(0.1, 0.3, 64)
+    finer_gap, _, _ = sampled_corner_gap(0.1, 0.3, 128)
+
+    assert_allclose(gap, 0.4975930, rtol=1e-6)
+    assert_allclose(finer_gap, 0.4993978, rtol=1e-6)
+    assert_allclose(0.5 - gap, (np.pi / 64) ** 2, rtol=2e-3)
+    assert_allclose((0.5 - gap) / (0.5 - finer_gap), 4.0, rtol=2e-3)
+    assert_allclose([radial_slope, axial_slope], [-0.7978155, -0.6029024], rtol=1e-6)
+    # The slopes are those of the gap: central differences of it, with a step of 1e-5 m.
+    step = 1.0e-5
+    by_radial_side = (
+        sampled_corner_gap(0.1 + step, 0.3, 64)[0] - sampled_corner_gap(0.1 - step, 0.3, 64)[0]
+    )
+    by_axial_side = (
+        sampled_corner_gap(0.1, 0.3 + step, 64)[0] - sampled_corner_gap(0.1, 0.3 - step, 64)[0]
+    )
+    assert_allclose(
+        [radial_slope, axial_slope],
+        [by_radial_side / (2.0 * step), by_axial_side / (2.0 * step)],
+        rtol=1e-8,
+    )
+
+
+def test_gap_of_four_loops_is_that_of_their_nearest_corners_as_sampled(loops: Assembly) -> None:
+    # A winding pack of 0.08 m by 0.28 m inside 0.008 m of case and 0.002 m of insulation
+    # is a box of 0.1 m by 0.3 m. The plan expected the gap of two rings, 0.5 m with slopes
+    # of -0.8 and -0.6, to 1e-6, which is not met since the pieces and the lines of pull
+    # request 127: they stand off a bent winding pack, so that the gap is 2.4e-3 m smaller
+    # with 64 points (section 21.2 of docs/validation.md). The expected values below are
+    # the closed form of what is sampled, and were set after that was seen. Sides that were
+    # exchanged would give slopes of -0.6 and -0.8, and half a side in the place of a side a
+    # gap of 0.64 m.
     design = jnp.asarray([1.0, 0.08, 0.08 / 0.28, 0.008, 0.002])
     reference = coil_set_reference(loops, FOUR_LOOP_VALUES, *design)
+    gap, radial_slope, axial_slope = sampled_corner_gap(0.1, 0.3, 64)
 
-    assert_allclose(corner_gap(0.1, 0.3), 0.5, rtol=1e-14)
-    assert_allclose(gap_of_the_plant(design, reference), 0.5, rtol=1e-6)
-    assert_allclose(reference["coil_coil_gap_radial_slope"], -0.8, rtol=1e-6)
-    assert_allclose(reference["coil_coil_gap_toroidal_slope"], -0.6, rtol=1e-6)
-    # The line gives 0.5 + 0.8 * 0.1 + 0.6 * 0.3 = 0.76 m for coils without thickness,
-    # where the centre lines are hypot(0.5, 0.6) = 0.78 m apart.
-    assert_allclose(reference["reference_coil_coil_distance"], 0.76, rtol=1e-6)
+    assert_allclose(gap_of_the_plant(design, reference), gap, rtol=1e-6)
+    assert_allclose(reference["coil_coil_gap_radial_slope"], radial_slope, rtol=1e-6)
+    assert_allclose(reference["coil_coil_gap_toroidal_slope"], axial_slope, rtol=1e-6)
+    # The line gives 0.497593 + 0.797816 * 0.1 + 0.602902 * 0.3 = 0.758245 m for coils
+    # without thickness, where the centre lines are hypot(0.5, 0.6) = 0.78 m apart.
+    assert_allclose(
+        reference["reference_coil_coil_distance"],
+        gap - 0.1 * radial_slope - 0.3 * axial_slope,
+        rtol=1e-6,
+    )
+
+
+def test_gap_of_four_loops_comes_four_times_nearer_to_their_corners_with_twice_the_points(
+    loops: Assembly,
+) -> None:
+    # With 128 points the closed form of what is sampled is 0.499398 m, 6.02e-4 m below the
+    # 0.5 m of the rings where 64 points are 2.41e-3 m below.
+    design = jnp.asarray([1.0, 0.08, 0.08 / 0.28, 0.008, 0.002])
+    reference = coil_set_reference(loops, FOUR_LOOP_VALUES, *design)
+    finer_reference = coil_set_reference(two_loops_about_a_torus(128), FOUR_LOOP_VALUES, *design)
+    gap = float(gap_of_the_plant(design, reference))
+    finer_gap = float(gap_of_the_plant(design, finer_reference))
+
+    assert_allclose(finer_gap, sampled_corner_gap(0.1, 0.3, 128)[0], rtol=1e-6)
+    assert_allclose((0.5 - gap) / (0.5 - finer_gap), 4.0, rtol=2e-3)
 
 
 def test_a_negative_case_takes_from_the_winding_pack_of_the_gap(loops: Assembly) -> None:
     # A winding pack of 0.12 m by 0.32 m inside a case of -0.012 m and an insulation of
-    # 0.002 m is the box of 0.1 m by 0.3 m of the test above: the two thicknesses enter as
-    # their sum, which is not checked, and the corners are again 0.4 m and 0.3 m apart.
+    # 0.002 m is the box of 0.1 m by 0.3 m of the tests above: the two thicknesses enter as
+    # their sum, which is not checked, and the three numbers are those of that box.
     reference = coil_set_reference(loops, FOUR_LOOP_VALUES, 1.0, 0.12, 0.12 / 0.32, -0.012, 0.002)
+    gap, radial_slope, axial_slope = sampled_corner_gap(0.1, 0.3, 64)
 
-    assert_allclose(reference["coil_coil_gap_radial_slope"], -0.8, rtol=1e-6)
-    assert_allclose(reference["coil_coil_gap_toroidal_slope"], -0.6, rtol=1e-6)
-    assert_allclose(reference["reference_coil_coil_distance"], 0.76, rtol=1e-6)
+    assert_allclose(reference["coil_coil_gap_radial_slope"], radial_slope, rtol=1e-6)
+    assert_allclose(reference["coil_coil_gap_toroidal_slope"], axial_slope, rtol=1e-6)
+    assert_allclose(
+        reference["reference_coil_coil_distance"],
+        gap - 0.1 * radial_slope - 0.3 * axial_slope,
+        rtol=1e-6,
+    )
 
 
 def test_loop_finds_the_widest_winding_pack_that_leaves_a_gap(loops: Assembly) -> None:
     # Without case and insulation, and with a toroidal side 1.5 times the radial one, the
-    # gap is hypot(0.5 - w, 0.6 - 1.5 w), which is 0.25 m at a width of 0.3 m: the corners
-    # are then 0.2 m and 0.15 m apart.
+    # gap of two rings is hypot(0.5 - w, 0.6 - 1.5 w), which is 0.25 m at a width of 0.3 m:
+    # the corners are then 0.2 m and 0.15 m apart. The plan expected that width to 1e-6,
+    # which is not met since the pieces and the lines of pull request 127. The sampled gap
+    # is 0.25 m at a width of 0.298590 m, the root of its closed form, which was set as the
+    # expected value after that was seen.
     ratio = 1.0 / 1.5
     models: dict[str, ModelFunction] = {
         "coil_thickness": coil_thickness,
@@ -425,10 +517,14 @@ def test_loop_finds_the_widest_winding_pack_that_leaves_a_gap(loops: Assembly) -
         constraints=[at_least("coil_coil_gap", 0.25)],
         start={"winding_pack_width": 0.1},
     )
+    widest = brentq(
+        lambda width: sampled_corner_gap(width, 1.5 * width, 64)[0] - 0.25, 0.05, 0.4, xtol=1e-14
+    )
 
     assert_allclose(corner_gap(0.3, 0.45), 0.25, rtol=1e-14)
+    assert_allclose(widest, 0.2985904, rtol=1e-6)
     assert result.converged
-    assert_allclose(result.values["winding_pack_width"], 0.3, rtol=1e-6)
+    assert_allclose(result.values["winding_pack_width"], widest, rtol=1e-6)
 
 
 # ----------------------------------------------------------------------------------

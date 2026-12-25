@@ -10,6 +10,7 @@ import inspect
 import itertools
 import math
 from collections.abc import Callable
+from fractions import Fraction
 from typing import Any
 
 import jax
@@ -2832,3 +2833,221 @@ def test_an_array_starts_in_the_middle_of_its_limits_or_where_its_start_says() -
 
     assert np.asarray(middle.values["grid"]).tolist() == [[0.0, 2.0, 0.5], [-1.0, 0.5, 0.5]]
     assert np.asarray(started.values["grid"]).tolist() == [[-0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]]
+
+
+def exactly(values: Any) -> list[Fraction]:
+    """Return the rational numbers that floating-point numbers are."""
+    return [Fraction(float(value)) for value in np.ravel(values)]
+
+
+def products(first: list[Fraction], second: list[Fraction]) -> Fraction:
+    """Return the sum of the products of two lists of rational numbers."""
+    return sum((one * other for one, other in zip(first, second, strict=True)), Fraction(0))
+
+
+def exact_quadratic(
+    curvature: NDArray[np.float64], linear: NDArray[np.float64], point: Any
+) -> Fraction:
+    """Return ``point @ curvature @ point / 2 + linear @ point`` without rounding."""
+    place = exactly(point)
+    rows = [products(exactly(row), place) for row in curvature]
+    return products(rows, place) / 2 + products(exactly(linear), place)
+
+
+def quadratic_problem(
+    curvature: NDArray[np.float64],
+    slope: NDArray[np.float64],
+    rates: NDArray[np.float64],
+    bend: NDArray[np.float64],
+) -> Assembly:
+    """Assemble a quadratic cost and one quadratic margin of the array ``position``."""
+    second, linear = jnp.asarray(curvature), jnp.asarray(slope)
+    first, bent = jnp.asarray(rates), jnp.asarray(bend)
+    return assemble(
+        {
+            "cost": lambda position: 0.5 * position @ second @ position + linear @ position,
+            "margin": lambda position: first @ position + 0.5 * position @ bent @ position,
+        }
+    )
+
+
+def what_counts(curvature: NDArray[np.float64], slope: NDArray[np.float64], point: Any) -> float:
+    """Return 64 rounding errors of the sum of the magnitudes of the terms of a quadratic."""
+    size = np.abs(np.asarray(point))
+    terms = np.abs(slope) @ size + 0.5 * size @ np.abs(curvature) @ size
+    return float(64.0 * np.finfo(np.float64).eps * terms)
+
+
+def test_converged_does_not_say_how_near_a_lower_point_is_past_a_linear_constraint() -> None:
+    # The maintainer's example of 2026-12-22. With N = 100, a = 10, G = a**2 + N, the sum
+    # s = a x0 + x1 + ... + xN with the gradient g, and p = x - s g / G, minimize
+    # m s + x0 s / G - a s**2 / (2 G**2) + 1e-4 p.p / 2 over s >= 0, between -1/2 and 1/2, from
+    # x = 0. There the gradient is m g, so that the constraint holds the point with the
+    # multiplier m = 1.02 * 2e-7 / G, and where s = 0 the cost is 1e-4 x.x / 2: the start is a
+    # strict local minimum. The point with x0 = -d and every other variable +d has
+    # s = (N - a) d = 90 d and p = (-5.5 d, 0.55 d, ...), so that the cost there is
+    # 90 m d - (0.45 + 1.0125 - 1e-4 * 60.5 / 2) d**2 = 9.18e-8 d - 1.459475 d**2. It is
+    # higher than at the start by 9.4131e-16 for d = 5e-8, and lower from d = 6.29e-8 on, by
+    # 7.2543e-16 for d = 7e-8. The cost has no terms at the start, and so no rounding error.
+    count, weight = 100, 10.0
+    total = weight**2 + count
+    gradient = np.concatenate([[weight], np.ones(count)])
+    multiplier = 1.02 * 2.0e-7 / total
+
+    def held(position: jax.Array) -> jax.Array:
+        return jnp.asarray(gradient) @ position
+
+    def cost(position: jax.Array) -> jax.Array:
+        along = held(position)
+        off = position - along * jnp.asarray(gradient) / total
+        coupled = position[0] * along / total - weight * along**2 / (2.0 * total**2)
+        return multiplier * along + coupled + 1.0e-4 * (off @ off) / 2.0
+
+    def exact_cost(point: NDArray[np.float64]) -> tuple[Fraction, Fraction]:
+        place, rates, whole = exactly(point), exactly(gradient), Fraction(total)
+        along = products(rates, place)
+        off = [value - along * rate / whole for value, rate in zip(place, rates, strict=True)]
+        coupled = place[0] * along / whole - Fraction(weight) * along**2 / (2 * whole**2)
+        level = Fraction(1.0e-4) * sum(value * value for value in off) / 2
+        return Fraction(multiplier) * along + coupled + level, along
+
+    limits = (np.full(count + 1, -0.5), np.full(count + 1, 0.5))
+    result = optimize(
+        assemble({"cost": cost, "held": held}),
+        "cost",
+        {"position": limits},
+        constraints=[at_least("held", 0.0)],
+        start={"position": np.zeros(count + 1)},
+    )
+
+    point = np.asarray(result.values["position"])
+    at_result, _ = exact_cost(point)
+    away = np.concatenate([[-1.0], np.ones(count)])
+    higher, _ = exact_cost(point + 5.0e-8 * away)
+    lower, held_there = exact_cost(point + 7.0e-8 * away)
+    assert result.converged
+    assert_allclose(point, 0.0, rtol=0.0, atol=1e-12)
+    assert held_there > 0
+    assert_allclose(float(higher - at_result), 9.4131e-16, rtol=1e-4)
+    assert_allclose(float(lower - at_result), -7.2543e-16, rtol=1e-4)
+
+
+def test_converged_does_not_say_how_near_a_lower_point_is_past_an_oblique_constraint() -> None:
+    # Ten variables and one inequality n.(y - x) >= 0 with |n| = 1, whose last component is
+    # -1/2 and whose others are equal. The cost is m n.(y - x) + (y - x) L (y - x) / 2, with
+    # L n = g = (-1e-3, ..., -1e-3, -1), the curvature c = n.g along n and 0.1 along the
+    # constraint. At x the gradient is m n: the constraint holds x with the multiplier m, and
+    # the cost curves upward along it. A move of 1e-7 changes the multiplier by at most
+    # 1e-7 times the sum of the magnitudes of the components of g, and m is 1.02 times
+    # twice that, which is clearly positive. The step d = -r sign(g) changes n.d L d by
+    # -r**2 sum |g|, so that the cost changes by m r n.d' + r**2 d' L d' / 2 with d' = d / r,
+    # which is negative for r = 1.5e-7: a point that meets the constraint, 1.5e-7 away in
+    # every variable, is lower by many times the 64 rounding errors of the terms of the cost.
+    size, corner, last, tangent, ratio, place = 10, 1.0e-3, 0.5, 0.1, 1.02, 0.01
+    normal = np.full(size, np.sqrt((1.0 - last**2) / (size - 1)))
+    normal[-1] = -last
+    turning = np.full(size, -corner)
+    turning[-1] = -1.0
+    along = float(normal @ turning)
+    rest = turning - along * normal
+    curvature = along * np.outer(normal, normal) + np.outer(normal, rest) + np.outer(rest, normal)
+    curvature = curvature + tangent * (np.eye(size) - np.outer(normal, normal))
+    curvature = 0.5 * (curvature + curvature.T)
+    minimum = np.full(size, place)
+    multiplier = ratio * 2.0e-7 * float(np.sum(np.abs(normal @ curvature)))
+    slope = multiplier * normal - curvature @ minimum
+    problem = quadratic_problem(curvature, slope, normal, np.zeros((size, size)))
+
+    result = optimize(
+        problem,
+        "cost",
+        {"position": (np.zeros(size), np.ones(size))},
+        constraints=[at_least("margin", float(normal @ minimum))],
+        start={"position": minimum},
+    )
+
+    point = np.asarray(result.values["position"])
+    away = -np.sign(normal @ curvature)
+    other = point + 1.5e-7 * away
+    expected = multiplier * 1.5e-7 * (normal @ away) + 0.5 * 1.5e-7**2 * (away @ curvature @ away)
+    change = exact_quadratic(curvature, slope, other) - exact_quadratic(curvature, slope, point)
+    exact_margin = products(exactly(normal), exactly(other)) - Fraction(float(normal @ minimum))
+    assert result.converged
+    assert_allclose(point, minimum, rtol=0.0, atol=1e-9)
+    assert exact_margin > 0
+    assert_allclose(float(change), expected, rtol=1e-3)
+    assert float(change) < -50.0 * what_counts(curvature, slope, point)
+
+
+def test_converged_does_not_say_how_near_a_lower_point_is_along_a_curved_constraint() -> None:
+    # With s and w the two variables less 0.05, minimize m w + (e - m k) s**2 / 2 + b s w
+    # over w >= k s**2 / 2, for k = 1e6, m = 1e-6, e = 0.1 and b = 1. The constraint holds
+    # s = w = 0 with the multiplier m, which a move of 1e-7 changes by 1e-7 b, a fifth of m
+    # for the two together: it is clearly positive. On the constraint the cost is
+    # e s**2 / 2 + b k s**3 / 2, a strict minimum at s = 0 that is lower again from
+    # s = -e / (b k) = -1e-7 on: at s = -1.5e-7 by 1.6875e-15 - 1.125e-15 = 5.625e-16, which is
+    # several times the 64 rounding errors of the terms of the cost. Above the constraint
+    # the cost rises with w at that s, by m + b s > 0.
+    bend, multiplier, level, coupling, place = 1.0e6, 1.0e-6, 0.1, 1.0, 0.05
+    curvature = np.array([[level - multiplier * bend, coupling], [coupling, 0.0]])
+    minimum = np.array([place, place])
+    slope = np.array([0.0, multiplier]) - curvature @ minimum
+    rates = np.array([bend * place, 1.0])
+    bent = np.array([[-bend, 0.0], [0.0, 0.0]])
+    bound = place + 0.5 * bend * place**2
+    problem = quadratic_problem(curvature, slope, rates, bent)
+
+    def exact_margin(point: NDArray[np.float64]) -> Fraction:
+        linear = products(exactly(rates), exactly(point))
+        return linear + exact_quadratic(bent, np.zeros(2), point) - Fraction(bound)
+
+    result = optimize(
+        problem,
+        "cost",
+        {"position": (np.zeros(2), np.ones(2))},
+        constraints=[at_least("margin", bound)],
+        start={"position": minimum},
+    )
+
+    point = np.asarray(result.values["position"])
+    other = np.array([place - 1.5e-7, place + 0.5 * bend * 1.5e-7**2])
+    while exact_margin(other) < 0:
+        other[1] = np.nextafter(other[1], 1.0)
+    change = exact_quadratic(curvature, slope, other) - exact_quadratic(curvature, slope, point)
+    assert result.converged
+    assert_allclose(point, minimum, rtol=0.0, atol=1e-9)
+    assert np.max(np.abs(other - point)) < 2.0e-7
+    assert_allclose(float(change), -5.625e-16, rtol=0.05)
+    assert float(change) < -5.0 * what_counts(curvature, slope, point)
+
+
+def test_a_saddle_that_a_very_small_coupling_hides_is_reported_as_converged() -> None:
+    # The first example of issue 101, which the notes of `optimize` give: the test of the
+    # second-order conditions does not see the curvature -1 along b behind the coupling of
+    # 1e-9 to a. From the middle, where q >= 0 holds q with the multiplier 1, the result is
+    # converged with the cost 0, and from b = -1/4 the same problem ends at b = -1/2, where
+    # the cost is -1/8 less 1e-9 / 4 for a = 1/2. The sentence in the notes and this test go
+    # once the issue is fixed.
+    saddle = assemble(
+        {
+            "cost": lambda a, b, q: -(b**2) / 2 + 1.0e-9 * a * b + q + a * q,
+            "held": lambda q: q,
+        }
+    )
+
+    limits = {name: (-0.5, 0.5) for name in ("a", "b", "q")}
+    held = [at_least("held", 0.0)]
+
+    result = optimize(
+        saddle, "cost", limits, constraints=held, start={"a": 0.0, "b": 0.0, "q": 0.0}
+    )
+    lower = optimize(
+        saddle, "cost", limits, constraints=held, start={"a": 0.0, "b": -0.25, "q": 0.0}
+    )
+
+    assert result.converged
+    assert result.message == active_set.MESSAGE_VERIFIED
+    assert_allclose([result.values[name] for name in ("a", "b", "q")], 0.0, rtol=0.0, atol=1e-12)
+    assert_allclose(result.values["cost"], 0.0, rtol=0.0, atol=1e-12)
+    assert lower.converged
+    assert_allclose(lower.values["cost"], -0.125, rtol=1e-8)
