@@ -268,3 +268,12 @@
   generator made for it, at `8639c6b`. And the judge measures each of two ends from a
   feasible point of its own, and where the cost is of 1e-16 it found a lower point beside
   the end that is nearer to the least: one start of that generator fails line 3 so.
+- Added 2026-12-25, with issue 101: the eighth review found no fault in the code at
+  `86e2d18`. The test of what a limit forbids of a step had its variable on the lower limit
+  only, and has it on the upper limit too now. Outside its commit the review found that a
+  step to the least which a limit further along cuts short can end as polish, where the
+  search takes a short part of the move and not its end:
+  [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) has
+  the case. The docstring of `_principal_moves` said that such a step is no polish, and now
+  says that it is a move all the same, because its end puts a variable on its limit. The
+  case is listed for the maintainer with the pull request.

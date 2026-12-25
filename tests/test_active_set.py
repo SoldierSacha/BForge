@@ -7916,6 +7916,13 @@ def test_a_step_to_the_least_is_no_move_by_what_a_limit_forbids_of_it() -> None:
     # these two as moves by the 1.6e-7 that the limit forbids. With the slope the other way
     # both steps are reversed and take the second variable off its limit, by 1.6e-7 and
     # 1.65e-7, which the limit does not forbid: they are moves.
+    #
+    # The upper limit is the mirror of this. With the second variable on it, the reversed
+    # steps would raise that variable, which the limit forbids, and what is left moves the
+    # first variable by 9.6e-8 and by 8.6e-8 the other way: no move, and the reversed whole
+    # step is the short one. The steps as they first were lower that variable off its upper
+    # limit, and are moves. Found by the eighth review, for which a copy of the code that
+    # left out what a limit forbids at the lower limit alone passed this test.
     slope = -1.6e-8
     root = np.sqrt(0.3725)
     whole_step = -slope * np.array([6.0, -10.0])
@@ -7938,6 +7945,7 @@ def test_a_step_to_the_least_is_no_move_by_what_a_limit_forbids_of_it() -> None:
         principal(1.0, 0.0),
         principal(-1.0, 0.0),
     )
+    on_the_upper_limit, off_the_upper_limit = principal(-1.0, 1.0), principal(1.0, 1.0)
 
     assert len(in_the_middle.moves) == 2
     assert_allclose(in_the_middle.moves[0], whole_step, rtol=1e-9)
@@ -7949,6 +7957,12 @@ def test_a_step_to_the_least_is_no_move_by_what_a_limit_forbids_of_it() -> None:
     assert_allclose(off_the_limit.moves[0], -whole_step, rtol=1e-9)
     assert_allclose(off_the_limit.moves[1], -flatter, rtol=1e-9)
     assert_allclose(off_the_limit.short_step, [0.0, 0.0], rtol=0.0, atol=0.0)
+    assert on_the_upper_limit.moves == []
+    assert_allclose(on_the_upper_limit.short_step, [-whole_step[0], 0.0], rtol=1e-9, atol=0.0)
+    assert len(off_the_upper_limit.moves) == 2
+    assert_allclose(off_the_upper_limit.moves[0], whole_step, rtol=1e-9)
+    assert_allclose(off_the_upper_limit.moves[1], flatter, rtol=1e-9)
+    assert_allclose(off_the_upper_limit.short_step, [0.0, 0.0], rtol=0.0, atol=0.0)
 
 
 def test_a_slope_that_a_limit_forbids_most_of_is_not_followed() -> None:

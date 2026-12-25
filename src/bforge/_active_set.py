@@ -2741,8 +2741,9 @@ def _principal_moves(
     How far a step of the third kind moves a variable is asked of the step as the model
     gives it, without the components that would take a variable on a limit past it and
     before a limit further along cuts its length. Such a component is no movement, since
-    the variable stays where it is. A step that a limit cuts short is no polish: it puts a
-    variable on its limit, which can open a way down that the point did not have.
+    the variable stays where it is. A step that a limit cuts short is a move all the same:
+    its end puts a variable on its limit, which can open a way down that the point did not
+    have.
 
     A move of the first two kinds has a largest component of the whole range of a
     variable. Every move is cut where it meets a limit, and a variable on a limit moves

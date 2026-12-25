@@ -6871,8 +6871,9 @@ fixed. The review of the physics found one fault, in the fix of the threshold:
   `fff6b88` left a converged result
   for a converged point within 1e-7. With the step as it is counted now, none of those
   10,000 starts differs from `8639c6b`, and none of 14,200 starts differs from `fff6b88`:
-  those of the sample seeds of this section, and of seeds around the five results that
-  failed in the first rehearsal.
+  10,400 of the sample seeds of this section, 3,200 of seeds around the five results that
+  failed in the first rehearsal, and 600 of `tangled` around seed 10000116, of which
+  line 7 reported in that rehearsal.
 - *Smaller.* A comment of a test gave 9% for 6.7%, two figures of this section were cut
   where they should be rounded, and one sentence on a variant of the second example could
   be read wrongly. Two counts of the sixth review that no log carries are taken out of this
@@ -6880,6 +6881,26 @@ fixed. The review of the physics found one fault, in the fix of the threshold:
 
 What the review reported outside its commit is in "What the rule does not do", below: what
 a limit leaves of a step to the least, and a judge that measures two ends from two points.
+
+**What the eighth review found**, on 2026-12-25, of the fix of the seventh, at `86e2d18`,
+and before any case of the bar was run. Neither the review of the code nor that of the
+physics found a fault in the code. On 20,000 random models the second compared the moves
+and the short step of `_principal_moves` with those that it computed from the rule by a
+linear solve: none differs, where `fff6b88` differs on 1,882 and `8639c6b` on 2,728. Two
+things were corrected:
+
+- *The test of the fix had the variable on its lower limit only.* A copy of the code in
+  which the two counts leave out what a limit forbids at the lower limit alone passed all
+  558 tests of `tests/test_active_set.py`. The test now has the mirror of its case at the
+  upper limit, and fails for that copy and for one that does the same at the upper limit
+  alone.
+- *Smaller.* The 14,200 starts above were described without the 600 of `tangled` that are
+  among them.
+
+Outside its commit the review found that a step to the least which a limit cuts short can
+end as polish, which is in "What the rule does not do", below. It also put the seventh
+review's case with `p` = -7e-8, which is in that list too, to the script of the bar: the
+script passes it, as a result that was left for one that is as good.
 
 **What a search costs.** A point that passes the test is asked for one proof more, and a
 search is made only where that proof does not hold. The start of the moves is then tried
@@ -7037,6 +7058,18 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   old result, has a lower point by the judge and the old result none, and the script fails
   it by line 3. The review met this at `8639c6b`, at `fff6b88` and with the step as it is
   counted now. Listed for the maintainer with the pull request.
+- *A step that a limit cuts short can end as polish.* A step to the least that counts by
+  what the model gives is a move also where a limit further along cuts it to less than
+  1e-7, since its end puts a variable on that limit. The search takes the lowest of the
+  points that it tries along a move, and that need not be the end. On one start of a
+  generator that the eighth review made, the step as the model gives it moves a variable
+  by 1.6e-7, and a limit 1.0e-9 from another variable cuts the move to 1.7e-9. `b879d2a`
+  and `8639c6b` are converged at the start, 1.7e-8 from the least. `fff6b88` and the
+  change as it is take one step of 3.3e-16 and are converged there, as far from the least
+  and no lower to four digits. Of 40,000 starts of the two generators of that review the
+  change is not as `8639c6b` on 49: its end is nearer to the least on 27 of them, as far
+  on 21 and further on 1, and on 14 the two ends are within 1e-12 of each other. Listed
+  for the maintainer with the pull request.
 - *A move off a limit along a constraint is not searched from its shortest part.* A part
   that takes a variable off its limit by less than 1e-9 has the variable put back on the
   limit. Where the move keeps to a constraint that ties that variable to another, the
