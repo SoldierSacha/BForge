@@ -679,8 +679,8 @@ def winding_pack_set_stress(
         coil_set_coefficients, point_count, coil_currents, winding_pack_width, winding_pack_ratio
     )
     force_strength = _norm(force_per_length)
-    # A quotient of a force that is nan has a derivative with respect to the side that is,
-    # and so has one by a side that is not above zero.
+    # A quotient of a force that is nan has a derivative with respect to the side that is.
+    # The force is nan wherever a side is not above zero, so that such a side is covered.
     return guarded(
         lambda force, width, ratio: force / (width / ratio),
         ~jnp.isnan(force_strength),

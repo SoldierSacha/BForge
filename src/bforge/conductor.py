@@ -132,7 +132,8 @@ def copper_resistivity(
         gives ``nan``.
     residual_resistivity_ratio : ArrayLike
         Resistivity of the copper at 273 K over that at 4 K, both without a field,
-        dimensionless: the higher, the purer the copper. Zero gives ``inf``.
+        dimensionless: the higher, the purer the copper. Zero gives ``inf``, with the
+        sign of the zero.
     peak_coil_field : ArrayLike
         Magnetic field strength at the copper, in T, taken to be perpendicular to the
         current. Either sign gives the same resistivity.

@@ -606,8 +606,10 @@ def winding_pack_set_plasma_clearance(
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
-        has no end, and a negative value have no meaning. At zero the result is its
-        limit as the ratio goes to zero from above, and so are its derivatives.
+        has no end, and a negative value have no meaning. At zero, for a width above
+        zero, the result is its limit as the ratio goes to zero from above, and so are
+        its derivatives. A ratio of minus zero gives ``nan``, and so does a ratio of
+        zero for a width of zero or below.
     winding_pack_rotation : ArrayLike
         Angle by which each winding pack is turned about the tangent from the
         centroid frame of its coil, in rad, a scalar or one value for each point of
@@ -766,7 +768,15 @@ def winding_pack_set_plasma_clearance(
             length,
         )
 
-    is_defined = _has_a_result(
+    # The second side is the width over the ratio. A side without an end, which a ratio
+    # of zero gives a width above zero, has a result. One that is no number or that is
+    # minus infinity has none: the result is then given as it comes out, and passes no
+    # derivative on.
+    second_side = stop_gradient(width) / stop_gradient(ratio)
+    has_sides = jnp.isfinite(second_side) | (
+        (second_side == jnp.inf) & jnp.isfinite(stop_gradient(width))
+    )
+    is_defined = has_sides & _has_a_result(
         smoothing_length,
         plasma,
         *_winding_pack_pieces(stop_gradient(coefficients), point_count, stop_gradient(rotation)),

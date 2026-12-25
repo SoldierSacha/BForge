@@ -110,7 +110,7 @@ in the first round, and how each was settled.
   conductor and the regularization length are now given as they come out for such a size,
   with `hold`, and pass no derivative on. A ratio of zero, at which a winding pack has no
   second side, is held in the same way in the places on a winding pack, in the clearance
-  between winding packs and in `winding_pack_bend_radius`, which are `nan` there.
+  between winding packs and in `winding_pack_bend_radius`, none of which has a value there.
 - `quench_current_density_limit` without copper, helium or superconductor is `nan`. Its
   slope with the copper fraction was a product with the limit of copper alone, which is
   infinite without superconductor, and made the slope of a cable beside it `nan` in reverse
@@ -118,9 +118,11 @@ in the first round, and how each was settled.
 - The inductance that `stellarator_coils` takes from the stored energy passes no derivative
   on where that energy is infinite, as for two coils on one centre line.
 - `copper_resistivity` at a residual resistivity ratio of minus zero is minus infinity, as
-  on `main`: the guard of this pull request had put plus infinity there.
-- Not covered: a coil set whose coefficients or currents are `nan` or infinite as the caller
-  gives them, and a field of 1e30 T, at which the fit of the magnetoresistance overflows.
+  on `main`: the guard of this pull request had put plus infinity there. The docstring
+  says that the result has the sign of the zero.
+- Not covered: a coil set whose coefficients or currents, or a conductor whose size, are `nan`
+  or infinite as the caller gives them, and a field of 1e30 T, at which the fit of the
+  magnetoresistance overflows.
   The finite results beside them have derivatives of `nan` in reverse mode, as on `main`.
   No model computes such a coil set, `CLAUDE.md` asks nothing of an input that is no number,
   and its rule on overflow does not cover derivatives.
@@ -135,15 +137,30 @@ in the second round, on the fixes of the first.
   The places are now held at a ratio of zero alone. The derivatives of the functions that
   take a size were then compared with `main` at every size inside and outside the domain,
   in both modes: none that was finite on `main` has changed, but for results that are `nan`.
-- `winding_pack_set_plasma_clearance` is finite at a ratio of zero: it is the limit as the
-  ratio goes to zero from above, because the second side is then beyond every point of the
-  plasma. Its derivatives are now the slopes from inside, as the rule asks, and not zero as
-  after the first fix or `nan` as on `main`: the one quotient by the ratio is guarded, and
-  nothing else is held.
+- `winding_pack_set_plasma_clearance` is finite at a ratio of zero and a width above zero:
+  it is the limit as the ratio goes to zero from above, because the second side is then
+  beyond every point of the plasma. Its derivatives are now the slopes from inside, as the
+  rule asks, and not zero as after the first fix or `nan` as on `main`: the one quotient by
+  the ratio is guarded.
 - The condition on the sizes in `winding_pack_set_stress` did nothing, because the force is
   `nan` at such a size, and is gone. Each case of a size in `tests/test_edge_derivatives.py`
   now returns its sizes beside its results, so that a result without a value that passed a
   derivative on to its own size would show.
+
+Added 2026-12-25, in the review of the pull request of issue 116: what the reviewers found
+in the third round, on the fixes of the second.
+
+- With the quotient alone guarded, `winding_pack_set_plasma_clearance` again passed a
+  derivative on from sizes at which it is `nan`: a ratio of minus zero, and a width of zero
+  or below at a ratio of zero. It is now held wherever its second side, the width over the
+  ratio, is no number or is minus infinity. Where that side has no end, at a ratio of zero
+  and a width above zero, it has its limit from above with its slopes, as before.
+- Every function that takes a size was then called at each pair of a width of 0.06 m, zero,
+  minus zero and -0.06 m with a ratio of 1.5, zero, minus zero and -1.5, and those of a round
+  conductor at a radius of zero, minus zero and -0.03 m, each beside a good size and with
+  its sizes among its results: 159 cases, in both modes. No finite result has a derivative
+  that is not finite. Against `main`, at the same sizes, no value is of another kind, and
+  no derivative that was finite has changed but on results that are `nan`.
 
 Added 2026-12-25, with the pull request of issue 116: what was measured against `main` at
 6ce2832, on one machine, with scripts that are not committed.

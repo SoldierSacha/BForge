@@ -1594,20 +1594,24 @@ EDGES: list[Edge] = [
 # A conductor whose size is zero or below has no field, no force and no stress, and a
 # winding pack whose ratio is zero has no second side. Each case sets the result at such a
 # size beside that at a good one, which shares the coils and the currents with it, as one
-# design stands beside another.
+# design stands beside another. A clearance and a bend radius are numbers at some of these
+# sizes, and must then have derivatives that are.
 ONE_COIL = coil_ring(0.3, 3.0, 1.0)
 ONE_CURRENT: FloatArray = np.asarray(1.0e5)
 ROUND_WITHOUT_A_SIZE: dict[str, tuple[float, ...]] = {
     "a radius of zero": (0.0,),
+    "a radius of minus zero": (-0.0,),
     "a negative radius": (-0.03,),
 }
 PACK_WITHOUT_A_SIZE: dict[str, tuple[float, ...]] = {
     "a width of zero": (0.0, 1.5),
     "a negative width": (-0.06, 1.5),
     "a ratio of zero": (0.06, 0.0),
+    "a ratio of minus zero": (0.06, -0.0),
     "a negative ratio": (0.06, -1.5),
+    "no width and no ratio": (0.0, 0.0),
+    "a negative width and no ratio": (-0.06, 0.0),
 }
-PACK_WITHOUT_A_RATIO: dict[str, tuple[float, ...]] = {"a ratio of zero": (0.06, 0.0)}
 # For each function: the call with the sizes last, the coils, the currents, sizes inside
 # the domain, and the sizes outside it.
 SizedCase = tuple[
@@ -1714,7 +1718,7 @@ SIZED: dict[str, SizedCase] = {
         ONE_COIL,
         ONE_CURRENT,
         (0.06, 1.5),
-        PACK_WITHOUT_A_RATIO,
+        PACK_WITHOUT_A_SIZE,
     ),
     "winding_pack_set_coil_clearance": (
         lambda coils, _, width, ratio: bforge.winding_pack_set_coil_clearance(
@@ -1723,7 +1727,7 @@ SIZED: dict[str, SizedCase] = {
         RINGS,
         CURRENTS,
         (0.06, 1.5),
-        PACK_WITHOUT_A_RATIO,
+        PACK_WITHOUT_A_SIZE,
     ),
     "winding_pack_set_plasma_clearance": (
         lambda coils, _, width, ratio: bforge.winding_pack_set_plasma_clearance(
@@ -1732,7 +1736,7 @@ SIZED: dict[str, SizedCase] = {
         RINGS,
         CURRENTS,
         (0.06, 1.5),
-        PACK_WITHOUT_A_RATIO,
+        PACK_WITHOUT_A_SIZE,
     ),
 }
 
