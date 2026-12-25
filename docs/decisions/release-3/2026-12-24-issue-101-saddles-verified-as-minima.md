@@ -302,3 +302,15 @@
   kind by the message of the result (`ends_refused` of
   `validation/optimizer_left_results.py`), prints how many a run has, and fails a run that
   has more than three by itself. The second rehearsal met none in its 399,630 results.
+- Decided 2026-12-25, by the maintainer, for issue 101 and before any case of its bar was
+  run: the script of the bar takes for rounding, at a new end, what the refinement itself
+  allows a margin to be off, with the terms as the refinement counts them
+  (`refined_allowances` of `validation/optimizer_left_results.py`), where that is more than
+  what the script took. This settles the question that the entry on the family `bent`,
+  above, left with the maintainer for the four families: seed 100153 of `box`, which failed
+  as not to be measured, passes as a result that had a lower point, 9.1e-3 lower. The
+  second rehearsal, which was running, stays valid. After the change only the results that
+  failed as not to be measured are judged again, and those whose new end violates a
+  constraint by more than the script took for rounding before. If that fails on something
+  that kind C or this allowance covers, the work goes on, and anything else is put to the
+  maintainer.

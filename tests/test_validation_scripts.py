@@ -3424,6 +3424,155 @@ def test_a_violation_is_of_rounding_up_to_what_the_spacing_of_the_variables_chan
     assert not left_results.is_off_by_rounding(centred, np.array([0.5, 0.5 - 4.0 * spacing]))
 
 
+def test_a_violation_is_of_rounding_up_to_what_the_refinement_allows_a_margin_to_be_off(
+    left_results: ModuleType, turned_results: ModuleType
+) -> None:
+    # x0 + x1 over x1 >= 1/4, at x1 below 1/4 by d. As the refinement counts them, the terms
+    # of the margin are |x1 - 1/4| + |x1| = d + (1/4 - d) = 1/4, of which it allows 64
+    # rounding errors: 16 errors. The judge takes for rounding one error of x1, which is
+    # 1/4, and eight of the terms |x1| + 1/4 = 1/2 as it counts them: 4.25 errors.
+    problem = bound_on_one_variable(turned_results)
+    error = np.finfo(np.float64).eps
+
+    def place(errors: float) -> np.ndarray:
+        return np.array([0.5, 0.25 - errors * error])
+
+    def is_off(errors: float, is_allowed: bool) -> bool:
+        allowed = None
+        if is_allowed:
+            allowed = left_results.refined_allowances(problem.scaled(), place(errors), 1.0)
+        return bool(left_results.is_off_by_rounding(problem, place(errors), allowed))
+
+    for errors in (4.0, 10.0, 16.0):
+        allowance = left_results.refined_allowances(problem.scaled(), place(errors), 1.0)
+        assert_allclose(allowance, [16.0 * error], rtol=1e-12)
+    # A violation of 10 errors is rounding by what the refinement allows, and none by what
+    # the judge takes alone. 16 are the most that the refinement allows, and 17 are not.
+    assert is_off(4.0, False)
+    assert not is_off(4.5, False)
+    assert not is_off(10.0, False)
+    assert is_off(10.0, True)
+    assert is_off(16.0, True)
+    assert not is_off(17.0, True)
+    assert not is_off(0.0, True)
+    # What the refinement allows widens what the judge takes and does not narrow it: with an
+    # allowance of nothing, 4 errors are rounding as before.
+    assert left_results.is_off_by_rounding(problem, place(4.0), np.zeros(1))
+    # The terms are those of the problem as the refinement is given it. One that counts its
+    # variables from a centre at 1/2 gives offsets of -1/2: at a point d below the bound of
+    # x1 - 1/2 the terms are d + d. Given with no offset, as the family `bent` is, the
+    # variable counts as its value, and the terms are d + (1/2 - d) = 1/2.
+    centred = replace(problem, bounds=np.array([0.0]), centre=np.array([0.5, 0.5]))
+    below = np.array([0.5, 0.5 - 8.0 * error])
+    from_the_centre = left_results.refined_allowances(centred.scaled(), below, 1.0)
+    with_no_offset = left_results.refined_allowances(
+        replace(centred.scaled(), offsets=np.zeros(2)), below, 1.0
+    )
+    assert_allclose(from_the_centre, [64.0 * error * 16.0 * error], rtol=1e-12)
+    assert_allclose(with_no_offset, [32.0 * error], rtol=1e-12)
+
+
+@pytest.mark.parametrize(("is_allowed", "label"), [(True, "MOVED_TO_END"), (False, None)])
+def test_the_constraints_are_moved_to_a_new_end_that_is_off_by_what_the_refinement_allows(
+    left_results: ModuleType,
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    is_allowed: bool,
+    label: str | None,
+) -> None:
+    # x0 + x1 over x1 >= 1/4, with the old result at (1/2, 1/4) and the new end 10 rounding
+    # errors below the bound: more than the 4.25 that the judge takes for rounding, and less
+    # than the 16 that the refinement allows there. The judge finds no feasible point beside
+    # the new end. With the allowance of the refinement the bound is moved to that end, and
+    # without it nothing is moved.
+    problem = bound_on_one_variable(turned_results)
+    ends = (np.array([0.5, 0.25]), np.array([0.25, 0.25 - 10.0 * np.finfo(np.float64).eps]))
+    allowed = None
+    if is_allowed:
+        allowed = left_results.refined_allowances(problem.scaled(), ends[1], 1.0)
+    beside = left_results.Ground(left_results.NOTHING, 0.75, 0.0, 0.0, ends[0])
+
+    def lowest_beside(_target: Any, point: Any, *_: Any) -> Any:
+        return (0.625, ends[0]) if point is ends[0] else (np.nan, None)
+
+    monkeypatch.setattr(left_results, "old_ground", lambda *_: (beside, problem))
+    monkeypatch.setattr(left_results, "lowest_beside", lowest_beside)
+
+    _, judged_on, beside_new, moved = left_results.measured_on(
+        problem, ends, None, 0, (1,), None, allowed
+    )
+
+    assert moved == ("" if label is None else getattr(left_results, label))
+    assert (judged_on is problem) == (label is None)
+    assert beside_new is judged_on
+    assert (judged_on.margins(ends[1])[0] >= 0.0) == (label is not None)
+
+
+def test_a_result_that_left_is_measured_with_what_the_refinement_allows_at_its_new_end(
+    left_results: ModuleType, turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # x0 + x1 over x1 >= 1/4. The allowance is that of the problem as the refinement was
+    # given it, at the new end, and it is given to both askings of the judge. At the new end
+    # (1/4, 3/4) the terms of the margin are |x1 - 1/4| + |x1| = 1/2 + 3/4, of which 64
+    # rounding errors are 80. At the old result they are 1/4, which would give 16. Without
+    # that problem there is no allowance.
+    problem = bound_on_one_variable(turned_results)
+    error = np.finfo(np.float64).eps
+    before = refinement([0.5, 0.25], [1.0])
+    after = refinement([0.25, 0.75], [0.0], converged=False)
+    beside = left_results.Ground(left_results.NOTHING, 0.0, 0.0, 0.0)
+    given: list[Any] = []
+
+    def measured_on(*request: Any) -> Any:
+        given.append(request[6])
+        return beside, problem, problem, ""
+
+    monkeypatch.setattr(left_results, "measured_on", measured_on)
+    monkeypatch.setattr(left_results, "fall_between", lambda *_: 0.0)
+    monkeypatch.setattr(left_results, "counted_between", lambda *_: 1.0e-6)
+
+    left_results.judged_leaving(problem, before, after, 1.0, 0, problem.scaled())
+    left_results.judged_leaving(problem, before, after, 1.0, 0)
+
+    assert len(given) == 4
+    for allowed in given[:2]:
+        assert_allclose(allowed, [80.0 * error], rtol=1e-12)
+    assert given[2:] == [None, None]
+
+
+@pytest.mark.parametrize(("is_only_counted", "offset"), [(False, -0.5), (True, 0.0)])
+def test_a_result_that_left_is_judged_with_the_problem_as_the_refinement_was_given_it(
+    left_results: ModuleType,
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    is_only_counted: bool,
+    offset: float,
+) -> None:
+    # What the refinement allows for the rounding of a margin depends on the offsets of the
+    # problem as it was given, so the script hands that problem to the judging of a result
+    # that left. A problem that counts its variables from a centre at 1/2 is given with
+    # offsets of -1/2, and one of the family that is only counted with no offset.
+    given: list[Any] = []
+
+    def judged_leaving(*request: Any) -> Any:
+        given.append(request)
+        return "judged", "why", None, 0.0, 0.0
+
+    problem = replace(bound_on_one_variable(turned_results), centre=np.array([0.5, 0.5]))
+    case = left_results.Posed(problem, [(np.array([0.5, 0.5]), 1.0)], False, is_only_counted)
+    before = refinement([0.25, 0.25], message=_active_set.MESSAGE_VERIFIED)
+    after = refinement([0.375, 0.25], converged=False, message="stopped")
+    monkeypatch.setattr(left_results, "judged_leaving", judged_leaving)
+
+    finding = left_results.finding_of(case, "box 3/0", case.starts[0], before, after, 3, False)
+
+    assert finding.kind == "judged"
+    ((judged, old, new, scale, seed, scaled),) = given
+    assert judged is problem
+    assert (old, new, scale, seed) == (before, after, 1.0, 3)
+    assert_allclose(scaled.offsets, [offset, offset], rtol=0.0, atol=0.0)
+
+
 @pytest.mark.parametrize(
     ("below", "is_found", "is_old_moved", "label"),
     [
@@ -3924,7 +4073,13 @@ def test_a_call_judged_with_its_constraints_moved_has_them_moved_at_its_new_end_
 
 
 @pytest.mark.parametrize(
-    ("below", "kind"), [(2.0 * np.spacing(0.5), "MOVED"), (1.0e-8, "UNMEASURED")]
+    ("below", "kind"),
+    [
+        (2.0 * np.spacing(0.5), "MOVED"),
+        (20.0 * np.finfo(np.float64).eps, "MOVED"),
+        (40.0 * np.finfo(np.float64).eps, "UNMEASURED"),
+        (1.0e-8, "UNMEASURED"),
+    ],
 )
 def test_a_call_is_measured_with_the_constraints_moved_to_a_new_end_as_a_result_is(
     left_results: ModuleType, monkeypatch: pytest.MonkeyPatch, below: float, kind: str
@@ -3936,7 +4091,10 @@ def test_a_call_is_measured_with_the_constraints_moved_to_a_new_end_as_a_result_
     # first bound is moved to the new end for the comparison, as for a result of a family:
     # on that problem the feasible points beside the two ends are as low as each other. With
     # d = 1e-8, within the tolerance of the refinement, nothing is moved: the end has no
-    # feasible point to be measured from, and the call fails for that.
+    # feasible point to be measured from, and the call fails for that. Rounding is what the
+    # judge takes for it, 4.5 rounding errors here, or what the refinement allows the margin
+    # to be off, whichever is more: 64 errors of its terms, d + (1/2 - d) = 1/2, which are 32.
+    # With d of 20 errors the bound is moved, and with 40 it is not.
     def cost(x: jax.Array) -> jax.Array:
         return x[1]
 
@@ -3997,6 +4155,30 @@ def test_a_call_left_for_an_end_where_the_moves_are_refused_is_of_kind_c(
 
     assert found == getattr(left_results, kind)
     assert "the new end is lower by 0.0e+00, where" in detail
+
+
+def test_a_call_is_measured_with_what_the_refinement_allows_at_its_new_end(
+    left_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # x1 + 1e-8 x0 over x1 >= 1/2, from the old result (0, 1/2) to the end (0.6, 3/4). At
+    # that end the terms of the margin are |x1 - 1/2| + |x1| = 1/4 + 3/4, of which the
+    # refinement allows 64 rounding errors. At the old result they are 1/2, which would
+    # give 32.
+    before = refinement([0.0, 0.5], [1.0])
+    after = refinement([0.6, 0.75], [1.0], converged=False)
+    given: list[Any] = []
+
+    def measured_on(model: Any, *request: Any) -> Any:
+        given.append(request[5])
+        return left_results.Ground(left_results.NOTHING, 0.0, 0.0, 0.0), model, model, ""
+
+    monkeypatch.setattr(left_results, "measured_on", measured_on)
+    monkeypatch.setattr(left_results, "fall_between", lambda *_: 0.0)
+
+    left_results.judged_call(over_a_bound_at_a_half(), before, after, 1.0, 1)
+
+    (allowed,) = given
+    assert_allclose(allowed, [64.0 * np.finfo(np.float64).eps], rtol=1e-12)
 
 
 EXAMPLE_RESULTS = [

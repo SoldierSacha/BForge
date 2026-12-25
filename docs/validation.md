@@ -6404,7 +6404,13 @@ here, before the runs:
   to: the move would credit it with what the violation buys, and with no feasible point
   beside it the result fails as not to be measured. Added on 2026-12-24, before any case
   was run, with the next paragraph, and narrowed to rounding on the same day by the second
-  review, below. A new end that is off by rounding has a cost of its own that the violation
+  review, below. Since the maintainer's decision of 2026-12-25, also before any case was
+  run, rounding is there what is said above or what the refinement itself allows the
+  margin to be off, whichever is more: 64 rounding errors of the terms of the margin as
+  the refinement counts them, with each variable at its size in the problem as the
+  refinement is given it (`refined_allowances`). The refinement takes a point that is
+  off by no more for one that meets the constraint, so that an end of it can be off by as
+  much. A new end that is off by rounding has a cost of its own that the violation
   may have bought. On the seeds of the third review, 157 such ends of the four families have
   no feasible point by the judge, and at 29 of them that cost is below the lowest exactly
   feasible point within two spacings of the end by more than counts as a fall, by 9e-23 to
@@ -6812,10 +6818,13 @@ not to be measured. With the prototype on the seeds of the rehearsal, 296 result
 `saddle` and `plain` leave, 20 of their new ends violate a constraint by more than the script
 takes for rounding, and the judge has a feasible point beside 19 of them: the one without is
 not converged. How the bar is to take such an end was put to the maintainer on 2026-12-24,
-before the second rehearsal.
+before the second rehearsal. The maintainer decided on 2026-12-25 that the script takes
+the refinement's own allowance, with the terms as the refinement counts them. With it the
+bound is moved to the new end of `box` 100153, and the result passes as one that had a
+lower point, 9.1e-3 lower.
 
 *`bent` has such ends more often, and no line is asked of it.* With the library and the script
-as they are committed, of the 400 starts of `bent` on seeds 100,000 to 100,399, 366 are the
+as they were committed at `8639c6b`, of the 400 starts of `bent` on seeds 100,000 to 100,399, 366 are the
 same in every number, 8 starts that are saddles and were verified are left, 24 results that
 had a lower point are left, one saddle is verified at its start, and one result is not to be
 measured: seed 100000, whose new end is converged at -1.6656e-7 and is off its bound by
@@ -6829,7 +6838,10 @@ rounding, by 1.2e-10 at the most. The maintainer had asked that the
 saddles of such a family be counted for the record, without a line for them. The change as it
 was committed first held the other starts of the family to lines 1 to 3, which the judge
 cannot do for a family posed in this way, and the script now asks no line of `bent`: a result
-that the lines would fail is listed, and the case does not fail for it.
+that the lines would fail is listed, and the case does not fail for it. Since the script takes the
+allowance of the refinement for rounding, by the maintainer's decision of 2026-12-25, the bound
+is moved to the new end of seed 100000, and that result is listed as one that had a lower
+point, 1.7e-7 lower.
 
 **What the sixth review found**, on 2026-12-25, of the change as it was committed after the
 first rehearsal, at `8639c6b`, and before any case of the bar was run. One review of its

@@ -39,7 +39,9 @@ beside the result, it is judged on the problem with every constraint that it vio
 to it, as in section 13.7, and both ends are then measured on that problem. Where the new
 end violates a constraint by no more than rounding, and the judge finds no exactly feasible
 point beside it, the constraints that it violates are moved to it for the comparison of the
-two ends (`measured_on`). Where the new end
+two ends (`measured_on`). Rounding is there what the judge takes for it or what the
+refinement itself allows a margin to be off, whichever is more (`is_off_by_rounding`,
+`refined_allowances`). Where the new end
 is lower than the old by as much as counts, the result passes whatever is beside the old one,
 and the judge is asked once, which tells the two kinds apart. Otherwise it is asked up to
 three times, as in section 13.7. A search that fails and finds no lower point is taken to
@@ -56,11 +58,10 @@ verified at the start. Where it is left it is counted, and nothing more is asked
 
 ``bent`` is run for the record of how many of its saddles stay, and no line of the bar is
 asked of it. A saddle of it that is verified at its start is counted. A result of it that the
-lines above would fail is listed as such, and the run does not fail for it: the refinement
+lines above would fail is listed as such, and the run does not fail for it. The refinement
 is told that the variables of that family run from 0 to 1, and takes the rounding of a margin
 from terms of that size, where the judge takes it from the terms of the problem, which are a
-thousand times smaller and more. A new end can then be off its bound by more than the judge
-takes for rounding, and the judge has no feasible point to measure it from.
+thousand times smaller and more.
 
 A start from which ``refine`` raises an error with both modules is listed and left out: that
 is issue 109, an error of SciPy's ``least_squares`` where a start violates a constraint. One
@@ -413,7 +414,27 @@ def rise_of(fall: float) -> float:
     return -fall if fall < 0.0 else 0.0
 
 
-def is_off_by_rounding(problem: QuadraticProblem, point: NDArray[np.float64]) -> bool:
+def refined_allowances(
+    scaled: Any, point: NDArray[np.float64], objective_scale: float
+) -> NDArray[np.float64]:
+    """Return what the refinement allows each margin of a problem to be off at a point.
+
+    ``scaled`` is the problem as ``refine`` is given it. The allowance is `_MARGIN_NOISE` of
+    the library, 64 rounding errors, times the sum of the magnitudes of the terms of the
+    margin as the refinement counts them: with each variable at its size in the units of the
+    problem, which the offsets of the problem give. For a problem that is given with no
+    offset a variable in the middle of its range counts as 1/2, and for one that counts its
+    variables from a centre it counts as its distance from there.
+    """
+    expansion = _active_set._expand(scaled, np.asarray(point, dtype=np.float64), objective_scale)
+    return np.asarray(_active_set._MARGIN_NOISE * expansion.margin_terms, dtype=np.float64)
+
+
+def is_off_by_rounding(
+    problem: QuadraticProblem,
+    point: NDArray[np.float64],
+    allowed: NDArray[np.float64] | None = None,
+) -> bool:
     """Tell whether a point violates a constraint, and none by more than rounding.
 
     That is one rounding error of each variable times the gradient of the margin, and eight
@@ -421,11 +442,18 @@ def is_off_by_rounding(problem: QuadraticProblem, point: NDArray[np.float64]) ->
     (`onto_constraints`). Where the terms are far smaller than the variables, a step of the
     judge onto a constraint that is violated by so little can be shorter than the spacing
     of the variables, and then changes nothing.
+
+    ``allowed`` is what the refinement allows each margin to be off (`refined_allowances`),
+    where the point is an end of it. A violation counts as rounding up to that too: the
+    refinement takes such a point for one that meets the constraint, so that an end of it
+    can be off by as much, and the judge then has no feasible point beside it.
     """
     margins = problem.margins(point)
     violations = np.where(problem.is_equality, np.abs(margins), np.maximum(-margins, 0.0))
     of_the_variables = EPSILON * (np.abs(problem.jacobian(point)) @ np.abs(point))
     rounding = of_the_variables + 8.0 * EPSILON * margin_terms(problem, point)
+    if allowed is not None:
+        rounding = np.maximum(rounding, allowed)
     return bool(np.any(violations > 0.0) and np.all(violations <= rounding))
 
 
@@ -436,6 +464,7 @@ def measured_on(
     seed: int,
     efforts: tuple[int, ...],
     at_the_end: QuadraticProblem | None = None,
+    allowed: NDArray[np.float64] | None = None,
 ) -> tuple[Ground, QuadraticProblem, QuadraticProblem, str]:
     """Return what is beside an old result, the problems for its two ends, and how they moved.
 
@@ -449,6 +478,8 @@ def measured_on(
     judged, and its feasible point is looked for again on the moved problem. A new end that
     violates a constraint by more is not moved to: with no feasible point beside it, it is
     not to be measured, since the move would credit it with what the violation buys.
+    ``allowed`` is what the refinement allows each margin to be off at the new end, which
+    counts as rounding there too.
 
     ``at_the_end`` is the problem that the new end is measured on where that is another: the
     model at that end of a problem that is not quadratic, with the same constraints. Each
@@ -461,7 +492,7 @@ def measured_on(
     if at_the_end is not None:
         to_the_old = judged_on.bounds - problem.bounds
         beside_new = replace(at_the_end, bounds=at_the_end.bounds + to_the_old)
-    if not is_off_by_rounding(beside_new, new_point):
+    if not is_off_by_rounding(beside_new, new_point, allowed):
         return old, judged_on, beside_new, moved
     if not np.isnan(lowest_beside(beside_new, new_point, seed, old.measured_from)[0]):
         return old, judged_on, beside_new, moved
@@ -514,6 +545,7 @@ def judged_leaving(
     after: _active_set.Refinement,
     objective_scale: float,
     seed: int,
+    scaled: Any = None,
 ) -> tuple[str, str, Ground | None, float, float]:
     """Return the kind of a result that left, what was found, and the ground of its new end.
 
@@ -522,15 +554,19 @@ def judged_leaving(
     lower by as much as counts, that is all: the result passes whatever more searches would
     find. Otherwise the judge is asked as often as `searched` asks it. What it finds beside
     either end counts beside the other as well (`with_the_points_of`).
+
+    ``scaled`` is the problem as the refinement was given it. With it, the new end counts as
+    off by rounding up to what the refinement allows there (`refined_allowances`).
     """
     old_point, new_point = np.asarray(before.point), np.asarray(after.point)
     ends = (old_point, new_point)
     proof = proof_of(problem, np.asarray(before.multipliers) * objective_scale, old_point)
-    old, judged_on, _, moved = measured_on(problem, ends, proof, seed, EFFORTS[:1])
+    allowed = None if scaled is None else refined_allowances(scaled, new_point, objective_scale)
+    old, judged_on, _, moved = measured_on(problem, ends, proof, seed, EFFORTS[:1], None, allowed)
     fall = fall_between(old, End(judged_on, old_point), End(judged_on, new_point), seed)
     counts = counted_between(judged_on, proof, old_point, new_point)
     if not fall > counts:
-        old, judged_on, _, moved = measured_on(problem, ends, proof, seed, EFFORTS)
+        old, judged_on, _, moved = measured_on(problem, ends, proof, seed, EFFORTS, None, allowed)
         fall = fall_between(old, End(judged_on, old_point), End(judged_on, new_point), seed)
         counts = counted_between(judged_on, proof, old_point, new_point)
     new = new_ground(problem, after, objective_scale, seed) if after.converged else None
@@ -600,7 +636,7 @@ def finding_of(
         new = new_ground(case.problem, after, objective_scale, seed) if after.converged else None
         return Finding(SADDLE_LEFT, name, "", new)
     kind, detail, new, counts, higher = judged_leaving(
-        case.problem, before, after, objective_scale, seed
+        case.problem, before, after, objective_scale, seed, case.scaled()
     )
     return Finding(kind, name, detail, new, counted_as_none=counts, higher=higher)
 
@@ -690,7 +726,9 @@ def judged_call(
     which may be far apart, is taken from the problem itself. A fall of third order within
     1e-4 is then not judged, and the detail says that the problem is not quadratic. The
     constraints are moved to an end that violates them as `measured_on` has it, in either
-    case, and the kind says so. For a quadratic problem what the judge finds beside either
+    case, with what the refinement allows for the rounding of a margin of the problem at the
+    new end (`refined_allowances`), and the kind says so. For a quadratic problem what the
+    judge finds beside either
     end counts beside the other as well (`with_the_points_of`). For any other the two ends
     are judged on two models, and a point of the one is none of the other.
     """
@@ -699,8 +737,10 @@ def judged_call(
     proof = proof_of(model, np.asarray(before.multipliers) * objective_scale, old_point)
     at_the_end = model_at(problem, new_point, objective_scale)
     is_quadratic = is_the_model(problem, model, new_point, objective_scale)
+    allowed = refined_allowances(problem, new_point, objective_scale)
+    other = None if is_quadratic else at_the_end
     old, judged_on, beside_new, moved = measured_on(
-        model, (old_point, new_point), proof, seed, EFFORTS, None if is_quadratic else at_the_end
+        model, (old_point, new_point), proof, seed, EFFORTS, other, allowed
     )
     old_end = End(judged_on, old_point, cost_of(problem, old_point) - judged_on.cost(old_point))
     new_end = old_end._replace(point=new_point)
