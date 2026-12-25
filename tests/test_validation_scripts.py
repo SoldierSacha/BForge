@@ -2960,10 +2960,87 @@ def test_a_result_that_left_is_sorted_by_what_the_judge_found_beside_its_two_end
     if new is not None:
         beside_new = left_results.Ground(getattr(left_results, new), 0.0, 0.0, 0.0)
 
-    found = left_results.kind_of_leaving(beside_old, fall, 1.0e-3, beside_new)
+    found = left_results.kind_of_leaving(beside_old, fall, 1.0e-3, beside_new, False)
 
     assert found == getattr(left_results, kind)
     assert found.startswith("FAILS") == (kind in ("UNMEASURED", "HIGHER", "LOST"))
+
+
+@pytest.mark.parametrize(
+    ("old", "fall", "new", "kind"),
+    [
+        # Nothing lower beside the old result, and the new end, at which the moves were
+        # refused, is neither lower nor higher by the 1e-3 that counts: kind C of line 3.
+        ("NOTHING", 0.5e-3, None, "REFUSED"),
+        ("NOTHING", -0.5e-3, None, "REFUSED"),
+        ("UNDECIDED", 0.0, None, "REFUSED"),
+        # Every other kind is as it is without the refusal: an end that is lower by what
+        # counts or higher by it, an old result that had a lower point, and no feasible
+        # point to measure from.
+        ("NOTHING", 2.0e-3, None, "FOR_LOWER"),
+        ("NOTHING", -2.0e-3, None, "HIGHER"),
+        ("LOWER", 0.0, None, "HAD_LOWER"),
+        ("NO_POINT", 0.0, None, "UNMEASURED"),
+        # An end that is converged is none at which the moves were refused, whatever is said
+        # of it: it is as good with nothing lower beside it, and the result is lost otherwise.
+        ("NOTHING", 0.0, "NOTHING", "FOR_AS_GOOD"),
+        ("NOTHING", 0.0, "LOWER", "LOST"),
+    ],
+)
+def test_a_right_result_left_for_an_end_where_the_moves_are_refused_is_of_kind_c(
+    left_results: ModuleType, old: str, fall: float, new: str | None, kind: str
+) -> None:
+    beside_old = left_results.Ground(getattr(left_results, old), 0.0, 0.0, 0.0)
+    beside_new = None
+    if new is not None:
+        beside_new = left_results.Ground(getattr(left_results, new), 0.0, 0.0, 0.0)
+
+    found = left_results.kind_of_leaving(beside_old, fall, 1.0e-3, beside_new, True)
+
+    assert found == getattr(left_results, kind)
+    assert not left_results.REFUSED.startswith("FAILS")
+
+
+def test_the_moves_are_refused_at_an_end_that_is_not_converged_with_the_message_of_it(
+    left_results: ModuleType,
+) -> None:
+    # Kind C of line 3 is for a run that ends because no step which the derivatives point to
+    # lowers the minimized quantity, as issue 129 has it. A run that ends at its limit of
+    # steps is none, and neither is a result that is converged.
+    refused = refinement([0.5, 0.25], converged=False, message=_active_set.MESSAGE_NO_DECREASE)
+
+    assert _active_set.MESSAGE_NO_DECREASE.startswith("no step that the derivatives point to")
+    assert left_results.ends_refused(refused)
+    assert not left_results.ends_refused(replace(refused, message=_active_set.MESSAGE_LIMIT))
+    assert not left_results.ends_refused(replace(refused, converged=True))
+
+
+@pytest.mark.parametrize(
+    ("message", "kind"), [("MESSAGE_NO_DECREASE", "REFUSED"), ("MESSAGE_LIMIT", "LOST")]
+)
+def test_a_result_left_for_an_end_where_the_moves_are_refused_does_not_fail(
+    left_results: ModuleType,
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+    kind: str,
+) -> None:
+    # Nothing is lower beside the old result, and the new end, which is not converged, is as
+    # low as it within what counts. Where the run ended because the moves were refused, the
+    # result is of kind C. Where it ended at its limit of steps, a right result is lost.
+    problem = bound_on_one_variable(turned_results)
+    before = refinement([0.5, 0.25], [1.0])
+    ended = getattr(_active_set, message)
+    after = refinement([0.25, 0.25], [0.0], converged=False, message=ended)
+    beside = left_results.Ground(left_results.NOTHING, 0.0, 0.0, 0.0)
+    monkeypatch.setattr(left_results, "measured_on", lambda *_: (beside, problem, problem, ""))
+    monkeypatch.setattr(left_results, "fall_between", lambda *_: 0.0)
+    monkeypatch.setattr(left_results, "counted_between", lambda *_: 1.0e-6)
+
+    found, *_ = left_results.judged_leaving(problem, before, after, 1.0, 0)
+
+    assert found == getattr(left_results, kind)
+    assert found.startswith("FAILS") == (kind == "LOST")
 
 
 def test_what_counts_as_a_fall_is_eight_times_the_larger_noise_of_the_two_ends(
@@ -3896,6 +3973,32 @@ def test_a_call_is_measured_with_the_constraints_moved_to_a_new_end_as_a_result_
     assert detail.endswith("the problem is quadratic")
 
 
+@pytest.mark.parametrize(
+    ("message", "kind"), [("MESSAGE_NO_DECREASE", "REFUSED"), ("MESSAGE_LIMIT", "LOST")]
+)
+def test_a_call_left_for_an_end_where_the_moves_are_refused_is_of_kind_c(
+    left_results: ModuleType, monkeypatch: pytest.MonkeyPatch, message: str, kind: str
+) -> None:
+    # x1 + 1e-8 x0 over x1 >= 1/2 from the old result (0, 1/2), where nothing is lower, to an
+    # end 1e-12 below the bound that is not converged. The feasible point beside that end is
+    # the old result, so that the end is as low and no lower. Where the call ended because
+    # the moves were refused it is of kind C, and where it ended at its limit of steps a
+    # right result is lost.
+    before = refinement([0.0, 0.5], [1.0])
+    ended = getattr(_active_set, message)
+    after = refinement([0.0, 0.5 - 1.0e-12], [1.0], converged=False, message=ended)
+
+    def old_ground(model: Any, point: Any, *_: Any) -> Any:
+        return left_results.Ground(left_results.NOTHING, float(model.cost(point)), 0.0, 0.0), model
+
+    monkeypatch.setattr(left_results, "old_ground", old_ground)
+
+    found, detail = left_results.judged_call(over_a_bound_at_a_half(), before, after, 1.0, 1)
+
+    assert found == getattr(left_results, kind)
+    assert "the new end is lower by 0.0e+00, where" in detail
+
+
 EXAMPLE_RESULTS = [
     (True, -0.125 - 2.5e-10, (0.5,)),
     (False, -1.0e-15, (0.0,)),
@@ -4172,6 +4275,46 @@ def test_the_script_of_the_results_that_leave_counts_and_lists_them(
             "this family\n"
         )
     assert printed.endswith(f"2 results left or are saddles; {ending}")
+
+
+@pytest.mark.parametrize(
+    ("number", "family", "failing"), [(3, "box", 0), (4, "box", 1), (5, "box", 2), (4, "bent", 0)]
+)
+def test_the_script_allows_three_results_of_kind_c_and_fails_for_a_fourth(
+    left_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    number: int,
+    family: str,
+    failing: int,
+) -> None:
+    # Kind C of line 3: a right result left for an end that is not higher, where the moves
+    # are refused. The bar allows three of them in all, each listed. A run with three passes
+    # and says how many it has, and one with more fails by those that are too many. A result
+    # of that kind with the constraints moved counts as one. Of `bent` no line is asked.
+    kinds = [left_results.REFUSED] * (number - 1)
+    kinds.append(left_results.REFUSED + left_results.MOVED_TO_IT)
+    found = [left_results.Finding(kind, f"box {seed}/0", "why") for seed, kind in enumerate(kinds)]
+
+    monkeypatch.setattr(left_results, "Pool", InThisProcess)
+    monkeypatch.setattr(left_results, "load", lambda _: None)
+    monkeypatch.setattr(left_results, "findings", lambda job: [found[job[2]]])
+    monkeypatch.setattr(sys, "argv", ["script", "a_revision", family, "0", str(number)])
+
+    if failing:
+        with pytest.raises(SystemExit):
+            left_results.main()
+    else:
+        left_results.main()
+
+    printed = capsys.readouterr().out
+    assert left_results.REFUSED_LIMIT == 3
+    assert printed.count(f": {left_results.REFUSED}") == number
+    assert f"{number} results are of kind C of line 3, of which the whole bar allows 3\n" in printed
+    ending = f"{failing} results fail the bar\n"
+    if family == "bent":
+        ending = "0 results are not as lines 1 to 3 ask, which no line asks of this family\n"
+    assert printed.endswith(f"{number} results left or are saddles; {ending}")
 
 
 def test_the_script_of_the_results_that_leave_knows_its_families_and_its_examples(

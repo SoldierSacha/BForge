@@ -6304,7 +6304,8 @@ then failed, and the maintainer decided on the same day how the rule changes, ad
 example to the table of line 5 and a family that is run for the record, and had what the judge
 finds beside the two ends of a result pooled at every radius: "What the first rehearsal
 found" has it, below. That too was before any case was run, and the wording of the seven
-lines is as it was. Every case compares the refinement
+lines stayed as it was. On 2026-12-25, still before any case was run, the maintainer
+added kind C to line 3. Every case compares the refinement
 that is checked out with that of `b879d2a`, which is the one before the change, start by start.
 A result *leaves* if it was converged at `b879d2a` and is not the same in every number now.
 
@@ -6317,7 +6318,10 @@ A result *leaves* if it was converged at `b879d2a` and is not the same in every 
 3. Where the judge finds no lower point within 1e-4 of an old result that leaves, the new end
    is lower than the old one by as much as counts as a fall (kind A, listed apart), or it is
    converged and the judge finds no lower point within 1e-4 of it either (kind B, listed
-   apart). Anything else is a right result that is lost, and fails.
+   apart). Or the search took a step to a point that is not higher by as much as counts,
+   and the run ends there not converged because the ordinary moves are refused (kind C,
+   listed apart and worked by hand). At most three results of kind C are allowed in the
+   whole bar, and a fourth fails. Anything else is a right result that is lost, and fails.
 4. Of the starts of the four families of issue 101, seeds 0 to 2999 of each, none that is a
    saddle by the numbers drawn is verified at the start. A start is a saddle where the least
    eigenvalue of `E + m K` is below zero by more than 64 rounding errors of its terms along
@@ -6428,6 +6432,18 @@ here, before the runs:
   could count as none. The script prints the largest fall that it counted as none between two
   ends, and beside it the most that a new end is above the old one by the feasible points
   beside them. Line 2 is read with both.
+- *A right result that is left where the moves are refused.* Kind C of line 3 is what
+  issue 129 costs a right result: nothing is lower within 1e-4 of the old result, a step
+  of the search takes it to a point that is not higher by as much as counts, and the run
+  ends there not converged, with the message that no step which the derivatives point to
+  lowers the minimized quantity. The script knows the kind by that message
+  (`ends_refused`), lists each such result, and prints how many a run has. The three
+  that the bar allows are counted over all of its cases, the calls of the batteries with
+  them, and a run that has more than three fails by itself. The sixth review met the
+  kind on two of 150 more starts of one problem of `weak`, which "What the rule does not
+  do" has, below. The second rehearsal met none in its 399,630 results. The cure is issue 129, which
+  is no part of this change. Added by the maintainer on 2026-12-25, before any case was
+  run.
 
 A result that fails a line is worked by hand, as the amendment of 2026-12-23 of section 13.7
 has it, and goes to the maintainer.
@@ -7055,7 +7071,8 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   converged, with the message that no step lowers the minimized quantity. That is neither
   of the two reasons of the first rehearsal. The review found no other on 2,400 starts of
   400 problems of the family, and the six starts of a seed need not meet it. It was put to
-  the maintainer on 2026-12-25.
+  the maintainer on 2026-12-25, who named the kind in line 3 of the bar on that day: it
+  is kind C, of which the bar allows three.
 - *What a limit leaves of a step to the least is not the least with that variable held.*
   The directions of the search are those that are open at the point, and a variable on a
   limit, with nothing that presses it there, is among them. Where the model has its least

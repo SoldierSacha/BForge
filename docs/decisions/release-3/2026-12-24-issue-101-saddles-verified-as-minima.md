@@ -291,3 +291,14 @@
   split of 49 starts as 27, 21 and 1 from figures printed to three digits, which is 33, 15
   and 1 in full precision. A comment of a test loses "which is no polish", as the
   maintainer asked. No code of the library changes.
+- Decided 2026-12-25, by the maintainer, for issue 101 and before any case of its bar was
+  run: line 3 of the bar has a kind C. The old result is right, the search takes a step
+  to a point that is not higher by what counts, and the run ends not converged because the
+  ordinary moves are refused there. At most three such results are allowed in the whole
+  bar, each listed and worked by hand, and a fourth fails. It is the right result that the
+  sixth review found lost on two of 150 more starts of one problem of `weak`, which an
+  entry above put to the maintainer. The cure is issue 129
+  (<https://github.com/SoldierSacha/BForge/issues/129>). The script of the bar knows the
+  kind by the message of the result (`ends_refused` of
+  `validation/optimizer_left_results.py`), prints how many a run has, and fails a run that
+  has more than three by itself. The second rehearsal met none in its 399,630 results.

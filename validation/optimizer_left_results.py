@@ -28,8 +28,10 @@ of ``optimizer_turned_results.py``):
   (`fall_between`);
 - where the judge finds no lower point within 1e-4 of the old result, the new end is lower
   than the old by as much as counts, and is listed apart, or it is converged and the judge
-  finds no lower point within 1e-4 of it either, and is listed apart. Otherwise a right
-  result is lost, and the result fails.
+  finds no lower point within 1e-4 of it either, and is listed apart. Or the run ends there
+  not converged because the moves are refused (`ends_refused`), which is kind C of line 3
+  and issue 129: it is listed apart, to be worked by hand, and the whole bar allows
+  `REFUSED_LIMIT` such results. Otherwise a right result is lost, and the result fails.
 
 The old result is judged on the problem. Where it violates a constraint, within the
 tolerance, and the judge fails or finds a lower point without a feasible point at hand
@@ -81,7 +83,8 @@ module that is checked out::
 the quadratic model of the problem there. ``optimizer_before_after.py`` asks it of every call
 of the batteries that leaves.
 
-The script exits with an error if the bar is not met.
+The script exits with an error if the bar is not met by the results of its run. It prints
+how many of them are of kind C, which the bar counts over all its cases.
 """
 
 import collections
@@ -151,10 +154,16 @@ FOR_LOWER = "left a result with no lower point within 1e-4, for a lower one"
 FOR_AS_GOOD = "left a result with no lower point within 1e-4, for one that is as good"
 HIGHER = "FAILS: left, and ends higher than the feasible point beside the old result"
 LOST = "FAILS: left a result with no lower point within 1e-4, for one that is not as good"
+REFUSED = (
+    "left a result with no lower point within 1e-4, for a point that is not higher, where the "
+    "moves are refused"
+)
 UNMEASURED = "FAILS: left, and the judge has no feasible point to measure from"
 MOVED_TO_IT = ", with the constraints moved to the old result"
 MOVED_TO_END = ", with the constraints moved to the new end"
 MOVED_TO_BOTH = ", with the constraints moved to the old result and to the new end"
+# Kind C of line 3 of the bar: this many results at the most in the whole bar, and one more fails.
+REFUSED_LIMIT = 3
 
 
 class Ground(NamedTuple):
@@ -465,12 +474,26 @@ def measured_on(
     return old, judged_on, beside_new, MOVED_TO_BOTH if moved else MOVED_TO_END
 
 
-def kind_of_leaving(old: Ground, fall: float, counts: float, new: Ground | None) -> str:
+def ends_refused(result: _active_set.Refinement) -> bool:
+    """Tell whether a result is not converged because the moves were refused at its end.
+
+    That is the end of ``refine`` with the message that no step which the derivatives point
+    to lowers the minimized quantity.
+    """
+    return not result.converged and result.message == _active_set.MESSAGE_NO_DECREASE
+
+
+def kind_of_leaving(
+    old: Ground, fall: float, counts: float, new: Ground | None, is_refused: bool
+) -> str:
     """Return the kind of a result that left, from what the judge found.
 
     ``old`` is what is beside the old result, ``fall`` how much lower the feasible point
     beside the new end is than that beside the old result, ``counts`` the fall that counts as
-    one, and ``new`` what is beside the new end if that is converged.
+    one, and ``new`` what is beside the new end if that is converged. ``is_refused`` says
+    whether the new end is one at which the moves were refused (`ends_refused`): a result
+    with no lower point beside it that is left for such an end, which is not higher by as
+    much as counts, is of kind C of line 3 of the bar.
     """
     if old.kind == NO_POINT or not np.isfinite(fall):
         return UNMEASURED
@@ -480,7 +503,9 @@ def kind_of_leaving(old: Ground, fall: float, counts: float, new: Ground | None)
         return HAD_LOWER
     if fall > counts:
         return FOR_LOWER
-    return FOR_AS_GOOD if new is not None and new.kind == NOTHING else LOST
+    if new is not None and new.kind == NOTHING:
+        return FOR_AS_GOOD
+    return REFUSED if new is None and is_refused else LOST
 
 
 def judged_leaving(
@@ -512,7 +537,7 @@ def judged_leaving(
     old = with_the_points_of(old, judged_on, new)
     if new is not None:
         new = with_the_points_of(new, moved_to(problem, new_point), old)
-    kind = kind_of_leaving(old, fall, counts, new)
+    kind = kind_of_leaving(old, fall, counts, new, ends_refused(after))
     moved = "" if kind.startswith(FAILS) else moved
     beside = "not converged" if new is None else f"converged, with {new.kind}"
     detail = (
@@ -690,7 +715,7 @@ def judged_call(
         old = with_the_points_of(old, judged_on, new)
         if new is not None:
             new = with_the_points_of(new, moved_to(at_the_end, new_point), old)
-    kind = kind_of_leaving(old, fall, counts, new)
+    kind = kind_of_leaving(old, fall, counts, new, ends_refused(after))
     kind += "" if kind.startswith(FAILS) else moved
     detail = (
         f"the old result has {old.kind}, and the new end is lower by {fall:.1e}, where "
@@ -752,6 +777,7 @@ def main() -> None:
     stayed = (UNCHANGED, CHANGED, RAISED, RAISED_ONCE, SADDLE_COUNTED)
     left = sum(number for kind, number in counts.items() if kind not in stayed)
     failed = sum(number for kind, number in counts.items() if kind.startswith(FAILS))
+    refused = sum(number for kind, number in counts.items() if kind.startswith(REFUSED))
     sys.stdout.write(f"new ends that are converged: {counted(new_grounds)}\n")
     sys.stdout.write(
         f"results that stay converged, on the first {min(STAYING_SEEDS, last - first)} seeds: "
@@ -761,12 +787,17 @@ def main() -> None:
         f"between the two ends of a result that left, {as_none:.1e} counted as none, and the most "
         f"that a new end is above the old one is {higher:.1e}\n"
     )
+    sys.stdout.write(
+        f"{refused} results are of kind C of line 3, of which the whole bar allows "
+        f"{REFUSED_LIMIT}\n"
+    )
     if family == BENT_WAY_FAMILY:
         sys.stdout.write(
             f"{left} results left or are saddles; {failed} results are not as lines 1 to 3 ask, "
             "which no line asks of this family\n"
         )
         return
+    failed += max(refused - REFUSED_LIMIT, 0)
     sys.stdout.write(f"{left} results left or are saddles; {failed} results fail the bar\n")
     if failed:
         raise SystemExit(1)
