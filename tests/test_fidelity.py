@@ -338,8 +338,10 @@ def test_gap_of_two_loops_face_to_face_is_that_of_the_spacing_rule(
 
     gap = float(gap_of_the_plant(design, loop_reference))
     # Every place of the two faces is as close, so that the smooth minimum is below the
-    # gap, by at most its length times the logarithm of the number of sampled gaps:
-    # 1e-4 m * ln(4 * 3 * 64 * 64) = 1.08e-3 m.
+    # gap, by at most its length times the logarithm of the number of values in it. Those
+    # are the gaps from 4 * 3 * 64 places to 64 pieces and one value for the line from each
+    # place to the same place of the next cross-section:
+    # 1e-4 m * ln(4 * 3 * 64 * 65) = 1.08e-3 m.
     assert 0.0 <= LOOP_DISTANCE - 0.064 - gap <= 1.1e-3
 
 

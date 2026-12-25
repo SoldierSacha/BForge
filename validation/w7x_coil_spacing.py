@@ -15,8 +15,8 @@ beside that of the boxes. ``table`` prints, for each of the three grids, the thr
 plant at the design, and the plant against ``coil_coil_clearance`` on that grid and against the
 sampling over 36 winding packs, with what Eq. (57) of Lion et al. (2021) gives for each.
 ``turned`` prints the gap of the design with every winding pack turned about its centre line.
-On the maintainer's Mac ``table`` took 4.6 GB at the most, on its last grid, ``gaps`` 1.7 GB
-and ``turned`` 0.9 GB.
+On the maintainer's Mac ``table`` took 4.6 GB at the most, ``gaps`` 1.7 GB and ``turned``
+0.9 GB.
 
 A coil is a box: its winding pack inside 0.06 m of case and 0.018 m of insulation. The
 sampling takes the coils from the file alone, with NumPy: its own Fourier series, images and

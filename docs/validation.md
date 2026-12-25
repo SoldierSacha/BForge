@@ -93,10 +93,16 @@ Section 21 is about the gap between neighbouring coils, which the plant has sinc
 PROCESS on `helias_5b`, closed forms on coaxial loops, the plant against the eighteen coils of
 section 20.2, and the coils of Wendelstein 7-X at four times their size. Its cases and tolerances
 were committed before its functions were run on them and before PROCESS was run for it. The
-comparison with PROCESS is a validation of the arithmetic, and its three tolerances are met. One
-tolerance of the closed forms is not met: on two loops that face each other the slopes of the gap
-are 4.1e-6 and 1.0e-6 from those of the spacing rule of Lion et al., where 1e-8 was allowed, at
-the smoothing length of those loops. Its section 21.4, on the coils of W7-X, has not been run.
+comparison with PROCESS is a validation of the arithmetic, and its three tolerances are met. Four
+of the five tolerances of the closed forms are not met. On two loops that face each other the
+slopes of the gap are 3.2e-7 and 4.4e-7 from those of the spacing rule of Lion et al., where 1e-8
+was allowed, at the smoothing length of those loops. On four loops with boxes whose nearest
+corners are 0.5 m apart the gap is 2.4e-3 m below that with 64 points on a loop, where 1e-6 of
+it was allowed, since a winding pack stands as straight pieces and lines in `coil_coil_clearance`
+(section 12.8), and the two slopes of that gap and the widest winding pack miss their tolerances
+with it. What the tests assert in the place of those four tolerances was set after the results
+were known. The tolerances of its sections 21.3 and 21.4, on the eighteen coils and on the coils
+of W7-X, are met.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -9585,10 +9591,12 @@ difference is at the ratio of 0.5, where the boxes are 1.76 m wide: 2.0 mm on th
 an axis, which are 0.85 m apart there, and 1.9 mm on those with an axis, whose boxes overlap
 there by 1.6 mm. With the boxes that stood for a winding pack before the pull request of issues
 112 and 115 the coils with an axis were 0.951 m apart at the design and 3 cm at that ratio, where
-the plant was 1.65 cm below them. The maintainer's own run on a trial merge set the coils with
-an axis against winding packs swept along the coils: 0.9404 m at the design, where the function
-gives 0.9389 m, and an overlap of 1.7 mm at the ratio of 0.5, where it gives 1.6 mm. By that
-run the figures of the pieces are the right ones, and the 3 cm were the error of the boxes.
+the plant was 1.65 cm below them. The coils without an axis were 1.798 m apart at the design
+with the boxes too, and the plant up to 2.1 mm below them. The maintainer's own run on a trial
+merge set the coils with an axis against winding packs swept along the coils: 0.9404 m at the
+design, where the function gives 0.9389 m, and an overlap of 1.7 mm at the ratio of 0.5, where it
+gives 1.6 mm. By that run the figures of the pieces are the right ones, and the 3 cm were the
+error of the boxes.
 
 ### 21.4 Wendelstein 7-X at four times its size
 
@@ -9602,7 +9610,9 @@ committed, the maintainer ran the script on the files of W7-X at `f77df49`, on L
 boxes that the function took then. The three tolerances held: at most 1.6e-14 at the design on
 each of the three grids, at most 1.02 cm over the eight packs next to it, and at most 1.08 cm
 over the five packs of the sampling. The finest grid took 4.5 GiB, and the table was stopped
-there after 14 of its 36 packs.
+there after 14 of its 36 packs. With the first version of that pull request, pull request 127,
+whose pieces kept the frame of their cross-section along their whole length, the maintainer
+found a tolerance of this section missed, with 2.03 cm where 1.5 cm is allowed (section 12.8).
 
 **Case.** The five modular coils of section 20.4 with their images, their winding packs not
 turned, for a design with a major radius of 22 m: four times the size of the machine, less
@@ -9662,14 +9672,14 @@ Eq. (57) gives that less the toroidal side of a box.
   is above the coils by 0.03 cm at the most, and on the second by up to 0.70 cm. From grid to
   grid the radial slope differs by up to 0.12, the toroidal slope by up to 0.04, as section 21.5
   says, and the gap of the design by 1.5 mm.
-- *The bare winding packs* less the 0.156 m of two cases and insulations are 2.1 cm to 5.5 cm
+- *The bare winding packs* less the 0.156 m of two cases and insulations are 2 cm to 5.5 cm
   further apart than the boxes, at the five packs of the sampling: a case that is taken off the
   clearance of the winding packs promises too much.
 - *Winding packs that are turned.* The gap of the design is 0.0996, 0.1739, 0.1873, 0.1035,
   0.0839, 0.0979 and 0.1773 m at -45, -30, -15, 0, 15, 30 and 45 degrees, and the sampling has
   0.1012, 0.1756, 0.1905, 0.1014, 0.0856, 0.1003 and 0.1768 m.
 - *The memory.* On the maintainer's Mac `gaps` took 1.7 GB at the most, `turned` 0.9 GB and
-  `table` 4.6 GB, which is its last grid. No time is recorded: the machine had other work.
+  `table` 4.6 GB. No time is recorded: the machine had other work.
 
 ### 21.5 What the gap leaves out
 
