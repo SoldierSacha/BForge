@@ -7977,7 +7977,8 @@ def test_a_slope_that_a_limit_forbids_most_of_is_not_followed() -> None:
 
 @pytest.mark.parametrize("room", [5.0e-8, 2.0e-7])
 def test_a_slope_towards_a_limit_within_the_tolerance_is_followed_onto_it(room: float) -> None:
-    # The sixth example of the table of section 13.8, t**2 / 2 - t / 10 + q + a q over
+    # The sixth example of the table of validation-saddles-verified-as-minima,
+    # t**2 / 2 - t / 10 + q + a q over
     # q >= 0 with t = b + 1e-9 a, where the upper limit of b is `room` beyond the start and
     # not 1/2. The cost falls as t rises: b goes to its limit, which lowers the cost by
     # room / 10, and from there a rises to its own, half its range away, which raises t by

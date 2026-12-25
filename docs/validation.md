@@ -3276,7 +3276,7 @@ request for issue 51.
 | `validation/optimizer_stress.py` | `optimize` on nonlinear problems: `convex`, `nonconvex`, `degenerate` and `large` |
 | `validation/optimizer_before_after.py` | Every battery with each call of `optimize` or of `refine` made two ways, and the table of the pairs |
 | `validation/optimizer_turned_results.py` | `refine` against the module of a revision on seven families of problems, with every result that turns from not converged to converged judged (section 13.7) |
-| `validation/optimizer_left_results.py` | `refine` against the module of a revision on those families and on the four of issue 101, with every result that leaves a point at which it was converged judged, on the family `bent` for the record, and the examples of that issue (section 13.8) |
+| `validation/optimizer_left_results.py` | `refine` against the module of a revision on those families and on the four of issue 101, with every result that leaves a point at which it was converged judged, on the family `bent` for the record, and the examples of that issue ([`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima)) |
 | `validation/optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, with the coefficients of the coils as one array of variables (section 13.6) |
 | `validation/optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers on random linear programs whose function is a sum of their conditions, against exact rational arithmetic (section 13.6) |
 | `validation/optimizer_range_units.py` | The ranges of the multipliers at points where every number is exact, with units far apart and with pulls on the limits that change by sums that cancel, against exact rational arithmetic (section 13.6) |
@@ -5110,7 +5110,8 @@ holds to within 1e-7 of its scale, and no move is left of those that the test tr
 looks for the first- and second-order conditions of a local minimum, for a result that this
 rule verifies at the point `x`, and it cannot prove them. It can report a saddle as converged
 where a very small coupling hides the curvature, which is issue 101 and "What the change does
-not touch" below. And it does not say how near a lower point can be. Section 13.8 has what
+not touch" below. And it does not say how near a lower point can be.
+[`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) has what
 was changed for issue 101 since, and what the test still passes.
 
 From 2026-12-17 to 2026-12-22 this section and the docstring of `optimize` said more: that no
@@ -5565,7 +5566,8 @@ asked for a radius and failed a result without one.
   that it did. The message of such a result still said that the second-order conditions hold.
   It was not changed with that rule, since line 1 of its bar compares it, and its docstring
   said that it is the verdict of the test. The change for issue 101 leaves that saddle and
-  corrects the message: section 13.8 has both.
+  corrects the message:
+  [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) has both.
 - *"A minimum is kept however small the region around it in which nothing is lower"* read as a
   promise once its distance was gone. From `x = 0` the cost `m x - x**2 / 2` between 0 and 1 is
   left for `x = 1` with `m` from 1e-9 to 1.9e-7. The sentence is taken out of the notes and of
@@ -5792,7 +5794,9 @@ At the results of the refinement it does come to this, seldom, which was seen on
 with the change for issue 101 and after this review. Where two constraints share a gradient,
 as `shared` draws them, their gradients as computed at a result can differ by rounding alone,
 and `weak` has constraints whose gradient all but vanishes along the free variables. On seeds 9,000,000 to 9,000,299, at every converged result and with the
-constraints moved to it, as section 13.8 judges a new end, a multiplier counts above 1e4 at 5
+constraints moved to it, as
+[`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) judges a new
+end, a multiplier counts above 1e4 at 5
 of 1,776 results of `shared` and at 2 of 1,781 of `weak`. The largest is 3.3e7, at start 4 of
 seed 9000054 of `shared`, where a fall then counts from 2.9e-6 on and would count from 1.6e-14
 with the multipliers of the proof alone, and in `weak` 1.4e5, at start 4 of seed 9000019, with
@@ -5802,7 +5806,8 @@ next to nothing. In `tangled` and `sloped` no multiplier counts above 100, and i
 whose own multipliers are that large, the correction adds little: a fall counts from more
 than 1e-10 at 37 of 1,475 results with it and without it.
 
-The form is kept as the maintainer decided it. The script of section 13.8 prints the
+The form is kept as the maintainer decided it. The script of
+[`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) prints the
 largest fall that it counted as none, so that a noise of this kind shows in a run. These
 figures are from scratch scripts, which are not in the repository.
 
@@ -6154,8 +6159,11 @@ their curvature, as above, so that `optimize` reports a saddle from which the co
 0.125. Or an inequality whose multiplier counts as clearly positive holds them, and the
 curvature with it held is below zero by less than a move of 1e-7 could cancel, which counts
 as none. Three of the other gaps above have their like there. That is issue 101, to be
-fixed before release 3 closes. Section 13.8 has the change that was made for it.
+fixed before release 3 closes.
+[`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) has the change
+that was made for it.
 
+(validation-saddles-verified-as-minima)=
 ### 13.8 Issue 101: saddles that passed the test of the refinement
 
 The refinement verified some saddles: it reported them as converged, with the message that the

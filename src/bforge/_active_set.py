@@ -1292,7 +1292,8 @@ def _lowest_point(
 
     The lowest point over all the moves is taken, and not the first: a search that takes
     the point along the first move which gives one can gain next to nothing at every step
-    where a later move would end it (section 13.8 of ``docs/validation.md`` has a case).
+    where a later move would end it
+    (:ref:`the validation record <validation-saddles-verified-as-minima>` has a case).
     """
     if not descent.moves:
         return None
@@ -2728,8 +2729,9 @@ def _principal_moves(
     eigenvectors do not couple. Where there are several and their sum moves a scaled
     variable by more than `POINT_TOLERANCE`, it is the first of the moves: taken one
     after another, each step can be taken back by the ordinary step that follows it, and
-    the refinement then gains a little with every pair of steps (section 13.8 of
-    ``docs/validation.md`` has a case). Where the sum moves no variable by that much it
+    the refinement then gains a little with every pair of steps
+    (:ref:`the validation record <validation-saddles-verified-as-minima>` has a case).
+    Where the sum moves no variable by that much it
     is no move: a step of the refinement counts from that tolerance on, and a point that
     is as near to the least of the model has nothing to gain there but polish, for which
     a right result is not left. Its end is then a point that a lower one has to beat

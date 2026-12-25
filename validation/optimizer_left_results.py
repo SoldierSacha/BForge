@@ -1,8 +1,8 @@
 """The refinement against itself at a revision, with every result that leaves its point judged.
 
-It is the bar of section 13.8 of ``docs/validation.md`` for a change of which points
-``refine`` leaves. Run it from the root of the repository, with the revision to compare
-with, a family of problems, the first seed and the one after the last::
+It is the bar of validation-saddles-verified-as-minima in ``docs/validation.md`` for a
+change of which points ``refine`` leaves. Run it from the root of the repository, with the
+revision to compare with, a family of problems, the first seed and the one after the last::
 
     uv run python -W ignore validation/optimizer_left_results.py b879d2a tangled 0 1500
 
@@ -71,8 +71,9 @@ gives the largest fall of each count. It also gives the most that the new end of
 that left is above the old one, by the feasible points beside them: where the noise of the
 judge is large, that shows whether a rise was counted as none.
 
-``examples`` in the place of a revision runs the examples of section 13.8, whose least
-values are known in closed form, with the module that is checked out::
+``examples`` in the place of a revision runs the examples of
+validation-saddles-verified-as-minima, whose least values are known in closed form, with the
+module that is checked out::
 
     uv run python -W ignore validation/optimizer_left_results.py examples
 
@@ -882,7 +883,10 @@ EXAMPLES = [
 
 
 def examples() -> None:
-    """Run the examples of section 13.8 through ``optimize`` and compare each with what is known."""
+    """Run the examples of the bar through ``optimize`` and compare each with what is known.
+
+    They are the examples of validation-saddles-verified-as-minima in ``docs/validation.md``.
+    """
     failed = 0
     for example in EXAMPLES:
         result = bforge.optimize(

@@ -349,7 +349,8 @@ def optimize(
     that holds the point, or along a constraint that curves, a point that meets every
     limit and constraint may be lower close by. Section 13.7 of
     ``docs/validation.md`` has three results with such a point within 2e-7, and
-    section 13.8 counts the results that have one within 1e-4.
+    :ref:`the validation record <validation-saddles-verified-as-minima>` counts the
+    results that have one within 1e-4.
 
     The test relies on second derivatives, on tolerances and on double precision, so
     that:
@@ -377,8 +378,9 @@ def optimize(
       that are followed, or begins past a rise along them. A point that is left may
       also be one that a limit or a constraint holds with a very small multiplier,
       and the result then ends lower without being converged where rounding stops
-      the moves from there. Section 13.8 of ``docs/validation.md`` has the rule and
-      what it leaves;
+      the moves from there.
+      :ref:`The validation record <validation-saddles-verified-as-minima>` has the
+      rule and what it leaves;
     - along a direction with neither slope nor curvature the minimized quantity is
       level to second order, and the point passes although it may be a point of
       inflection or a maximum of higher order, such as the origin for ``x**3`` or for

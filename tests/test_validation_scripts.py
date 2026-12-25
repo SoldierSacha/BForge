@@ -3794,9 +3794,10 @@ def test_a_call_is_not_credited_with_what_a_violation_of_its_new_end_buys(
     fall: str,
 ) -> None:
     # x1 + 1e-8 x0 over x1 >= 1/2 is least at (0, 1/2), the old result, where nothing is
-    # lower. Line 2 of the bar of section 13.8 compares the lowest exactly feasible points
-    # beside the two ends, which the judge finds here itself. The searches for a lower point
-    # within 1e-4, which are not what is tested, are made by hand: nothing is found.
+    # lower. Line 2 of the bar of validation-saddles-verified-as-minima compares the lowest
+    # exactly feasible points beside the two ends, which the judge finds here itself. The
+    # searches for a lower point within 1e-4, which are not what is tested, are made by hand:
+    # nothing is found.
     before = refinement([0.0, 0.5], [1.0])
     after = refinement(end, [1.0])
 

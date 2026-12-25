@@ -567,7 +567,8 @@ def _refinement(handle: Any, revision: str) -> None:
             "after": _refinement_summary(after),
         }
         # A call that was converged and is no more the same has left its point: it is judged
-        # as section 13.8 of docs/validation.md has it, on the quadratic model of its problem.
+        # as validation-saddles-verified-as-minima of docs/validation.md has it, on the
+        # quadratic model of its problem.
         if before.converged and not is_the_same(before, after):
             kind, detail = judged_call(problem, before, after, objective_scale, calls["count"])
             record["left"] = {"kind": kind, "detail": detail}
