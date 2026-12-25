@@ -29,7 +29,7 @@ properties of copper and helium that it takes and those it sets aside, the heat 
 against two independent integrations, which are consistency checks, and the comparison
 with PROCESS, in section 11.3, which is a validation: its tolerances were written down
 before PROCESS was run. Section 12 is about the clearances between coils and to the
-plasma and about the smallest bend radius: closed forms, the boxes that stand for a
+plasma and about the smallest bend radius: closed forms, the pieces that stand for a
 winding pack against the pack itself, and the exact minimum on the same samples, all at
 tolerances that were committed before the functions and their tests were written. Its
 section 12.6, on the points that are sampled, is a consistency check. Section 13 is
@@ -86,7 +86,23 @@ compared with SIMSOPT. Its section 20.4 is about the coils of Wendelstein 7-X, a
 validation: their magnetic axis is within 0.5 mm of the one in an input of VMEC, and their
 stored energy within 37 MJ of a published 600 MJ. Three of its tolerances are not met: with one
 calibration the plant's force, peak field and inductance are up to 4.3%, 2.9% and 0.104% too low
-at other widths of the winding pack, which the loop does not need.
+at other widths of the winding pack, which the loop does not need. Its section 20.8 tests on 800
+coil sets drawn at random that the closed line along which the field strength is taken is a
+magnetic axis. Its case and tolerances were committed before its script was run, and all are met.
+Section 21 is about the gap between neighbouring coils, which the plant has since issue 104:
+PROCESS on `helias_5b`, closed forms on coaxial loops, the plant against the eighteen coils of
+section 20.2, and the coils of Wendelstein 7-X at four times their size. Its cases and tolerances
+were committed before its functions were run on them and before PROCESS was run for it. The
+comparison with PROCESS is a validation of the arithmetic, and its three tolerances are met. Four
+of the five tolerances of the closed forms are not met. On two loops that face each other the
+slopes of the gap are 3.2e-7 and 4.4e-7 from those of the spacing rule of Lion et al., where 1e-8
+was allowed, at the smoothing length of those loops. On four loops with boxes whose nearest
+corners are 0.5 m apart the gap is 2.4e-3 m below that with 64 points on a loop, where 1e-6 of
+it was allowed, since a winding pack stands as straight pieces and lines in `coil_coil_clearance`
+(section 12.8), and the two slopes of that gap and the widest winding pack miss their tolerances
+with it. What the tests assert in the place of those four tolerances was set after the results
+were known. The tolerances of its sections 21.3 and 21.4, on the eighteen coils and on the coils
+of W7-X, are met.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -2230,7 +2246,7 @@ over the winding pack at dump times of 9.25 to 10.7 s and peak fields of 14.4 to
   1500 K, the splines of the heat capacity of copper to 1300 K, and the monograph states
   its fit of the resistivity to 900 K.
 
-## 12. Clearances and bend radius: closed forms, the boxes against the pack, and the exact minimum on the same samples
+## 12. Clearances and bend radius: closed forms, the pieces against the pack, and the exact minimum on the same samples
 
 `curve_set_coil_distance`, `curve_set_plasma_distance`, `winding_pack_set_coil_clearance`,
 `winding_pack_set_plasma_clearance`, `curve_bend_radius` and `winding_pack_bend_radius`
@@ -2239,17 +2255,21 @@ code is run for them. SIMSOPT has the smallest distance between the points of tw
 centre lines and of a centre line and a surface (`shortest_distance` of
 `CurveCurveDistance` and `CurveSurfaceDistance`), which a test computes itself, and it
 has neither a finite build nor a smooth minimum. The functions are compared with closed
-forms, in section 12.2, with the winding pack itself where the boxes that stand for it
+forms, in section 12.2, with the winding pack itself where the pieces that stand for it
 leave it, in section 12.3, and with the exact minimum on the same samples, in section
 12.4. Section 12.5 has the results and section 12.6 a consistency check of the error of
 the sampled points. Section 12.7 has what issue 50 corrected where a side has fewer than
-two places.
+two places. Section 12.8 has what issues 112 and 115 corrected: the derivative in the
+smoothing length, and the pieces and the lines of the two clearances of winding packs,
+which stood as straight boxes until then.
 
 The tolerances of sections 12.2 and 12.4 were fixed in the plan of pull request 8, which
 the maintainer approved on 2026-12-02, and were committed here before the functions and
 their tests were written. Those of section 12.3 were added after the approval and before
 any code, because the maintainer asked that the docstrings state how far the boxes are
-from the pack.
+from the pack. The cases and the tolerances of the three sections are as they were
+then. Section 12.1 and the results of sections 12.5 and 12.6 are those of the pieces and
+the lines.
 
 ### 12.1 What a result is, and its three errors
 
@@ -2268,70 +2288,219 @@ Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989), Eqs. (3
 
 and by Eq. (6) of that report it lies between `g_min - l ln K` and `g_min`. It is
 therefore never above the smallest sampled gap, and below it by at most `l ln K`, which
-is reached where all the gaps are equal. `K` is the number of samples, so this offset
-grows with the number of coils `C`, of points and of places:
+is reached where all the gaps are equal. For `winding_pack_set_coil_clearance` the lines
+below enter the sum otherwise than a gap, and its result can be above the gap of the
+place that is found on a line by up to `l ln(4 / 3)`. `K` is the number of samples, so
+this offset grows with the number of coils `C`, of points and of places:
 
 | Function | `K` |
 |---|---|
 | `curve_set_coil_distance` | `C (C - 1) N^2` |
-| `winding_pack_set_coil_clearance`, with `S` places on a side | `4 S C (C - 1) N^2` |
+| `winding_pack_set_coil_clearance`, with `S` places on a side | `4 S C (C - 1) N (N + 1)`, of which `4 S C (C - 1) N` are lines |
 | `curve_set_plasma_distance`, `winding_pack_set_plasma_clearance`, with `P` points of the plasma | `P C N` |
 | `curve_bend_radius` | `N` |
 | `winding_pack_bend_radius` | `4 N` |
 
-**The boxes.** A sampled gap is the distance from a point to a straight box. Each of the
-`N` cross-sections of a coil stands for the part of the winding pack that is nearer to
-it than to its neighbours: a box with the frame of the winding pack there, the sides `a`
-and `b`, and the half-length
+**The pieces.** A sampled gap is the distance from a point to a piece. Each of
+the `N` cross-sections of a coil stands for the part of the winding pack that is nearer
+to it than to its neighbours: the bar about the tangent there, with the sides `a` and
+`b`, between the planes of the cross-sections half a step of the curve parameter after
+and before it, which turns about the tangent with the winding pack along its length. With `c` the centre of the cross-section, `t`, `p` and `q`
+the tangent, the normal and the binormal of the winding pack there, and `m` and `n` the
+point of the centre line half a step away and the unit tangent there, the bar ends, at
+the offsets `u` along `p` and `v` along `q`, at the distance
 
-    h = (ds / 2) (1 + (a / 2) |kappa_1| + (b / 2) |kappa_2|),
+    h(u, v) = ± (m - c - u p - v q) . n / (t . n)
 
-where `kappa_1` and `kappa_2` are the parts of the curvature along the normal and the
-binormal of the pack. The factor is that of the Jacobian of M. Landreman, S. Hurwitz and
-T. M. Antonsen (arXiv:2310.12087, Eq. (9)) at the corner on the outside of the bend,
-where the cross-sections are farthest apart, so that the boxes of neighbouring
-cross-sections leave no wedge between them there. For a centre line the box is a
-segment of the tangent, of half-length `ds / 2`. With `w`, `u` and `v` the components of
-the vector from the centre of a cross-section to the point along the tangent, the normal
-and the binormal,
+from the cross-section, with the upper sign for the end after it. Neighbouring pieces
+end in the same plane, and on a circle they meet there edge to edge, on the inside of the
+bend and on the outside. For a centre line the piece is a segment of the tangent, of
+half-length `ds / 2`.
 
-    e_w = max(|w| - h, 0),   e_u = |u| - a / 2,   e_v = |v| - b / 2,
-    g = sqrt(max(e_u, 0)^2 + max(e_v, 0)^2 + e_w^2) + min(max(e_u, e_v), 0) max(1 - e_w / h, 0).
+The turn of a piece is taken from the frames of three cross-sections. From one
+cross-section to the next the frame turns about the tangent by the angle `Theta`: the
+normal `p` is carried over by the least rotation that takes the tangent `t` to the next
+tangent `t'`, and the angle is measured from the carried normal to the next normal `p'`,
+with `q' = t' x p'`:
 
-The first term is the distance to the box. The second makes the gap negative for a
-point inside it, by its depth below the nearest side, and fades beyond the ends of the
-box, so that the gap stays continuous. No source was found for a gap between two
-winding packs: the boxes and the sign inside them are choices of pull request 8.
+    pc = p - (t' . p) / (1 + t . t') (t + t'),
+    Theta = atan2(-pc . q', pc . p').
 
-A box is straight and the winding pack is not. Between two cross-sections the two
-differ, and with them a gap, in three ways that this section bounds and section 12.3
-tests:
+Each of the two pieces that meet between the two cross-sections gets half of it. Along a
+piece the angle `alpha(s)` follows the parabola in the place `s` along the piece that is
+zero at its cross-section, `Theta_+ / 2` at the end after it, `s = h_+(0, 0)`, and
+`-Theta_- / 2` at the end before it, `s = -h_-(0, 0)`, with `Theta_+` the turn to the
+next cross-section and `Theta_-` the turn from the one before. A point with the
+components `w`, `u` and `v` of the vector from the centre of a cross-section along the
+tangent, the normal and the binormal lies at the place
 
-- *Where the centre line bends,* the faces of the boxes are planes that touch the pack
-  at the cross-sections. On the inside of the bend, where the plasma is, the pack
-  reaches beyond them by up to `ds^2 kappa / 8`: a gap there is too large by up to
-  that. On the outside the boxes reach beyond the pack by up to
-  `(ds^2 kappa / 8) (1 + kappa D)^2`: a gap there is too small by up to that.
-- *Where the frame twists,* the cross-section midway between two samples is turned by
-  `omega ds / 2` from either. A corner of the pack then reaches beyond both boxes by up
-  to `|omega| ds / 4` times the shorter side, and the corners of the boxes reach beyond
-  the pack by up to `|omega| ds / 4` times the longer side: a gap at a corner is too
-  large or too small by up to that.
+    s = w / mu,   mu = (h_+(u, v) / h_+(0, 0) + h_-(u, v) / h_-(0, 0)) / 2,
+
+where `mu` is the factor by which the piece is longer at the offsets of the point than
+on its centre line, in the mean of its two ends. On the inside of a bend a piece is
+shorter than on its centre line, and its two ends meet in a line where `mu` is zero:
+below one half, `mu` is taken as `mu^2 + 1 / 4`, which joins it there with its slope and
+stays above one quarter. The offsets of the point across the piece are those in the
+frame as it is turned at the place of the point,
+
+    u' = u cos(alpha) + v sin(alpha),   v' = v cos(alpha) - u sin(alpha),
+
+with the cosine `(1 - tau^2) / (1 + tau^2)` and the sine `2 tau / (1 + tau^2)` of
+`tau = alpha / 2`, which are those of the angle `2 atan(tau)`: it differs from `alpha` by
+`alpha^3 / 12`. With `ub` and `vb` the offsets `u'` and `v'` held within the sides and
+turned back, so that beside the piece its ends are taken as they are at its nearest
+edge,
+
+    e_w = max(w - h_after(ub, vb), -w - h_before(ub, vb), 0),
+    e_u = |u'| - a / 2,   e_v = |v'| - b / 2,   e_s = max(e_u, e_v),
+    g = sqrt(max(e_u, 0)^2 + max(e_v, 0)^2 + e_w^2)   where e_s > 0,
+    g = e_w + e_s max(1 - e_w / h, 0)                 where e_s <= 0,
+
+with `h = h(0, 0)` of the end that the point is beyond. The first is the distance to the
+piece, with the part beyond an end taken along the tangent. The second makes the gap
+negative for a point between the sides, by its depth below the nearest side, and fades
+beyond the ends of the piece, so that the gap stays continuous. The parabola is not
+held at the ends of a piece: beyond them the angle goes on, so that the gap to a piece
+has no kink of its own where a point passes the plane of an end beside the piece. No
+source was found for a gap between two winding packs: the pieces and the sign between
+their sides are choices of pull request 8 and of issue 115, and their turn is a choice
+of the maintainer in that pull request, after the pieces of its first version, which
+kept the frame of their cross-section, had left the corners of a twisting pack off by
+the first order of the spacing.
+
+**The lines.** Between two winding packs the gaps are taken from the `4 S` places on
+every cross-section and from the straight line that joins each place to the same place
+of the next cross-section of its coil, which stands for the surface between the two. To
+a piece of another coil a line has the gap of one of its places: of the part of the line
+between the two planes in which the piece ends, the place at which the distance to the
+cross-section of the piece is least, taken in the plane of the cross-section and
+negative inside it, by the depth below the nearest side. The search is made in the frame
+of the piece as it is turned in the middle of that part of the line. The frame turns
+along the line, so in it the line also moves about the axis of the piece, against the
+turn, and is not straight. It is taken as the straight line that touches its path in
+the middle of the part: with `(U, V)` the offsets of that middle across the piece in
+the turned frame, `(dU, dV)` the step of the line across the piece, turned alike, and
+`alpha'` the change of the angle `2 atan(tau)` of the piece along the line, the
+straight line passes `(U, V)` with the step
+
+    (dU + alpha' V, dV - alpha' U).
+
+The place on it is known in closed form, since a straight line and a rectangle lie in
+one plane. The gap of the place is
+taken as that of any point, with the piece turned as it is at the place itself. With
+`g*` the smallest of these gaps over the pieces of one other coil, `X = exp(-g* / l)`,
+and `E` the sum of `exp(-g / l)` over the gaps from the two ends of the line to those
+pieces, the line adds
+
+    max(X - E, 0)^2 / X
+
+to the sum of the smooth minimum. A line counts where it is lower than its two ends, and
+adds nothing where its lowest place is one of them. Its share and the slope of its share
+are zero where it begins to count, so the result has no kink there. The line and its two
+ends add `E + (X - E)^2 / X = X (1 - r + r^2)` with `r = E / X`, which is least at
+`r = 1 / 2`, where it is `3 X / 4`: the result is at most `g* + l ln(4 / 3)`, and a
+winding pack that only a line passes through, less deep than `l ln(4 / 3)`, can have a
+positive result. Until the second version of the pull request of issues 112 and 115 a
+line added `max(X - E, 0)`, with which the result was at most `g*` and had a kink where
+a line begins to count: section 12.8 has the case in which `optimize` stopped at that
+kink. The `K` of the table counts one value for each line and each other coil, and the
+result is not below the smallest of the gaps of the places and of the `g*` by more than
+`l ln K`. The plasma is known at its points alone, so no lines are drawn for
+`winding_pack_set_plasma_clearance`.
+
+The derivative of the smallest gap `g*` of a line over the pieces is that of the gap to
+the one piece that holds it. It is taken through that piece alone, which is found
+first: the search of every line in every piece is then not differentiated, and a
+gradient costs about what it costs on `main` (section 12.8). Where two pieces hold the
+smallest gap of a line, the derivative is that of the later one.
+
+The axis of a piece and a line are straight and the winding pack is not. Between two
+cross-sections they differ from it, and with them a gap, in six ways that this section
+bounds and sections 12.3 and 12.8 test. `D` is half the diagonal of the cross-section,
+`theta` the angle of the frame along the coil, measured from a frame that is carried
+along it without turning about the tangent, and `omega = d theta / ds` its rate per
+length:
+
+- *Where the centre line bends,* the faces of the pieces touch the pack at the
+  cross-sections and are straight along the tangent. On the inside of the bend, where
+  the plasma is, the pack reaches beyond them by up to `ds^2 kappa / 8`: a gap there is
+  too large by up to that. On the outside the pieces reach beyond the pack: on a circle
+  of radius `1 / kappa`, a face at the distance `d` outside the centre line is a plane
+  at `1 / kappa + d` from the axis of the circle, which the plane of an end of the
+  piece cuts at `(1 / kappa + d) sec(ds kappa / 2)` from that axis. With `d` at most
+  `D`, a gap there is too small by up to `(1 / kappa + D) (sec(ds kappa / 2) - 1)`,
+  which is `(ds^2 kappa / 8) (1 + kappa D)` to the leading order of the spacing. Off a
+  circle the bound holds to that order. Until the second version of that pull request
+  this section and the docstrings had `(ds^2 kappa / 8) (1 + kappa D)^2`, which is
+  above the leading order for a side that is not zero and below the exact value for
+  sides of zero: `sec(pi / 16) - 1 = 0.01959 m` on a circle of radius 1 m with 16
+  points, against `ds^2 kappa / 8 = 0.01928 m`.
+- *Where the frame twists,* a piece is turned as the pack at its cross-section, and in
+  the planes of its ends by the mean of the angles of the two cross-sections beside
+  each, which both pieces that end there take. The angle of the pack midway between two
+  cross-sections differs from that mean by `|d^2 theta / d phi^2| (2 pi / N)^2 / 8` to
+  the leading order, with `phi` the curve parameter, and a turn by a small angle moves
+  a corner out of the cross-section by the angle times half the longer side. So a
+  corner of the pack reaches beyond the pieces, and a corner of a piece beyond the
+  pack, by up to `|d^2 theta / d phi^2| (2 pi / N)^2 / 16` times the longer side, which
+  is `|d omega / ds| ds^2 / 16` times that side on a coil of even speed: a gap at a
+  corner is too large or too small by up to that. The first version of that pull
+  request, whose pieces kept the frame of their cross-section, had `|omega| ds / 4`
+  times the longer side here, of the first order of the spacing.
+- *Beside a pack that twists,* the gap to a piece is taken in the plane of the
+  cross-section through the point, with the piece turned as it is there. The nearest
+  place of the pack can lie in another cross-section, which is turned otherwise. At
+  the distance `delta` along the coil a cross-section is turned by `omega delta` more,
+  which brings its nearest place nearer by up to `omega delta D`, and is
+  `delta (1 - kappa D)` away at the least: the gap in the plane is at most the
+  distance to the pack times `sqrt(1 + (omega D / (1 - kappa D))^2)`, to the leading
+  order of `delta`. A gap beside a twisting pack is too large by up to that factor,
+  which does not depend on the gap and does not fall with more points. The depth of a
+  point inside the pack is too large by the same factor.
+- *A line* is a chord of the path of its place along the pack. That path bends with
+  the centre line, by up to `kappa (1 + kappa D)`, and with the twist, by up to
+  `(|d omega / ds| + omega^2) D`, so the line stands off the surface by up to
+  `(ds^2 / 8) (kappa (1 + kappa D) + (|d omega / ds| + omega^2) D)`: on the outside of
+  a bend it lies inside the pack, and on the inside of a bend outside it. Until the
+  second version of that pull request this bound was without the twist.
+- *The search of a line* finds the lowest place of the straight line that touches the
+  path of the line in the turning frame, and not of the path. Per square of the
+  fraction of the line, the path bends by `2 |alpha'| |d| + (alpha'^2 + |alpha''|) rho`
+  at the most, with `d` the step of the line across the piece and `rho` its distance
+  from the axis, and the straight line leaves it by one eighth of that times the square
+  of the part of the line, at the place that is found and at the lowest place alike. A
+  gap changes by no more than the place moves across the piece, so the gap of the place
+  that is found is above the lowest gap of the line in that piece by up to
+
+      (2 P A + rho (A^2 + A2)) / 4,
+
+  with `P` the length of the part of the line across the piece, `A` the angle by which
+  the piece turns along that part and `A2` the second derivative of that angle along
+  the part times the square of the part. For a part of the length `L` this is at most
+  `(L^2 / 4) (|omega| + (omega^2 + |d omega / ds|) rho)` to the leading order, since a
+  part at the angle `x` to the tangent has `P = L sin(x)` and `A = omega L cos(x)`. It
+  is zero where the pack does not twist. The approval of 2026-12-24 had the search in
+  the frame of the middle, with the line as it lies in that frame: section 12.8 has
+  what a scan of lines past the corner of a twisting pack found with it.
 - *A centre line* lies inside its tangent segments, which are outside the curve by up
   to `ds^2 kappa / 8` at their ends: a distance to something on the inside of the bend
   is too large by up to that.
 
 So a result is not a lower bound of the gap between the winding packs themselves, only
-of the smallest gap of the sampled points to the boxes. All three fall as `point_count`
-grows, the first and the third with its square.
+of the smallest gap of the sampled places to the pieces, and the clearance between
+winding packs is above the gap of the place that is found on a line by `l ln(4 / 3)` at
+the most. All but the third
+fall with the square of the spacing as `point_count` grows: the part of a line in a
+piece is no longer than the line, which is a spacing of its own coil long.
 
 **The sampled points.** The points whose gaps are taken are the points of a centre line,
-the `4 S` places on each cross-section of a winding pack, or the points of the plasma
-that the caller gives. The smallest gap among them is at or above the smallest gap over
-the whole surface. Where the two surfaces run side by side the difference is of the
-square of the spacing of the points over the radius of curvature of the gap, and where
-an edge of one crosses the other it is up to the square of the spacing over eight times
-the gap.
+the `4 S` places on each cross-section of a winding pack and the lines between them, or
+the points of the plasma that the caller gives. The smallest gap among them is at or
+above the smallest gap over the whole surface. Where the two surfaces run side by side
+the difference is of the square of the spacing of the points over the radius of
+curvature of the gap, and where an edge of one crosses the other it is up to the square
+of the spacing over eight times the gap. For two winding packs the spacing is that of
+the places across a side: along a coil the lines leave their sagitta alone.
 
 ### 12.2 Closed forms: the validation
 
@@ -2384,7 +2553,7 @@ themselves.
   pack 0.1 m by 0.2 m, and `l = 1e-9 m`, so that the result is the smallest of the
   radii.
 
-**Tolerances.** Each is `l ln K` plus twice an estimate of what the boxes and the
+**Tolerances.** Each is `l ln K` plus twice an estimate of what the pieces and the
 sampling add in that case, over the expected value, rounded to two digits. The estimate
 is derived by hand from the geometry of the case, as the last column says.
 
@@ -2392,8 +2561,8 @@ is derived by hand from the geometry of the case, as the last column says.
 |---|---|---|---|---|---|---|
 | `curve_set_coil_distance` | coaxial | 0.5 | 1.04e-3 | 3.6e-7 | 2.1e-3 | A point of one circle is `2 (1 - cos(pi / 128)) = 6.0e-4 m` to the side of the tangent segment of the other, at a right angle to the 0.5 m between them. |
 | `curve_set_coil_distance` | side by side | 1.5 | 1.04e-3 | 4.5e-4 | 1.3e-3 | The ends of the tangent segments of the larger circle are `1.5 (1 - cos(pi / 128))` outside it, towards the other circle. |
-| `winding_pack_set_coil_clearance` | coaxial, winding packs 0.1 m by 0.2 m, rotation 0, `pi / 2` and 0.3 rad | 0.3, 0.4, 0.281746 | 1.29e-3 | 6.4e-4 | 8.5e-3, 6.4e-3, 9.1e-3 | A place of one pack, midway between two cross-sections of the other, is at most `(R + D) (1 - cos(pi / 128))` nearer the axis in the frame of the box. |
-| `winding_pack_set_coil_clearance` | concentric, the same winding packs, no rotation | 0.5 | 1.29e-3 | 6.2e-4 | 5.1e-3 | The ends of the boxes of the inner coil are `(ds^2 kappa / 8) (1 + a kappa / 2)` outside its outer face. |
+| `winding_pack_set_coil_clearance` | coaxial, winding packs 0.1 m by 0.2 m, rotation 0, `pi / 2` and 0.3 rad | 0.3, 0.4, 0.281746 | 1.29e-3 | 6.4e-4 | 8.5e-3, 6.4e-3, 9.1e-3 | A place of one pack, midway between two cross-sections of the other, is at most `(R + D) (1 - cos(pi / 128))` nearer the axis in the frame of the piece. |
+| `winding_pack_set_coil_clearance` | concentric, the same winding packs, no rotation | 0.5 | 1.29e-3 | 6.2e-4 | 5.1e-3 | The ends of the pieces of the inner coil are `(ds^2 kappa / 8) (1 + a kappa / 2)` outside its outer face. |
 | `curve_set_plasma_distance` | torus | 0.8 | 1.48e-3 | 3.0e-4 | 2.6e-3 | The nearest points of the plasma are `delta = pi / 512` to either side of the plane of a coil in toroidal angle, and on the inboard side they are `(rho^2 / (2 g) - rho / 2) delta^2 = 8 delta^2` farther from the coil, with `rho = 4 m` their distance from the axis and `g = 0.8 m`. |
 | `winding_pack_set_plasma_clearance` | torus, winding packs 0.3 m by 0.6 m, no rotation | 0.636594 | 1.48e-3 | 1.24e-3 | 6.2e-3 | A point of the plasma is up to half a step, 0.0245 m, from the foot of a corner in each direction, and is then `s^2 (1 / (2 g) + 1 / (2 a_p))` farther in the poloidal and `s^2 / (2 g)` in the toroidal direction. |
 | `curve_bend_radius` | circle of radius 2 m | `2 - l ln 128` | | none | 1e-12 | Rounding alone. |
@@ -2417,36 +2586,63 @@ radius of curvature of the centre line, and equal to it for a tape on its side o
 circle. The tests assert the equality on a circle of radius 0.5 m with a tape of 4 mm,
 to 1e-6, and the inequality on `GENERAL_CURVE`.
 
-### 12.3 The boxes against the winding pack
+### 12.3 The pieces against the winding pack
 
 The bounds of section 12.1 are tested with single points beside one coil: a point given
 as the plasma to `winding_pack_set_plasma_clearance`, with `l = 1e-9 m`, gets its gap to
-the boxes. These tolerances are the bounds themselves.
+the pieces. These tolerances are the bounds themselves. The rows of the twisting winding
+packs were restated on 2026-12-24 for the pieces that turn with the winding pack, with
+what a prototype of them gave already known: where their expected value is not a closed
+form they are consistency checks.
 
-| Case | Gap to the pack | Bound on the gap to the boxes |
+| Case | Gap to the pack | Bound on the gap to the pieces |
 |---|---|---|
 | A circular coil of radius 2 m with 32 points, winding pack 0.3 m along the normal by 0.2 m, no rotation. A point in the plane of the coil, 0.05 m inside the inner face, midway between two cross-sections | 0.05 m, in closed form | above it, by at most `ds^2 kappa / 8 = 9.64e-3 m` |
-| The same coil. A point in its plane, 0.05 m outside the outer face, midway between two cross-sections | 0.05 m | below it, by at most `(ds^2 kappa / 8) (1 + kappa D)^2 = 1.145e-2 m` |
-| The same coil. The two points above, but facing a cross-section, and a point 0.05 m above the flat face, midway between two cross-sections | 0.05 m | equal to it, to 1e-12, less `l ln 2` for the last point, which is equally near two boxes |
-| A circular coil of radius 2 m with 64 points, winding pack 0.2 m by 0.3 m, turned by `0.5 sin(4 phi)` rad, so that `omega` reaches 1 rad/m. Points on a circle of radius 0.25 m about the centre line in 256 cross-sections, 16 to a cross-section | the smallest distance to 4096 cross-sections of the pack with 41 places on a side | above it by at most `ds^2 kappa / 8 + |omega| ds a / 4 = 2.41e-3 + 9.82e-3 m`, below it by at most `(ds^2 kappa / 8) (1 + kappa D)^2 + |omega| ds b / 4 = 2.86e-3 + 1.47e-2 m`, each with 2e-4 m more for the sampling of the pack |
-| `GENERAL_CURVE` of `tests/test_tape.py` with 64 points, winding pack 0.1 m by 0.15 m, the rotation of section 8.1. Points on a circle of radius 0.15 m about the centre line, as above | as above | as above, with the largest `ds^2 kappa` and the largest `|omega| ds` of the coil |
+| The same coil. A point in its plane, 0.05 m outside the outer face, midway between two cross-sections | 0.05 m | below it, by at most `(1 / kappa + D) (sec(ds kappa / 2) - 1) = 1.055e-2 m` |
+| The same coil. The two points above, but facing a cross-section, and a point 0.05 m above the flat face, midway between two cross-sections | 0.05 m | equal to it, to 1e-12, less `l ln 2` for the last point, which is equally near two pieces |
+| A circular coil of radius 2 m with 64 points, winding pack 0.2 m by 0.3 m, turned by `0.5 sin(4 phi)` rad, so that `omega` reaches 1 rad/m and `d^2 theta / d phi^2` 8 rad. Points on a circle of radius 0.25 m and on one of radius 1 m about the centre line in 256 cross-sections, 16 to a cross-section | the smallest distance to 4096 cross-sections of the pack with 41 places on a side | at most `sqrt(1 + (omega D / (1 - kappa D))^2) = 1.0194` times the sum of it and of `ds^2 kappa / 8 + |d^2 theta / d phi^2| (2 pi / N)^2 b / 16 = 2.41e-3 + 1.45e-3 m`, with `b` the longer side, and below it by at most `(1 / kappa + D) (sec(ds kappa / 2) - 1) + |d^2 theta / d phi^2| (2 pi / N)^2 b / 16 = 2.63e-3 + 1.45e-3 m`, each with 2e-4 m more for the sampling of the pack. On the circle of radius 1 m a gap is also too large by more than the bend and the twist allow, so that the factor is needed |
+| `GENERAL_CURVE` of `tests/test_tape.py` with 64 points, winding pack 0.1 m by 0.15 m, the rotation of section 8.1. Points on a circle of radius 0.15 m about the centre line, as above | as above | as above, with the largest `ds^2 kappa`, the largest `|d^2 theta / d phi^2|`, the largest `|omega|` and the largest curvature of the coil, and for the outside of the bend the largest curvature with the largest spacing |
+| The two coils above, and a circular coil of radius 5 m with 256 points, winding pack 0.6 m by 0.1 m, turned by `0.3 sin(15 phi)` rad, so that `omega` reaches 0.9 rad/m. The four corners of the pack itself in 16 cross-sections to each step of the pieces | zero: the corners are on the pack | above it and below it by at most the bounds of the two rows above, without the factor and the 2e-4 m, and above it by more than half the first of them |
+| The same three coils with twice the points | zero | the largest gap of a corner is a quarter of that with the points above, to 10%: the error at a twisting pack is of the second order of the spacing |
+| The coil of radius 5 m. The corners of the pack in 16 cross-sections to each step of the pieces | zero | the largest gap is `1.515e-3 + 1.11e-4 = 1.626e-3 m`, to 1%. In the plane midway between two cross-sections both pieces are turned by the mean of the rotations of the two, which differs from the rotation of the pack there by `0.3 sin(15 phi_m) (1 - cos(15 pi / 256))`, and a corner of the pack is that angle times half the longer side beyond the face of the pieces. The pieces are straight, so their centre is `R (sec(pi / 256) - 1)` outside the centre line in that plane, which lifts the face towards the axis of the circle off the pack by the sine of the rotation times that. The sum is largest in the plane beside `phi = pi / 30`, where the rotation is largest |
 
-In the last two cases the largest curvature and the largest rate of twist are computed
-in the test, the first by `curve_curvature` and the second from differences of
-`winding_pack_normal` along the coil.
+For the twisting winding packs the largest curvature, the largest rate of twist and the
+largest change of that rate are computed in the test, the first by `curve_curvature`
+and the others from differences of `winding_pack_normal` along the coil.
+`test_bounds_of_the_twisting_winding_pack_on_a_circle_are_those_of_the_table` asserts
+the figures of the fourth row from their closed forms.
+
+The rows of the corners are consistency checks. Rows of corners were added in the first
+review round of the pull request of issues 112 and 115, after the reviewer had measured
+corners beyond a bound that had the shorter side, and stood until the second version of
+that pull request with the bound of its first version, `|omega| ds b / 4`, of the first
+order of the spacing: 1.47e-2 m and 1.66e-2 m on the two circles, where the corners
+were off by 1.42e-2 m and 1.29e-2 m. Section 12.5 has the numbers of the pieces that
+turn.
 
 ### 12.4 The exact minimum on the same samples
 
 For three coils without symmetry, with 24 points each, winding packs of 0.1 m by 0.15 m
 with a rotation that differs from coil to coil, and a plasma of 60 points, the tests
-take every gap of section 12.1 in a loop of NumPy over the points and the boxes, written
-from the definitions above, and the radii of curvature from `curve_curvature`. For each
-of the six functions and for `l` of 1e-2, 1e-3 and 1e-4 m,
+take every gap of section 12.1 in NumPy over the points, the pieces and the lines,
+written from the definitions above, and the radii of curvature from `curve_curvature`.
+For a line the place of the least distance to a cross-section is not found as the
+function finds it: every place at which that distance can be least is tried, the two
+ends of the part between the planes, the crossings of the two axes of the cross-section
+and of the lines of its four sides, the four places at which two sides are equally far,
+and the feet of the four corners. The straight line is that of section 12.1, which
+touches the path of the line in the turning frame, with the rate of the angle taken by
+hand where the function takes it by `jax.jvp`. For each of the six functions and for
+`l` of 1e-2, 1e-3 and 1e-4 m,
 
     0 <= g_min - result <= l ln K,
 
-which is Eq. (6) of Wrenn and has no tolerance but rounding, taken as 1e-12 m. With
-`l = 1e-9 m` the result equals `g_min` to 1e-7.
+which is Eq. (6) of Wrenn and has no tolerance but rounding, taken as 1e-12 m. For the
+clearance between winding packs the first inequality is that of section 12.1: the
+result is not above the smallest gap of a place, and above the smallest of the gaps of
+the places and of the places found on the lines by `l ln(4 / 3)` at the most. With
+`l = 1e-9 m` the result equals `g_min`
+to 1e-7.
 
 For `winding_pack_bend_radius` no function that was validated before gives the radii of
 the corner curves at the points of the coil. They come from the differences of section
@@ -2455,8 +2651,9 @@ asserted with an allowance of 1e-6 of the smallest radius, and the equality at
 `l = 1e-9 m` to 1e-6. This paragraph and the `l ln 2` of section 12.3 were added while
 the tests were written, before any of them was run. One printed figure was changed after
 the tests had run: the bound of the second row of the table of section 12.3 was committed
-as 1.146e-2 m and is 1.145e-2 m, the value of the expression beside it, which is what the
-test computes.
+as 1.146e-2 m and was 1.145e-2 m, the value of the expression that stood beside it until
+the second version of the pull request of issues 112 and 115, which is what the test
+computed.
 
 ### 12.5 Results
 
@@ -2469,7 +2666,7 @@ Every comparison of sections 12.2 to 12.4 is within its tolerance. The tests of
 | `curve_set_coil_distance` | side by side | 1.5 | 1.499479 | 3.5e-4 | 1.3e-3 |
 | `winding_pack_set_coil_clearance` | coaxial, rotation 0 | 0.3 | 0.299215 | 2.6e-3 | 8.5e-3 |
 | `winding_pack_set_coil_clearance` | coaxial, rotation `pi / 2` | 0.4 | 0.399215 | 2.0e-3 | 6.4e-3 |
-| `winding_pack_set_coil_clearance` | coaxial, rotation 0.3 rad | 0.281746 | 0.281025 | 2.6e-3 | 9.1e-3 |
+| `winding_pack_set_coil_clearance` | coaxial, rotation 0.3 rad | 0.281746 | 0.281026 | 2.6e-3 | 9.1e-3 |
 | `winding_pack_set_coil_clearance` | concentric | 0.5 | 0.498667 | 2.7e-3 | 5.1e-3 |
 | `curve_set_plasma_distance` | torus | 0.8 | 0.799813 | 2.3e-4 | 2.6e-3 |
 | `winding_pack_set_plasma_clearance` | torus | 0.636594 | 0.636411 | 2.9e-4 | 6.2e-3 |
@@ -2488,43 +2685,96 @@ tie there and the tolerance is the bound of that case. On `GENERAL_CURVE` the ce
 has a smallest radius of curvature of 0.380556 m and the inner corner of a winding pack
 of 0.1 m by 0.2 m one of 0.328848 m.
 
-The review of pull request 8 found that two terms of the gap could be changed with every
-test still passing: the part of the half-length of a box that comes from the curvature
-along the binormal, because the bent coil of section 12.3 has none, and the fading of the
-depth beyond the end of a box. Each now has a test with a value derived by hand:
-`test_box_is_as_long_as_the_outer_corner_where_the_binormal_side_lies_along_the_bend` and
-`test_depth_inside_a_box_fades_beyond_its_end`. Their values were written after the
-functions existed.
+The results of the clearances are those of the pieces and the lines of section 12.8,
+taken on 2026-12-23 and again on 2026-12-24 with the pieces that turn, which change
+none of them: these winding packs do not twist. To the digits printed they are those of
+the boxes, but for the coaxial pair at 0.3 rad, which had 0.281025 m.
 
-The boxes against the winding pack, section 12.3:
+The review of pull request 8 found that two terms of the gap could be changed with every
+test still passing: the part of the half-length of a box that came from the curvature
+along the binormal, because the bent coil of section 12.3 has none, and the fading of the
+depth beyond the end of a box. Each got a test with a value derived by hand, written
+after the functions existed. With the pieces, the first is
+`test_pieces_meet_at_the_outer_edge_where_the_binormal_side_lies_along_the_bend`, whose
+value is that of the edge in which two pieces meet, and the second is
+`test_depth_between_the_sides_of_a_piece_fades_beyond_its_end`, which takes the gap from
+the private function of one piece, whose ends are set by hand.
+`test_piece_ends_in_the_planes_of_its_ends` has a piece whose two ends are at different
+distances from its cross-section, 2 m and 1.5 m: until the first review round of the pull
+request of issues 112 and 115 both were at 2 m, and the fading could take the length of
+the other end with every test passing.
+
+The pieces against the winding pack, section 12.3, taken on 2026-12-24 with the pieces
+that turn:
 
 | Case | Largest difference, m | Bound, m |
 |---|---|---|
 | Circular coil, point inside the bend, midway | gap too large by 8.67e-3 | 9.64e-3 |
-| Circular coil, point outside the bend, midway | gap too small by 1.033e-2 | 1.145e-2 |
+| Circular coil, point outside the bend, midway | gap too small by 1.040e-2 | 1.055e-2 |
 | Circular coil, points facing a cross-section or above the flat face | equal to 1e-12 | 1e-12 |
-| Twisting winding pack on a circle | too large by 4.90e-3, too small by 1.389e-2 | 1.243e-2, 1.779e-2 |
-| Twisting winding pack on `GENERAL_CURVE` | too large by 1.98e-3, too small by 5.76e-3 | 5.55e-3, 8.32e-3 |
+| Twisting winding pack on a circle, points 0.25 m from the centre line | too large by 3.64e-3, too small by 3.28e-3 | 5.98e-3 where it is largest, 4.28e-3 |
+| The same, points 1 m from the centre line | too large by 1.584e-2, too small by 2.92e-3 | 2.125e-2 where it is largest, 4.28e-3 |
+| Twisting winding pack on `GENERAL_CURVE` | too large by 2.09e-3, too small by 3.24e-3 | 3.63e-3 where it is largest, 1.488e-2 |
+| The corners of the winding pack on a circle | too large by 3.38e-3, too small by 1.23e-3 | 3.86e-3, 4.08e-3 |
+| The corners of the winding pack on `GENERAL_CURVE` | too large by 2.46e-3, too small by 1.72e-3 | 3.13e-3, 1.468e-2 |
+| The corners of the winding pack of 0.6 m by 0.1 m on a circle of radius 5 m | too large by 1.635e-3, too small by 3.4e-4 | 1.90e-3, 1.92e-3 |
+
+The first two rows are closed forms, which the tests assert to 1e-9: the inner faces of
+the pieces are planes 1.85 m from the axis, which the point sees at the angle `pi / 32`,
+and the pieces meet on the outside in an edge `2.15 / cos(pi / 32)` m from the axis. The
+bound of the second row is the exact value for a corner, `2.18 (sec(pi / 32) - 1)`, and
+the point is at the middle of the face. The bounds of the rows of points about the
+centre line carry the 2e-4 m of the sampling, and the first of each is the bound at the
+point where the difference is largest, since it grows with the gap.
+
+With the pieces of the first version of the pull request of issues 112 and 115, which
+kept the frame of their cross-section, the twisting rows were: too large by 5.64e-3 and
+too small by 1.389e-2 on the circle, by 2.34e-3 and 5.73e-3 on `GENERAL_CURVE`, and the
+corners too large by 1.418e-2 on the circle and by 1.289e-2 on the circle of radius
+5 m. With the boxes before them the rows of points were 4.90e-3 and 1.389e-2, and
+1.98e-3 and 5.76e-3.
+
+The corners are four times nearer with twice the points: 8.47e-4, 6.22e-4 and 4.10e-4 m
+with 128, 128 and 512 points, which are 3.98, 3.95 and 3.99 times less.
+`validation/clearance_lines.py corners` prints the rows of the two circles, from 64
+cross-sections of the pack to each step of the pieces, with `|omega| ds / 4` times the
+longer side, 1.473e-2 and 1.657e-2 m, the bound of the first version. On the circle of
+radius 5 m the test finds the largest gap of a corner within 1% of the 1.626e-3 m
+derived by hand.
+
+Beside a twisting winding pack a gap is too large by a factor that more points do not
+reduce. `validation/clearance_lines.py beside` prints the largest ratio of the gap to
+the pieces to the distance to the pack, sampled on 8192 cross-sections with 81 places on
+a side, for points 0.1 m, 0.4 m and 1 m beyond the corners. On the circle of radius 2 m
+it is 1.029, 1.015 and 1.020 with 64 points and 1.014, 1.012 and 1.019 with 256, where
+the factor of section 12.1 is 1.019: the first is above the factor by the bend and the
+twist, which more points take away. On the circle of radius 5 m it is 1.035, 1.038 and
+1.020 with 256 points and 1.035, 1.039 and 1.026 with 1024, where the factor is 1.042.
 
 On `GENERAL_CURVE` with 64 points the largest curvature is 2.63 1/m, the largest rate of
-twist 0.78 rad/m and the largest spacing 0.186 m. The gap that is too small there, by
-5.76e-3 m, is larger than either of the two parts of its bound alone, 4.4e-3 m from the
-bend and 3.7e-3 m from the twist: the two add.
+twist 0.78 rad/m, the largest `|d^2 theta / d phi^2|` 2.69 rad and the largest spacing
+0.186 m. The bound on a gap that is too small there, 1.468e-2 m, is nearly all from the
+bend, 1.444e-2 m, because it takes the largest curvature with the largest spacing, which
+are at different places of the coil: the largest `ds^2 kappa / 8` is 2.9e-3 m.
 
 The exact minimum on the same samples, section 12.4: of the four clearances on the three
 coils, the one between the winding packs is farthest below its smallest sampled gap, by
-2.5e-2, 1.1e-3 and 6.9e-5 m at `l` of 1e-2, 1e-3 and 1e-4 m, where its bound `l ln K` is
-1.06e-1, 1.06e-2 and 1.06e-3 m. No result is above its smallest sampled gap by more than
-rounding. At `l = 1e-9 m` the two agree to 7e-10 m, the `l ln 2` of a corner that is
-sampled twice.
+2.3e-2, 1.3e-3 and 6.9e-5 m at `l` of 1e-2, 1e-3 and 1e-4 m, where its bound `l ln K` is
+1.07e-1, 1.07e-2 and 1.07e-3 m. No result is above its smallest sampled gap by more than
+rounding. Between the winding packs a line holds the smallest gap, 0.59999 m, where the
+smallest gap of a place is 0.60079 m, and the result is below it all the same at the
+three `l`: the `l ln(4 / 3)` of section 12.1 is a bound, which the other gaps keep it
+from reaching here. At `l = 1e-9 m` the two agree to 7e-10 m, the `l ln 2` of a corner
+that is sampled twice.
 
 ### 12.6 The sampled points: a consistency check
 
 The docstrings say by how much the points that are sampled can miss the nearest place of
-a coil or of the plasma: by up to `ds^2 / (8 g)` for points `ds` apart on a straight line
-at the distance `g`, since a point half a spacing from the nearest place is
-`sqrt(g^2 + ds^2 / 4)` away, by up to `ds^2 kappa / 8` more where the line curves away,
-and by up to `s^2 / (4 g)` for points `s` apart in both directions of a flat surface.
+a centre line or of the plasma: by up to `ds^2 / (8 g)` for points `ds` apart on a
+straight line at the distance `g`, since a point half a spacing from the nearest place
+is `sqrt(g^2 + ds^2 / 4)` away, by up to `ds^2 kappa / 8` more where the line curves
+away, and by up to `s^2 / (4 g)` for points `s` apart in both directions of a flat
+surface.
 These follow from the geometry. They were also measured, after the functions existed, so
 the comparisons below are consistency checks and not validations. Each case has two
 circles of radius 2 m that pass each other at a right angle, each turned by half a step,
@@ -2535,18 +2785,30 @@ so that its nearest point lies midway between two points of its grid, and `l = 1
 | Centre lines, 64 points, 0.1 m apart | 4.01e-2 | 4.82e-2 + 2.4e-3 |
 | Centre lines, 64 points, 0.3 m apart | 1.56e-2 | 1.61e-2 + 2.4e-3 |
 | Centre lines, 64 points, 1 m apart | 4.81e-3 | 4.82e-3 + 2.4e-3 |
-| Winding packs of 0.1 m by 0.1 m, 64 points, 3 places on a side, 0.05 m apart | 2.11e-2 | 1.08e-1 |
-| The same, 0.1 m apart | 1.21e-2 | 5.4e-2 |
-| The same, 0.3 m apart | 4.2e-3 | 1.8e-2 |
+| Winding packs of 0.1 m by 0.1 m, 64 points, 3 places on a side, 0.05 m apart | -3.0e-6 | below the gap, by 2.5e-3 at most |
+| The same, 0.1 m apart | -3.0e-6 | the same |
+| The same, 0.3 m apart | -3.0e-6 | the same |
 
 The tests `test_distance_of_crossing_centre_lines_is_too_large_by_the_sampling_at_most`
-and `test_clearance_of_crossing_winding_packs_is_off_by_the_stated_bounds_at_most` assert
-these. Reported only: with 128 and with 256 points the centre lines are too far by 1.14e-2
+and `test_clearance_of_crossing_winding_packs_is_that_of_a_line_and_an_edge` assert
+these. The rows of the winding packs are those of the lines of section 12.8. The places
+alone were too far by 2.11e-2, 1.21e-2 and 4.2e-3 m, of the 1.08e-1, 5.4e-2 and 1.8e-2 m
+that the docstring then allowed. The nearest places lie midway between two
+cross-sections of each coil, half a step `x = pi / 64` from them, where the line between
+the middles of two outer sides is a chord of the outer face, `2.05 cos(x)` m from the
+centre of its coil, and the pieces of the other coil meet in an edge `2.05 / cos(x)` m
+from the centre of theirs. The chord and the edge run side by side, the gap less
+`2.05 (1 / cos(x) + cos(x) - 2) = 3.0e-6 m` apart, and the test asserts that value to
+1e-9. The bound is that of the outside of a bend in section 12.1,
+`(1 / kappa + D) (sec(ds kappa / 2) - 1)`, which is 2.50e-3 m here.
+
+Reported only: with 128 and with 256 points the centre lines are too far by 1.14e-2
 and 2.97e-3 m at 0.1 m, 0.28 and 0.07 times as much, and on the torus of section 12.2
 with `l = 1e-9 m` the distance of the centre lines is too large by 1.20e-3, 3.0e-4 and
-7.5e-5 m for points of the plasma 0.098, 0.049 and 0.025 m apart. A gap between coils
-that cross is therefore known to an eighth of itself only where the points along the
-coils are no farther apart than the gap.
+7.5e-5 m for points of the plasma 0.098, 0.049 and 0.025 m apart. A distance between
+centre lines that cross is therefore known to an eighth of itself only where the points
+along the coils are no farther apart than the distance: `curve_set_coil_distance` has
+no lines.
 
 ### 12.7 Fewer than two places on a side: the four corners
 
@@ -2601,6 +2863,383 @@ The same issue found that two printed figures of section 12.3 were asserted with
 tolerance that another figure of as many digits passes: the bound that section 12.4
 names, 1.145e-2 m, passed as 1.146e-2 m too. Each is now asserted to half a unit of its
 last printed digit, 4e-4 of 1.145e-2 m and 5e-4 of 9.64e-3 m.
+
+### 12.8 The derivative in the smoothing length, pieces that end in planes, and lines between cross-sections
+
+Issues 112 and 115 named five faults of the functions of this section, each with a
+script. The scripts were run on `main` at acc2d87 before anything was changed, and each
+printed what its issue states:
+
+| Fault | What the script printed before |
+|---|---|
+| Issue 112: the derivative of `curve_set_coil_distance` and of `winding_pack_set_coil_clearance` in the smoothing length is `nan` | `nan` for three circular coils at `l = 0.1 m`, where a central difference gives -6.2451 |
+| Issue 115, part 1: winding packs that overlap between two cross-sections can have a positive clearance | +0.0719 m and +0.0235 m for two circles of radius 2 m that cross at a right angle midway between their points, with 64 and with 128 points and square winding packs of 0.05 m. Of 300 such crossings at random places, 56% positive for a side of a quarter of the spacing of the points |
+| Part 2: where a gap is exactly zero, its derivative is half the slope | -0.5 where the slope is -1, and multipliers of `optimize` of 4.25 and 2.25 where 2.125 and 1.125 are right |
+| Part 3: at a flat coil with a rotation of zero a clearance has a kink | Slopes of +2.86e-4 and -2.86e-4 m/rad just below and just above, and `optimize` not converged with the rotation free at `l` of 1 cm and 1 mm |
+| Part 4: the bound stated for a winding pack that twists is exceeded | The gap too small by up to 1.67 times the bound |
+
+**What was changed.**
+
+- *The derivative in the smoothing length.* `smooth_minimum` gave the pair of a coil with
+  itself, and a straight point of `curve_bend_radius`, the value `inf`, whose weight is
+  zero, and the derivative of `-g / l` in `l` is `g / l^2`, which is `inf` there: zero
+  times `inf`. The exponent `-g / l` now has a derivative rule of its own, which takes a
+  value of `inf` as zero in `g / l^2` and is otherwise the derivative of the expression.
+  The value, and the derivative in the values, are those of the formula in every bit.
+  `smooth_maximum` is minus the smooth minimum of the opposite values and has the rule
+  with it.
+- *The ends of a piece.* A box had the half-length
+  `(ds / 2) (1 + (a / 2) |kappa_1| + (b / 2) |kappa_2|)`, the factor of the Jacobian of
+  M. Landreman, S. Hurwitz and T. M. Antonsen (arXiv:2310.12087, Eq. (9)) at the corner on
+  the outside of the bend, and ended at a right angle to its tangent. The absolute values
+  are the kink of part 3. A box of that length reached past the plane midway to the next
+  cross-section everywhere but at that corner, and with a frame that twists its corners
+  then stood off the winding pack by more than the bound says, which is part 4. A piece
+  ends in the planes of the cross-sections half a step away (section 12.1), which need
+  no curvature.
+- *The slope at a gap of zero.* The gap was the sum of a root, whose derivative at zero
+  is returned as zero, and of a minimum with zero, whose derivative JAX halves where its
+  two arguments are equal. It is now one of two expressions, chosen by whether the point
+  is beside the piece, each with its whole derivative on the side itself.
+- *The lines* of section 12.1, for part 1.
+- *The turn of a piece,* in the second version of the pull request, on 2026-12-24. The
+  pieces of its first version kept the frame of their cross-section along their whole
+  length, so that the corners of a twisting pack stood off them by up to
+  `|omega| ds / 4` times the longer side, of the first order of the spacing. The
+  maintainer compared that version with swept winding packs on the coils of W7-X at four
+  times their size with 128 points, where the clearance was 0.4 to 1.8 cm too small at
+  all 13 pairs, and found that the check of section 21.4 of pull request 125 missed its
+  tolerance with it, 2.03 cm where 1.5 cm is allowed. A piece now turns about its
+  tangent with the winding pack (section 12.1), which leaves an error of the second
+  order.
+- *The share of a line,* in the same version. A line added `max(X - E, 0)` to the sum
+  of the smooth minimum, whose slope is not zero where the line begins to count: the
+  clearance had a kink there, which is part 3 again. With a smoothing length of 1 cm,
+  `optimize` stopped at that kink in 2 of 7 cases of the maintainer in which the
+  clearance held the optimum, with `converged` false and a multiplier of zero. A line
+  now adds `max(X - E, 0)^2 / X`, whose slope is zero there. The price is the bound from
+  above, which is wider by `l ln(4 / 3)`.
+- *The search of a line,* in the same version, which takes the line as it moves in the
+  frame that turns with the piece (section 12.1), and *the derivative of a line,* which
+  is taken through the one piece that holds its smallest gap.
+- *The memory of a gradient.* The gaps from one coil to one other coil, and from the
+  plasma to one coil, are worked out a second time in the backward pass of a gradient
+  and not kept for every pair of coils, with `jax.checkpoint`. The maintainer asked for
+  it at the approval of the plan. It changes no value. The two distances of centre lines
+  are left as they were.
+
+**The cases and their tolerances.** The tests were written before the pieces and the
+lines were built, and their cases are those of the scripts of the issues. The plan was
+written with a prototype, so what a prototype gave was known when the tolerances were
+set: where an expected value is not a closed form, the comparison is a consistency check.
+
+| Test | Case | Expected, and where it comes from | Tolerance |
+|---|---|---|---|
+| `test_derivative_in_the_smoothing_length_is_that_of_wrenn`, `test_value_at_infinity_has_no_weight_in_the_derivative_in_the_smoothing_length`, `test_value_at_infinity_has_no_weight_in_the_second_derivatives`, `test_value_at_minus_infinity_has_no_weight_in_the_derivative_in_the_smoothing_scale`, in `tests/test_smooth.py` | Four finite values, and the values 1 and 2 with a third at `inf`, at `l = 0.5` | The derivative of Eq. (3) of Wrenn in `l`, taken by hand: `-ln Z - sum(g_k exp(-g_k / l)) / (l Z)` with `Z` the sum of `exp(-g_k / l)`, which is -0.365334 for 1 and 2 | 1e-12 |
+| `test_values_and_derivatives_in_the_values_are_those_of_the_formula_in_every_bit` | Six values, one of them `inf`, at `l` of 0.5 and 1e-3, with and without compilation | Eq. (3) written with no rule of its own | None: equal in every bit |
+| `test_derivative_in_the_smoothing_length_matches_a_central_difference`, `test_derivative_of_the_distance_in_the_smoothing_length_is_that_of_its_gaps` | The three circular coils of issue 112, for the four functions | A central difference over a step of 1e-4 m, and for the distance between the coils the derivative above over the gaps taken in NumPy | 1e-6, 1e-10 |
+| `test_winding_packs_that_cross_between_their_cross_sections_overlap` | The crossing of part 1, with 64 and with 128 points | -0.025 m: a face of each winding pack passes through the centre line of the other | Twice the sagitta `ds^2 kappa / 8` of the lines and of the pieces, 4.8e-3 and 1.2e-3 m |
+| `test_no_winding_packs_that_cross_have_a_positive_clearance` | Twenty crossings at random places at each of 90, 45 and 20 degrees, with sides of 0.05 to 0.2 m, 64 points | Below zero | None |
+| `test_clearance_is_that_of_the_deepest_place_of_a_line_through_a_winding_pack` | Two circles with twelve points, 1 m apart, that cross at 30 to 90 degrees, with winding packs of 0.3 m by 0.2 m that twist, four seeds, at `l` of 1e-9 and 1e-3 m | The lowest gap of section 12.1 over 2001 places on every line, taken in NumPy | Above it by `l ln(4 / 3)` and by 3e-4 m at the most, the second for the search of a line and a consistency check, and below it by no more than twice the spacing of the 2001 places and `l ln K` |
+| `test_line_along_a_piece_that_turns_a_corner_into_it_has_the_depth_of_its_lowest_place` | A line 0.17 m from the axis of a straight piece of 0.3 m by 0.2 m, along it, whose corner the turn of the piece carries through the line, by 0.2 rad in each half | The depth where the line is equally deep below the two sides of the corner, 7.42e-3 m, in closed form | 1e-12 where that place is the middle of the line, and above it by `r d^2 = 1.7e-3 m` at the most where it is `d = 0.1 rad` of turn from the middle |
+| `test_line_is_counted_without_a_kink_and_lies_above_its_lowest_place_by_the_bound` | A line at 45 degrees over a corner of a straight piece, with `l` such that the exponential of each end is a quarter of that of the lowest place | The result `g* + l ln(4 / 3)`, by hand: the line and its two ends add `3 X / 4`. A line 0.005 m inside the corner has a positive result, 0.0116 m | 1e-12 |
+| `test_gradient_through_a_line_matches_a_finite_difference` | The first of those crossings, moved along a direction in which both coils move, turn and change their shape | Central differences of the clearance and of its derivative over a step of 1e-6, and the derivative in forward mode | 1e-6, 1e-5 and 1e-12 |
+| `test_optimizer_converges_where_a_line_begins_to_count` | The case of the maintainer: one coil of three harmonics is moved and turned to the least cost at a clearance of 0.016 m to another, with 24 points and `l = 1 cm` | Converged at the bound, and the multiplier is the change of the least cost with the bound, taken from the least costs at bounds of 0.0155 and 0.0165 m | 1e-6 for the clearance, 1e-3 for the multiplier |
+| `test_piece_turns_about_its_tangent_along_its_length`, `test_place_along_a_piece_follows_the_length_of_the_piece_at_the_place` | Points beside a straight piece whose numbers are set by hand | The distance to the corner of the turned cross-section, by hand: the angle `2 atan(tau)` at the place `w / mu` | 1e-12 |
+| `test_derivatives_of_a_result_of_infinity_are_zero_but_in_the_smoothing_length`, `test_fewer_than_two_places_on_a_side_count_as_one` | One coil, no points on a coil, no points of the plasma. `side_point_count` of 1, 0 and -1 against 2 | `inf` with derivatives of zero in the coils, the winding pack and the plasma. The same result for 1, 0 and -1, above that for 2 by `l ln 2`, since every gap is then taken twice | 1e-300 for the zeros, 1e-9 |
+| `test_winding_packs_that_overlap_like_a_plus_sign_need_places_a_shorter_side_apart` | Coaxial winding packs of 0.3 m by 0.1 m, one turned by a quarter turn, with centres up to 0.1 m apart along the radius and the axis, twelve offsets | At most zero with 4 places on a side and below zero with 5. With 3 places and centres 0.065 m and 0.06 m apart, the closed form `0.01 m - l ln 64` of the nearest place, which is positive | None, and 1e-6 |
+| `test_gap_has_its_whole_slope_where_it_is_zero`, `test_optimizer_finds_the_multiplier_of_a_gap_of_zero` | The point and the winding pack of part 2 | A slope of -1 on the face and on both sides of it, and the multipliers `2 (target - x)`, 2.125 and 1.125 | 1e-9, 1e-6 |
+| `test_clearance_of_flat_coils_has_no_kink_in_the_rotation`, `test_clearance_of_flat_coils_has_no_kink_in_a_bend_out_of_their_plane` | The two coaxial coils of part 3, at a rotation of 0 and of a quarter turn, and with a second harmonic out of the plane | By symmetry the clearance is even in the rotation and in the height of the harmonic, so its slope is zero if it has one: the slopes below and above are equal | 1e-5 m/rad over a step of 1e-6 rad. For the bend 1e-4 over a step of 1e-6 m and 2e-5 over 1e-7 m, since the curvature of the clearance makes the two slopes differ by the step times itself |
+| `test_optimizer_converges_where_the_optimum_is_a_flat_coil_at_a_rotation_of_zero` | The least distance of the two coils for a clearance of 0.3 m at `l = 1 cm` | Converged with the rotation free and with it held at zero, at the same distance and a rotation of zero | 1e-6, and 1e-4 rad |
+| `test_gap_to_a_twisting_winding_pack_is_within_the_stated_bounds` | The six cases of part 4: a circle of radius 1 m with a winding pack turned by `0.3 sin(3 phi)` rad, of 0.6 m by 0.3 m and of 0.3 m by 0.2 m, with 128, 512 and 2048 points | The smallest distance to 32,768 cross-sections of the winding pack itself, taken in NumPy | Too small by the bounds of section 12.1 for the bend and the twist at most, and too large by its factor beside a twisting pack, with the bend and the twist, at most |
+| `test_fewer_than_three_points_give_a_distance_but_no_clearance`, `test_three_points_on_a_circle_give_a_clearance`, `test_coil_that_turns_by_a_right_angle_within_half_a_step_gives_nan` | One, two and three points on a coil, and an ellipse of three points whose tangent turns by more than a right angle in half a step | `nan` for one and two points and for the ellipse, and 0.35 m from a point to the inner face of a circle of three points | 1e-12 |
+| `test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_bounds` | The three coils of section 12.4 with a width of zero | `curve_set_plasma_distance`, and `curve_set_coil_distance` less `l ln(4 S)`, to the bounds of the docstrings | The bounds |
+
+**Results.** Every test passes, and the scripts of the issues print, after the change:
+
+| Fault | After |
+|---|---|
+| Issue 112 | -6.245119 at `l = 0.1 m` |
+| Part 1 | -0.0238 m and -0.0244 m with 64 and with 128 points, where -0.025 m is the overlap, and none of the 300 crossings positive in any of the twelve rows |
+| Part 2 | A slope of -1.000000 at all five places, and the right multiplier from all eight starts |
+| Part 3 | Slopes below and above in the rotation of 8e-8 to 1.1e-6 m/rad, opposite, where they were 5.6e-5 to 1.3e-3: what is left is the curvature of the clearance times half the step. The derivative of JAX is 1.2e-16 at the most. In the bend the two slopes are 2.5e-5 where they were 3.0e-4, and fall with the step, as the test asserts. `optimize` converges in all six rows |
+| Part 4 | No gap is too small in the six cases. The gaps are too large by 1.0e-4 to 2.0e-3 m at the winding pack of 0.6 m by 0.3 m and by 4e-5 to 2.9e-4 m at that of 0.3 m by 0.2 m, within the factors of 1.098 and 1.019 beside a twisting pack, and 2048 points leave 1.4e-3 and 2.5e-4 m of it. With the pieces of the first version they were too small by 0.80 to 0.97 of the bound of that version |
+
+The crossing of part 1 is within 1.2e-3 m and 6e-4 m of -0.025 m, where two sagittas
+are 4.8e-3 and 1.2e-3 m. The table is that of the second version of the pull request,
+taken on 2026-12-24. Its first three rows and the row of part 3 are, to the digits
+printed, those of the first version.
+
+**The case of the maintainer for a line that begins to count.** One coil of three
+harmonics is moved by three lengths and turned by two angles to the least of a cost
+that is quadratic in the five, with a clearance of 0.016 m at the least to a circle of
+radius 1 m, 24 points, winding packs of 0.113 m with the ratio 1.05, 3 places on a side
+and `l = 1 cm`. On the first version of the pull request, at 8e63899, `optimize`
+returns `converged` false and a multiplier of zero: it stops where a line begins to
+count. With the share `max(X - E, 0)^2 / X` it converges at the bound with the
+multiplier 0.2255, and the least costs at bounds of 0.0155 and 0.0165 m, 0.0326636 and
+0.0328891, differ by 0.2255 for each m of the bound.
+`test_optimizer_converges_where_a_line_begins_to_count` holds the case, with the
+multiplier compared with that difference to 1e-3.
+
+**What stays the same.** `curve_set_coil_distance`, `curve_set_plasma_distance`,
+`curve_bend_radius` and `winding_pack_bend_radius` compute as before. On the starting
+coils of section 19.2 and on those coils moved by a random 2% of their harmonics,
+`coil_coil_distance` and `bend_radius` of `stellarator_coils` and their gradients in the
+coefficients of the coils are the same in every bit before and after the change, with
+and without compilation: the run of issue 84 goes on from the same numbers.
+`validation/clearance_lines.py pinned` prints the two with every bit and a digest of
+each gradient, and printed the same lines for them on this branch and on `main` at
+acc2d87. The optimum of section 19.2 is not committed, so the comparison was not made
+there.
+
+**What changes.** Every clearance between winding packs and from winding packs to the
+plasma, by the difference between the boxes and the pieces and by the lines. The same
+mode prints the two clearances. On the starting coils of section 19.2, with their
+winding packs of 0.06 m by 0.04 m, `coil_coil_clearance` is lower by 1e-7 m, at
+0.139178 m, and `coil_plasma_clearance` higher by 3.5e-5 m, at 0.083605 m. On the moved
+coils they are higher by 7.8e-6 m and 4.8e-5 m, at 0.077043 m and 0.085519 m: with the
+pieces of the first version the moved coils had 0.077044 m and 0.085520 m. The gap
+between the eighteen coils of section
+20.5 is 1.033 m where it was 1.044 m, which is nearer to what finer grids give, as that
+section says. Two recorded values need files of `.reference/`, which the session of the
+change did not have. They were taken on the maintainer's Mac on 2026-12-24, on the branch
+of the change with `main` merged into it, and by the same commands with the functions of
+`main`. `coil_coil_clearance` of section 19.2, at coils that are not committed, is higher
+by 8.9e-6 m, at 0.072616 m, so its recorded 0.0726 m stands. The gap at the plant around
+the coils of W7-X in section 20.5 is 0.6595 m where it was 0.6471 m. The only other
+number that either command prints differently is `coil_plasma_clearance` at the coils of
+section 19.2, 0.23779 m where it was 0.23777 m, which no section records.
+
+**Limits.** The docstring of `winding_pack_set_coil_clearance` states each.
+
+- *An overlap shallower than a sagitta.* Pieces and lines stand off the winding pack by
+  up to the distances of section 12.1, so an overlap that is shallower can have a
+  positive result.
+- *An overlap that only a line passes through,* shallower than `l ln(4 / 3)`, can have a
+  positive result, because the line and its two ends add `3 X / 4` at the least. The
+  test of the share of a line has the case: 0.005 m inside a corner, a result of
+  +0.0116 m at the `l` of 0.0577 m of that test, where `l ln(4 / 3)` is 0.0166 m.
+- *The search of a line in a twisting winding pack* finds a place that is above the
+  lowest place of the line by up to the bound of section 12.1, of the second order of
+  the length of the line. `validation/clearance_lines.py search` takes 4000 straight
+  lines past a corner of the winding pack of 0.2 m by 0.3 m on the circle of radius 2 m
+  of section 12.3, within 0.03 m of it, in random directions and half a spacing to one
+  and a half long, and compares the place found with the lowest of 4001 places on the
+  line and 4001 more about that. It was run after the search was built, so it is a
+  consistency check:
+
+  | Points | The search of the functions: above the lowest place by, at the most and at 99 of 100 lines | Lines that cut the pack and have a positive gap, and the deepest of them | A search in the frame of the middle | Its lines with a positive gap |
+  |---|---|---|---|---|
+  | 64 | 5.28e-3 m, 1.15e-3 m | 6 of 2486, 6.1e-4 m inside | 9.15e-3 m, 4.29e-3 m | 45, 4.14e-3 m inside |
+  | 128 | 1.42e-3 m, 2.4e-4 m | 2 of 2171, 2.5e-4 m inside | 6.58e-3 m, 1.93e-3 m | 20, 4.14e-3 m inside |
+  | 256 | 3.2e-4 m, 3.8e-5 m | 0 of 1792 | 3.26e-3 m, 8.5e-4 m | 6, 1.25e-3 m inside |
+
+  The approval of 2026-12-24 had the search in the frame of the piece in the middle of
+  the part of the line, with the line as it lies in that frame, which the last two
+  columns are: the script works that place out itself. Its error falls with the first
+  power of the spacing, because the frame turns along the line. A line along a piece
+  does not move in the frame of the middle, and was found at an end:
+  `test_line_along_a_piece_that_turns_a_corner_into_it_has_the_depth_of_its_lowest_place`
+  gave +0.019 m with it, where the line is 0.0074 m inside. With the motion of the frame
+  the error falls by four with twice the points. The four crossings of
+  `test_clearance_is_that_of_the_deepest_place_of_a_line_through_a_winding_pack`, whose
+  lines are 1 m long and cross the pieces, are found 2.2e-4, 1.1e-4, 9e-5 and 1.2e-4 m
+  above the lowest of 20,001 places, of a depth of 0.1 m. With the search in the frame
+  of the middle they were within 6e-5 m: across a piece that search is the nearer of the
+  two, and along a piece the other.
+- *Beside a twisting winding pack* a gap is too large by the factor of section 12.1,
+  which more points do not reduce: the gap to a piece is taken in the cross-section
+  through the point. Section 12.5 has what `validation/clearance_lines.py beside`
+  measures, and the row of part 4 above the six cases.
+- *Winding packs turned against each other.* Two winding packs that run side by side,
+  with the longer side of one across the longer side of the other, overlap like a plus
+  sign with no corner of one inside the other, and the lines, which run along the coils,
+  do not pass through the other winding pack. A place of a longer side is inside it for
+  certain only where the places on a side are no farther apart than the shorter side:
+  `side_point_count` of at least 1 plus the longer side over the shorter. The maintainer
+  found the case in the check of the plan. `validation/clearance_lines.py plus` counts
+  them over the twelve offsets of the test: 5 have a positive result with 3 places on a
+  side, of 0.0126 m at the most, and none with 4 or with 5, where the largest results
+  are -0.0249 m and -0.0226 m.
+- *Winding packs of the same sides and orientation* that overlap have their corners on
+  the sides of each other. With 3 places on a side the result is minus the depth of the
+  overlap. With fewer it need not be: two coaxial coils of radius 2 m with square
+  winding packs of 0.2 m, 0.15 m apart along the axis, have -0.0202 m where the overlap
+  is 0.05 m, from the chords of the outer face alone.
+- *Where a line begins to count* the derivative jumped in the first version of the pull
+  request, and does not now. `validation/clearance_lines.py slope` moves one coil past
+  another in steps of 0.2 mm and prints the largest change of the derivative between two
+  steps while the winding packs are apart. It is reported only, and no bar was set for
+  it: 0.0046 at `l = 1 cm` and 0.076 at `l = 1 mm`, of a slope of the order of 1, where
+  the first version had 0.22 and 0.066 and `main` has 0.006 and 0.067, and at the median
+  of the steps 2e-5 and 4e-5.
+- *Where two pieces hold the smallest gap of a line,* the derivative is that of the
+  later piece: it is taken through one piece, which is found first.
+- *The derivative jumps where a place on or inside a piece passes the plane in which
+  that piece ends.* A place on a side of a piece or between its sides has minus its
+  depth as its gap to that piece, and beyond the end of the piece the depth fades. The
+  slope of that gap, for each metre along the normal of the plane in which the piece
+  ends, therefore jumps there by `(1 - e_s / h) / cos(x)`, with `e_s` the gap, `h` the
+  length of the piece from its centre and `x` the angle between the tangent of the piece
+  and the normal of the plane. The jump does not fall with `l`. It needs a place on or
+  inside a piece. The pieces reach beyond the winding pack by up to the bounds of
+  section 12.1, so such a place is on or inside the winding pack or outside it by no
+  more than that: winding packs that are apart by less can have the jump.
+  Where the place is equally deep in the two pieces that end in the plane, as in a
+  winding pack on a circle that does not twist, each of the two gaps has half the
+  weight: the result is lower by `l ln 2` in the plane, and its slope is minus half the
+  jump before the plane and half the jump after it. The physics reviewer of the pull
+  request found the jump, and
+  `test_depth_in_a_winding_pack_has_a_kink_in_the_plane_in_which_two_pieces_end` holds
+  that case: the value in the plane, to 1e-9, and the two slopes, to 1e-4, derived by
+  hand for a point 0.08 m inside a winding pack on a circle of radius 1 m with 16
+  points, slopes of -0.7148 and 0.7148. Where a frame twists, the two pieces are turned
+  alike in the plane in which they meet, each by half the turn of the frame between
+  their cross-sections, to the third order of the spacing, and on a circle to
+  `Theta^3 / 48`: the two depths agree there to that order, with the dip and the two
+  halves of the jump. With the pieces of the first version,
+  which kept the frame of their cross-section, the two depths differed there. No test
+  holds a twisting case.
+- *The derivative jumps where a place is equally deep below two sides of a winding pack
+  that it is inside.* A place between the sides of a piece has minus its depth below
+  the nearest side as its gap, and the nearest side changes where two sides are equally
+  far: midway between the longer sides, at a depth of half the shorter side, and on the
+  diagonals from the four corners, at every smaller depth. On a piece that does not
+  turn, the slope of the gap changes there by 2 across the middle and by `sqrt(2)`
+  across a diagonal, or by less beyond an end of the piece. The derivative of the result
+  changes by that times the weight of the gap in the smooth minimum. The physics
+  reviewer of the pull request reported a jump at the middle, outside the commit of
+  its round: the slope of the clearance jumped by 0.19 to 0.22 where a line passed the
+  middle of the other winding pack, at a depth of 0.1 m, half the shorter side, and
+  with the winding packs apart the same scan had no jump. The fix-checker of the
+  sentence on the middle found the diagonals. Two coaxial coils with winding packs of
+  0.2 m along the radius by 0.3 m, with 256 points, the corners alone and `l = 1e-6 m`,
+  overlap by 0.05 m along the axis: the slope of the clearance in the radius of one
+  coil goes from 0 to 1 where the overlap along the radius falls below 0.05 m, and the
+  same at an overlap of 0.02 m. A line has the gap of the place that is found on it,
+  and the sentence does not name it: the fix-checker of the sentence on the diagonals
+  measured the slope of that gap on one piece of 0.6 m by 0.4 m. It is zero while the
+  line crosses the middle, where the place found is equally deep below the two longer
+  sides, and jumps to 0.5 where the line passes an end of the middle. No script of the
+  repository prints these jumps and no test holds them.
+- *A width of zero* does not give the distance of the centre lines exactly, as it did:
+  the pieces end in planes and the tangent segments at half the spacing of the points,
+  which differ in the third order of the step, and where a line is lower than its ends
+  the clearance between coils is lower by up to `ds^2 / (8 g)`, of the second order. The
+  plan said the third order for both.
+- *One or two points on a coil* give `nan`, where the boxes gave a number.
+
+**The cost.** The lines are about as many gaps again as the places, each with a place
+to find first. The bars were fixed before the functions were built, against `main` on
+the same machine: a call and a gradient may each take 2.5 times as long at the most, and
+a gradient of the first 5 of 50 coils with 128 points may take 1 GB at the most, where
+it took 8.9 GB. `validation/clearance_lines.py cost` prints the time of one compiled
+call and of one compiled gradient in the coefficients, and the memory that the first
+gradient took, each case in a process of its own. It was run twice on this branch and
+twice on `main` at acc2d87, in turn, on the four cores of one container, on 2026-12-24
+with the pieces that turn:
+
+| Coils, of which the first, points, places on a side | A call, ms | On `main` | A gradient, ms | On `main` | Memory of a gradient, GB | On `main` |
+|---|---|---|---|---|---|---|
+| 50, 5, 128, 3 | 767, 730 | 443, 391 | 3752, 4098 | 4245, 4622 | 0.59, 0.56 | 8.85, 8.84 |
+| 50, 5, 64, 3 | 186, 196 | 158, 152 | 1077, 1120 | 1139, 1171 | 0.27, 0.29 | 2.26, 2.27 |
+| 12, 12, 64, 3 | 106, 111 | 88, 87 | 644, 676 | 639, 646 | 0.23, 0.23 | 1.21, 1.23 |
+| 12, 12, 64, 5 | 173, 221 | 113, 118 | 1083, 995 | 1064, 1076 | 0.24, 0.25 | 1.98, 1.98 |
+
+With the slower of the two runs here over the faster on `main`, a call takes 1.28 to
+1.96 times as long and a gradient 0.97 to 1.06 times, of the 2.5 that the bars allow,
+and the gradient of the first case takes 0.59 GB of the 1 GB. A gradient works the gaps
+of every pair of coils out twice, which is what it pays for the memory, and takes the
+derivative of a line through one piece.
+
+The first version of the pull request was measured in the same way on 2026-12-23, on a
+container on which `main` took 742 ms for a call of the first case and 6163 ms for its
+gradient: a call took 1.12 to 1.39 times as long as on `main`, a gradient 1.71 to 1.84
+times, and the gradient of the first case 0.50 GB.
+
+Two changes after the first build brought a call of the first case from 2.1 to 2.5
+times the time of `main` to this, and change no result beyond rounding: the three numbers of an end plane are kept
+as three arrays, and the exponentials of the gaps from a place to the pieces are taken
+once, for the place and for the two lines that end in it.
+
+**The swept winding packs of published coils: the case and its tolerances.** This case
+was written on 2026-12-24, with the pieces that turn with the winding pack, and before
+it was run. `validation/simsopt_swept_packs.py` takes the coils that SIMSOPT 1.11.1
+ships in `simsopt.configs` for NCSX (3 coils), HSX (6) and W7-X (7), and builds the
+winding pack of each as the surface that its rectangle sweeps: 16,384 cross-sections in
+the frame of SIMSOPT's `rotated_centroid_frame`. The winding packs of a configuration
+have the width `a`, a quarter of the smallest distance between the centre lines of two
+neighbouring coils of that configuration, the ratio 1.5, and the rotation
+`0.4 sin(3 phi + 1)` rad from the centroid frame, so that every pack twists. For each of
+the 13 pairs of neighbouring coils the script takes the smallest distance `r` between the
+two surfaces: first between every eighth cross-section with 17 places on a side, then
+between the 129 cross-sections about the nearest place on each coil with 257 places on a
+side. It takes nothing from `bforge`, and writes the coefficients of the coils, the
+widths and the distances to `output/simsopt_swept_packs.json`.
+`validation/clearance_lines.py swept` reads that file and takes
+`winding_pack_set_coil_clearance` of each pair, as a set of two coils, with 128 and with
+256 points on a coil, 5 places on a side and `l = a / 1000`.
+
+The tolerance is the sum of the bounds of section 12.1, for each pair and each number
+of points: the clearance `d` lies in
+
+    r - B - T - L - l ln K - 1e-4 a  <=  d  <=  F r + B + T + L + (a / 4)^2 / (8 r) + 1e-4 a,
+
+with, each the largest over the two coils on a grid of 4096 points,
+`B = (ds^2 kappa / 8) (1 + kappa D)` for the bend,
+`T = |d^2 theta / d phi^2| (2 pi / N)^2 / 16` times the longer side for the twist,
+`L = (ds^2 / 8) (kappa (1 + kappa D) + (|d omega / ds| + omega^2) D)` for a line and
+`F = sqrt(1 + (omega D / (1 - kappa D))^2)` for a gap beside a twisting pack. The rates
+of the frame are taken by central differences of `winding_pack_normal`, as in the tests
+of section 12.3. `(a / 4)^2 / (8 r)` is what the 5 places on the longer side can miss
+where an edge crosses it, `K = 40 N (N + 1)`, and `1e-4 a` is for the sampling of the
+swept packs. The script prints each of these terms beside the difference.
+
+**The swept winding packs: the result.** All 26 clearances are within their tolerance,
+and all are below the distance between the swept winding packs:
+
+| Coils | Width of the packs, m | Swept packs, m | Clearance less that with 128 points, m | Allowed, m | With 256 points, m | Allowed, m |
+|---|---|---|---|---|---|---|
+| NCSX 1 and 2 | 0.037743 | 0.126482 | -1.90e-3 | -1.46e-2 to +3.01e-2 | -1.6e-4 | -4.1e-3 to +1.95e-2 |
+| NCSX 2 and 3 | | 0.115911 | -4.3e-4 | -9.5e-3 to +1.25e-2 | -1.3e-4 | -2.8e-3 to +5.7e-3 |
+| HSX 1 and 2 | 0.023222 | 0.073554 | -2.9e-5 | -1.30e-3 to +1.67e-3 | -4.1e-5 | -5.9e-4 to +9.3e-4 |
+| HSX 2 and 3 | | 0.074118 | -4.2e-5 | -1.42e-3 to +1.80e-3 | -3.4e-5 | -6.2e-4 to +9.6e-4 |
+| HSX 3 and 4 | | 0.073920 | -4.0e-5 | -1.42e-3 to +1.74e-3 | -1.3e-5 | -6.2e-4 to +9.1e-4 |
+| HSX 4 and 5 | | 0.068917 | -1.40e-4 | -1.41e-3 to +1.46e-3 | -5.7e-5 | -6.2e-4 to +6.4e-4 |
+| HSX 5 and 6 | | 0.068223 | -4.9e-5 | -1.41e-3 to +1.65e-3 | -2.8e-5 | -6.2e-4 to +8.3e-4 |
+| W7-X 1 and 2 | 0.069806 | 0.218846 | -2.1e-4 | -5.9e-3 to +9.1e-3 | -9.4e-5 | -2.3e-3 to +5.3e-3 |
+| W7-X 2 and 3 | | 0.205690 | -8.4e-4 | -5.9e-3 to +8.0e-3 | -1.2e-4 | -2.3e-3 to +4.3e-3 |
+| W7-X 3 and 4 | | 0.213749 | -4.0e-4 | -5.1e-3 to +7.0e-3 | -8.0e-5 | -2.1e-3 to +3.9e-3 |
+| W7-X 4 and 5 | | 0.245261 | -1.7e-4 | -4.3e-3 to +4.9e-3 | -4.5e-5 | -1.9e-3 to +2.3e-3 |
+| W7-X 5 and 6 | | 1.219204 | -3.6e-4 | -4.1e-3 to +5.8e-3 | -2.9e-4 | -1.8e-3 to +3.5e-3 |
+| W7-X 6 and 7 | | 0.721455 | -1.5e-4 | -4.3e-3 to +3.8e-3 | -8.3e-5 | -1.9e-3 to +1.3e-3 |
+
+The clearance is 3e-5 to 1.9e-3 m below the swept winding packs with 128 points and
+1.3e-5 to 2.9e-4 m with 256. The largest difference, between the first two coils of
+NCSX, is 1.5% of the gap and falls by twelve with twice the points. The tolerances are
+sums of bounds, and the part of each that is below is 6 to 46 times the difference. The factor beside a
+twisting pack, which reaches 1.126 on the first coils of NCSX, allows a clearance that is
+too large, and none is.
+
+The comparison was run twice on 2026-12-24, with the case above unchanged: with the
+search of a line in the frame of the middle, and again after the search was changed to
+that of section 12.1, which is the table. Three clearances differ between the two runs,
+by 4e-5 m at the most.
+
+The tolerances do not tell the pieces that turn from those of the first version of the
+pull request, which are within them as well: run on the package of 8e63899, the
+clearances are 1.1e-4 to 3.1e-3 m below the swept winding packs with 128 points and
+6e-5 to 8.7e-4 m with 256, about half. Between coils 4 and 5 of W7-X they are 1.86e-3
+and 8.7e-4 m below, where the pieces that turn are 1.7e-4 and 4.5e-5 m below. What
+tells the two apart in the tests is the corners of section 12.3, with their factor of
+four.
+
+`test_clearances_of_the_coils_of_ncsx_are_those_of_their_swept_winding_packs` holds the
+two rows of NCSX with 128 points, with the distances, the width and the bounds as the
+two scripts printed them. It reads the coils from `validation/data/NCSX.dat`, the file
+of SIMSOPT, unchanged. The coils of HSX and of W7-X are not committed, and no test holds
+their rows.
 
 ## 13. The optimizer: its batteries, a judge without feasibility slack, and what they settle
 
@@ -7553,9 +8192,13 @@ each value is there `2 Np` times.
 
 **Cases.**
 
-- *Two coils in half a field period of two.* `BASE_COILS` and their currents of section
-  14.1, 100 kA and 130 kA, with 64 points each, about the rotating ellipse of that
-  section on 12 by 5 points. Winding packs of 0.06 m along the normal by 0.04 m, turned
+- *Two coils in half a field period of two.* The coils and the currents of section 14.1,
+  100 kA and 130 kA, with other second harmonics and 64 points each, about the rotating
+  ellipse of that section on 12 by 5 points. Along the radial, the toroidal and the
+  vertical direction these harmonics are, in m, `(0, 0.06, 0) sin 2t + (0.03, 0.06, 0) cos 2t`
+  on the first coil and `(0, -0.06, 0.02) sin 2t + (0, 0.06, 0) cos 2t` on the second. Until
+  issue 114 they were those of section 14.1, whose field has no magnetic axis (section
+  20.1). Winding packs of 0.06 m along the normal by 0.04 m, turned
   by 0.6 rad, with 3 places on a side, and a tape of 4 mm. The scales are
   `l = 1e-3 m`, 100 N/m, 1e-3 T and a strain of 1e-5. The target, where one is given, is
   `0.02 T cos(theta) sin(Np phi)` at the poloidal angle `theta` and the toroidal angle
@@ -7649,7 +8292,7 @@ out as a coil of its own where a function of the sections above is called.
 | `stored_magnetic_energy` | two loops | `L I^2 + M I^2` | 1e-10 | Seen from a point of one loop the other is analytic in a strip of `arccosh(1 + 1.6^2 / 2) = 1.47`, and `exp(-64 * 1.47)` is nothing. |
 | `peak_force_per_length` | two loops | The force on the pair plus `s ln N` | 1e-10 | Nothing: the same sums. |
 | `peak_coil_field` | two loops | Between the largest of the pair and that plus `s ln(4 S N)` | The bound | |
-| Two distances and two clearances | two loops | Between the gap less `l ln K` and the gap, with `K` of `N^2`, `4 S N^2`, `2 P N` and `2 P N` | The bound, widened by 1e-9 m | The nearest samples face each other, so the boxes and the sampling add nothing but rounding. |
+| Two distances and two clearances | two loops | Between the gap less `l ln K` and the gap, with `K` of `N^2`, `4 S N (N + 1)`, `2 P N` and `2 P N` | The bound, widened by 1e-9 m | The nearest samples face each other, so the pieces and the sampling add nothing but rounding. |
 | `peak_tape_strain` at a quarter turn | two loops | `w / (2 R) + s ln N` | 1e-10 | Nothing. |
 
 A wrong sign of the current of an image changes the energy by 9%, and the flux, the
@@ -7676,14 +8319,15 @@ are negative. The images and the doubled currents are taken on this set.
 `test_quantities_follow_the_powers_of_the_currents` and those of the two loops from
 `test_loop_has_its_circumference_an_even_speed_and_its_radius` to
 `test_tape_on_its_side_on_the_loop_has_the_strain_of_its_bend`. The differences below
-are those of a run on macOS on arm64, on 2026-12-09.
+are those of a run on macOS on arm64, on 2026-12-09, and those of the two coils of a run on
+2026-12-22, with the second harmonics that these have since issue 114.
 
 | Quantity | Case | Largest difference | Tolerance |
 |---|---|---|---|
-| Every quantity of the assembly, with the scales fixed above | two coils | 3.2e-16, in the squared flux | 1e-12 |
-| Every quantity, with the second set of inputs | two coils | 3.4e-16, in the distance between coils | 1e-12 |
-| `squared_flux` with the target, which changes it by 31% | two coils | 4.9e-16 | 1e-12 |
-| Every quantity, with an image in the place of each coil or of the first alone, and with the currents doubled | two coils | 5.6e-16, and none | 1e-12 |
+| Every quantity of the assembly, with the scales fixed above | two coils | 2.2e-16, in the squared flux and in others | 1e-12 |
+| Every quantity, with the second set of inputs | two coils | 1.6e-15, in the distance to the plasma | 1e-12 |
+| `squared_flux` with the target, which changes it by 37% | two coils | 3.3e-16 | 1e-12 |
+| Every quantity, with an image in the place of each coil or of the first alone, and with the currents doubled | two coils | 2.4e-15, in the residue of section 20.1, and none | 1e-12 |
 | `coil_set_length`, `bend_radius` | two loops | none: the same numbers | 1e-13 |
 | `speed_variance` | two loops | 1.5e-33 | 1e-14, absolute |
 | `squared_flux` and `relative_squared_flux`, without a target | two loops | 4.9e-14, 1.8e-13 | 1e-10 |
@@ -8854,8 +9498,14 @@ anew with closed forms, and the average radii of a boundary with SIMSOPT. Sectio
 the plant with the coil set, at the design and at other winding packs. Section 20.3 has the
 loop find optima that are known otherwise. Section 20.4 is about a machine that exists,
 Wendelstein 7-X. Section 20.5 gives the gap between neighbouring winding packs at every optimum
-of the loop, which the plant does not limit (issue 104,
-<https://github.com/SoldierSacha/BForge/issues/104>).
+of the loop, which the plant did not limit then (issue 104,
+<https://github.com/SoldierSacha/BForge/issues/104>): section 21 has the limit that it gained.
+Section 20.6 says which coil bears the
+most at those optima. Sections 20.7 and 20.8 came with issue 114
+(<https://github.com/SoldierSacha/BForge/issues/114>), which found that the field strength of a
+coil set was taken along a closed field line that need not be a magnetic axis: the one goes
+from circles to coils with an axis, and the other tests on coil sets drawn at random what is
+taken for an axis.
 
 The cases and the tolerances are those of the plan of pull request 10, which the maintainer
 approved on 2026-12-15 (the entries of that day in `docs/decisions/release-3.md`). What the
@@ -8866,8 +9516,8 @@ section 20.3, which says why. Of section 20.4 nothing had been run.
 
 **What was known beforehand.** While the plan was made, prototypes of the functions were run
 from scratch scripts that are not in the repository, on coil sets made up for them of 18 and of
-50 coils, on the coils that pull request 9e found and on those of section 18.1. They are why
-the plan has these forms and this loop. What they gave:
+50 coils, on the coils that pull request 9e found and on the two that section 18.1 had then. They
+are why the plan has these forms and this loop. What they gave:
 
 - With the corrected forms and one calibration, the plant was off at the optimum by at most
   0.7% in the peak field, 0.006% in the force and 0.03% in the inductance, and by 2.2%, 0.02%
@@ -8881,8 +9531,9 @@ the plan has these forms and this loop. What they gave:
   With 50 coils it took 42 s where the direct optimum took 27 minutes.
 - On the coils of pull request 9e the magnetic axis is 2.0% longer than the centre line of the
   boundary, and the field on the centre line is 2.0% higher than that on the axis.
-- On the coils of section 18.1 the mean field along the axis agreed with Ampère's law to
-  rounding, and the length of the axis with that of a field line followed by SciPy to 1e-13.
+- On the coils that section 18.1 had then, those of section 14.1, the mean field along the
+  closed line agreed with Ampère's law to rounding, and the length of that line with that of a
+  field line followed by SciPy to 1e-13.
 - The closed forms of the two coaxial loops were evaluated, and the force and the energy that
   `stellarator_coils` gives for them are within 8e-7 and 1.9e-4 of theirs.
 
@@ -8893,6 +9544,14 @@ what they found is said where it stands. The comparisons of sections 20.1 to 20.
 consistency checks, but for the two average radii against SIMSOPT, which had been evaluated by
 neither code: they are a validation, although the paper gives the boundary an aspect ratio of
 6.0. Section 20.4 says of each of its rows what it is.
+
+**What issue 114 changed.** The plan of that issue, which the maintainer approved on
+2026-12-22, gives the axis another solver and a test of whether it is one. The two coils that
+section 18.1 had, and the eighteen that section 20.2 was written for, have no magnetic axis, so
+others took their place wherever the field strength is used. Every row that still asks the same
+kept its tolerance. Prototypes of the solver had been run on the cases of sections 20.1 to 20.3 and
+20.7 and on the axis of section 20.4 before the new rows were written, so that these are
+consistency checks. Section 20.8 says what was known of its own.
 
 ### 20.1 The ten quantities of a coil set and the three forms: closed forms, and SIMSOPT on two radii
 
@@ -8933,11 +9592,8 @@ of their derivatives.
   the field of all the coils there. Eq. (35) of Lion et al. (2021) is this mean for the
   toroidal field, which their text calls its norm. The strength is taken here because the field
   is along the axis, so that Ampère's law gives the mean of it. On the two coils of section
-  18.1 the mean of the toroidal component is 0.07% lower. The axis is the closed line of the
-  field, `dR/dφ = R B_R / B_φ` and `dZ/dφ = R B_Z / B_φ` (Frerichs, arXiv:2402.05225, Eq.
-  (13)), with the symmetry of a stellarator: `R` is a series of cosines and `Z` one of sines of
-  the toroidal angle times the number of field periods, to the order 24. It is found by
-  Newton's method from the centre line of the boundary, the terms of the poloidal order 0.
+  18.1 the mean of the toroidal component is 0.07% lower. How the axis is found, and what
+  counts as one, is said below.
 - `coil_current`, the largest current in any coil, and `coil_count`, the number of coils of the
   torus, `2 Np C`.
 - `coil_set_inductance`: twice `stored_magnetic_energy` over the square of `coil_current`. For
@@ -8955,6 +9611,54 @@ of their derivatives.
   `minor_radius`, with the coils held and each cross-section of the boundary enlarged about the
   centre line without changing its shape. This is a choice too: Lion et al. say for which
   quantity the slope stands, below their Eq. (58), and not how the surface changes.
+
+**The magnetic axis.** An eleventh quantity, `closed_line_residue`, says whether the closed line
+that the field strength is taken along is a magnetic axis. The strength is `nan` where it is
+none.
+
+- *The closed line.* A field line obeys `dR/dφ = R B_R / B_φ` and `dZ/dφ = R B_Z / B_φ`
+  (Frerichs, arXiv:2402.05225, Eq. (13)). The field of a stellarator takes the line `(R(φ),
+  Z(φ))` to another of its lines, `(R(-φ), -Z(-φ))` (S. R. Hudson, thesis (1997), Sec. 3.1). A
+  line at the height zero at `φ = 0` is therefore its own image, and it closes after one field
+  period if it is at the height zero at `φ = π / Np` too.
+- *What the lines beside it do.* A line that starts at a small distance `(δR, δZ)` from the
+  closed line is at `M (δR, δZ)` from it one field period later. `M` keeps the magnetic flux, so
+  its determinant is 1, and its trace says the rest. Hudson, p. 19, Eqs. (1.28) and (1.29), has
+  the residue `(2 - trace M) / 4`. Where it is between 0 and 1 the lines turn about the closed
+  line, by the angle `2π ι / Np` with the rotational transform `ι`: the trace is `2 cos(2π ι /
+  Np)`, the residue `sin²(π ι / Np)`, and the closed line is an axis. Below 0 and above 1 they
+  run away from it. Between the two is 0, the residue without rotational transform and with one
+  that is a multiple of `Np`. A residue of 0 does not tell whether the lines beside the closed one
+  turn about it. The page prints "When R < 0 or R > 0" for the lines that run away. The second
+  should be R > 1: the page itself has the lines turn where 0 < R < 1, and an orbit become unstable
+  as its residue grows past one.
+- *Half a field period is enough.* Let `H = ((p, q), (r, s))` take the lines beside the closed
+  line from `φ = 0` to `φ = π / Np`, and let `S = diag(1, -1)`. The lines before `φ = 0` are the
+  images of those after it, so the map from `-π / Np` to 0 is `S H⁻¹ S`, and that from `-π / Np` to
+  `π / Np`, a whole field period, is `H S H⁻¹ S`. Its trace is that of `M`, whatever angle the
+  period starts at. Written out,
+
+      trace M = 2 (p s + q r) / (p s - q r),    residue = -q r / (p s - q r).
+
+  This is derived here and in no source. Where every line closes, as between circles in planes
+  through the `z` axis with their centres at the height zero, `q` and `r` are both zero, so that the
+  residue is zero to rounding, and its first derivatives are zero too.
+- *The solver.* Newton's method on the two equations at the Gauss-Legendre points of half a
+  field period, 192 of them in half a turn about the `z` axis and at least 48, from the centre
+  line of the boundary, the terms of the poloidal order 0. Each pass solves the equations,
+  linearized about the last line, for the line at the height zero at both ends and for `H`. No
+  pass moves a point by more than half the minor radius of the boundary. The search ends with
+  the pass that moves the line by at most 1e-6 of its distance from the `z` axis, or with the
+  40th. Three more passes carry the first and the second derivatives.
+- *What counts as an axis.* A closed line with a residue above 2.5e-7 and below 1. The first is a
+  margin of 1e-6 on the trace, and gives up an axis with a transform within `1.6e-4 Np` of a
+  multiple of `Np`, 0 among them. The line counts as closed where the last pass moved it by no more
+  than those 1e-6, and left it no further from the height zero at its end; where it is nowhere
+  further from the centre line than the minor radius; and where its points resolve the field. That
+  is tested on the derivatives of the slope along the line: no term in the last quarter of their
+  Legendre series may be above 1e-3 of the largest term. Where one of the three fails the residue is
+  `nan` as well. Between many evenly spaced circles the slopes change by ripple and rounding alone,
+  so that the third can fail where the residue is 0.
 
 **Cases.**
 
@@ -8978,11 +9682,43 @@ of their derivatives.
   slope is 1e-3 off.
 - *The axis of the two coils of section 18.1*, whose image is a set of eight coils with unequal
   currents, against a field line that SciPy follows through a Biot-Savart sum of the test's
-  own, and against Ampère's law.
+  own, with the map of the lines beside it through a whole field period, and against Ampère's
+  law. The first and the second derivatives of its length and of its residue along a change of
+  the coils are compared with differences.
+- *The same eight coils moved by 0.5 m along* `x`, which are those of one field period about a
+  boundary whose centre line is no circle about the `z` axis. The strength and the rotational
+  transform stay, so that the residue is `4 ρ (1 - ρ)` where it was `ρ` for half of the turn.
+- *Hyperbolic lines.* The two coils of section 14.1; two coils of the same radius with 100 kA in
+  each and the second harmonics `±L sin 2t + L cos 2t` along the toroidal direction, whose residue
+  grows with `L`: just below 1 at 0.18 m, where the closed line is an axis, just above 1 at 0.185 m,
+  and further above it at 0.2 m, where the lines beside it run away from it, on the other side after
+  each field period; and a closed form. Thirty circles of radius 0.4 m in half of one field period,
+  with 100 kA each, stand about the circle on which the vertical field of two loops vanishes, of
+  radius 1 m about the `z` axis at the heights 0.8 m and -0.8 m, with 200 kA.
+  The field of the loops has no curl, so with its derivative `b = ∂B_Z/∂R = ∂B_R/∂Z` there, the
+  field `B` of the circles and `k = R b / B`, the lines beside that circle obey `δR' = k δZ` and
+  `δZ' = k δR`: the residue is `-sinh²(π k)`.
+- *Both sides of the margin.* Three circles of radius 0.4 m in half of one of three field periods,
+  whose centres wind about the circle `R = 1 m` once in each period, by 0.02 m and by 0.03 m.
 - *Thirty-six circular coils* of radius 0.4 m about the circle `R = 1 m`, with 100 kA and 64
-  points each and three field periods, about a torus of minor radius 0.2 m. Their field has no
-  rotational transform: every line near the axis closes, and the axis is to be the one with the
-  mean distance of the centre line from the `z` axis, 1 m.
+  points each and three field periods, about a torus of minor radius 0.2 m. Each is its own
+  mirror image in its plane, and so is the set, so that every line that starts in the plane of a
+  coil closes. Until issue 114 the line of the mean distance of the centre line from the `z` axis
+  was taken for the axis here.
+- *No closed line.* Sixty circles of radius 0.25 m about `R = 0.6 m` between the two loops, with
+  50 kA in these: their vertical field has one sign there, so that every line climbs. And two
+  coils in half of one of two field periods between which every line within 0.3 m of the circle
+  `R = 1 m` is above its height half a period later, by 0.4 mm at the least: circles of radius
+  0.4 m with `(0, 0.1, 0) sin 2t + (0.02, 0, 0) cos 2t` and `(0, -0.1, 0.02) sin 2t + (0.02, 0.02,
+  0) cos 2t` in m, written as in section 18.1, and its currents.
+- *A minor radius beside the distance of the axis.* That of the two coils of section 18.1 is up to
+  0.0427 m from the circle `R = 1 m` by SciPy's line.
+- *A line close to a coil.* Two coils of a set drawn at random, in `tests/test_axis.py`, whose
+  closed line passes 0.031 m from the centre line of one of them. Its residue is -0.508 by SciPy's
+  line, and 171 by the solver without the test of what its points resolve.
+- *The published coils of Wechsung et al.* of section 19.1, made for a configuration whose
+  transform on the axis Landreman and Paul (2022, p. 3) print as 0.423. The coils are not
+  committed, so no test holds this row: `validation/stage_two_coils.py published` prints it.
 - *The boundary of Landreman and Paul* of section 14.2, on which SIMSOPT 1.11.1 gives its two
   radii, `Surface.minor_radius` and `Surface.major_radius`.
 
@@ -9000,23 +9736,41 @@ of their derivatives.
 | `plasma_surface_area`, the circle of 0.2 m | `4π² · 3 · 0.2 m²` | 1e-12 | Rounding |
 | `coil_plasma_distance_slope`, ellipse and circle | -2 and -1 | 1e-8 | The other places of the smooth minimum, with no weight |
 | `coil_major_radius`, `coil_minor_radius`, `coil_count` | 3 m, 1 m, 4 | 1e-12 | Rounding |
-| The points of the axis, two coils | SciPy's line | 1e-8 m | The orders above 24. To the order 16 they are 5e-9 m, and at the 33 angles that would hold it 1.1e-8 m |
+| The points of the axis, two coils | SciPy's line | 1e-8 m | The tolerance of SciPy's steps |
 | `magnetic_field_strength`, two coils | `μ0 Σ I / ℓ`, with `ℓ` the length of SciPy's line | 1e-8 | The tolerance of SciPy's steps |
-| `magnetic_field_strength`, 36 coils | `μ0 Σ I / (2π · 1 m)` | 1e-8 | The ripple of the coils, squared |
+| `closed_line_residue`, two coils, the coils of section 14.1, the coils with 0.2 m | SciPy's map of a whole field period: 4.6494e-3, -2.1453e-3 and 1.58389 | 1e-5 | The same |
+| `closed_line_residue`, the coils with 0.18 m and with 0.185 m | SciPy's map: 0.91973 with a finite strength, and 1.05747 with a strength of `nan` | 1e-5 | The same |
+| Strength of the coils of section 14.1 and of those with 0.2 m | `nan` | | |
+| Derivatives of the length and the residue, two coils, first and second | Differences over 3e-5 m to each side | 1e-5 | The squared step |
+| Strength and residue of the coils moved by 0.5 m | Those of the two coils, and `4 ρ (1 - ρ)` | 1e-8, 2e-8 | Rounding |
+| `closed_line_residue`, circles and two loops | `-sinh²(π k)` = -0.0491740987, strength `nan` | 1e-8 | The difference that gives `b` |
+| `closed_line_residue`, circles that wind by 0.02 m and by 0.03 m | SciPy's map: 1.4156e-7 with a strength of `nan`, and 7.1655e-7 with a finite one | 1e-4 | The residue is 1e-7 of the entries of the map |
+| `closed_line_residue`, 36 coils, and its derivative along a change of them drawn at random | 0, and a strength of `nan` with a derivative of `nan` | 1e-12, absolute | Rounding |
+| Both, where no line closes | `nan` | | |
+| Both, two coils with a minor radius of 0.04 m and of 0.045 m | `nan`, and finite | | |
+| Both, the line close to a coil | `nan` | | |
+| The transform on the axis of the coils of Wechsung et al. | 0.423 | 0.002 | The coils are not the configuration. A prototype had 0.4233 |
 | Both radii, Landreman and Paul | SIMSOPT 1.11.1 | 1e-10 | Both sum polynomials of the same cosines |
 
 A force that follows the peak field, as the plant had it, has a slope of -0.93 on the two loops
 and fails the row of `peak_force_slope`. The centre line of the boundary, taken for the axis,
-is 3.7% longer than it on the two coils and fails both rows of the axis.
+is 3.2% longer than it on the two coils and fails the first two rows of the axis.
 
-**Results.** Every tolerance of the table is met, and the tests assert each row:
-`tests/test_magnets.py` those of `h(r)`, `tests/test_fidelity.py` those of the loops,
-`tests/test_axis.py` and `tests/test_coils.py` the others. For the boundary of Landreman and
-Paul `validation/simsopt_surface_radii.py` printed a minor radius of 0.168312 m and a major
-radius of 1.009874 m, the same on 64 by 64 and on 128 by 128 points to 6e-16, and
-`tests/test_stage_two_validation.py` asserts both. The area of that boundary and the volume in
-it had been compared with SIMSOPT in section 14.2, so what this comparison put at risk is the
-mean area of its cross-sections and how the two radii follow from it and the volume.
+**Results.** Every tolerance of the table is met. The tests assert each row but that of the
+coils of Wechsung et al.: `tests/test_magnets.py` those of `h(r)`, `tests/test_fidelity.py` those
+of the loops, `tests/test_axis.py` and `tests/test_coils.py` the others. The rows of the axis are
+met with room. The points of the axis are within 3e-13 m of SciPy's line, and its length within
+1.1e-13 of that line's. The residue is within 2e-11 of SciPy's on the first five sets, within
+1.3e-7 of itself beside the margin, and within 4e-10 of the closed form. Its derivatives and those
+of the length are within 8e-7 of the differences. The transform on the axis of the coils of
+Wechsung et al. is 0.4233.
+
+For the boundary of Landreman and Paul `validation/simsopt_surface_radii.py` printed a minor
+radius of 0.168312 m and a major radius of 1.009874 m, the same on 64 by 64 and on 128 by 128
+points to 6e-16, and `tests/test_stage_two_validation.py` asserts both. The area of that
+boundary and the volume in it had been compared with SIMSOPT in section 14.2, so what this
+comparison put at risk is the mean area of its cross-sections and how the two radii follow from
+it and the volume.
 
 ### 20.2 The plant against the coil set, at the design and at other winding packs
 
@@ -9026,7 +9780,7 @@ coil `i` is, in m,
 
     R = 1.02 + 0.36 cos t + c_i cos 2t,   Z = 0.396 sin t,   T = p_i sin 2t + q_i cos 2t,
 
-with `c = (0.010, -0.005, 0)`, `p = (0.03, -0.02, 0.01)` and `q = (-0.01, 0.02, -0.03)`. Each
+with `c = (0.010, -0.005, 0)`, `p = (0.08, 0, -0.08)` and `q = (0.05, 0.1, 0.05)`. Each
 carries 100 kA, has 64 points and 5 places on a side, and its winding pack is not turned. The
 boundary is a rotating ellipse about an axis that is no circle: `R_00 = 1 m`, `R_01 = Z_01 =
 0.06 m`, `R_10 = Z_10 = 0.16 m`, `R_11 = 0.03 m` and `Z_11 = -0.03 m`, on 24 by 12 points. The
@@ -9040,11 +9794,16 @@ the coefficients of the coils and of the boundary and the smoothing length are m
 and `stellarator_coils` is evaluated on them. A minor radius that does not follow the major
 radius enlarges the terms of the poloidal orders from 1 on alone.
 
+The comparison at other winding packs keeps the coils that this section was written for, with
+`p = (0.03, -0.02, 0.01)` and `q = (-0.01, 0.02, -0.03)`, because its tolerances are taken from
+them. Their field has no magnetic axis, and so no field strength since issue 114. The loads that
+are compared need none: the design has 22 MA in each coil in the place of the 5 T.
+
 | Quantity | Tolerance | Why |
 |---|---|---|
 | `magnetic_field_strength`, `peak_coil_field`, `peak_force_per_length`, `coil_set_inductance` and `coil_plasma_distance` of the plant at the design | 1e-10 | Exact but for rounding: the scaling of Biot and Savart, and one calibration at the winding pack itself |
 | Their derivatives with respect to the field strength, the major and the minor radius, the width and the ratio, over the value over the variable | 1e-10 | The same |
-| `peak_coil_field` at 0.5, 0.7, 1.4 and 1.8 times the width, and at ratios of 0.5, 0.8, 2 and 3 | 1.5% | About twice what one of the reviewers found, 0.81% |
+| `peak_coil_field` of the coils without an axis at 0.5, 0.7, 1.4 and 1.8 times the width, and at ratios of 0.5, 0.8, 2 and 3 | 1.5% | About twice what one of the reviewers found, 0.81% |
 | `peak_force_per_length` there | 0.01% | The same, 0.0016% |
 | `coil_set_inductance` there | 0.1% | The same, 0.051% |
 
@@ -9052,6 +9811,18 @@ The first two rows say what the loop rests on. The last three say how far one ca
 carries. The reference is the library itself, so that what they test is the plant.
 
 **Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row.
+
+The 0.01% on the force holds for the eighteen coils without an axis only. On those with an axis
+the force is up to 0.093% off at the same eight winding packs. `validation/w7x_plant.py packs`
+compares both sets there. Its figures are measured, and none of them is a tolerance:
+
+| Eighteen coils | The peak field | The force per length | The inductance |
+|---|---|---|---|
+| Without an axis, the largest difference | 0.81% | 0.0016% | 0.051% |
+| With an axis, the largest difference | 0.27% | 0.093% | 0.057% |
+
+The coils with an axis have larger second harmonics. On those of W7-X, which are further from
+circles, one calibration carries less far (section 20.4).
 
 ### 20.3 The loop against optima that are known otherwise
 
@@ -9079,10 +9850,11 @@ corrected plant alone.
   least of `w / 0.1 m + σ(w) / 0.2 MPa`, where its derivative vanishes in closed form. A loop
   that took the force of each pass for a constant, its value corrected and its slope zero,
   would end at 0.0634 m.
-- *A plant around the eighteen coils.* The plasma, the power conversion and the cost are those
-  of the mapping `design` of `examples/net_electric_power_sensitivities.ipynb`, with the
-  densities of the ions and their temperature in fixed ratios to those of the electrons as that
-  notebook has them, a minor radius that follows the major radius in the ratio of the boundary,
+- *A plant around the eighteen coils* of section 20.2 that have an axis. The plasma, the power
+  conversion and the cost are those of the mapping `design` of
+  `examples/net_electric_power_sensitivities.ipynb`, with the densities of the ions and their
+  temperature in fixed ratios to those of the electrons as that notebook has them, a minor
+  radius that follows the major radius in the ratio of the boundary,
   and a shield of 0.65 m, a blanket of 0.45 m, a vessel of 0.2 m, a superconductor fraction of
   0.25 and a strain of -0.25% in the place of the notebook's. The cost of electricity is
   minimized over the electron density (1e20 to 5e20 m⁻³), the electron temperature (8 to 25
@@ -9097,9 +9869,10 @@ corrected plant alone.
   the inductance of the coils themselves in the place of its models, scaled to the size of the
   design. The case had a shield of 0.3 m at first, by a slip: the prototypes varied it. The
   fluence is then 45 times its limit, and neither the loop nor `optimize` found a feasible
-  design. The cost does not depend on the shield, which can be anything from 0.60 m, where the
-  fluence is at its limit, to 0.71 m, where the room ends. It is held between the two, so that
-  the optimum is one point.
+  design. Around the coils without an axis, for which the case was written, the cost did not
+  depend on the shield between 0.60 m, where the fluence is at its limit, and 0.71 m, where the
+  room ends. It is held between the two, so that the optimum is one point. Around the coils with
+  an axis the room holds the optimum there, and a thicker shield costs more.
 
 | Quantity | Expected | Tolerance |
 |---|---|---|
@@ -9113,8 +9886,10 @@ The closed forms leave out 8e-7 of the force (section 20.1). The direct optimum 
 both end where `optimize` verifies a minimum, within 1e-7 of those distances.
 
 **Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row. The loop
-ends after four passes on the plant. Four constraints hold its optimum: the plasma beta, the
-critical current, the wall load and the toroidal width.
+ends after three passes on the plant. Five constraints hold its optimum: the plasma beta, the room
+between the plasma and the coils, the critical current, the stress and the toroidal width. Until
+issue 114 the plant stood around the coils without an axis of section 20.2. The loop then ended
+after four passes, and four constraints held the optimum, the wall load among them.
 
 ### 20.4 Wendelstein 7-X
 
@@ -9152,7 +9927,7 @@ Nothing of `bforge` or of SIMSOPT had been evaluated on these files when this wa
 
 | Quantity | Reference | Tolerance | Standing |
 |---|---|---|---|
-| The magnetic axis: the largest distance of its points from those of the reference at the same 49 toroidal angles of a field period | The axis in the input of VMEC | 5 mm, a thousandth of the major radius | Validation. The two centres of the boundary and of the axis in the file are 41 mm apart, so that the centre line would fail |
+| The magnetic axis: the largest distance of its points, 48 in half a field period since issue 114, from those of the reference at the same toroidal angles | The axis in the input of VMEC | 5 mm, a thousandth of the major radius | Validation. The two centres of the boundary and of the axis in the file are 41 mm apart, so that the centre line would fail |
 | The stored energy at 3 T on the axis | 600 MJ, P. Védrine, CERN-2014-005, pp. 559-583, p. 580 (arXiv:1501.07169) | 50 MJ: the number is read as one digit | Validation |
 | The current of a coil at 3 T on the axis | 1.745 MA of PROCESS's preset `W7X50` | 1% | Consistency check: Ampère's law gives it from the length of the axis and the number of coils |
 | The plant's peak field, with one calibration, at 0.5, 0.7, 1.4 and 1.8 times the width | The coil set | 2% | Validation: the coils of the prototypes had 0.14% and 1.0% |
@@ -9182,7 +9957,7 @@ how, and the direct optimum is run after that alone.
 
 | Quantity | BForge | Reference | Difference | Tolerance |
 |---|---|---|---|---|
-| The magnetic axis, the largest distance | | VMEC | 0.46 mm, and 0.20 mm in the mean | 5 mm |
+| The magnetic axis, the largest distance | | VMEC | 0.46 mm, and 0.21 mm in the mean | 5 mm |
 | The stored energy at 3 T | 637.0 MJ | 600 MJ | +37.0 MJ | 50 MJ |
 | The current of a coil at 3 T | 1.74536 MA | 1.745 MA | +0.02% | 1% |
 | The plant's peak field at 0.5, 0.7, 1.4 and 1.8 times the width | | The coil set | −0.20%, −0.03%, −1.52%, **−2.90%** | 2%: not met |
@@ -9271,21 +10046,28 @@ force from 128 to 512 points. The differences of the inductance move by 0.001% a
 of the three rows that are not met is met on another of these grids, nor is the peak field
 without sampling.
 
-These are the ranges of these coils. On others the largest load moves at other widths: on the
-eighteen coils of section 20.2 it does not move between 0.5 and 2 times the width of the
-optimum (section 20.6).
+These are the ranges of these coils. On others the largest load moves at other widths. On the
+eighteen coils of section 20.2 that have an axis, the largest force stays on its coil between 0.5
+and 2 times the width of the optimum, and the largest field goes to another at 1.75 times
+(section 20.6).
 
 The loop does not rest on that range, because it takes the numbers again at each design: its
 last pass is right at the design where it ends. What a load that moves to another coil does to
 it is in section 20.6.
 
-**The loop and its direct counterpart.** The loop ended after 3 passes and 41 s, and `optimize`
+**The loop and its direct counterpart.** The loop ended after 3 passes and 43 s, and `optimize`
 with the results of the coils in the plant took 17 minutes, on a machine that had other work.
+The solver of issue 114 gives these coils the same field strength to 1e-14. Both runs were
+repeated on 2026-12-23, with that solver and with the `optimize` of issue 84 (section 13.7). Each
+ended at the same values and multipliers as before, to every digit printed of them, and the loop
+again after three passes. The largest difference of a variable between the two is still the
+1.6e-11 of the table of results.
 Four constraints hold the optimum: the plasma beta, the room between the plasma and the coils,
 the stress and the wall load.
 
 **The mean of the toroidal field is 4.4% below the mean strength** on this axis, which leaves
-its plane by 0.3 m. The current of the preset is that of the mean strength: with the mean of
+its plane by 0.3 m. The residue of the axis is 0.2634, a rotational transform of 0.858. Both are
+reported only. The current of the preset is that of the mean strength: with the mean of
 the toroidal field at 3 T the current would be 1.826 MA. The stored energy would then be 697
 MJ, outside the tolerance.
 
@@ -9315,7 +10097,8 @@ slope for what it is: the change at one place, for a small change of the minor r
 
 ### 20.5 The gap between neighbouring winding packs at every optimum of the loop
 
-Nothing in the plant keeps the winding packs of two coils apart. The maintainer asked, at the
+Nothing in the plant kept the winding packs of two coils apart when pull request 10 was made:
+`coil_coil_gap` of section 21 came with issue 104. The maintainer asked, at the
 approval of the plan, that this pull request report the gap that `stellarator_coils` gives,
 `coil_coil_clearance`, at every optimum of the loop, so as to know whether the missing limit
 affects a result here. It is that of the coil set with the winding pack of the design, at the
@@ -9330,11 +10113,21 @@ loops, which have neither, where it is below zero.
 |---|---|---|---|
 | Two loops, the least width | 0.043 m | 1.571 m | None |
 | Two loops, the free optimum | 0.069 m | 1.554 m | None |
-| The plant around the eighteen coils | 0.582 m | 1.703 m | 0.156 m |
-| The plant around the coils of W7-X | 0.575 m | 0.647 m | 0.156 m |
+| The plant around the eighteen coils | 0.647 m | 1.033 m | 0.156 m |
+| The plant around the coils of W7-X | 0.575 m | 0.6595 m | 0.156 m |
 
 The gap is above what the insulation and the case take at every optimum, so the limit that the
-plant does not have affects none of these results.
+plant did not have then affects none of these results.
+
+The first three rows are those of the pieces and the lines of section 12.8, taken on
+2026-12-23. The two loops have the gaps that they had. The eighteen coils had 1.044 m: their
+nearest places lie between two of the 64 cross-sections of a coil, where the places alone were
+1.2 cm too far. `validation/clearance_lines.py finer` prints that gap with 64, 128 and 256
+points on a coil: 1.0327, 1.0330 and 1.0323 m with the pieces that turn, of 2026-12-24, and
+1.0325, 1.0330 and 1.0323 m with those of the day before, where the functions before the
+change give 1.0445, 1.0330 and 1.0323 m. The row of W7-X was taken on 2026-12-24 with the
+pieces that turn, on the maintainer's Mac, because the session that changed the functions had no
+`.reference/`: the functions before the change give 0.6471 m there.
 
 ### 20.6 Which coil bears the most at every optimum, and the loop where that changes
 
@@ -9351,8 +10144,8 @@ from one.
 | Optimum | Load | Coil | Next coil | Changes at |
 |---|---|---|---|---|
 | Two loops, both optima | Force and field | The one given | None: its image bears the same | Nowhere |
-| The plant around the eighteen coils | Force | 3 of 3 | 1, 3.55% lower | Nowhere |
-| | Field | 3 of 3 | 2, 0.82% lower | Nowhere |
+| The plant around the eighteen coils | Force | 2 of 3 | 3, 2.33% lower | Nowhere |
+| | Field | 2 of 3 | 3, 0.45% lower | Coil 3 from 1.75 times |
 | The plant around the coils of W7-X | Force | 3 of 5 | 4, 1.56% lower | Coil 1 from 2.00 times |
 | | Field | 2 of 5 | 3, 0.32% lower | No other coil. Another place of coil 2 below 0.98 and from 1.54 times |
 
@@ -9386,3 +10179,490 @@ is of the first kind. In the second case the result is to be read as not converg
 width of the change, and the two designs of the loop are 0.23% and 0.19% above it. Making the
 loop find it is issue 105 (<https://github.com/SoldierSacha/BForge/issues/105>), with these two
 problems as its test cases.
+
+### 20.7 From circles to coils with a magnetic axis
+
+`optimize` cannot start from coils without an axis where a constraint takes the field strength:
+the strength is `nan` there, and the result is the start, not converged. Circles in planes
+through the `z` axis with their centres at the height zero are the usual start, and have none:
+each is its own mirror image in the plane `Z = 0`, and so is the set. This section goes from them
+to coils with an axis and a given field strength, by two calls of `optimize`.
+
+**Case.** The boundary of Landreman and Paul of section 14.2 on 16 by 16 points, with two field
+periods, and the starting circles of section 19.2: four in half a field period, of radius 0.6 m
+about the circle `R = 1.1 m`, with 100 kA each. They have 64 points and 3 places on a side, and are
+of the order 2, so that 60 coefficients are free. Each may change by 0.3 m over its order either
+way. The currents are between 50 and 150 kA, the first of them held at 100 kA. The length of
+the coils is at most 18 m, their bend radius at least 0.1 m, the distance between two of them
+at least 0.08 m, and the variance of the speed at most 0.01, with a smoothing length of 1 mm.
+
+- *The first call* minimizes the relative squared flux alone, in ten iterations. That is too few
+  for it to converge. It is to end on coils whose residue is between 0 and 1.
+- *The second call* starts from those coils and minimizes the same flux with the field strength
+  held by `equal_to` at 1.1 times what they have. All four currents are free, between 50 and
+  200 kA, and start at 1.1 times their values. It is to converge, on coils with an axis.
+
+A constraint on `closed_line_residue` in the place of the first call has nothing to go by. Both
+`q` and `r` of section 20.1 are zero for these circles, and so are the first derivatives of the
+residue. About the boundary of this case the residue itself is `nan`: between these circles every
+line closes, the one from the start of the centre line is nearly a circle, and the centre line
+leaves it by more than the minor radius. Where there is an axis, such a constraint keeps it only
+with both ends. With a lower bound alone a search can converge on a hyperbolic line whose residue
+is above 1, which the review of issue 114 found.
+
+`validation/axis_from_circles.py` makes the two calls, and the one that cannot start. Prototypes
+had made the two before this was written: the first ended with a rotational transform of 0.363 on
+the axis, and the second converged after 51 iterations.
+
+**Results.** `validation/axis_from_circles.py` prints them.
+
+| Call | Ends | Relative squared flux | Residue | Transform on the axis | Field strength |
+|---|---|---|---|---|---|
+| From the circles, with a field strength of 0.25 T asked for at once | At the circles, not converged: "a quantity or one of its derivatives is not finite" | 0.242 m² | `nan` | | `nan` |
+| From the circles, the flux alone | After its ten iterations, not converged | 2.06e-3 m² | 0.292 | 0.363 | 0.3086 T |
+| From there, with 0.3395 T | Converged after 97 iterations, a local minimum by its second-order conditions | 4.69e-4 m² | 0.371 | 0.417 | 0.3395 T |
+
+The three took 41, 28 and 36 s, with a footprint of 3.1 GB. Ten iterations are no rule. What
+counts is that the coils have an axis then, which `closed_line_residue` tells.
+
+### 20.8 The axis on coil sets drawn at random
+
+Is every line that the strength is taken along an axis, and how often is an axis missed? This
+section draws coil sets, asks the solver, and has SciPy follow the field lines of each set. Its
+case and its tolerances were committed, in `76a446c`, before the script was run on them.
+
+**Case.** 800 sets, those of the seeds 114000 to 114799, with a major radius of 1 m. The seed
+takes one of eight pairs in turn: 3 or 5 coils in half of one field period, 2 or 3 in half of one
+of two, and 1 or 2 in half of one of three and of five. The coils are circles of one radius,
+drawn between 0.25 and 0.5 m. Their centres wind about the circle `R = 1 m` once in each field
+period, by up to 0.05 m, and the centre line of the boundary winds with them. With `ψ` the
+toroidal angle times the number of field periods, the harmonics `L cos ψ sin 2t + L sin ψ cos 2t`
+along the toroidal direction, with `L` between -0.12 and 0.12 m, give the coils of the tests their
+transform. Every second harmonic is changed by a normal deviate of 0.01 m in each direction, and
+each current is between 80 and 120 kA. The minor radius of the boundary is 0.4 times the radius
+of the coils. All draws are uniform but the normal ones.
+
+The script follows 41 lines of each set through half a field period, by 200 Runge-Kutta steps,
+from places evenly spaced over one minor radius to each side of the centre line. Where the
+height at the end changes sign from one line to the next, SciPy finds the closed line between
+them, its largest distance from the centre line and its residue, from the map of a whole field
+period. For a set with a finite strength SciPy also looks for a closed line within 0.1 mm of the
+solver's. The field is a sum of Biot and Savart that takes nothing from `bforge`. A line that
+comes within 0.03 m of a coil is given up, and two closed lines between the same two starts are
+not seen.
+
+| What | Expected | Tolerance |
+|---|---|---|
+| Sets with a finite strength whose closed line is no axis by SciPy, or is further from the centre line than the minor radius | None | None |
+| The residue of the sets with a finite strength | SciPy's | 1e-6 |
+| Their strength | The mean of the strength along SciPy's line | 1e-6 of it |
+| The derivative of the strength along one change of the coils, drawn at random | The difference of the strength over 1e-5 m to each side | 1% |
+
+Reported only: how many sets have an axis that the solver does not find, with the closed line
+that is nearest to the centre line in each; how many finite strengths a minor radius of 1 m in the
+place of the drawn one gives, and how far away their axes are; and how many of the axes are
+found from a centre line that is moved by 0.01, 0.02 and 0.05 m.
+
+**What was known beforehand.** While the plan of issue 114 was made, scans of coil sets of other
+families judged three prototypes in turn. The rules of section 20.1 on the distance and on the
+points came from them. The last prototype gave no finite strength without an axis on those sets,
+and missed some of their axes. These scans are not in the repository, so no count of theirs is
+given. The script of this section was tried on the seeds 0 to 47 while the ranges above were
+chosen: it found 12 axes, all that SciPy found, and none that was wrong. No set of the seeds above
+had been drawn.
+
+**Results.** `validation/axis_scan.py` prints them. Every tolerance is met.
+
+| What | Result | Tolerance |
+|---|---|---|
+| Sets with a finite strength | 229 of the 800. SciPy's closed line is an axis within the minor radius in each | None without |
+| The residue, the largest difference | 3.0e-12 | 1e-6 |
+| The strength | 3.4e-10 of it | 1e-6 |
+| The derivative of the strength | 6.6e-6 of it | 1% |
+
+Of the 571 sets with a strength of `nan`, 288 have no closed line within the minor radius and 282
+have closed lines of which none is an axis. One has an axis that the solver misses, that of the
+seed 114316. Its residue is 4.8e-5, a transform of 0.007, and the search goes the other way, to a
+hyperbolic line beyond the minor radius. In all 230 sets with an axis the axis is the closed line
+nearest to the centre line. This family is a mild one. On coils shaped more strongly the search
+misses more axes, as the scans before and the review of issue 114 found: where a hyperbolic line is
+nearer to the centre line, where the axis passes close to a coil, and where it is far from the
+centre line for the minor radius.
+
+With a minor radius of 1 m in the place of the drawn one 319 sets have a finite strength. In 90 of
+them the axis is beyond the minor radius that was drawn, up to 0.83 m from the centre line: the
+limit on the distance is what keeps these from passing for the axis of the plasma.
+
+| Centre line moved by | Axis found, of the 229 sets from four directions each |
+|---|---|
+| 0.01 m | 891 of 916 |
+| 0.02 m | 877 of 916 |
+| 0.05 m | 750 of 916 |
+
+The minor radii are 0.1 to 0.2 m, so that a centre line 0.05 m away can put the axis beyond them.
+
+## 21. The gap between neighbouring coils: PROCESS on `helias_5b`, closed forms, a coil set, and Wendelstein 7-X at four times its size
+
+The plant gains `coil_coil_gap`, the smallest gap between two coils with their insulation and
+their cases, so that a design can keep neighbouring coils apart (issue 104,
+<https://github.com/SoldierSacha/BForge/issues/104>). This section holds the plan of that issue,
+which the maintainer approved on 2026-12-22 with five changes. Its cases and tolerances were
+written before the functions and their tests, and committed, as `a48779f`, before any of them was
+run on a case of it and before PROCESS was run for it. While the checks of that commit ran, the
+functions were tried on the eight coils of the example of `coil_set_reference`, which are in no
+case here. Section 21.4 is about the coils of Wendelstein 7-X, and waited for the pull request of
+issues 112 and 115, which changed `coil_coil_clearance`: a winding pack stood as straight boxes
+before it, and stands as pieces that turn with it, with the lines between their places, since
+(section 12.8). The results of sections 21.2 and 21.3 were first taken with the boxes. They are
+given below as the functions give them since that change, taken on 2026-12-24, with what the
+boxes gave where the two differ.
+
+**Which gap.** A coil is taken as a box: its winding pack inside the insulation and the case on
+all four sides, `coil_thickness` deep and `coil_toroidal_thickness` wide. The gap is that
+between two such boxes. On a coil set it is `coil_coil_clearance` with a winding pack of those
+two sides. It is not the distance of the centre lines less the width of a box, which is what
+Eq. (57) of J. Lion et al., Nucl. Fusion 61, 126021 (2021), holds: where two coils are turned
+against each other, the corner of one box comes closer to the other.
+
+**The form.** With `R` the major radius, `t_r` the radial and `t_t` the toroidal thickness of a
+coil, and a hat on the reference size,
+
+    g = (R / R̂) a + σ_r t_r + σ_t t_t.
+
+The three numbers are `reference_coil_coil_distance`, `coil_coil_gap_radial_slope` and
+`coil_coil_gap_toroidal_slope`. Eq. (57) is the form with `a = d_min`, `σ_r = 0` and `σ_t =
+-1`. From a coil set `coil_set_reference` takes the gap `ĝ` of the boxes of a design, brought
+to the size of the coils, and its derivatives with respect to their two sides `t̂_r` and
+`t̂_t`: the two slopes, and `a = ĝ - σ_r t̂_r - σ_t t̂_t`, the distance that the line gives
+for coils without thickness. The plant then has the gap of those coils and its first
+derivatives at that design. Only Eq. (57) is published. The line with two slopes is a
+first-order expansion of the gap of a coil set, and a choice of this model.
+
+**What was known beforehand.**
+
+- The comment of 2026-12-22 on issue 104 and the scratch script behind it, which is not in the
+  repository. On the coils of W7-X at a major radius of 22 m it gave the gap between the boxes of
+  36 winding packs by a sampling of its own, and `coil_coil_clearance` for five of them, which
+  was within 1.1 cm of the sampling. The boxes came 13 to 21 cm closer than Eq. (57) says.
+- Arithmetic on that table, done for the plan: a plane through the pack of 0.5 m by 0.676 m
+  has slopes of about -0.37 and -0.88, is within 0.8 cm of the table for the packs within
+  0.05 m, and within 3.3 cm over the whole table.
+- The maintainer's own runs, given with the approval: `jax.jacfwd` of the clearance of those
+  boxes gives slopes of -0.54 and -0.83 with 160 points on a coil, -0.44 and -0.88 with 200,
+  -0.47 and -0.83 with 480, and -0.36 and -0.92 with 640. With them the line misses the table
+  by up to 5.4 cm at 160 points and 4.8 cm at 480. That is why the whole table has no tolerance
+  below.
+- The three numbers of section 21.1, which follow from numbers that
+  `tests/test_plant_validation.py` holds and from the source of PROCESS.
+- The example of `winding_pack_set_coil_clearance`, two coaxial loops whose gap is their
+  distance less a side.
+
+Nothing of the functions of this section had been run, and the closed forms of section 21.2
+had been evaluated by arithmetic alone.
+
+### 21.1 PROCESS on `helias_5b`: the validation of the arithmetic
+
+**Reference.** PROCESS at the commit of section 1, on the same input.
+`validation/process_coil_spacing.py` runs it and prints three numbers of its output: the
+toroidal thickness of a coil, `(dx_tf_inboard_out_toroidal)`, its "Minimum coil distance",
+`(toroidalgap)`, and its "Minimal left gap between coils", `(coilcoilgap)`.
+
+**Method.** The plant is given the inputs of section 1, a `reference_coil_coil_distance` of
+0.84 m, which is `dmin` of the preset "Helias 5b", a radial slope of 0 and a toroidal slope of
+-1.
+
+| Quantity | PROCESS | Tolerance |
+|---|---|---|
+| `coil_toroidal_thickness` | `(dx_tf_inboard_out_toroidal)` | 1e-9 |
+| `coil_coil_gap` | `(coilcoilgap)` | 1e-9 |
+| Their sum | `(toroidalgap)` | 1e-9 |
+
+**What the comparison puts at risk.** PROCESS takes the toroidal thickness as the toroidal side
+of the winding pack plus twice the case and twice the insulation
+(`calculate_coil_toroidal_thickness` in `process/models/stellarator/coils/calculate.py`), the
+distance as `dmin` times the ratio of the difference of the two radii of the coils to that of
+the preset, and the left gap as the one less the other (`calculate_coil_coil_toroidal_gap`).
+Both radii follow the major radius of the plasma where `f_st_coil_aspect` is 1, its default,
+which the input does not change. With the 0.5160829464692 m of the winding pack that the tests hold, its ratio
+of 1.2, a case of 0.06 m, an insulation of 0.018 m and major radii of 22.0 m and 22.2 m, the
+three numbers are 0.586069 m, 0.832432 m and 0.246363 m. They were worked out before PROCESS
+was run for this section. So the comparison is of the arithmetic, and what it puts at risk is
+this reading of the source. PROCESS prints the gap of `helias_5b` and does not hold it: its
+constraint 82 is not among those of the input.
+
+**Results.** Every tolerance is met, and `tests/test_plant_validation.py` asserts each row.
+`validation/process_coil_spacing.py` printed the numbers of PROCESS, which are the three that were
+worked out beforehand.
+
+| Quantity | PROCESS | Tolerance |
+|---|---|---|
+| `coil_toroidal_thickness` | 0.586069122058 m | 1e-9: met |
+| `coil_coil_gap` | 0.246363310375 m | 1e-9: met |
+| Their sum | 0.832432432432 m | 1e-9: met |
+
+### 21.2 Closed forms
+
+**Cases.**
+
+- *Two coaxial loops, face to face.* Those of the tests of section 20.1: radius 1 m, 1.6 m
+  apart, with 64 points and 3 places on a side, a smoothing length of 1e-4 m, and winding packs
+  of 0.06 m along the radius by 0.04 m along the axis. With a case of 0.010 m and an insulation
+  of 0.002 m a box is 0.084 m by 0.064 m, for a design with the major radius of the boundary,
+  1 m. The faces are parallel, so that the gap is 1.6 m less the side along the axis, 1.536 m,
+  and Eq. (57) is exact: slopes of 0 and -1.
+- *Four coaxial loops, corner to corner.* One field period, with two coils in half of it: the
+  circle of radius 1 m at a height of 1.0 m and that of radius 1.5 m at a height of 1.6 m,
+  about the `z` axis, with 64 points, 3 places on a side and a smoothing length of 1e-8 m.
+  Their images are at the heights -1.0 m and -1.6 m. A winding pack of 0.08 m along the
+  radius by 0.28 m along the axis, a case of 0.008 m and an insulation of 0.002 m give boxes
+  of 0.1 m by 0.3 m. The two coils are 0.5 m apart along the radius and 0.6 m along the axis,
+  and the nearest corners of their boxes 0.4 m and 0.3 m: a gap of 0.5 m, with the slopes
+  -0.4 / 0.5 and -0.3 / 0.5. The places of a box include its corners, and the points of the
+  two circles are at the same angles about the axis, so that the sampled gap is this one.
+- *The loop on those four loops.* The widest winding pack whose gap is at least 0.25 m, with a
+  toroidal side 1.5 times the radial one and neither case nor insulation: the width varies
+  between 0.05 m and 0.4 m from a start of 0.1 m, the major radius is 1 m, and the assembly
+  has the plant's `coil_thickness`, `coil_toroidal_thickness` and `coil_coil_gap`. In closed
+  form the gap is `hypot(0.5 m - w, 0.6 m - 1.5 w)`, which is 0.25 m at a width of 0.3 m.
+
+| Quantity | Expected | Tolerance | What is left |
+|---|---|---|---|
+| The two slopes, two loops | 0 and -1 | 1e-8 | Rounding |
+| `coil_coil_gap` of the plant with the three numbers, two loops | 1.536 m | At most 1.1e-3 m below, and not above | The offset `ℓ ln K` of the smooth minimum: every place of the two faces is as close |
+| `coil_coil_gap` of the plant with the three numbers, four loops | 0.5 m | 1e-6 | The same offset, 1.3e-7 m at the most |
+| The two slopes, four loops | -0.8 and -0.6 | 1e-6 | The other places, with no weight |
+| The widest winding pack, four loops | 0.3 m | 1e-6 | The same |
+
+Sides that were exchanged, or half a side in the place of a side, fail the rows of the four
+loops.
+
+**Results.** One of the five rows is met, the second, and `tests/test_fidelity.py` asserts it.
+The first was not met from the start. The three of the four loops were met with the boxes that
+stood for a winding pack, and are not since the pull request of issues 112 and 115, pull
+request 127 (<https://github.com/SoldierSacha/BForge/pull/127>). What the tests assert in the
+place of those four rows is said below.
+
+| Quantity | Result | Tolerance |
+|---|---|---|
+| The two slopes, two loops | -3.2e-7 and -1 + 4.4e-7 | 1e-8: not met |
+| `coil_coil_gap` of the plant, two loops | 1.535423 m, 5.8e-4 m below 1.536 m | At most 1.1e-3 m below, and not above: met |
+| `coil_coil_gap` of the plant, four loops | 0.497593 m, 2.4e-3 m below 0.5 m | 1e-6: not met since pull request 127 |
+| The two slopes, four loops | -0.797816 and -0.602902 | 1e-6: not met since pull request 127 |
+| The widest winding pack, four loops | 0.298590 m, 1.4e-3 m below 0.3 m | 1e-6: not met since pull request 127 |
+
+**The two loops: the cause of the miss is the estimate behind the tolerance, not the function.**
+The tolerance took the places of the two faces for the only ones with a weight. A winding pack stands as
+straight pieces, one about each point of the coil, and a place of a face is beyond the end of the
+pieces beside the nearest one, by 0.047 m to 0.051 m along their tangent. With the 1.536 m across,
+those pieces are 7.2e-4 m to 8.5e-4 m further from the place than the nearest piece. At the
+smoothing length of these loops, 1e-4 m, they keep 2e-4 to 7e-4 of the weight of the nearest, and
+their gaps change with the sides of a box where the nearest gap does not.
+`validation/w7x_plant.py slopes` prints the slopes at three smoothing lengths:
+
+| Smoothing length | Radial slope | Toroidal slope plus one |
+|---|---|---|
+| 1e-4 m | -3.157e-7 | +4.446e-7 |
+| 3e-5 m | -2.2e-14 | +1.5e-14 |
+| 1e-5 m | Rounding | Rounding |
+
+With the boxes that stood for a winding pack before the pull request of issues 112 and 115 the
+slopes at 1e-4 m were -4.089e-6 and +1.000e-6, and the record of this row was first made with
+them.
+
+The test asserts 1e-8 at a smoothing length of 1e-5 m, and 1e-5 at that of the loops. Both were
+set after the result was known, and the tolerance of the plan stays recorded as not met. What
+the row shows: the slopes of a coil set are those of the smooth minimum, with every sampled gap
+within a few smoothing lengths of the smallest in them, and not those of the smallest gap alone.
+
+**The four loops: the pieces and the lines stand off a bent winding pack.** The case took the
+sampled gap for that of two rings, because the places of a box include its corners. That held
+for the straight boxes. Since pull request 127 a winding pack stands as straight pieces that end
+in the planes midway between the points of its coil, and as the straight lines between the same
+places of neighbouring cross-sections (section 12.8). The outer face of a piece of the inner
+loop is a plane, `1 m + t_r / 2` from the axis at its point, with `t_r` and `t_t` the sides of
+a box along the radius and along the axis. Half a step `x = π / N` about the axis from that
+point, where two pieces meet in an edge, the face is `(1 m + t_r / 2) sec x` from the axis:
+beyond the ring. The line between two inner corners of the outer loop is a chord, whose middle
+is `(1.5 m - t_r / 2) cos x` from the axis: inside the ring. The two are nearest there, and the
+sampled gap is
+
+    g = hypot((1.5 m - t_r / 2) cos x - (1 m + t_r / 2) sec x, 0.6 m - t_t).
+
+With 64 points and the box of 0.1 m by 0.3 m the edge is 1.3 mm beyond the ring and the chord
+1.7 mm inside it. The gap is 0.497593 m, with the slopes -0.797816 and -0.602902, and in the
+case of the loop it is 0.25 m at a width of 0.298590 m. So the gap comes out 2.4e-3 m too small
+with 64 points, which is the safe side: rings that it holds apart are further apart than it
+says. To the second order in `x` it is too small by 1 m times `x^2`, a fourth with twice the
+points:
+
+| Points on a loop | Closed form of what is sampled | Below the 0.5 m of two rings |
+|---|---|---|
+| 32 | 0.490403 m | 9.6e-3 m |
+| 64 | 0.497593 m | 2.4e-3 m |
+| 128 | 0.499398 m | 6.0e-4 m |
+| 256 | 0.499849 m | 1.5e-4 m |
+
+`tests/test_fidelity.py` asserts this closed form within 1e-6: the gap, both slopes and the
+widest winding pack with 64 points, and the gap with 128 points, so that the tests show the miss
+falling by four. Sides that were exchanged, or half a side in the place of a side, still fail
+them. These expected values were set after the result was known, as those of the two loops
+were, and the three rows of the plan stay recorded as not met. The maintainer's own runs on a
+trial merge, with the closed form derived again by hand, have it within 7e-8 m of the function
+in the gap, and at the function's two slopes to rounding, with 32, 64, 128 and 256 points.
+
+### 21.3 The plant against a coil set
+
+**Cases.** The eighteen coils of section 20.2, with the design of that section and a case of
+0.06 m and an insulation of 0.018 m, so that a box is 0.956 m by 0.771 m.
+
+- *At the design*, the coils that have a magnetic axis, written out at the size of the design
+  as in section 20.2: `coil_coil_clearance` with a winding pack of the two sides of a box.
+- *At other winding packs*, the coils without an axis, as in section 20.2: at 0.5, 0.7, 1.4
+  and 1.8 times the width, and at ratios of 0.5, 0.8, 2 and 3, with the same case and
+  insulation and the three numbers of the design.
+
+| Quantity | Tolerance | Why |
+|---|---|---|
+| `coil_coil_gap` of the plant at the design | 1e-10 | Exact but for rounding |
+| Its derivatives with respect to the major radius, the width and the ratio of the winding pack, the thickness of the case and that of the insulation, over the value over the variable | 1e-10 | The same |
+| `coil_coil_gap` at the eight other winding packs | 2 cm | Fixed without a run. The gap of two boxes that keep their nearest corner and face is a straight line in the sides. A miss is reported |
+
+The derivative of `coil_coil_clearance` with respect to the smoothing length was `nan` by JAX
+when the case was written (issue 112). The smoothing length follows the size of the coils, so
+that the derivative with respect to the major radius has a term of it. The test took that term
+from differences in the smoothing length until the pull request of issues 112 and 115 gave the
+derivative, and takes the whole derivative from JAX since.
+
+**Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row.
+`validation/w7x_plant.py packs` prints the gap at the design and at the eight other winding
+packs, for both sets of eighteen coils. Its figures are measured, and none of them is a
+tolerance:
+
+| Eighteen coils | Gap at the design | The plant less the coils at the eight other winding packs |
+|---|---|---|
+| Without an axis | 1.798 m | Between -2.0e-3 m and 0 |
+| With an axis | 0.939 m | Between -1.9e-3 m and 0 |
+
+At each of the sixteen winding packs the plant is below the coils, so that its limit is the
+stricter one. The 2 cm of the plan are for the coils without an axis. On both sets the largest
+difference is at the ratio of 0.5, where the boxes are 1.76 m wide: 2.0 mm on the coils without
+an axis, which are 0.85 m apart there, and 1.9 mm on those with an axis, whose boxes overlap
+there by 1.6 mm. With the boxes that stood for a winding pack before the pull request of issues
+112 and 115 the coils with an axis were 0.951 m apart at the design and 3 cm at that ratio, where
+the plant was 1.65 cm below them. The coils without an axis were 1.798 m apart at the design
+with the boxes too, and the plant up to 2.1 mm below them. The maintainer's own run on a trial
+merge set the coils with an axis against winding packs swept along the coils: 0.9404 m at the
+design, where the function gives 0.9389 m, and an overlap of 1.7 mm at the ratio of 0.5, where it
+gives 1.6 mm. By that run the figures of the pieces are the right ones, and the 3 cm were the
+error of the boxes.
+
+### 21.4 Wendelstein 7-X at four times its size
+
+The peak field of the notebook is to come from these coils (issue 120,
+<https://github.com/SoldierSacha/BForge/issues/120>), and the gap from the same ones. The coil
+files are those of section 20.4 and are not committed, so that no test holds this section.
+`validation/w7x_coil_spacing.py` prints it. The results below are of 2026-12-24, with the
+pieces and the lines that `coil_coil_clearance` takes since the pull request of issues 112 and
+115, which this section waited for. Before that, on 2026-12-23 and after the tolerances were
+committed, the maintainer ran the script on the files of W7-X at `f77df49`, on Linux, with the
+boxes that the function took then. The three tolerances held: at most 1.6e-14 at the design on
+each of the three grids, at most 1.02 cm over the eight packs next to it, and at most 1.08 cm
+over the five packs of the sampling. The finest grid took 4.5 GiB, and the table was stopped
+there after 14 of its 36 packs. With the first version of that pull request, pull request 127,
+whose pieces kept the frame of their cross-section along their whole length, the maintainer
+found a tolerance of this section missed, with 2.03 cm where 1.5 cm is allowed (section 12.8).
+
+**Case.** The five modular coils of section 20.4 with their images, their winding packs not
+turned, for a design with a major radius of 22 m: four times the size of the machine, less
+0.2%. All lengths are at that size. The winding pack is 0.5 m deep and 0.676 m wide, as in issue
+120, with a case of 0.06 m and an insulation of 0.018 m, so that a box is 0.656 m by 0.832 m.
+The coils have 128 points and 9 places on a side, as in section 20.4, then 200 and 11, then 480
+and 15: no grid holds the points of another. The smoothing length is 1e-4 m at the size of the
+machine.
+
+The sampling of the third row stands a winding pack as straight boxes, one about each of its
+points of a coil, eight times as many as the first grid has, and takes the gaps from more places.
+The boxes are those that stood for a winding pack in `winding_pack_set_coil_clearance` when the
+case was written. Since the pull request of issues 112 and 115 that function takes pieces that
+turn with the winding pack, and the lines between their places (section 12.8), so the row sets
+the pieces and the lines of the first grid against boxes on a finer one. It does not set either
+against the winding pack itself, which section 12.3 does for the pieces.
+
+| Quantity | Reference | Tolerance | Standing |
+|---|---|---|---|
+| `coil_coil_gap` of the plant at the design, on each grid | `coil_coil_clearance` of the boxes on that grid | 1e-10 | Consistency check: exact but for rounding |
+| The same at the eight packs whose depth and width are those of the design or 0.05 m from them, with the three numbers of the design, on the first grid | The same | 1.5 cm | Consistency check: the plane through the scratch table was within 0.8 cm |
+| `coil_coil_clearance` of the boxes of five packs on the first grid: 0.35 m, 0.5 m and 0.6 m deep by 0.676 m, 0.35 m by 0.54 m and 0.6 m by 0.47 m | A sampling of the surfaces in NumPy that takes nothing from `bforge`, on 1024 points and 21 places | 1.5 cm | Consistency check: 1.1 cm was seen |
+
+Reported only, without a tolerance:
+
+- the three numbers on each of the three grids;
+- the plant with the three numbers of each grid against `coil_coil_clearance` on that grid and
+  against the sampling, over the 36 packs of the scratch table: depths of 0.35 m to 0.60 m in
+  steps of 0.05 m, by widths of 0.50, 0.55, 0.60, 0.65, 0.676 and 0.75 m;
+- what Eq. (57) gives for those packs, with the distance of the centre lines;
+- `coil_coil_clearance` of the bare winding packs less 0.156 m, beside that of the boxes;
+- the gap of the design with every winding pack turned by -45, -30, -15, 15, 30 and 45 degrees.
+
+**Results.** Every tolerance is met. The modes `gaps`, `table` and `turned` of the script printed
+them, each run once.
+
+| Quantity | Result | Tolerance |
+|---|---|---|
+| `coil_coil_gap` of the plant at the design, on each grid | 1.9e-14, 2.5e-14 and 2.2e-14 of the clearance from it | 1e-10: met |
+| The same at the eight packs next to the design, on the first grid | Below the coils at each, by 0.03 cm to 0.97 cm | 1.5 cm: met |
+| `coil_coil_clearance` of the boxes of five packs on the first grid, against the sampling | From 0.04 cm below it to 0.66 cm above | 1.5 cm: met |
+
+Reported only. The centre lines are 1.1146 m apart on the 1024 points of the sampling, and
+Eq. (57) gives that less the toroidal side of a box.
+
+| Grid | Reference distance at the size of the design | Radial slope | Toroidal slope | Gap of the boxes of the design | The plant less `coil_coil_clearance`, 36 packs | The plant less the sampling, 36 packs |
+|---|---|---|---|---|---|---|
+| 128 points, 9 places | 1.0735 m | -0.2665 | -0.9557 | 0.1035 m | -1.68 cm to 0.00 cm | -1.65 cm to +0.46 cm |
+| 200 points, 11 places | 1.1116 m | -0.3822 | -0.9121 | 0.1020 m | -3.30 cm to +0.70 cm | -2.86 cm to +0.69 cm |
+| 480 points, 15 places | 1.0898 m | -0.3168 | -0.9373 | 0.1022 m | -2.11 cm to +0.03 cm | -1.75 cm to +0.24 cm |
+
+- *Eq. (57).* For the design it gives 0.2826 m, where the boxes are 0.1035 m apart. Over the 36
+  packs it is 11.9 cm to 20.6 cm above the sampling, and 11.9 cm to 20.2 cm above
+  `coil_coil_clearance` on the three grids: the scratch run had 13 to 21 cm.
+- *The line with the three numbers of one grid* is within 1.7 cm, 3.3 cm and 2.1 cm of
+  `coil_coil_clearance` on that grid over the whole table. On the first and the third grid it
+  is above the coils by 0.03 cm at the most, and on the second by up to 0.70 cm. From grid to
+  grid the radial slope differs by up to 0.12, the toroidal slope by up to 0.04, as section 21.5
+  says, and the gap of the design by 1.5 mm.
+- *The bare winding packs* less the 0.156 m of two cases and insulations are 2 cm to 5.5 cm
+  further apart than the boxes, at the five packs of the sampling: a case that is taken off the
+  clearance of the winding packs promises too much.
+- *Winding packs that are turned.* The gap of the design is 0.0996, 0.1739, 0.1873, 0.1035,
+  0.0839, 0.0979 and 0.1773 m at -45, -30, -15, 0, 15, 30 and 45 degrees, and the sampling has
+  0.1012, 0.1756, 0.1905, 0.1014, 0.0856, 0.1003 and 0.1768 m.
+- *The memory.* On the maintainer's Mac `gaps` took 1.7 GB at the most, `turned` 0.9 GB and
+  `table` 4.6 GB. No time is recorded: the machine had other work.
+
+### 21.5 What the gap leaves out
+
+- *The winding packs are not turned.* The gap is that of the `winding_pack_rotation` that the
+  coils are given, which is zero for those of W7-X here: the sides of a box are along the normal
+  and the binormal of the centroid frame. The scratch run of 2026-12-22 had the boxes meet at
+  toroidal sides between 0.79 m and 0.96 m for turns between -45 and 45 degrees, with a winding
+  pack 0.5 m deep. Section 21.4 prints the gap for such turns.
+- *The slopes depend on the sampling.* Where several places of two coils are about as close, a
+  grid with other points finds another of them, and its slopes. On the coils of W7-X the
+  maintainer's runs gave radial slopes between -0.54 and -0.36 and toroidal slopes between -0.92
+  and -0.83 on four numbers of points, with the boxes that the clearance took then. Section 21.4
+  gives the three numbers on each of its three grids: radial slopes between -0.38 and -0.27 and
+  toroidal slopes between -0.96 and -0.91. The slopes depend on the smoothing length too, as
+  section 21.2 found.
+- *The slopes jump where the closest place moves* to another part of a coil. A design that the
+  gap holds at such a place can keep `optimize_with_corrections` from settling, as a largest
+  force that moves to another coil does (section 20.6, issue 105).
+- *The pieces.* `coil_coil_clearance` takes a winding pack as straight pieces that turn with
+  it, one about each point of a coil, and the straight lines between the places of neighbouring
+  cross-sections. They stand for it where its sides are small against the radius of curvature
+  of the centre line. At four times the size of W7-X the smallest bend radius is 1.6 m, four
+  times the 0.396 m of section 20.4, and a box is 0.66 m by 0.83 m. Sections 12.1 and 12.8 have
+  the distances by which the pieces and the lines stand off a winding pack that bends or
+  twists, and the other limits of the clearance.
+- *One coil set.* The three numbers are those of one coil set at one design. A plant that takes
+  other numbers from another coil set, with another major radius, has to bring the reference
+  distance to its own `reference_major_radius`: it goes as that radius, and the slopes stay.

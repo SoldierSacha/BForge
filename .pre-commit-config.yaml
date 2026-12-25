@@ -1,5 +1,6 @@
 # Single source of truth for every check. `language: system` hooks check the whole tree
-# (pass_filenames: false), so results match whether run on commit, by /verify, or in CI.
+# (pass_filenames: false), so a hook gives the same result on commit, by /verify, and in CI.
+# A hook of the manual stage does not run on commit: /verify and CI run that stage.
 repos:
   - repo: local
     hooks:
@@ -58,11 +59,14 @@ repos:
         language: system
         files: ^(tests/.*\.py|tools/check_tolerances\.py)$
         pass_filenames: false
+      # In the manual stage, so that a commit does not repeat the run that /verify has
+      # just made on the same tree. The verify skill says when the tests are left out.
       - id: pytest
         name: pytest
         entry: uv run pytest
         language: system
         pass_filenames: false
+        stages: [manual]
   # Checks docstring completeness (every parameter and return documented).
   # Configured in pyproject.toml under [tool.numpydoc_validation].
   - repo: https://github.com/numpy/numpydoc

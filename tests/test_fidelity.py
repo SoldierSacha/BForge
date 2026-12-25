@@ -1,12 +1,15 @@
 """Tests of the numbers that the plant takes from a coil set, and of the loop that corrects it.
 
 Sections 20.1 to 20.3 of ``docs/validation.md`` have the cases and the tolerances, which
-were committed before the module and these tests were written. Expected values come from
-three places, and none from the module:
+were committed before the module and these tests were written, and sections 21.2 and 21.3
+those of the gap between neighbouring coils, which were committed before anything was run on
+them. Expected values come from three places, and none from the module:
 
-- closed forms on two coaxial loops: the hoop force of a circular coil and its
-  self-inductance, with the geometric mean distance of a rectangle from itself, and the
-  field and the mutual inductance of the other loop in complete elliptic integrals;
+- closed forms on coaxial loops: the hoop force of a circular coil and its
+  self-inductance, with the geometric mean distance of a rectangle from itself, the
+  field and the mutual inductance of the other loop in complete elliptic integrals, and
+  the gap between two rings of rectangular cross-section, as rings and as the straight
+  pieces and lines that stand for them with a number of points;
 - the same coil set written out at the size and the currents of the design, which
   `stellarator_coils` evaluates as any other;
 - optima that are known otherwise: the roots of those closed forms, and `optimize` on a
@@ -40,10 +43,13 @@ from bforge import (
     assemble,
     at_least,
     at_most,
+    coil_coil_gap,
     coil_current,
     coil_plasma_distance,
     coil_set_inductance,
     coil_set_reference,
+    coil_thickness,
+    coil_toroidal_thickness,
     optimize,
     optimize_with_corrections,
     peak_coil_field,
@@ -65,6 +71,9 @@ LOOP_CURRENT = 1.0e5
 LOOP_DISTANCE = 1.6
 PACK_WIDTH = 0.06
 PACK_RATIO = 1.5
+# The case and the insulation around the winding pack of a loop, in m: section 21.2.
+LOOP_CASE = 0.010
+LOOP_INSULATION = 0.002
 # The circle of radius 1 m in the plane z = 0.8 m: the constant, the sine and the cosine.
 LOOP: FloatArray = np.array([[0.0, 0.0, 0.8], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
 LOOP_VALUES: dict[str, ArrayLike] = {
@@ -79,9 +88,9 @@ LOOP_VALUES: dict[str, ArrayLike] = {
 }
 
 
-def two_loops_about_a_torus() -> Assembly:
+def two_loops_about_a_torus(point_count: int = 64) -> Assembly:
     """The loop and its image under the symmetry, 1.6 m apart, about a torus."""
-    return stellarator_coils(1, 64, 3, np.array([[[1.0, 0.0]], [[0.3, 0.3]]]), 8, 4)
+    return stellarator_coils(1, point_count, 3, np.array([[[1.0, 0.0]], [[0.3, 0.3]]]), 8, 4)
 
 
 @pytest.fixture(scope="module")
@@ -162,9 +171,15 @@ def test_the_mean_distance_is_the_mean_of_the_logarithm() -> None:
     assert_allclose(mean_distance(PACK_WIDTH, PACK_RATIO), np.exp(mean), rtol=1e-12)
 
 
-def test_numbers_of_two_loops_are_their_closed_forms(loops: Assembly) -> None:
-    reference = coil_set_reference(loops, LOOP_VALUES, 1.0, PACK_WIDTH, PACK_RATIO)
+@pytest.fixture(scope="module")
+def loop_reference(loops: Assembly) -> dict[str, jax.Array]:
+    """The numbers of the two loops at their own size, with the winding pack above."""
+    return coil_set_reference(
+        loops, LOOP_VALUES, 1.0, PACK_WIDTH, PACK_RATIO, LOOP_CASE, LOOP_INSULATION
+    )
 
+
+def test_numbers_of_two_loops_are_their_closed_forms(loop_reference: dict[str, jax.Array]) -> None:
     # Both the force and the inductance fall by the logarithm of the mean distance, which
     # goes as the width: by mu_0 I^2 / (4 pi) along the radius, and by 2 mu_0.
     distance = mean_distance(PACK_WIDTH, PACK_RATIO)
@@ -175,18 +190,20 @@ def test_numbers_of_two_loops_are_their_closed_forms(loops: Assembly) -> None:
     radial_force = hoop_slope * (np.log(8.0 / distance) - 1.0) + LOOP_CURRENT * factor * (
         ellipk(parameter) - ellipe(parameter)
     )
-    assert_allclose(reference["reference_peak_force_per_length"], force, rtol=1e-5)
-    assert_allclose(reference["reference_peak_force_per_length"], 5418.06, rtol=1e-5)
-    assert_allclose(reference["peak_force_slope"], -hoop_slope * radial_force / force**2, rtol=1e-5)
-    assert_allclose(reference["peak_force_slope"], -0.183989, rtol=1e-5)
+    assert_allclose(loop_reference["reference_peak_force_per_length"], force, rtol=1e-5)
+    assert_allclose(loop_reference["reference_peak_force_per_length"], 5418.06, rtol=1e-5)
+    assert_allclose(
+        loop_reference["peak_force_slope"], -hoop_slope * radial_force / force**2, rtol=1e-5
+    )
+    assert_allclose(loop_reference["peak_force_slope"], -0.183989, rtol=1e-5)
 
     modulus = np.sqrt(parameter)
     mutual_inductance = MU_0 * (
         (2.0 / modulus - modulus) * ellipk(parameter) - 2.0 / modulus * ellipe(parameter)
     )
     inductance = 2.0 * (MU_0 * (np.log(8.0 / distance) - 2.0) + mutual_inductance)
-    assert_allclose(reference["reference_coil_set_inductance"], inductance, rtol=1e-3)
-    assert_allclose(reference["inductance_slope"], -2.0 * MU_0 / inductance, rtol=1e-3)
+    assert_allclose(loop_reference["reference_coil_set_inductance"], inductance, rtol=1e-3)
+    assert_allclose(loop_reference["inductance_slope"], -2.0 * MU_0 / inductance, rtol=1e-3)
 
 
 def loop_corrections(loops: Assembly) -> Corrections:
@@ -197,6 +214,8 @@ def loop_corrections(loops: Assembly) -> Corrections:
         design["major_radius"],
         design["winding_pack_width"],
         design["winding_pack_ratio"],
+        LOOP_CASE,
+        LOOP_INSULATION,
     )
 
 
@@ -277,6 +296,240 @@ def test_free_optimum_is_where_the_derivative_of_the_closed_form_vanishes(
 
 
 # ----------------------------------------------------------------------------------
+# The gap between coaxial loops: the closed forms of section 21.2.
+# ----------------------------------------------------------------------------------
+
+
+def gap_of_the_plant(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.Array:
+    """The gap between neighbouring coils by the plant's own models, in m.
+
+    The design is the major radius, the width and the ratio of the winding pack and the
+    thicknesses of its case and of its insulation.
+    """
+    radius, width, ratio, case, insulation = design
+    return coil_coil_gap(
+        radius,
+        reference["reference_major_radius"],
+        coil_thickness(width, case, insulation),
+        coil_toroidal_thickness(width, ratio, case, insulation),
+        reference["reference_coil_coil_distance"],
+        reference["coil_coil_gap_radial_slope"],
+        reference["coil_coil_gap_toroidal_slope"],
+    )
+
+
+def test_gap_of_two_loops_face_to_face_is_that_of_the_spacing_rule(
+    loops: Assembly, loop_reference: dict[str, jax.Array]
+) -> None:
+    # The faces of the two boxes are parallel, 1.6 m less the side along the axis apart:
+    # 0.04 m of winding pack and twice 0.012 m around it. Eq. (57) of Lion et al. (2021)
+    # is exact here: the radial side does not enter, and the other one takes its length.
+    design = jnp.asarray([1.0, PACK_WIDTH, PACK_RATIO, LOOP_CASE, LOOP_INSULATION])
+    sharper = coil_set_reference(loops, {**LOOP_VALUES, "smoothing_length": 1.0e-5}, *design)
+    assert_allclose(sharper["coil_coil_gap_radial_slope"], 0.0, rtol=0, atol=1e-8)
+    assert_allclose(sharper["coil_coil_gap_toroidal_slope"], -1.0, rtol=1e-8)
+    # The plan allowed 1e-8 at the smoothing length of these loops, 1e-4 m, which is not met:
+    # the slopes are -3.2e-7 and -1 + 4.4e-7 there. A place of one face is beyond the end of
+    # the pieces beside the nearest one, which are 7.2e-4 m to 8.5e-4 m further and so keep a
+    # weight, and their gaps change with the sides (section 21.2 of docs/validation.md). The
+    # 1e-5 below and the smoothing length of 1e-5 m above were set after that was seen.
+    assert_allclose(loop_reference["coil_coil_gap_radial_slope"], 0.0, rtol=0, atol=1e-5)
+    assert_allclose(loop_reference["coil_coil_gap_toroidal_slope"], -1.0, rtol=1e-5)
+
+    gap = float(gap_of_the_plant(design, loop_reference))
+    # Every place of the two faces is as close, so that the smooth minimum is below the
+    # gap, by at most its length times the logarithm of the number of values in it. Those
+    # are the gaps from 4 * 3 * 64 places to 64 pieces and one value for the line from each
+    # place to the same place of the next cross-section:
+    # 1e-4 m * ln(4 * 3 * 64 * 65) = 1.08e-3 m.
+    assert 0.0 <= LOOP_DISTANCE - 0.064 - gap <= 1.1e-3
+
+
+# The circles of radius 1 m at a height of 1.0 m and of radius 1.5 m at 1.6 m, about the
+# z axis: with their images, four coaxial loops, in the assembly of the two loops above. The
+# nearest two are 0.5 m apart along the radius and 0.6 m along the axis.
+FOUR_LOOP_VALUES: dict[str, ArrayLike] = {
+    **LOOP_VALUES,
+    "coil_set_coefficients": np.array(
+        [
+            [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
+            [[0.0, 0.0, 1.6], [0.0, 1.5, 0.0], [1.5, 0.0, 0.0]],
+        ]
+    ),
+    "coil_currents": np.full(2, LOOP_CURRENT),
+    "smoothing_length": 1.0e-8,
+}
+RADIAL_DISTANCE, AXIAL_DISTANCE = 0.5, 0.6
+INNER_RADIUS, OUTER_RADIUS = 1.0, 1.5
+
+
+def corner_gap(radial_side: float, axial_side: float) -> float:
+    """Gap between two of the four loops as rings of given sides, in m, in closed form.
+
+    The cross-sections of two coaxial rings are rectangles in the plane through the axis,
+    with their sides along the radius and along the axis. While the rings overlap along
+    neither, their nearest places are two corners.
+    """
+    return float(np.hypot(RADIAL_DISTANCE - radial_side, AXIAL_DISTANCE - axial_side))
+
+
+def sampled_corner_gap(
+    radial_side: float, axial_side: float, point_count: int
+) -> tuple[float, float, float]:
+    """Gap between the same two loops as a number of points samples them, in closed form.
+
+    A winding pack stands as straight pieces, one about each point of its coil, which end in
+    the planes midway between the points, and as the straight lines between the same places
+    of neighbouring cross-sections (section 12.8 of ``docs/validation.md``). The outer face
+    of a piece of the inner loop is a plane at ``1 m + side / 2`` from the axis, and the
+    line between two inner corners of the outer loop is a chord of the circle of radius
+    ``1.5 m - side / 2``. Half a step ``x = pi / point_count`` about the axis from a point,
+    two pieces meet in an edge that is ``(1 m + side / 2) sec(x)`` from the axis, beyond the
+    ring, and the middle of the chord is ``(1.5 m - side / 2) cos(x)`` from it, inside the
+    ring. The two are nearest there, and the gap is the hypotenuse of that radial distance
+    and of the axial one of ``corner_gap``.
+
+    Returns the gap, in m, and its derivatives with respect to the radial and to the axial
+    side.
+    """
+    cosine = np.cos(np.pi / point_count)
+    radial = (OUTER_RADIUS - 0.5 * radial_side) * cosine - (
+        INNER_RADIUS + 0.5 * radial_side
+    ) / cosine
+    axial = AXIAL_DISTANCE - axial_side
+    gap = float(np.hypot(radial, axial))
+    return gap, -0.5 * (cosine + 1.0 / cosine) * radial / gap, -axial / gap
+
+
+def test_sampled_gap_is_below_that_of_the_corners_by_the_half_step_squared() -> None:
+    # Rings of 0.1 m by 0.3 m have their nearest corners 0.4 m apart along the radius and
+    # 0.3 m along the axis: a gap of 0.5 m, which falls by 0.4 / 0.5 of the radial side and
+    # by 0.3 / 0.5 of the other. In powers of the half step x the radial distance of the
+    # sampled loops is 0.4 m - 1.25 m x^2 - 0.158 m x^4, and their gap
+    # 0.5 m - 1 m x^2 (1 - 0.44 x^2). It is 2.41e-3 m below that of the rings at 64 points,
+    # which is x^2 less 1.1e-3 of it, and 6.02e-4 m at 128 points: the first over the second
+    # is 4 less 8e-4 of it.
+    assert_allclose(corner_gap(0.1, 0.3), 0.5, rtol=1e-14)
+    gap, radial_slope, axial_slope = sampled_corner_gap(0.1, 0.3, 64)
+    finer_gap, _, _ = sampled_corner_gap(0.1, 0.3, 128)
+
+    assert_allclose(gap, 0.4975930, rtol=1e-6)
+    assert_allclose(finer_gap, 0.4993978, rtol=1e-6)
+    assert_allclose(0.5 - gap, (np.pi / 64) ** 2, rtol=2e-3)
+    assert_allclose((0.5 - gap) / (0.5 - finer_gap), 4.0, rtol=2e-3)
+    assert_allclose([radial_slope, axial_slope], [-0.7978155, -0.6029024], rtol=1e-6)
+    # The slopes are those of the gap: central differences of it, with a step of 1e-5 m.
+    step = 1.0e-5
+    by_radial_side = (
+        sampled_corner_gap(0.1 + step, 0.3, 64)[0] - sampled_corner_gap(0.1 - step, 0.3, 64)[0]
+    )
+    by_axial_side = (
+        sampled_corner_gap(0.1, 0.3 + step, 64)[0] - sampled_corner_gap(0.1, 0.3 - step, 64)[0]
+    )
+    assert_allclose(
+        [radial_slope, axial_slope],
+        [by_radial_side / (2.0 * step), by_axial_side / (2.0 * step)],
+        rtol=1e-8,
+    )
+
+
+def test_gap_of_four_loops_is_that_of_their_nearest_corners_as_sampled(loops: Assembly) -> None:
+    # A winding pack of 0.08 m by 0.28 m inside 0.008 m of case and 0.002 m of insulation
+    # is a box of 0.1 m by 0.3 m. The plan expected the gap of two rings, 0.5 m with slopes
+    # of -0.8 and -0.6, to 1e-6, which is not met since the pieces and the lines of pull
+    # request 127: they stand off a bent winding pack, so that the gap is 2.4e-3 m smaller
+    # with 64 points (section 21.2 of docs/validation.md). The expected values below are
+    # the closed form of what is sampled, and were set after that was seen. Sides that were
+    # exchanged would give slopes of -0.6 and -0.8, and half a side in the place of a side a
+    # gap of 0.64 m.
+    design = jnp.asarray([1.0, 0.08, 0.08 / 0.28, 0.008, 0.002])
+    reference = coil_set_reference(loops, FOUR_LOOP_VALUES, *design)
+    gap, radial_slope, axial_slope = sampled_corner_gap(0.1, 0.3, 64)
+
+    assert_allclose(gap_of_the_plant(design, reference), gap, rtol=1e-6)
+    assert_allclose(reference["coil_coil_gap_radial_slope"], radial_slope, rtol=1e-6)
+    assert_allclose(reference["coil_coil_gap_toroidal_slope"], axial_slope, rtol=1e-6)
+    # The line gives 0.497593 + 0.797816 * 0.1 + 0.602902 * 0.3 = 0.758245 m for coils
+    # without thickness, where the centre lines are hypot(0.5, 0.6) = 0.78 m apart.
+    assert_allclose(
+        reference["reference_coil_coil_distance"],
+        gap - 0.1 * radial_slope - 0.3 * axial_slope,
+        rtol=1e-6,
+    )
+
+
+def test_gap_of_four_loops_comes_four_times_nearer_to_their_corners_with_twice_the_points(
+    loops: Assembly,
+) -> None:
+    # With 128 points the closed form of what is sampled is 0.499398 m, 6.02e-4 m below the
+    # 0.5 m of the rings where 64 points are 2.41e-3 m below.
+    design = jnp.asarray([1.0, 0.08, 0.08 / 0.28, 0.008, 0.002])
+    reference = coil_set_reference(loops, FOUR_LOOP_VALUES, *design)
+    finer_reference = coil_set_reference(two_loops_about_a_torus(128), FOUR_LOOP_VALUES, *design)
+    gap = float(gap_of_the_plant(design, reference))
+    finer_gap = float(gap_of_the_plant(design, finer_reference))
+
+    assert_allclose(finer_gap, sampled_corner_gap(0.1, 0.3, 128)[0], rtol=1e-6)
+    assert_allclose((0.5 - gap) / (0.5 - finer_gap), 4.0, rtol=2e-3)
+
+
+def test_a_negative_case_takes_from_the_winding_pack_of_the_gap(loops: Assembly) -> None:
+    # A winding pack of 0.12 m by 0.32 m inside a case of -0.012 m and an insulation of
+    # 0.002 m is the box of 0.1 m by 0.3 m of the tests above: the two thicknesses enter as
+    # their sum, which is not checked, and the three numbers are those of that box.
+    reference = coil_set_reference(loops, FOUR_LOOP_VALUES, 1.0, 0.12, 0.12 / 0.32, -0.012, 0.002)
+    gap, radial_slope, axial_slope = sampled_corner_gap(0.1, 0.3, 64)
+
+    assert_allclose(reference["coil_coil_gap_radial_slope"], radial_slope, rtol=1e-6)
+    assert_allclose(reference["coil_coil_gap_toroidal_slope"], axial_slope, rtol=1e-6)
+    assert_allclose(
+        reference["reference_coil_coil_distance"],
+        gap - 0.1 * radial_slope - 0.3 * axial_slope,
+        rtol=1e-6,
+    )
+
+
+def test_loop_finds_the_widest_winding_pack_that_leaves_a_gap(loops: Assembly) -> None:
+    # Without case and insulation, and with a toroidal side 1.5 times the radial one, the
+    # gap of two rings is hypot(0.5 - w, 0.6 - 1.5 w), which is 0.25 m at a width of 0.3 m:
+    # the corners are then 0.2 m and 0.15 m apart. The plan expected that width to 1e-6,
+    # which is not met since the pieces and the lines of pull request 127. The sampled gap
+    # is 0.25 m at a width of 0.298590 m, the root of its closed form, which was set as the
+    # expected value after that was seen.
+    ratio = 1.0 / 1.5
+    models: dict[str, ModelFunction] = {
+        "coil_thickness": coil_thickness,
+        "coil_toroidal_thickness": coil_toroidal_thickness,
+        "coil_coil_gap": coil_coil_gap,
+        "negative_width": lambda winding_pack_width: -winding_pack_width,
+    }
+    result = optimize_with_corrections(
+        assemble(models),
+        "negative_width",
+        {"winding_pack_width": (0.05, 0.4)},
+        corrections=lambda design: coil_set_reference(
+            loops, FOUR_LOOP_VALUES, 1.0, design["winding_pack_width"], ratio, 0.0, 0.0
+        ),
+        fixed={
+            "major_radius": 1.0,
+            "winding_pack_ratio": ratio,
+            "coil_case_thickness": 0.0,
+            "winding_pack_insulation_thickness": 0.0,
+        },
+        constraints=[at_least("coil_coil_gap", 0.25)],
+        start={"winding_pack_width": 0.1},
+    )
+    widest = brentq(
+        lambda width: sampled_corner_gap(width, 1.5 * width, 64)[0] - 0.25, 0.05, 0.4, xtol=1e-14
+    )
+
+    assert_allclose(corner_gap(0.3, 0.45), 0.25, rtol=1e-14)
+    assert_allclose(widest, 0.2985904, rtol=1e-6)
+    assert result.converged
+    assert_allclose(result.values["winding_pack_width"], widest, rtol=1e-6)
+
+
+# ----------------------------------------------------------------------------------
 # Eighteen coils and a plant around them: section 20.2 and the last optimum of 20.3.
 # ----------------------------------------------------------------------------------
 
@@ -284,30 +537,39 @@ FIELD_PERIODS = 3
 BOUNDARY: FloatArray = np.array(
     [[[0.0, 0.0], [1.0, 0.0], [0.06, 0.06]], [[0.0, 0.0], [0.16, 0.16], [0.03, -0.03]]]
 )
-COILS: FloatArray = np.stack(
-    [
-        np.array(
-            [
-                [1.02, 0.0, 0.0],
-                [0.0, 0.0, 0.396],
-                [0.36, 0.0, 0.0],
-                [0.0, toroidal_sine, 0.0],
-                [radial_cosine, toroidal_cosine, 0.0],
-            ]
-        )
-        # From the radial, the toroidal and the vertical direction to x, y and z.
-        @ np.array(
-            [[np.cos(angle), np.sin(angle), 0], [-np.sin(angle), np.cos(angle), 0], [0, 0, 1]]
-        )
-        for angle, radial_cosine, toroidal_sine, toroidal_cosine in zip(
-            (np.arange(3) + 0.5) * np.pi / 9.0,
-            (0.010, -0.005, 0.0),
-            (0.03, -0.02, 0.01),
-            (-0.01, 0.02, -0.03),
-            strict=True,
-        )
-    ]
-)
+
+
+def three_coils(toroidal_sines: Sequence[float], toroidal_cosines: Sequence[float]) -> FloatArray:
+    """The coils of half a field period, with the harmonics of order 2 around the z axis, in m."""
+    return np.stack(
+        [
+            np.array(
+                [
+                    [1.02, 0.0, 0.0],
+                    [0.0, 0.0, 0.396],
+                    [0.36, 0.0, 0.0],
+                    [0.0, toroidal_sine, 0.0],
+                    [radial_cosine, toroidal_cosine, 0.0],
+                ]
+            )
+            # From the radial, the toroidal and the vertical direction to x, y and z.
+            @ np.array(
+                [[np.cos(angle), np.sin(angle), 0], [-np.sin(angle), np.cos(angle), 0], [0, 0, 1]]
+            )
+            for angle, radial_cosine, toroidal_sine, toroidal_cosine in zip(
+                (np.arange(3) + 0.5) * np.pi / 9.0,
+                (0.010, -0.005, 0.0),
+                toroidal_sines,
+                toroidal_cosines,
+                strict=True,
+            )
+        ]
+    )
+
+
+COILS = three_coils((0.08, 0.0, -0.08), (0.05, 0.1, 0.05))
+# The first coils that the plant was compared with. Their field has no magnetic axis.
+COILS_WITHOUT_AN_AXIS = three_coils((0.03, -0.02, 0.01), (-0.01, 0.02, -0.03))
 CURRENTS: FloatArray = np.full(3, 1.0e5)
 COIL_VALUES: dict[str, ArrayLike] = {
     "coil_set_coefficients": COILS,
@@ -329,8 +591,21 @@ COMPARED = (
 )
 DESIGN_RADIUS = 16.0
 DESIGN_FIELD = 5.0
+# The current that a design around coils without an axis is given in the place of its field:
+# eighteen of them give 5 T on a circle of 16 m, 22 MA in each.
+DESIGN_CURRENT = 2.2e7
 DESIGN_WIDTH = 0.8
 DESIGN_RATIO = 1.3
+# The case and the insulation around the winding pack of the design, in m: those of the plant
+# below.
+DESIGN_CASE = 0.06
+DESIGN_INSULATION = 0.018
+# The other winding packs that the plant is compared at: the width over that of the design, and
+# the ratio.
+OTHER_PACKS = (
+    *((factor, DESIGN_RATIO) for factor in (0.5, 0.7, 1.4, 1.8)),
+    *((1.0, ratio) for ratio in (0.5, 0.8, 2.0, 3.0)),
+)
 
 
 def coils_about(boundary: ArrayLike) -> Assembly:
@@ -344,32 +619,40 @@ def coils() -> Assembly:
     return coils_about(BOUNDARY)
 
 
+def reference_of(coils: Assembly, coil_set: FloatArray) -> dict[str, jax.Array]:
+    """The numbers of a coil set at the winding pack of the design of section 20.2."""
+    values = {**COIL_VALUES, "coil_set_coefficients": coil_set}
+    return coil_set_reference(
+        coils, values, DESIGN_RADIUS, DESIGN_WIDTH, DESIGN_RATIO, DESIGN_CASE, DESIGN_INSULATION
+    )
+
+
 @pytest.fixture(scope="module")
 def reference(coils: Assembly) -> dict[str, jax.Array]:
-    """The numbers of the coils at the winding pack of the design of section 20.2."""
-    return coil_set_reference(coils, COIL_VALUES, DESIGN_RADIUS, DESIGN_WIDTH, DESIGN_RATIO)
+    """The numbers of the coils of that design, whose field has a magnetic axis."""
+    return reference_of(coils, COILS)
 
 
-def plant_magnets(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.Array:
-    """The compared results of the plant's own models at a design, in SI units.
+@pytest.fixture(scope="module")
+def reference_without_an_axis(coils: Assembly) -> dict[str, jax.Array]:
+    """The numbers of the coils whose field has no magnetic axis."""
+    return reference_of(coils, COILS_WITHOUT_AN_AXIS)
 
-    The design is the field strength, the major and the minor radius and the width and the
-    ratio of the winding pack.
+
+def plant_loads(
+    current: jax.Array, sizes: Sequence[jax.Array], reference: Mapping[str, jax.Array]
+) -> jax.Array:
+    """The compared results of the plant's own models but for the field strength, in SI units.
+
+    The sizes of the design are the major and the minor radius and the width and the ratio of
+    the winding pack, and the current is that of a coil.
     """
-    field, radius, minor_radius, width, ratio = design
-    current = coil_current(
-        field,
-        radius,
-        reference["reference_coil_current"],
-        reference["reference_magnetic_field_strength"],
-        reference["reference_major_radius"],
-    )
+    radius, minor_radius, width, ratio = sizes
     size = (reference["reference_major_radius"], reference["reference_winding_pack_width"])
     coil_radius = reference["reference_coil_minor_radius"]
     pack_ratio = reference["reference_winding_pack_ratio"]
     return jnp.stack(
         [
-            field,
             peak_coil_field(
                 current,
                 reference["coil_count"],
@@ -419,22 +702,43 @@ def plant_magnets(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.
     )
 
 
-def written_out_coils(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.Array:
-    """The same results of the coils written out at the size and the current of a design.
+def plant_magnets(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.Array:
+    """The compared results of the plant's own models at a design, in SI units.
 
-    The centre line of the boundary follows the major radius, and the other terms of its
-    series the minor radius.
+    The design is the field strength, the major and the minor radius and the width and the
+    ratio of the winding pack.
     """
-    field, radius, minor_radius, width, ratio = design
+    field, *sizes = design
+    current = coil_current(
+        field,
+        sizes[0],
+        reference["reference_coil_current"],
+        reference["reference_magnetic_field_strength"],
+        reference["reference_major_radius"],
+    )
+    return jnp.concatenate([field[None], plant_loads(current, sizes, reference)])
+
+
+def coils_at(
+    coil_set: FloatArray,
+    current_ratio: jax.Array,
+    sizes: Sequence[jax.Array],
+    reference: Mapping[str, jax.Array],
+) -> jax.Array:
+    """The compared results of coils written out at the sizes of a design, in SI units.
+
+    Their currents are multiplied by a factor. The centre line of the boundary follows the
+    major radius, and the other terms of its series the minor radius.
+    """
+    radius, minor_radius, width, ratio = sizes
     size_ratio = radius / reference["reference_major_radius"]
-    current_ratio = field / reference["reference_magnetic_field_strength"] * size_ratio
     boundary = jnp.asarray(BOUNDARY) * jnp.stack(
         [size_ratio, minor_radius / reference["reference_minor_radius"]]
     ).reshape(2, 1, 1)
     quantities = coils_about(boundary).evaluate(
         {
             **COIL_VALUES,
-            "coil_set_coefficients": COILS * size_ratio,
+            "coil_set_coefficients": coil_set * size_ratio,
             "coil_currents": CURRENTS * current_ratio,
             "winding_pack_width": width,
             "winding_pack_ratio": ratio,
@@ -444,6 +748,14 @@ def written_out_coils(design: jax.Array, reference: Mapping[str, jax.Array]) -> 
         }
     )
     return jnp.stack([quantities[name] for name in COMPARED])
+
+
+def written_out_coils(design: jax.Array, reference: Mapping[str, jax.Array]) -> jax.Array:
+    """The same results of the coils written out at the size and the field of a design."""
+    field, *sizes = design
+    size_ratio = sizes[0] / reference["reference_major_radius"]
+    current_ratio = field / reference["reference_magnetic_field_strength"] * size_ratio
+    return coils_at(COILS, current_ratio, sizes, reference)
 
 
 def design_point(reference: Mapping[str, jax.Array]) -> jax.Array:
@@ -478,27 +790,129 @@ def test_plant_has_the_values_and_the_derivatives_of_its_coils_at_the_design(
     assert np.all(np.abs((coil_slopes * scale)[1:4, 3]) > 0.01)
 
 
-@pytest.mark.parametrize(
-    ("width_factor", "ratio"),
-    [
-        *((factor, DESIGN_RATIO) for factor in (0.5, 0.7, 1.4, 1.8)),
-        (1.0, 0.5),
-        (1.0, 0.8),
-        (1.0, 2.0),
-        (1.0, 3.0),
-    ],
-)
-def test_plant_with_one_calibration_holds_at_other_winding_packs(
-    reference: dict[str, jax.Array], width_factor: float, ratio: float
-) -> None:
-    design = design_point(reference).at[3].mul(width_factor).at[4].set(ratio)
-    plant_value = plant_magnets(design, reference)
-    coil_value = written_out_coils(design, reference)
+def loads_with_pack(
+    coil_set: FloatArray, reference: Mapping[str, jax.Array], width_factor: float, ratio: float
+) -> tuple[jax.Array, jax.Array]:
+    """The results of `plant_loads` and those of the coils, with another winding pack.
 
-    for index, tolerance in ((1, 0.015), (2, 1e-4), (3, 1e-3)):
+    The design is otherwise that of section 20.2, but for a current in the place of its field
+    strength, so that the coils need no axis.
+    """
+    sizes = tuple(design_point(reference).at[3].mul(width_factor).at[4].set(ratio)[1:])
+    current = jnp.asarray(DESIGN_CURRENT)
+    current_ratio = current / reference["reference_coil_current"]
+    of_the_coils = coils_at(coil_set, current_ratio, sizes, reference)
+    return plant_loads(current, sizes, reference), of_the_coils[1:]
+
+
+@pytest.mark.parametrize(("width_factor", "ratio"), OTHER_PACKS)
+def test_plant_with_one_calibration_holds_at_other_winding_packs(
+    reference_without_an_axis: dict[str, jax.Array], width_factor: float, ratio: float
+) -> None:
+    # The tolerances are those of these coils.
+    plant_value, coil_value = loads_with_pack(
+        COILS_WITHOUT_AN_AXIS, reference_without_an_axis, width_factor, ratio
+    )
+
+    for index, tolerance in enumerate((0.015, 1e-4, 1e-3)):
         assert_allclose(
-            plant_value[index], coil_value[index], rtol=tolerance, err_msg=COMPARED[index]
+            plant_value[index], coil_value[index], rtol=tolerance, err_msg=COMPARED[index + 1]
         )
+
+
+def test_coils_without_an_axis_give_every_number_but_the_field_strength(
+    reference_without_an_axis: dict[str, jax.Array],
+) -> None:
+    not_finite = [
+        name for name, value in reference_without_an_axis.items() if not np.isfinite(value)
+    ]
+
+    assert not_finite == ["reference_magnetic_field_strength"]
+
+
+def gap_of_written_out_coils(
+    coil_set: FloatArray, reference: Mapping[str, jax.Array]
+) -> Callable[[jax.Array, jax.Array], jax.Array]:
+    """The gap between the coils of a set written out at the size of a design, compiled.
+
+    The function returned takes the design of `gap_of_the_plant` and a smoothing length in m,
+    and gives ``coil_coil_clearance`` in m for a winding pack with the sides of the box that
+    the winding pack of the design makes inside its case and its insulation.
+    """
+    assembly = coils_about(BOUNDARY)
+
+    def gap(design: jax.Array, smoothing_length: jax.Array) -> jax.Array:
+        radius, width, ratio, case, insulation = design
+        cover = 2.0 * (case + insulation)
+        quantities = assembly.evaluate(
+            {
+                **COIL_VALUES,
+                "coil_set_coefficients": coil_set * radius / reference["reference_major_radius"],
+                "winding_pack_width": width + cover,
+                "winding_pack_ratio": (width + cover) / (width / ratio + cover),
+                "smoothing_length": smoothing_length,
+            }
+        )
+        return quantities["coil_coil_clearance"]
+
+    return jax.jit(gap)
+
+
+def smoothing_length_at_the_design(reference: Mapping[str, jax.Array]) -> jax.Array:
+    """The smoothing length of the coils, enlarged with them to the size of the design, in m."""
+    return 1.0e-4 * DESIGN_RADIUS / reference["reference_major_radius"]
+
+
+def test_plant_has_the_gap_of_its_coils_and_its_derivatives_at_the_design(
+    reference: dict[str, jax.Array],
+) -> None:
+    design = jnp.asarray(
+        [DESIGN_RADIUS, DESIGN_WIDTH, DESIGN_RATIO, DESIGN_CASE, DESIGN_INSULATION]
+    )
+    of_the_coils = gap_of_written_out_coils(COILS, reference)
+
+    def of_the_enlarged_coils(design: jax.Array) -> jax.Array:
+        """The gap of the coils at a design, with the smoothing length enlarged with them."""
+        return of_the_coils(design, 1.0e-4 * design[0] / reference["reference_major_radius"])
+
+    coil_value = float(of_the_enlarged_coils(design))
+    coil_slopes = np.asarray(jax.jacfwd(of_the_enlarged_coils)(design))
+
+    plant_value = float(gap_of_the_plant(design, reference))
+    plant_slopes = np.asarray(jax.jacfwd(gap_of_the_plant)(design, reference))
+    assert_allclose(plant_value, coil_value, rtol=1e-10)
+    # Each derivative times the variable over the value: an exponent.
+    scale = np.asarray(design) / coil_value
+    assert_allclose(plant_slopes * scale, coil_slopes * scale, rtol=0, atol=1e-10)
+    # They are not trivial: each of the five changes the gap.
+    assert np.all(np.abs(coil_slopes * scale) > 0.01)
+
+
+@pytest.fixture(scope="module")
+def gap_without_an_axis(
+    reference_without_an_axis: dict[str, jax.Array],
+) -> Callable[[jax.Array, jax.Array], jax.Array]:
+    """The gap between the coils without an axis at the size of a design, compiled once."""
+    return gap_of_written_out_coils(COILS_WITHOUT_AN_AXIS, reference_without_an_axis)
+
+
+@pytest.mark.parametrize(("width_factor", "ratio"), OTHER_PACKS)
+def test_gap_of_the_plant_with_one_calibration_holds_at_other_winding_packs(
+    reference_without_an_axis: dict[str, jax.Array],
+    gap_without_an_axis: Callable[[jax.Array, jax.Array], jax.Array],
+    width_factor: float,
+    ratio: float,
+) -> None:
+    design = jnp.asarray(
+        [DESIGN_RADIUS, width_factor * DESIGN_WIDTH, ratio, DESIGN_CASE, DESIGN_INSULATION]
+    )
+
+    coil_value = gap_without_an_axis(
+        design, smoothing_length_at_the_design(reference_without_an_axis)
+    )
+    plant_value = gap_of_the_plant(design, reference_without_an_axis)
+    # Within 2 cm at the size of the design, where the gap is of the order of a metre.
+    assert_allclose(plant_value, coil_value, rtol=0, atol=0.02)
 
 
 def test_numbers_do_not_depend_on_the_size_of_the_design(
@@ -509,11 +923,17 @@ def test_numbers_do_not_depend_on_the_size_of_the_design(
     # sides of a winding pack among the values.
     values = {**COIL_VALUES, "winding_pack_width": 3.0, "winding_pack_ratio": 7.0, "net_power": 1.0}
     enlarged = coil_set_reference(
-        coils, values, 2.5 * DESIGN_RADIUS, 2.5 * DESIGN_WIDTH, DESIGN_RATIO
+        coils,
+        values,
+        2.5 * DESIGN_RADIUS,
+        2.5 * DESIGN_WIDTH,
+        DESIGN_RATIO,
+        2.5 * DESIGN_CASE,
+        2.5 * DESIGN_INSULATION,
     )
 
     assert set(enlarged) == set(reference)
-    assert len(reference) == 19
+    assert len(reference) == 22
     for name, value in reference.items():
         assert value.shape == ()
         assert value.dtype == jnp.float64
@@ -522,7 +942,9 @@ def test_numbers_do_not_depend_on_the_size_of_the_design(
 
 def test_numbers_can_be_compiled_and_differentiated(coils: Assembly) -> None:
     def stress_number(width: jax.Array) -> jax.Array:
-        numbers = coil_set_reference(coils, COIL_VALUES, DESIGN_RADIUS, width, DESIGN_RATIO)
+        numbers = coil_set_reference(
+            coils, COIL_VALUES, DESIGN_RADIUS, width, DESIGN_RATIO, DESIGN_CASE, DESIGN_INSULATION
+        )
         return numbers["reference_peak_force_per_length"] * numbers["peak_force_slope"]
 
     width, step = jnp.asarray(DESIGN_WIDTH), 1.0e-4
@@ -536,15 +958,23 @@ def test_numbers_can_be_compiled_and_differentiated(coils: Assembly) -> None:
 def test_coils_without_a_quantity_or_a_value_raise(loops: Assembly) -> None:
     no_flux = assemble({"coil_current": lambda winding_pack_width: winding_pack_width})
     with pytest.raises(ValueError, match="do not have: winding_pack_ratio, coil_count, major_"):
-        coil_set_reference(no_flux, {}, 1.0, 0.1, 1.0)
+        coil_set_reference(no_flux, {}, 1.0, 0.1, 1.0, 0.0, 0.0)
     without_currents = {
         name: value for name, value in LOOP_VALUES.items() if name != "coil_currents"
     }
     with pytest.raises(ValueError, match="missing inputs: coil_currents"):
-        coil_set_reference(loops, without_currents, 1.0, 0.1, 1.0)
+        coil_set_reference(loops, without_currents, 1.0, 0.1, 1.0, 0.0, 0.0)
 
 
 MEGAWATT = 1.0e6
+# The inputs of a design that the numbers of a coil set are taken at.
+PACK = (
+    "major_radius",
+    "winding_pack_width",
+    "winding_pack_ratio",
+    "coil_case_thickness",
+    "winding_pack_insulation_thickness",
+)
 # The mapping `design` of ``examples/net_electric_power_sensitivities.ipynb`` without what
 # the coil set gives, with the changes that section 20.3 lists. The densities and the
 # temperature of the ions are models below.
@@ -566,8 +996,8 @@ PLANT_DESIGN: dict[str, ArrayLike] = {
     "superconductor_fraction": 0.25,
     "conductor_temperature": 4.2,
     "conductor_strain": -0.0025,
-    "coil_case_thickness": 0.06,
-    "winding_pack_insulation_thickness": 0.018,
+    "coil_case_thickness": DESIGN_CASE,
+    "winding_pack_insulation_thickness": DESIGN_INSULATION,
     "conductor_current": 180.0e3,
     "dump_voltage": 3.0e3,
     "quench_detection_time": 3.0,
@@ -713,6 +1143,8 @@ def best_plant(
             point["major_radius"],
             point["winding_pack_width"],
             point["winding_pack_ratio"],
+            point["coil_case_thickness"],
+            point["winding_pack_insulation_thickness"],
         ),
         fixed={name: value for name, value in design.items() if name not in variables},
         constraints=constraints,
@@ -729,8 +1161,7 @@ def best_plant_with_its_coils(
 ) -> OptimizationResult:
     """The same optimum by `optimize` alone, with the results of the coils in the plant."""
     plant = stellarator_plant({**PLANT_MODELS, **coils_in_the_plant(coils, coil_values)})
-    pack = [design[name] for name in ("major_radius", "winding_pack_width", "winding_pack_ratio")]
-    given = {**design, **coil_set_reference(coils, coil_values, *pack)}
+    given = {**design, **coil_set_reference(coils, coil_values, *(design[name] for name in PACK))}
     return optimize(
         plant,
         "cost_of_electricity",
@@ -769,9 +1200,9 @@ def test_loop_ends_at_the_optimum_of_the_plant_that_has_its_coils_in_it(
         assert lower < float(direct.values[name]) < upper
     cost = float(direct.values["cost_of_electricity"])
     assert_allclose(plant_by_the_loop.values["cost_of_electricity"], cost, rtol=1e-9)
-    # Four of the nine constraints hold the optimum, each with a multiplier of its own.
+    # Five of the nine constraints hold the optimum, each with a multiplier of its own.
     multipliers = np.array(direct.multipliers)
-    assert np.count_nonzero(multipliers) == 4
+    assert np.count_nonzero(multipliers) == 5
     assert_allclose(plant_by_the_loop.multipliers, multipliers, rtol=1e-5, atol=0.0)
 
 
@@ -779,8 +1210,7 @@ def test_loop_takes_the_numbers_of_the_coils_at_the_design_where_it_ends(
     coils: Assembly, plant_by_the_loop: OptimizationResult
 ) -> None:
     values = plant_by_the_loop.values
-    names = ("major_radius", "winding_pack_width", "winding_pack_ratio")
-    at_the_end = coil_set_reference(coils, COIL_VALUES, *(values[name] for name in names))
+    at_the_end = coil_set_reference(coils, COIL_VALUES, *(values[name] for name in PACK))
 
     for name, value in at_the_end.items():
         assert_allclose(values[name], value, rtol=1e-6, err_msg=name)

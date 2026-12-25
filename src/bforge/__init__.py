@@ -10,7 +10,13 @@ import jax
 
 from bforge.assembly import Assembly, assemble
 from bforge.bend_radius import curve_bend_radius, winding_pack_bend_radius
-from bforge.build import coil_plasma_distance, coil_thickness, required_coil_distance
+from bforge.build import (
+    coil_coil_gap,
+    coil_plasma_distance,
+    coil_thickness,
+    coil_toroidal_thickness,
+    required_coil_distance,
+)
 from bforge.clearance import (
     curve_set_coil_distance,
     curve_set_plasma_distance,
@@ -156,6 +162,7 @@ __all__ = [
     "blanket_volume",
     "bremsstrahlung_power",
     "capital_cost",
+    "coil_coil_gap",
     "coil_current",
     "coil_neutron_fluence",
     "coil_plasma_distance",
@@ -163,6 +170,7 @@ __all__ = [
     "coil_set_magnetic_energy",
     "coil_set_reference",
     "coil_thickness",
+    "coil_toroidal_thickness",
     "coil_volume",
     "coolant_pumping_power",
     "copper_heat_capacity",

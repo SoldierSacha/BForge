@@ -10,11 +10,13 @@ of the repository::
     uv run python -W ignore validation/w7x_plant.py loop
     uv run python -W ignore validation/w7x_plant.py direct
     uv run python -W ignore validation/w7x_plant.py optima
+    uv run python -W ignore validation/w7x_plant.py packs
     uv run python -W ignore validation/w7x_plant.py switch
+    uv run python -W ignore validation/w7x_plant.py slopes
 
 ``numbers`` finds the magnetic axis of the coils and prints its distance from the axis in the
-input of VMEC, the stored energy and the current at 3 T, and the sizes, the loads and the
-distances of the coils beside those of PROCESS's preset ``W7X50``. ``forms`` takes the
+input of VMEC, its residue, the stored energy and the current at 3 T, and the sizes, the loads
+and the distances of the coils beside those of PROCESS's preset ``W7X50``. ``forms`` takes the
 numbers of the plant at one winding pack and compares the plant's peak field, force and
 inductance with those of the coils at other widths and at other ratios of its sides, and says
 where on the coils the largest force is at each width and what the plant misses at the place
@@ -30,12 +32,16 @@ the cheapest plant around the coils with ``optimize_with_corrections``, prints t
 neighbouring winding packs at that optimum (section 20.5) and keeps the design in
 ``output/w7x_plant/``.
 ``direct`` finds the same optimum with ``optimize`` and the results of the coils in the
-plant, and prints how far apart the two are. It takes the most time, and needs ``loop`` first.
+plant, and prints how far apart the two are. It takes about 17 minutes, and needs ``loop`` first.
 ``optima`` prints the gap at the other optima of the loop, those of section 20.3 on coils that
 are made up. Both say which coil bears the largest force and which has the largest field, how
 far below the next coil is, and at which other width another coil or another place leads
-(section 20.6). ``switch`` runs the loop on two problems whose optimum is at the width where the
-largest force moves from one coil of W7-X to another (section 20.6).
+(section 20.6). ``packs`` compares the plant with the two sets of eighteen coils of section 20.2
+at the eight other winding packs of that section, and the plant's gap between neighbouring coils
+with theirs (section 21.3). ``switch`` runs the loop on two problems whose
+optimum is at the width where the largest force moves from one coil of W7-X to another (section
+20.6). ``slopes`` prints the numbers of the gap between the two loops of section 21.2 at three
+smoothing lengths.
 
 The coils are read from ``.reference/papers/simsopt_2026_w7x_coils.dat`` and the boundary and
 the axis from ``.reference/papers/simsopt_2026_w7x_boundary_input.txt``, which
@@ -70,6 +76,7 @@ from bforge.coil_set import (
     _other_coils_magnetic_field,
 )
 from bforge.magnets import _bar_field_factor
+from bforge.surface import _average_radii
 from bforge.winding_pack import (
     _conductor_magnetic_field,
     _regularization_length,
@@ -106,6 +113,9 @@ FINER_GRIDS = ((64, 33), (128, 65))
 COIL_CURRENT = 1.62e6
 PACK_WIDTH = 0.18
 PACK_RATIO = 0.18 / 0.15
+# The case and the insulation around that winding pack, in m, for the numbers of the gap
+# between coils. Nothing that this script prints of W7-X depends on them.
+PACK_COVER = (0.06, 0.018)
 FIELD_AT_FULL_POWER = 3.0
 # P. Védrine, CERN-2014-005, p. 580.
 PUBLISHED_ENERGY = 600.0e6
@@ -335,21 +345,24 @@ def print_axis() -> None:
     coils = bforge.symmetric_coil_set(values["coil_set_coefficients"], FIELD_PERIODS)
     currents = bforge.symmetric_coil_currents(values["coil_currents"], FIELD_PERIODS)
     centre_line = jnp.asarray(np.sum(boundary()[:1], axis=0))
-    position, tangent = magnetic_axis(coils, POINT_COUNT, currents, FIELD_PERIODS, centre_line)
+    _, minor_radius = _average_radii(boundary(), FIELD_PERIODS)
+    position, line_element, residue = magnetic_axis(
+        coils, POINT_COUNT, currents, FIELD_PERIODS, centre_line, minor_radius
+    )
     points = np.asarray(position)
-    count = points.shape[0]
-    toroidal_angle = 2.0 * np.pi * np.arange(count) / (FIELD_PERIODS * count)
     distance = np.hypot(points[:, 0], points[:, 1])
-    gap = np.linalg.norm(
-        np.stack([distance, points[:, 2]], axis=1) - axis_of_vmec(toroidal_angle), axis=1
-    )
+    line = np.stack([distance, points[:, 2]], axis=1)
+    toroidal_angle = np.arctan2(points[:, 1], points[:, 0])
+    gap = np.linalg.norm(line - axis_of_vmec(toroidal_angle), axis=1)
     write(
-        f"axis: at {count} angles of a field period the largest distance from that of VMEC is "
-        f"{1e3 * np.max(gap):.4f} mm, the mean {1e3 * np.mean(gap):.4f} mm; tolerance 5 mm"
+        f"axis: at {gap.size} angles of half a field period the largest distance from that of "
+        f"VMEC is {1e3 * np.max(gap):.4f} mm, the mean {1e3 * np.mean(gap):.4f} mm; tolerance 5 mm"
     )
+    transform = FIELD_PERIODS / np.pi * np.arcsin(np.sqrt(float(residue)))
+    write(f"residue {float(residue):.6f}, a rotational transform of {transform:.4f} on the axis")
 
     field = np.asarray(bforge.curve_set_magnetic_field(coils, POINT_COUNT, currents, position))
-    weight = np.linalg.norm(np.asarray(tangent), axis=1)
+    weight = np.linalg.norm(np.asarray(line_element), axis=1)
     around = np.stack([-points[:, 1], points[:, 0]], axis=1) / distance[:, None]
     strength = np.sum(np.linalg.norm(field, axis=1) * weight) / np.sum(weight)
     toroidal = abs(np.sum(np.sum(field[:, :2] * around, axis=1) * weight)) / np.sum(weight)
@@ -420,10 +433,10 @@ def calibrated_plant(
     """
     coils, values = coil_assembly(coil_grid=coil_grid), coil_values()
     tests = fidelity_tests()
-    size = bforge.coil_set_reference(coils, values, 1.0, PACK_WIDTH, PACK_RATIO)[
+    size = bforge.coil_set_reference(coils, values, 1.0, PACK_WIDTH, PACK_RATIO, *PACK_COVER)[
         "reference_major_radius"
     ]
-    reference = bforge.coil_set_reference(coils, values, size, PACK_WIDTH, PACK_RATIO)
+    reference = bforge.coil_set_reference(coils, values, size, PACK_WIDTH, PACK_RATIO, *PACK_COVER)
     results = jax.jit(
         lambda width, ratio: [
             coils.evaluate({**values, "winding_pack_width": width, "winding_pack_ratio": ratio})[
@@ -1172,6 +1185,71 @@ def run_optima() -> None:
     print_coils_of(case, result)
 
 
+def print_packs() -> None:
+    """Print how far the plant is from the eighteen coils of section 20.2 at other winding packs."""
+    tests = fidelity_tests()
+    coils = tests.coils_about(tests.BOUNDARY)
+    for name, coil_set in (
+        ("without an axis", tests.COILS_WITHOUT_AN_AXIS),
+        ("with an axis", tests.COILS),
+    ):
+        reference = tests.reference_of(coils, coil_set)
+        write(f"eighteen coils {name}: width over the design's, ratio, and the plant over the")
+        write("  coils less 1: " + ", ".join(COMPARED))
+        rows = []
+        for factor, ratio in tests.OTHER_PACKS:
+            plant, of_the_coils = tests.loads_with_pack(coil_set, reference, factor, ratio)
+            rows.append(np.asarray(plant / of_the_coils)[:3] - 1.0)
+            write(f"  {factor:4.2f} {ratio:4.2f} " + " ".join(f"{off:+.3e}" for off in rows[-1]))
+        largest = np.max(np.abs(rows), axis=0)
+        write("  the largest  " + " ".join(f"{off:.4%}" for off in largest))
+        print_gaps_with_pack(tests, coil_set, reference)
+
+
+def print_gaps_with_pack(
+    tests: ModuleType, coil_set: FloatArray, reference: dict[str, jax.Array]
+) -> None:
+    """Print the plant's gap between neighbouring coils beside that of eighteen coils.
+
+    Parameters
+    ----------
+    tests : ModuleType
+        The module of `fidelity_tests`.
+    coil_set : FloatArray
+        The coils of half a field period, in m.
+    reference : dict[str, jax.Array]
+        Their numbers at the design of section 20.2.
+    """
+    gap = tests.gap_of_written_out_coils(coil_set, reference)
+    length = tests.smoothing_length_at_the_design(reference)
+    cover = (tests.DESIGN_CASE, tests.DESIGN_INSULATION)
+    differences = []
+    write("  the gap between two coils with their cases, and the plant's less it, in m:")
+    for factor, ratio in ((1.0, tests.DESIGN_RATIO), *tests.OTHER_PACKS):
+        design = jnp.asarray([tests.DESIGN_RADIUS, factor * tests.DESIGN_WIDTH, ratio, *cover])
+        of_the_coils = float(gap(design, length))
+        differences.append(float(tests.gap_of_the_plant(design, reference)) - of_the_coils)
+        write(f"  {factor:4.2f} {ratio:4.2f} {of_the_coils:.6f} {differences[-1]:+.3e}")
+    write(f"  the largest  {max(abs(difference) for difference in differences):.3e} m")
+
+
+def print_loop_slopes() -> None:
+    """Print the numbers of the gap between the two loops of section 21.2."""
+    tests = fidelity_tests()
+    loops = tests.two_loops_about_a_torus()
+    pack = (tests.PACK_WIDTH, tests.PACK_RATIO, tests.LOOP_CASE, tests.LOOP_INSULATION)
+    design = jnp.asarray([1.0, *pack])
+    for length in (1.0e-4, 3.0e-5, 1.0e-5):
+        values = {**tests.LOOP_VALUES, "smoothing_length": length}
+        reference = bforge.coil_set_reference(loops, values, *design)
+        write(
+            f"smoothing length {length:.0e} m: radial slope "
+            f"{float(reference['coil_coil_gap_radial_slope']):+.3e}, toroidal slope plus one "
+            f"{float(reference['coil_coil_gap_toroidal_slope']) + 1.0:+.3e}, gap of the plant "
+            f"{float(tests.gap_of_the_plant(design, reference)):.6f} m"
+        )
+
+
 def run_switch() -> None:
     """Run the loop on two problems whose optimum is where the largest force changes coils."""
     tests = fidelity_tests()
@@ -1211,7 +1289,7 @@ def run_switch() -> None:
 
     def corrections(design: dict[str, ArrayLike]) -> dict[str, jax.Array]:
         """Take the numbers of the coils at the winding pack of a design."""
-        pack = (design["winding_pack_width"], design["winding_pack_ratio"])
+        pack = (design["winding_pack_width"], design["winding_pack_ratio"], *PACK_COVER)
         return bforge.coil_set_reference(case.assembly, values, design["major_radius"], *pack)
 
     limits = {"winding_pack_width": (0.05, 0.5)}
@@ -1321,6 +1399,8 @@ MODES = {
     "loop": run_loop,
     "direct": run_direct,
     "optima": run_optima,
+    "packs": print_packs,
+    "slopes": print_loop_slopes,
     "switch": run_switch,
 }
 

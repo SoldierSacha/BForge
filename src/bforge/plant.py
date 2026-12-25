@@ -7,7 +7,13 @@ from jax import Array
 from numpy.typing import ArrayLike
 
 from bforge.assembly import Assembly, ModelFunction, assemble
-from bforge.build import coil_plasma_distance, coil_thickness, required_coil_distance
+from bforge.build import (
+    coil_coil_gap,
+    coil_plasma_distance,
+    coil_thickness,
+    coil_toroidal_thickness,
+    required_coil_distance,
+)
 from bforge.cost import (
     capital_cost,
     cost_of_electricity,
@@ -82,10 +88,17 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     delivers to the plasma, and the power balance of the plant uses it. The plasma is
     in steady state where it equals ``required_heating_power``, and it is ignited
     where that is zero or negative. Nothing here enforces either: nor that the radial
-    build fits between the plasma and the coils, nor any operating limit. A design
-    states them as constraints of `optimize`, such as
-    ``at_most("required_heating_power", "auxiliary_heating_power")`` and
-    ``at_least("coil_plasma_distance", "required_coil_distance")``.
+    build fits between the plasma and the coils, nor that neighbouring coils stay apart,
+    nor any operating limit. A design states them as constraints of `optimize`, such as
+    ``at_most("required_heating_power", "auxiliary_heating_power")``,
+    ``at_least("coil_plasma_distance", "required_coil_distance")`` and
+    ``at_least("coil_coil_gap", 0.0)``.
+
+    ``coil_coil_gap`` is the smallest gap between two coils, each its winding pack inside
+    its insulation and its case: ``coil_thickness`` along the radial direction and
+    ``coil_toroidal_thickness`` along the toroidal one. It is a straight line in those two
+    thicknesses, and `coil_coil_gap` says what its three numbers are for the spacing rule
+    of [1]_, its Eq. (57), and for a coil set.
 
     Three quantities limit the current density of the coils, and a design states each
     as a constraint. ``critical_current_density`` is the first. The second is
@@ -113,10 +126,11 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     counts everything between the blanket and the coils.
 
     The inputs whose names begin with ``reference_``, the fit parameters of the peak field
-    and the three slopes ``coil_plasma_distance_slope``, ``peak_force_slope`` and
-    ``inductance_slope`` describe one set of coils, at any size and current. The plant
-    resizes those coils. A slope of zero leaves the size of the winding pack out of the
-    force or of the inductance.
+    and the five slopes ``coil_plasma_distance_slope``, ``peak_force_slope``,
+    ``inductance_slope``, ``coil_coil_gap_radial_slope`` and ``coil_coil_gap_toroidal_slope``
+    describe one set of coils, at any size and current. The plant resizes those coils. A
+    ``peak_force_slope`` or an ``inductance_slope`` of zero leaves the size of the winding
+    pack out of the force or of the inductance.
     `coil_set_reference` gives all of them for the coils of `stellarator_coils`, and
     `optimize_with_corrections` takes them again at each optimum.
 
@@ -144,7 +158,7 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
     ----------
     .. [1] J. Lion et al., "A general stellarator version of the systems code
        PROCESS", Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf,
-       Eqs. (37) to (39).
+       Eqs. (37) to (39) and (57).
 
     Examples
     --------
@@ -171,6 +185,8 @@ def stellarator_plant(extra_models: Mapping[str, ModelFunction] | None = None) -
         "coil_plasma_distance": coil_plasma_distance,
         "coil_thickness": coil_thickness,
         "required_coil_distance": required_coil_distance,
+        "coil_toroidal_thickness": coil_toroidal_thickness,
+        "coil_coil_gap": coil_coil_gap,
         "coil_major_radius": _coil_major_radius,
         "coil_minor_radius": _coil_minor_radius,
         "coil_current": coil_current,
