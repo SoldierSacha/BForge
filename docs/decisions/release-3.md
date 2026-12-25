@@ -3036,3 +3036,36 @@ every release.
   whose first part is no trial, whatever the reason, and on the fewer seeds where the review
   asked why, the start is not restored in 321 of 521. The counts are in a comment on issue
   129, as the maintainer asked.
+- Corrected 2026-12-25, by the sixth review of the change for issue 101: the second minimum of
+  the seventh example of section 13.8, for `u` above zero, has `w` on its limit and `v` 6.4e-7
+  short of its own, at a cost 1.4e-14 above the least. The table, a comment of the script and
+  two of the tests put it where `v` is on its limit too, 2.2e-13 above the least, which is
+  the minimum of the example without its coupling and no minimum of the example. The test of
+  the example now takes either minimum, and the script holds the example to one multiplier.
+- Changed 2026-12-25, with issue 101 and before any case of its bar was run: no line of the bar
+  is asked of the family `bent`, which the maintainer had asked to have counted for the
+  record. As it was first committed the script held the starts of that family that are no
+  saddles to lines 1 to 3. The refinement is told that the variables of the family run from
+  0 to 1 and takes the rounding of a margin from terms of that size, a thousand times and
+  more those of the problem, from which the judge takes it: one result of 400 sample seeds,
+  and two of 240 that the sixth review drew, end at the cost of the closed form, off their
+  bound by more than the judge takes for rounding, and are not to be measured. Such a result
+  is listed, and the case does not fail. The same question for the four families, where one
+  result of the samples is not to be measured, is with the maintainer.
+- Changed 2026-12-25, by the sixth review of the change for issue 101 and before any case of
+  its bar was run: whether a step to the least of the model moves a scaled variable by more
+  than 1e-7 is asked of the step as the model gives it, before a limit cuts it
+  (`_principal_moves`). As it was committed at `8639c6b` the step was cut first, and the
+  sixth example of section 13.8 with the limit of one variable 5e-8 beyond its start was
+  converged at the start again, where the change as it was rehearsed leaves it. A step that
+  a limit cuts short puts a variable on its limit and is no polish. This is a reading of the
+  maintainer's point (1), and is put to the maintainer with the pull request.
+- Added 2026-12-25, with issue 101: what the sixth review measured of the maintainer's points
+  (3) and (4), which stay as decided. Against the change as it was rehearsed, on 11,800
+  starts of eight families, 10 results lose their convergence and 2 gain it, each of the 10
+  where `b879d2a` had a lower point; the 30 steps of a search end one problem of the review
+  at its least, not converged. And a right result is lost on two of 150 more starts of one
+  problem of `weak`, with the change as it was rehearsed too: a step of the search to a
+  point that is lower by less than counts, after which the moves are refused as issue 129
+  has it. That is put to the maintainer, who asked to be asked of a right result that is
+  lost for another reason than those of the first rehearsal.

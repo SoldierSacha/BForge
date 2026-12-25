@@ -547,9 +547,10 @@ def refine(
     in which the Lagrangian of the proof falls beyond its errors (see `_point_below`,
     `_falling_moves` and `_lowest_point`), and the lowest that is found is the next
     step. The proof refuses many minima too, so that a point which passes is
-    converged where no lower point is found. After `_SEARCH_STEP_LIMIT` steps of
-    that search the refinement ends as at its limit on the number of steps: a search
-    can gain next to nothing at every step.
+    converged where no lower point is found. Once `_SEARCH_STEP_LIMIT` steps of that
+    search have been taken, the refinement ends as at its limit on the number of
+    steps where the search gives one more: a search can gain next to nothing at
+    every step.
 
     A point that does not pass is converged if such a group is met with equality
     within that tolerance, at a point where the Lagrangian is stationary and none of its
@@ -1282,11 +1283,12 @@ def _lowest_point(
     -----
     A point counts as lower only below `lowest_value`, which the given point and every
     feasible point before it have had, and below the two other feasible points that are
-    known within `POINT_TOLERANCE` of the given one: the start of the moves with the
-    constraints restored, and the end of the step to where the model is least along the
-    directions that curve upward, where that step is too short to be a move (see
-    `_principal_moves`). Without the last, a point that is short of that least by less than
-    the tolerance would be left for one that is no lower than the least.
+    known beside the given one: the start of the moves with the constraints restored,
+    which is within `POINT_TOLERANCE` of it, and the end of the step to where the model is
+    least along the directions that curve upward, where that step is too short to be a
+    move (see `_principal_moves`), which is within that tolerance of the start. Without the
+    last, a point that is short of that least by less than the tolerance would be left for
+    one that is no lower than the least.
 
     The lowest point over all the moves is taken, and not the first: a search that takes
     the point along the first move which gives one can gain next to nothing at every step
@@ -2734,6 +2736,10 @@ def _principal_moves(
     (see `_lowest_point`). A slope has this threshold whatever it comes from: what a
     multiplier or a pull of the wrong sign leaves of the gradient is a slope as any other.
 
+    How far a step of the third kind moves a variable is asked of the step as the model
+    gives it, before a limit cuts it. A step that a limit cuts short is no polish: it puts
+    a variable on its limit, which can open a way down that the point did not have.
+
     A move of the first two kinds has a largest component of the whole range of a
     variable. Every move is cut where it meets a limit, and a variable on a limit moves
     inward or not at all. The errors are those of the terms of the derivatives, as in
@@ -2761,16 +2767,18 @@ def _principal_moves(
     steps = np.where(is_to_the_least, -np.sign(slopes) * to_the_least, 0.0)
     together = _within_limits(origin, whole @ steps, 1.0)
 
-    moves = [together] if np.count_nonzero(steps) > 1 and _is_a_move(together) else []
+    is_together_long = _is_a_move(whole @ steps)
+    moves = [together] if np.count_nonzero(steps) > 1 and is_together_long else []
     for index in np.flatnonzero(is_downward | is_sloping):
         direction = whole[:, index]
         ways = (1.0, -1.0) if is_downward[index] else (-float(np.sign(slopes[index])),)
         length = float(to_the_least[index]) if is_upward[index] else None
         found = [_within_limits(origin, way * direction, length) for way in ways]
-        moves += [move for move in found if not is_upward[index] or _is_a_move(move)]
+        is_long = not is_upward[index] or _is_a_move(direction * to_the_least[index])
+        moves += found if is_long else []
     return _Principal(
         moves=[move for move in moves if move.any()],
-        short_step=np.zeros(origin.size) if _is_a_move(together) else together,
+        short_step=np.zeros(origin.size) if is_together_long else together,
         upward=whole[:, is_upward],
         curvatures=curvatures[is_upward],
     )

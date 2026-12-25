@@ -3920,10 +3920,11 @@ EXAMPLE_RESULTS = [
         ({0: (False, -0.125 - 2.5e-10, (1.5,))}, 1),
         ({1: (True, 0.0, (4.2e-7,))}, 1),
         ({3: (True, -0.9e-8, (0.0, 0.0)), 5: (True, -4.5e-8, (1.0, 0.0))}, 2),
-        # The last, which is the second with every variable from 0 to 1: at the least on the
-        # other side, where w is on its limit, 2.2e-13 higher and with the multiplier C / K.
-        # Then at the saddle, with the multiplier there, and at its least without converging.
-        ({6: (True, -1.10526316e-8, (4.42105263e-7,))}, 0),
+        # The last, which is the second with every variable from 0 to 1: at its other
+        # minimum, where w is on its limit and v 6.4e-7 short of its own, 1.4e-14 higher and
+        # with a multiplier 1.5e-14 lower. Then at the saddle, with the multiplier there, and
+        # at its least without converging.
+        ({6: (True, -1.10528382e-8, (4.42105691e-7,))}, 0),
         ({6: (True, 0.0, (4.2e-7,))}, 1),
         ({6: (False, -1.10528526e-8, (4.42105705e-7,))}, 1),
         ({6: (True, -1.10528526e-8, (4.2e-7,))}, 1),
@@ -4099,11 +4100,14 @@ class InThisProcess:
         return map(function, jobs)
 
 
-@pytest.mark.parametrize("has_failure", [False, True])
+@pytest.mark.parametrize(
+    ("family", "has_failure"), [("box", False), ("box", True), ("bent", False), ("bent", True)]
+)
 def test_the_script_of_the_results_that_leave_counts_and_lists_them(
     left_results: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    family: str,
     has_failure: bool,
 ) -> None:
     # Three seeds of one start each, of which the staying results of the first two are
@@ -4111,7 +4115,8 @@ def test_the_script_of_the_results_that_leave_counts_and_lists_them(
     # that had a lower point, for an end that is converged with one 3e-10 below it, which is
     # listed for that. Its new end is 2e-14 above the old one, which counted as none where a
     # fall counts from 5e-13. The third left for a point that is as good, which is listed
-    # apart, or fails the bar.
+    # apart, or fails the bar. In `bent`, which is run for the record, a result that the
+    # lines would fail is listed and counted as such, and the run does not fail.
     lower = left_results.Ground(left_results.LOWER, 0.0, 3.0e-10, 8.0e-15)
     stayed = left_results.Ground(left_results.LOWER, 0.0, 2.0e-10, 4.0e-15)
     clean = left_results.Ground(left_results.NOTHING, 0.0, 0.0, 8.0e-16)
@@ -4133,20 +4138,20 @@ def test_the_script_of_the_results_that_leave_counts_and_lists_them(
     monkeypatch.setattr(left_results, "load", lambda _: None)
     monkeypatch.setattr(left_results, "findings", findings)
     monkeypatch.setattr(left_results, "STAYING_SEEDS", 2)
-    monkeypatch.setattr(sys, "argv", ["script", "a_revision", "box", "0", "3"])
+    monkeypatch.setattr(sys, "argv", ["script", "a_revision", family, "0", "3"])
 
-    if has_failure:
+    if has_failure and family == "box":
         with pytest.raises(SystemExit):
             left_results.main()
     else:
         left_results.main()
 
     printed = capsys.readouterr().out
-    assert asked == [("a_revision", "box", seed, seed < 2) for seed in range(3)]
+    assert asked == [("a_revision", family, seed, seed < 2) for seed in range(3)]
     assert printed.startswith(
         f"box 1/0: {left_results.HAD_LOWER}: why Beside the new end: {left_results.LOWER}, "
         f"by 3.0e-10.\nbox 2/0: {last}: why not Beside the new end: {left_results.NOTHING}, "
-        "by 0.0e+00.\nbox, seeds 0 to 2, against a_revision:\n"
+        f"by 0.0e+00.\n{family}, seeds 0 to 2, against a_revision:\n"
     )
     assert (
         "new ends that are converged: 1 of 2 have a lower point within 1e-4, by 3.0e-10" in printed
@@ -4159,9 +4164,13 @@ def test_the_script_of_the_results_that_leave_counts_and_lists_them(
         "between the two ends of a result that left, 7.0e-13 counted as none, and the most that "
         "a new end is above the old one is 2.0e-14\n"
     ) in printed
-    assert printed.endswith(
-        f"2 results left or are saddles; {int(has_failure)} results fail the bar\n"
-    )
+    ending = f"{int(has_failure)} results fail the bar\n"
+    if family == "bent":
+        ending = (
+            f"{int(has_failure)} results are not as lines 1 to 3 ask, which no line asks of "
+            "this family\n"
+        )
+    assert printed.endswith(f"2 results left or are saddles; {ending}")
 
 
 def test_the_script_of_the_results_that_leave_knows_its_families_and_its_examples(

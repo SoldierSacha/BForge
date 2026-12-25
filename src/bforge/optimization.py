@@ -256,7 +256,8 @@ def optimize(
         but at least one, and the refinement the rest. A value below 1 returns the
         starting point as not converged. Whatever the value, the refinement leaves a
         point that passed its test for a lower one beside it 30 times at the most (see
-        the notes), and the result then says that the iteration limit was reached.
+        the notes): where it would do so once more, the result is not converged and
+        says that the iteration limit was reached.
 
     Returns
     -------
@@ -364,10 +365,14 @@ def optimize(
       from the point along every principal direction of its curvature in which it
       falls beyond its rounding errors, by its curvature or by its slope, to the
       lowest point that meets the constraints and is lower by more than 64 rounding
-      errors of the minimized quantity. The point is left for that one, and that is
-      done 30 times at the most: such steps can each gain next to nothing, and a
-      result that would be left once more is not converged. Where no lower point
-      is found the result is converged as before, and may still be a saddle: one
+      errors of the minimized quantity. A slope along a direction that curves
+      upward is followed only where the step to where the model is least along such
+      directions is more than 1e-7 of the distance between the limits of a variable:
+      a shorter one is within what ``converged`` allows. The point is left for the
+      lowest point that is found, and that is done 30 times at the most: such steps
+      can each gain next to nothing, and a result that would be left once more is
+      not converged. Where no lower point is found the result is converged as
+      before, and may still be a saddle: one
       whose fall is smaller than those rounding errors, lies between the directions
       that are followed, or begins past a rise along them. A point that is left may
       also be one that a limit or a constraint holds with a very small multiplier,
