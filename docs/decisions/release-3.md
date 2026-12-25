@@ -3069,3 +3069,19 @@ every release.
   point that is lower by less than counts, after which the moves are refused as issue 129
   has it. That is put to the maintainer, who asked to be asked of a right result that is
   lost for another reason than those of the first rehearsal.
+- Changed 2026-12-25, by the seventh review of the change for issue 101 and before any case
+  of its bar was run: the step to the least of the model is asked for its 1e-7 without what
+  would take a variable that is on a limit past it, and as before without the cut of a limit
+  further along (`_principal_moves`, `_inward`). As it was committed at `fff6b88` the step
+  was counted with those components, which no move has: a result 1.6e-8 from its least,
+  converged at `b879d2a` and at `8639c6b`, was left for a point 1.2e-8 away, which the
+  script of the bar fails by line 3. This completes the reading of the maintainer's point
+  (1) that the sixth review began, two entries above, and is put to the maintainer with the
+  pull request.
+- Added 2026-12-25, with issue 101: two things that the seventh review found outside its
+  commit, which are left as they are and listed for the maintainer. What a limit leaves of
+  the model's step is not the least of the model with that variable held, so that a result
+  within 1e-7 of its least can still be left for a nearer point: 1,160 of 10,000 starts of a
+  generator made for it, at `8639c6b`. And the judge measures each of two ends from a
+  feasible point of its own, and where the cost is of 1e-16 it found a lower point beside
+  the end that is nearer to the least: one start of that generator fails line 3 so.

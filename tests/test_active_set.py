@@ -7622,7 +7622,7 @@ def test_a_correction_takes_its_gradients_at_the_trial_and_its_multipliers_at_th
     assert_allclose(corrected.point, [0.6, 0.76], rtol=1e-12)
     # What the rounding of the margin could buy is added to the cost there, at the
     # multiplier 1/10: the allowance of the margin for a point (0.1, 0.26) from the origin,
-    # which is 9% more than for one 0.26 from the trial alone.
+    # which is 6.7% more than for one 0.26 from the trial alone.
     from_the_origin = _margin_allowances(expansion, np.array([0.1, 0.26]))[0]
     from_the_trial = _margin_allowances(expansion, np.array([0.0, 0.26]))[0]
     assert from_the_origin > 1.05 * from_the_trial
@@ -7897,6 +7897,82 @@ def test_a_step_to_the_least_is_a_move_by_what_the_model_gives_before_a_limit_cu
     assert_allclose(descent.moves[1], [5.0e-8, 0.0], rtol=1e-6, atol=1e-18)
     assert_allclose(descent.moves[2], [0.0, 0.01], rtol=1e-9, atol=1e-18)
     assert_allclose(descent.short_step, [0.0, 0.0], rtol=0.0, atol=0.0)
+
+
+def test_a_step_to_the_least_is_no_move_by_what_a_limit_forbids_of_it() -> None:
+    # The second derivatives [[1, 1/2], [1/2, 3/10]] with the slope (p, 0), p = -1.6e-8, and
+    # every direction open. The inverse is [[6, -10], [-10, 20]], so that the model is least
+    # at (-6 p, 10 p) = (9.6e-8, -1.6e-7). The eigenvalues are 0.65 -+ s with s**2 = 0.3725,
+    # both above zero, and the part of that step along the flatter direction is, by the
+    # projector (H - (0.65 + s) I) / (-2 s) on it, -p ((s - 0.35) / (2 s), -1 / (4 s)) /
+    # (0.65 - s) = (8.60e-8, -1.65e-7). The part along the other is what is left, (1.0e-8,
+    # 5.2e-9).
+    #
+    # From the middle of both ranges the whole step is a move, 1.6e-7 long, and so is the
+    # part along the flatter direction. With the second variable on its lower limit the
+    # limit forbids the second component of both, and what is left moves the first variable
+    # by 9.6e-8 and by 8.6e-8, and brings no variable onto a limit: there is no move, and
+    # the whole step is the short one. Found by the seventh review of the change, which had
+    # these two as moves by the 1.6e-7 that the limit forbids. With the slope the other way
+    # both steps are reversed and take the second variable off its limit, by 1.6e-7 and
+    # 1.65e-7, which the limit does not forbid: they are moves.
+    slope = -1.6e-8
+    root = np.sqrt(0.3725)
+    whole_step = -slope * np.array([6.0, -10.0])
+    flatter = -slope * np.array([(root - 0.35) / (2 * root), -1 / (4 * root)]) / (0.65 - root)
+
+    def principal(way: float, second_variable: float) -> Any:
+        lagrangian = _OpenLagrangian(
+            slope=np.array([way * slope, 0.0]),
+            slope_errors=np.zeros(2),
+            second=np.array([[1.0, 0.5], [0.5, 0.3]]),
+            second_errors=np.zeros((2, 2)),
+            gradients=np.zeros((0, 2)),
+            gradient_errors=np.zeros((0, 2)),
+            tangent=np.eye(2),
+        )
+        return _principal_moves(np.array([0.5, second_variable]), np.array([0, 1]), lagrangian)
+
+    in_the_middle, on_the_limit, off_the_limit = (
+        principal(1.0, 0.5),
+        principal(1.0, 0.0),
+        principal(-1.0, 0.0),
+    )
+
+    assert len(in_the_middle.moves) == 2
+    assert_allclose(in_the_middle.moves[0], whole_step, rtol=1e-9)
+    assert_allclose(in_the_middle.moves[1], flatter, rtol=1e-9)
+    assert_allclose(in_the_middle.short_step, [0.0, 0.0], rtol=0.0, atol=0.0)
+    assert on_the_limit.moves == []
+    assert_allclose(on_the_limit.short_step, [whole_step[0], 0.0], rtol=1e-9, atol=0.0)
+    assert len(off_the_limit.moves) == 2
+    assert_allclose(off_the_limit.moves[0], -whole_step, rtol=1e-9)
+    assert_allclose(off_the_limit.moves[1], -flatter, rtol=1e-9)
+    assert_allclose(off_the_limit.short_step, [0.0, 0.0], rtol=0.0, atol=0.0)
+
+
+def test_a_slope_that_a_limit_forbids_most_of_is_not_followed() -> None:
+    # p x + x**2 / 2 + x y / 2 + 3 y**2 / 20 over x >= 0, from x = 0 with y on its lower
+    # limit, 0, and p = -1.6e-8: the second derivatives and the slope of the test before
+    # this one. For x >= 0 and y >= 0 the cost is at least p x + x**2 / 2, which is least
+    # at x = -p: the least is 1.6e-8 from the start, less than the 1e-7 from which a move
+    # of the refinement counts, so that the start is a right result and is kept. The model
+    # has its least along the open directions 1.6e-7 beyond the limit of y, which was taken
+    # for a step that counts: the start was left for a point 1.2e-8 away.
+    slope = -1.6e-8
+
+    def cost(point: jax.Array) -> jax.Array:
+        x, y = point[0] - 0.5, point[1]
+        return slope * x + x**2 / 2 + x * y / 2 + 3 * y**2 / 20
+
+    problem = scaled_problem(2, cost, [lambda point: point[0] - 0.5], [False])
+    problem = replace(problem, offsets=np.array([-0.5, 0.0]))
+
+    result = refine(problem, np.array([0.5, 0.0]), 1.0, 50)
+
+    assert result.converged
+    assert result.step_count == 0
+    assert_allclose(result.point, [0.5, 0.0], rtol=0.0, atol=0.0)
 
 
 @pytest.mark.parametrize("room", [5.0e-8, 2.0e-7])

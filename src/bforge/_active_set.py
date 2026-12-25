@@ -2737,8 +2737,10 @@ def _principal_moves(
     multiplier or a pull of the wrong sign leaves of the gradient is a slope as any other.
 
     How far a step of the third kind moves a variable is asked of the step as the model
-    gives it, before a limit cuts it. A step that a limit cuts short is no polish: it puts
-    a variable on its limit, which can open a way down that the point did not have.
+    gives it, without the components that would take a variable on a limit past it and
+    before a limit further along cuts its length. Such a component is no movement, since
+    the variable stays where it is. A step that a limit cuts short is no polish: it puts a
+    variable on its limit, which can open a way down that the point did not have.
 
     A move of the first two kinds has a largest component of the whole range of a
     variable. Every move is cut where it meets a limit, and a variable on a limit moves
@@ -2767,14 +2769,14 @@ def _principal_moves(
     steps = np.where(is_to_the_least, -np.sign(slopes) * to_the_least, 0.0)
     together = _within_limits(origin, whole @ steps, 1.0)
 
-    is_together_long = _is_a_move(whole @ steps)
+    is_together_long = _is_a_move(_inward(origin, whole @ steps))
     moves = [together] if np.count_nonzero(steps) > 1 and is_together_long else []
     for index in np.flatnonzero(is_downward | is_sloping):
         direction = whole[:, index]
         ways = (1.0, -1.0) if is_downward[index] else (-float(np.sign(slopes[index])),)
         length = float(to_the_least[index]) if is_upward[index] else None
         found = [_within_limits(origin, way * direction, length) for way in ways]
-        is_long = not is_upward[index] or _is_a_move(direction * to_the_least[index])
+        is_long = not is_upward[index] or _is_a_move(_inward(origin, direction * steps[index]))
         moves += found if is_long else []
     return _Principal(
         moves=[move for move in moves if move.any()],
@@ -2822,13 +2824,32 @@ def _within_limits(
         The move, without the components that would take a variable on a limit past it,
         and cut where another variable meets a limit. Zeros if nothing is left of it.
     """
-    is_outward = ((point <= 0.0) & (direction < 0.0)) | ((point >= 1.0) & (direction > 0.0))
-    inward = np.where(is_outward, 0.0, direction)
+    inward = _inward(point, direction)
     longest = float(np.max(np.abs(inward), initial=0.0))
     if longest == 0.0:
         return inward
     move = inward / longest if length is None else inward * length
     return np.asarray(move * _limit_fraction(point, move), dtype=np.float64)
+
+
+def _inward(point: NDArray[np.float64], direction: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Take from a direction what would take a variable on a limit past it.
+
+    Parameters
+    ----------
+    point : NDArray[np.float64]
+        The scaled variables, dimensionless, each between 0 and 1.
+    direction : NDArray[np.float64]
+        The direction, in scaled variables.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The direction, with zero for each variable that is on a limit and that the
+        direction would take beyond it.
+    """
+    is_outward = ((point <= 0.0) & (direction < 0.0)) | ((point >= 1.0) & (direction > 0.0))
+    return np.where(is_outward, 0.0, direction)
 
 
 def _multipliers_once_held(

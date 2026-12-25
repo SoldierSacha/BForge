@@ -5547,7 +5547,8 @@ the test of the second-order conditions passes with some working set:
    - where the curvature is more than that and the slope is more than its error, it makes the
      step downhill to where the model is least along the direction, if that step moves a
      scaled variable by more than 1e-7, from which a step of the refinement counts. That is
-     asked of the step as the model gives it, before a limit cuts it.
+     asked of the step as the model gives it, without what would take a variable that is on
+     a limit past it, and before a limit further along cuts it.
 
    A move of the first two kinds goes as far as the limits. A variable on a limit moves inward
    or not at all. The steps of the third kind, whether each is a move or not, add up to the
@@ -5621,6 +5622,7 @@ wrong, and a test of `tests/test_active_set.py` holds each.
 | The steps to the least of the model along several directions are made together first | One problem of that review went back and forth between the step along one direction and the ordinary step that took it back, and had not ended after 300 steps |
 | A step to the least is a move only where it moves a variable by more than 1e-7 | Three right results of the first rehearsal were left for a point within 1e-7, two of them as good and one of them not converged, and one 1.1e-15 higher by the feasible points beside it |
 | That is asked of the step as the model gives it, before a limit cuts it | The sixth example with the upper limit of `b` 5e-8 beyond its start was converged at the start again, as at `b879d2a`: the step of 1/10 towards the limit was taken for one of 5e-8, and the level direction that opens once `b` is on its limit was never seen. Found by the sixth review |
+| What would take a variable on a limit past it is not counted in that step | A result 1.6e-8 from its least was left for a point 1.2e-8 away, which the script of the bar fails by line 3: the model has its least 1.6e-7 beyond the limit of a variable that is on it, and what the limit leaves of the step moves a variable by 9.6e-8. Found by the seventh review |
 | A point has to be below the end of the step that is too short to be a move | Added by the maintainer with the line above: a result that is short of the least of the model by less than 1e-7 would otherwise be left for a point that is no lower than that least |
 | One Newton step along the directions that curve upward, at each part longer than 1e-7 | The second example with every variable from 0 to 1 stayed converged at its saddle: its way down bends, and the fall along a straight move was 1.6e-16 where 7.1e-15 counts |
 | The lowest point over all the moves, and 30 steps of a search at the most | The family of the second review went to the limit of steps on 29 of 660 starts. In the one that was traced each step was along the first move that gave a point, and 2.7e-20 lower |
@@ -6155,11 +6157,12 @@ same in every number, 8 starts that are saddles and were verified are left, 24 r
 had a lower point are left, one saddle is verified at its start, and one result is not to be
 measured: seed 100000, whose new end is converged at -1.6656e-7 and is off its bound by
 1.24e-13. The refinement is told that the variables of this family run from 0 to 1, counts
-the terms of that margin as 1,377 and allows 1.9e-11, where the script counts them from the
+the terms of that margin as 1,378 and allows 2.0e-11, where the script counts them from the
 start, as 1.0, and takes 1.3e-14 for rounding. The sixth review worked that end and two more
-that it found on 240 fresh seeds in closed form: each is a minimum of its problem. Of the
-61 new converged ends of 700 fresh seeds it found 33 off their bound by more than the script
-takes for rounding, by 2.4e-10 at the most. The maintainer had asked that the
+that it found on 240 fresh seeds in closed form: each is a minimum of its problem. On 700
+other seeds the seventh review counted 354 converged ends, 72 of them not the same as at
+`b879d2a`: 50 of those are off their bound, and 28 by more than the script takes for
+rounding, by 1.2e-10 at the most. The maintainer had asked that the
 saddles of such a family be counted for the record, without a line for them. The change as it
 was committed first held the other starts of the family to lines 1 to 3, which the judge
 cannot do for a family posed in this way, and the script now asks no line of `bent`: a result
@@ -6183,11 +6186,11 @@ found an error in what the changed search computes as its rule says. What they f
   took the sixth example and put the upper limit of `b` 5e-8 beyond its start. The model
   has its least 1/10 along `b`, the limit cuts that step to 5e-8, and the change took it
   for a step that moves no variable by more than 1e-7: the start was converged again, as at
-  `b879d2a`, where the change as it was rehearsed ends at the least, -5.05e-9. On 12,500
-  starts of a generator of its own the review found two problems of this kind. The step is
-  now counted as the model gives it, and that example ends at its least. This is a reading
-  of the maintainer's first point, whose two results were steps that the model itself gave
-  as 1.6e-8 and 7.0e-8, and is put to the maintainer with the pull request.
+  `b879d2a`, where the change as it was rehearsed ends at the least, -5.05e-9. The step
+  was then counted as the model gives it, and that example ends at its least. This is a
+  reading of the maintainer's first point, whose two results were steps that the model
+  itself gave as 1.6e-8 and 7.0e-8, and is put to the maintainer with the pull request.
+  The seventh review found what that counted too much, below.
 - *What the Newton step, the lowest point and the 30 steps cost*, which is in "What the rule
   does not do", below, and *a right result that is lost*, which is there too and was put to
   the maintainer.
@@ -6195,7 +6198,41 @@ found an error in what the changed search computes as its rule says. What they f
 On seeds of their own the reviews ran the committed script against `b879d2a`: 22,200 starts
 of `shared`, 3,600 of `weak`, 900 of `coupled`, 300 of `tangled`, 200 of `plain`, 150 of
 `saddle` and 120 of `box` by the review of the physics, with no result that fails a line and
-no start that is a saddle verified, and about 310 results that leave by the third review.
+no start that is a saddle verified.
+
+**What the seventh review found**, on 2026-12-25, of the fixes of the sixth, at `fff6b88`,
+and before any case of the bar was run. The review of the code found nothing that had to be
+fixed. The review of the physics found one fault, in the fix of the threshold:
+
+- *The 1e-7 was also asked of what a limit forbids.* As the model gives it, a step to the
+  least has a component along each open variable, also along one that is on a limit, which
+  it may take past the limit. No move has such a component, and with it a step was taken
+  for one that counts where no variable moves that far and none comes onto a limit. The
+  review's case is `p x + x**2/2 + x y/2 + 3 y**2/20` over `x >= 0`, from `x` = 0 with `y`
+  on its lower limit, 0, and `p` = -1.6e-8. Its least is at `x` = 1.6e-8, so that the start
+  is a right result, and it is converged at `b879d2a` and at `8639c6b`. The model has its
+  least at (9.6e-8, -1.6e-7), and at `fff6b88` the start was left for a point 1.2e-8 away,
+  which the script of the bar fails by line 3. That is the kind of the two results of the
+  first rehearsal that the threshold is for. The step is now counted without what would
+  take a variable on a limit past it, and as before without the cut of a limit further
+  along: the start of the case is kept, and the sixth example with a limit 5e-8 beyond its
+  start still ends at its least.
+- *How often.* Between `8639c6b` and `fff6b88` the review found no start that differs among
+  39,800 of the twelve families on seeds of its own, one among 5,000 of the generator that
+  the sixth review had made to break the change, of the kind that the fix of that review
+  is for, and 761 among 10,000 of a generator that it made for this fault. On 759 of those,
+  `fff6b88` left a converged result
+  for a converged point within 1e-7. With the step as it is counted now, none of those
+  10,000 starts differs from `8639c6b`, and none of 14,200 starts differs from `fff6b88`:
+  those of the sample seeds of this section, and of seeds around the five results that
+  failed in the first rehearsal.
+- *Smaller.* A comment of a test gave 9% for 6.7%, two figures of this section were cut
+  where they should be rounded, and one sentence on a variant of the second example could
+  be read wrongly. Two counts of the sixth review that no log carries are taken out of this
+  section, and a third is given as the seventh review counted it.
+
+What the review reported outside its commit is in "What the rule does not do", below: what
+a limit leaves of a step to the least, and a judge that measures two ends from two points.
 
 **What a search costs.** A point that passes the test is asked for one proof more, and a
 search is made only where that proof does not hold. The start of the moves is then tried
@@ -6267,10 +6304,11 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   the bound, within the tolerance, and converged 1e-6 from the saddle. It is now left as
   well, and ends lower and not converged, at -3.8e-13 and -6.3e-13, where the moves are
   refused as those of the example are: issue 129. A variant of the first form without the
-  coupling is still converged at its saddle: with `H = 0`, `K` = 3.03e6, `M` = 1.3e-6 and
-  `C = 1.1 M K`, every variable from 0 to 1, where a feasible point is known at -6.5e-8. With
-  `H` = 1e-4 of either sign it converges there. So is 1 of the 341 saddles of `bent` on seeds
-  100,000 to 100,399 still converged at its start.
+  coupling, or with little of it, is still converged at its saddle: with `H = 0` or `H` =
+  1e-6, `K` = 3.03e6, `M` = 1.3e-6 and `C = 1.1 M K`, every variable from 0 to 1, where a
+  feasible point is known at -6.5e-8. So is 1 of the 341 saddles of `bent` on seeds 100,000
+  to 100,399 still converged at its start. With `H` = 1e-5, or 1e-4 of either sign, the
+  variant leaves its saddle and is converged at -6.5e-8.
 - *Steps that each gain next to nothing.* As the change was first built, the first move that
   gave a lower point was taken, however little lower. The second review made a family of
   problems with three to five directions that curve upward with a slope behind a small
@@ -6309,8 +6347,10 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   now, and 2 the other way. Where both converge, the new end is the lower on 66 starts and
   the higher on 18. In each of the 10 the result at `b879d2a` had a lower point, so that the
   bar passes them. Two that it worked by hand: three starts of one problem of `tangled`
-  where the Newton step takes the point to where the ordinary moves are refused, as issue
-  129 has it, and the result ends 3.9e-10 above a minimum that it reached before. And one of
+  where the Newton step takes the point off the way to a minimum that it reached before.
+  Two of them run to the limit of 300 steps, 3.9e-10 above that minimum, and reach it after
+  about 1,400 steps where 3,000 are allowed. The third ends 4.2e-10 above it after 2 steps,
+  where the ordinary moves are refused, as issue 129 has it. And one of
   `tangled` where the lowest point over the moves is a far one that gains 1e-13 at each of
   28 searches, and the refinement ends at its 30 steps of a search, at a cost 6.8e-6 above
   a minimum that the first move reached. Both parts are as the maintainer decided them.
@@ -6329,6 +6369,27 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   of the two reasons of the first rehearsal. The review found no other on 2,400 starts of
   400 problems of the family, and the six starts of a seed need not meet it. It was put to
   the maintainer on 2026-12-25.
+- *What a limit leaves of a step to the least is not the least with that variable held.*
+  The directions of the search are those that are open at the point, and a variable on a
+  limit, with nothing that presses it there, is among them. Where the model has its least
+  beyond that limit, what the limit leaves of the step can be several times longer than the
+  way to the least on the limit. In the seventh review's case with `p` = -7e-8 the least is 7e-8
+  from the start, which `b879d2a` has converged. What the limit leaves of the model's step
+  is 4.2e-7, which counts, and the start is left for a point 5.25e-8 away, at `8639c6b`, at
+  `fff6b88` and now. On 10,000 starts of the generator that the review made for this,
+  `8639c6b` leaves 1,160 converged results of `b879d2a` for a converged point within 1e-7
+  of them. The review did not put those to the script of the bar. It is the kind that the
+  threshold of 1e-7 is against, where the model's step does not show it, and it is listed
+  for the maintainer with the pull request.
+- *The judge measures each of two ends from a feasible point of its own.* For each end it
+  takes a feasible point beside it and asks whether a point is lower than that one. What it
+  finds beside the two ends is pooled, but the two points that it measures from are not the
+  same. On one start of the seventh review's generator, whose costs are of 1e-16, the point
+  beside the old result is the least itself, and the point beside the new end is 1.1e-19
+  above the least, where 1e-29 counts: the new end, which is nearer to the least than the
+  old result, has a lower point by the judge and the old result none, and the script fails
+  it by line 3. The review met this at `8639c6b`, at `fff6b88` and with the step as it is
+  counted now. Listed for the maintainer with the pull request.
 - *A move off a limit along a constraint is not searched from its shortest part.* A part
   that takes a variable off its limit by less than 1e-9 has the variable put back on the
   limit. Where the move keeps to a constraint that ties that variable to another, the
