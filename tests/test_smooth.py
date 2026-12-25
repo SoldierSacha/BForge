@@ -2,7 +2,7 @@
 
 The smooth maximum is the Kreisselmeier-Steinhauser function of G. A. Wrenn, "An indirect
 method for numerical optimization using the Kreisselmeier-Steinhauser function", NASA
-Contractor Report 4220 (1989), Eqs. (3) and (4), with the multiplier
+Contractor Report 4220 (1989), Eq. (3), with the multiplier
 ``1 / smoothing_scale``, and the smooth minimum is that function of the negated values,
 negated, with the multiplier ``1 / smoothing_length``. The expected values come from
 that report: its bound, Eq. (6), its derivative, Eq. (5), and the sum of Eq. (3)

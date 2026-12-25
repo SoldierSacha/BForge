@@ -4,9 +4,12 @@ The field invariants CLAUDE.md lists do not apply to a volume or an area: they h
 divergence, coil current, or far-field limit.
 """
 
+from fractions import Fraction
+
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 from numpy.testing import assert_allclose
 
 from bforge import (
@@ -136,6 +139,25 @@ def test_a_thin_blanket_has_the_wall_area_times_its_thickness() -> None:
     volume = blanket_volume(*PLASMA_RADII, SCRAPE_OFF_THICKNESS, 0.0, thickness)
 
     assert_allclose(volume, 4.0 * np.pi**2 * 22.0 * 2.0 * thickness, rtol=1e-6)
+
+
+@pytest.mark.parametrize("thickness", [1.0e-3, 1.0e-6, 1.0e-9, 1.0e-12, 1.0e-15])
+def test_volume_of_a_thin_layer_keeps_its_digits(thickness: float) -> None:
+    # Item 8 of issue 118: as the difference of two tori the volume of a layer of 1 nm
+    # was off by 2e-7 of itself, and that of a layer of 1e-15 m by a third. The expected
+    # values are 2 pi^2 R t (2 a_w + t) and 8 pi^2 R_c a_c w, with the products taken in
+    # exact arithmetic on the arguments.
+    layer = Fraction(thickness)
+    wall_minor_radius = Fraction(1.8) + Fraction(0.2)
+    blanket = Fraction(22.0) * layer * (2 * wall_minor_radius + layer)
+    shell = Fraction(22.1) * Fraction(4.7) * layer
+
+    assert_allclose(
+        blanket_volume(22.0, 1.8, 0.2, 0.0, thickness), 2.0 * np.pi**2 * float(blanket), rtol=1e-14
+    )
+    assert_allclose(
+        structure_volume(22.1, 4.7, thickness, 0.0), 8.0 * np.pi**2 * float(shell), rtol=1e-14
+    )
 
 
 def test_chamber_blanket_and_shield_fill_the_space_inside_the_coils() -> None:

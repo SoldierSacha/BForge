@@ -4,7 +4,7 @@ The radius of curvature is the inverse of the curvature of S. Hurwitz, M. Landre
 T. M. Antonsen, arXiv:2310.09313, Eq. (3a), of the centre line or of the curve that a
 corner of the winding pack follows (M. Landreman, S. Hurwitz and T. M. Antonsen,
 arXiv:2310.12087, Eq. (6)). The result is the smooth minimum of G. A. Wrenn, NASA
-Contractor Report 4220 (1989), Eqs. (3), (4) and (6), over the points of the coil.
+Contractor Report 4220 (1989), Eqs. (3) and (6), over the points of the coil.
 Sections 12.2 and 12.4 of ``docs/validation.md`` fix the cases and the tolerances of the
 tests that cite them. They were committed before this file and the functions existed.
 

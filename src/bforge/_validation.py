@@ -120,6 +120,36 @@ def as_scalar_set(values: ArrayLike, count: int, name: str) -> Array:
     return scalars
 
 
+def as_scalar_or_scalar_set(values: ArrayLike, count: int, name: str) -> Array:
+    """Convert an argument to a ``float64`` array of one scalar for each item of a set.
+
+    Parameters
+    ----------
+    values : ArrayLike
+        The argument to check: a scalar, which stands for every item, or an array of
+        shape ``(count,)``. Its units are the caller's and are left unchanged.
+    count : int
+        The number of items in the set, such as the points of a coil.
+    name : str
+        The name of the argument, used in the error message.
+
+    Returns
+    -------
+    Array
+        The argument as a ``float64`` JAX array of shape ``(count,)``, in the units it
+        was given in. A scalar is repeated for every item.
+
+    Raises
+    ------
+    ValueError
+        If ``values`` is neither a scalar nor of shape ``(count,)``.
+    """
+    scalars = jnp.asarray(values, dtype=jnp.float64)
+    if scalars.shape not in ((), (count,)):
+        raise ValueError(f"{name} must have shape ({count},) or be a scalar, got {scalars.shape}")
+    return jnp.broadcast_to(scalars, (count,))
+
+
 def as_scalars(values: ArrayLike, name: str) -> Array:
     """Convert an argument to a ``float64`` array of one scalar for each item of a set.
 
@@ -179,6 +209,38 @@ def as_counted_vectors(values: ArrayLike, count: int, name: str) -> Array:
     vectors = jnp.asarray(values, dtype=jnp.float64)
     if vectors.shape != (count, 3):
         raise ValueError(f"{name} must have shape ({count}, 3), got {vectors.shape}")
+    return vectors
+
+
+def as_counted_or_uniform_vectors(values: ArrayLike, count: int, name: str) -> Array:
+    """Convert an argument to ``float64`` Cartesian vectors, one for each item or one for all.
+
+    Parameters
+    ----------
+    values : ArrayLike
+        The argument to check, of shape ``(count, 3)``, or of shape ``(1, 3)`` for one
+        vector that stands for every item. Its units are the caller's and are left
+        unchanged.
+    count : int
+        The number of items, such as the points at which a field is given.
+    name : str
+        The name of the argument, used in the error message.
+
+    Returns
+    -------
+    Array
+        The argument as a ``float64`` JAX array of the shape it was given in, in the
+        units it was given in. One vector is not repeated here: it broadcasts.
+
+    Raises
+    ------
+    ValueError
+        If ``values`` has neither the shape ``(count, 3)`` nor the shape ``(1, 3)``.
+    """
+    vectors = jnp.asarray(values, dtype=jnp.float64)
+    if vectors.shape not in ((count, 3), (1, 3)):
+        shapes = "(1, 3)" if count == 1 else f"({count}, 3) or (1, 3)"
+        raise ValueError(f"{name} must have shape {shapes}, got {vectors.shape}")
     return vectors
 
 

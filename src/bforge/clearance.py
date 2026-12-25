@@ -694,6 +694,11 @@ def winding_pack_set_plasma_clearance(
     turned alike in the plane in which they meet, the result is also lower by
     :math:`\ell \ln 2` in the plane, and by less within about :math:`\ell` of it.
 
+    For a point of the plasma inside a winding pack, the derivative also jumps where
+    the point is equally deep below two sides of a piece, because the side that is
+    nearest to it changes there: midway between the longer sides, at a depth of half
+    the shorter side, and on the diagonals from the corners, at every smaller depth.
+
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_plasma_distance`, half the spacing
     of the points from them. The two lengths differ in the third order of the step,

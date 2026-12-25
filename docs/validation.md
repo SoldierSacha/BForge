@@ -7117,7 +7117,13 @@ asserts them.
 
 **Other seeds.** With 40 other seeds, 100 to 139, and 2,000 pairs each, the mean is at
 +0.05 standard errors from the expected value on average, with a standard deviation of
-0.95 standard errors. The farthest is at 2.50, and two are beyond 2.
+0.95 standard errors. The farthest is at 2.50, and two are beyond 2. These figures are
+those of the processor that drew them, which this section did not say (issue 118): the
+script draws along eigenvectors that are not unique, and the linear algebra library
+chooses them. On an Apple processor, arm64, the script printed them again on 2026-12-25.
+With OpenBLAS set to three processors of the x86 family, the script of issue 118 found
+standard deviations of 0.79, 0.85 and 0.89 standard errors, and 0, 0 and 1 seeds beyond
+2. All agree with the expected value.
 
 **Larger deviations, and one coil set.** With 20,000 pairs of the seed 16, the mean
 growth of the flux over `sigma^2 c S`, and the standard deviation of the flux of one
