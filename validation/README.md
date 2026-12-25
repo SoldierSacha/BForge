@@ -21,7 +21,9 @@ and 16 of `docs/validation.md`.
 
 1. Write the case and its tolerance into `docs/validation.md` first. A tolerance that is
    set after the result is known makes the comparison a consistency check, and the
-   document must then call it one.
+   document must then call it one. A new section or numbered subsection gets its label
+   with its heading, and is cited by that label from then on: `CLAUDE.md` says how, under
+   "Reference codes and sources".
 2. Put the script in this directory. It prints what the reference code computes and
    takes nothing from `bforge`.
 3. Run it with the reference code's interpreter, for example
@@ -29,7 +31,7 @@ and 16 of `docs/validation.md`.
    `stellopt_coils_reader.py` needs no reference code but gfortran, with which it
    compiles the program beside it: `python3 validation/stellopt_coils_reader.py`.
 4. Copy the printed numbers into the test, with a comment that names the script and the
-   section, and assert the tolerance of step 1.
+   section, by its label if it has one, and assert the tolerance of step 1.
 5. Record the result in `docs/validation.md`.
 
 ## Data of other projects

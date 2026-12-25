@@ -73,12 +73,13 @@ then: no reviewer can.
 2. Implement until they pass. Never change an expected value to make a test pass:
    when the code and the reference disagree, the code is wrong until shown
    otherwise.
-3. Add what the feature decided to the file of its release in `docs/decisions/`,
-   each entry dated: a choice the plan made, a limit of the model, what a
-   validation found.
+3. Record what the feature decided as CLAUDE.md says under "Decisions", each
+   decision in a file of its own: a choice the plan made, a limit of the model, what
+   a validation found.
 4. Commit as "Before every commit" in CLAUDE.md requires.
 
 ## 5. Review and hand over
 
 Follow "Before every PR" in CLAUDE.md, which runs /review-pr and opens the PR.
-Finish with two lines for the maintainer: the verdict and the PR link.
+Finish with two lines for the maintainer: the verdict and the PR link, with what the
+PR waits for if it has not merged.
