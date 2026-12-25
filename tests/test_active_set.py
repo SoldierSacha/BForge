@@ -7880,8 +7880,7 @@ def test_a_step_to_the_least_is_a_move_by_what_the_model_gives_before_a_limit_cu
     # c = 0, with the moves made from the point itself. The model is least 1/100 along each,
     # which is a step that counts. The limit of b cuts the step along both after 5e-6 of it,
     # at (5e-8, 5e-8), and the step along b alone at 5e-8: each is a move all the same, since
-    # it puts b on its limit, which is no polish, and there is no short step. Along c alone
-    # the step is whole.
+    # it puts b on its limit, and there is no short step. Along c alone the step is whole.
     monkeypatch.setattr(active_set, "_held_point", lambda *_: None)
     below = 0.5 - 5.0e-8
 
@@ -7923,12 +7922,20 @@ def test_a_step_to_the_least_is_no_move_by_what_a_limit_forbids_of_it() -> None:
     # step is the short one. The steps as they first were lower that variable off its upper
     # limit, and are moves. Found by the eighth review, for which a copy of the code that
     # left out what a limit forbids at the lower limit alone passed this test.
+    #
+    # A limit that forbids one component leaves the other to count. With the first variable
+    # on its upper limit and the second in the middle, the limit forbids the 9.6e-8 and the
+    # 8.6e-8 of the two steps, and what is left lowers the second variable by 1.6e-7 and by
+    # 1.65e-7: two moves along the second variable alone, and no short step. The lower
+    # limit with the slope the other way is the mirror. Found by the ninth review, for
+    # which a copy of the code that took a step with any forbidden component for no move
+    # passed this test.
     slope = -1.6e-8
     root = np.sqrt(0.3725)
     whole_step = -slope * np.array([6.0, -10.0])
     flatter = -slope * np.array([(root - 0.35) / (2 * root), -1 / (4 * root)]) / (0.65 - root)
 
-    def principal(way: float, second_variable: float) -> Any:
+    def principal(way: float, second_variable: float, first_variable: float = 0.5) -> Any:
         lagrangian = _OpenLagrangian(
             slope=np.array([way * slope, 0.0]),
             slope_errors=np.zeros(2),
@@ -7938,7 +7945,8 @@ def test_a_step_to_the_least_is_no_move_by_what_a_limit_forbids_of_it() -> None:
             gradient_errors=np.zeros((0, 2)),
             tangent=np.eye(2),
         )
-        return _principal_moves(np.array([0.5, second_variable]), np.array([0, 1]), lagrangian)
+        origin = np.array([first_variable, second_variable])
+        return _principal_moves(origin, np.array([0, 1]), lagrangian)
 
     in_the_middle, on_the_limit, off_the_limit = (
         principal(1.0, 0.5),
@@ -7963,6 +7971,12 @@ def test_a_step_to_the_least_is_no_move_by_what_a_limit_forbids_of_it() -> None:
     assert_allclose(off_the_upper_limit.moves[0], whole_step, rtol=1e-9)
     assert_allclose(off_the_upper_limit.moves[1], flatter, rtol=1e-9)
     assert_allclose(off_the_upper_limit.short_step, [0.0, 0.0], rtol=0.0, atol=0.0)
+    for way, first_variable in ((1.0, 1.0), (-1.0, 0.0)):
+        with_one_left = principal(way, 0.5, first_variable)
+        assert len(with_one_left.moves) == 2
+        assert_allclose(with_one_left.moves[0], [0.0, way * whole_step[1]], rtol=1e-9, atol=0.0)
+        assert_allclose(with_one_left.moves[1], [0.0, way * flatter[1]], rtol=1e-9, atol=0.0)
+        assert_allclose(with_one_left.short_step, [0.0, 0.0], rtol=0.0, atol=0.0)
 
 
 def test_a_slope_that_a_limit_forbids_most_of_is_not_followed() -> None:

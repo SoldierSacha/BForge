@@ -6902,6 +6902,25 @@ end as polish, which is in "What the rule does not do", below. It also put the s
 review's case with `p` = -7e-8, which is in that list too, to the script of the bar: the
 script passes it, as a result that was left for one that is as good.
 
+**What the ninth review found**, on 2026-12-25, of the fixes of the eighth, at `078e09e`,
+and before any case of the bar was run. Neither review found a fault in the code. Two
+things were corrected, in a tenth round that the maintainer allowed:
+
+- *The test passed for a copy that takes a step with any forbidden component for no move.*
+  In each of its cases with a variable on a limit, what the limit leaves of the step is
+  less than 1e-7. A copy of the code whose two counts are zero wherever a limit forbids a
+  component of the step passed all 558 tests of `tests/test_active_set.py`, and differs
+  from the rule on 5,335 of 20,000 random models of the review. The test now has the first
+  variable on the limit that forbids its 9.6e-8, with the second in the middle of its
+  range: what is left is 1.6e-7 along the second variable, and is a move. That copy fails
+  it.
+- *Smaller.* The 49 starts of "A step that a limit cuts short can end as polish", below,
+  were split into 27, 21 and 1 from figures printed to three digits. In full precision the
+  review counts 33, 15 and 1. And a comment of a test gave "which is no polish" as the
+  reason for a move, in the words that the docstring lost with the eighth review. It is
+  true of the case of that test, where the cost falls all along the move, and is taken
+  out all the same.
+
 **What a search costs.** A point that passes the test is asked for one proof more, and a
 search is made only where that proof does not hold. The start of the moves is then tried
 once, and the end of the short step where there is one, and every move in at most 31 parts,
@@ -7067,9 +7086,10 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   and `8639c6b` are converged at the start, 1.7e-8 from the least. `fff6b88` and the
   change as it is take one step of 3.3e-16 and are converged there, as far from the least
   and no lower to four digits. Of 40,000 starts of the two generators of that review the
-  change is not as `8639c6b` on 49: its end is nearer to the least on 27 of them, as far
-  on 21 and further on 1, and on 14 the two ends are within 1e-12 of each other. Listed
-  for the maintainer with the pull request.
+  change is not as `8639c6b` on 49: its end is nearer to the least on 33 of them, as far
+  on 15 and further on 1, by the ninth review's count in full precision, and on 14 the
+  two ends are within 1e-12 of each other. Listed for the maintainer with the pull
+  request.
 - *A move off a limit along a constraint is not searched from its shortest part.* A part
   that takes a variable off its limit by less than 1e-9 has the variable put back on the
   limit. Where the move keeps to a constraint that ties that variable to another, the

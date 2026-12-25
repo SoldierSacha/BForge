@@ -277,3 +277,17 @@
   the case. The docstring of `_principal_moves` said that such a step is no polish, and now
   says that it is a move all the same, because its end puts a variable on its limit. The
   case is listed for the maintainer with the pull request.
+- Decided 2026-12-25, by the maintainer, for issue 101: a tenth review round is allowed, for
+  the fixes of the ninth and for the changes of the script of the bar together, and an
+  eleventh if the tenth asks for a fix. Both read the new commits only. From here on, a
+  finding that needs a generator built to break the search goes into the record or into an
+  issue, and does not change the library.
+- Changed 2026-12-25, by the ninth review of the change for issue 101 and before any case of
+  its bar was run: the test of what a limit forbids of a step has two cases in which a limit
+  forbids one component and what is left still counts. A copy of the code that took a step
+  with any forbidden component for no move had passed all 558 tests of
+  `tests/test_active_set.py`. And
+  [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) gave a
+  split of 49 starts as 27, 21 and 1 from figures printed to three digits, which is 33, 15
+  and 1 in full precision. A comment of a test loses "which is no polish", as the
+  maintainer asked. No code of the library changes.
