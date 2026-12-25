@@ -3113,4 +3113,6 @@ every release.
   boxes gave 0.951 m, and the plant is within 2.0 mm of the coils at the sixteen other winding
   packs. The maintainer's own run against winding packs swept along the coils has 0.9404 m at
   the design and an overlap of 1.7 mm at the ratio of 0.5, where the function has 0.9389 m and
-  1.6 mm.
+  1.6 mm. The test of the derivative with respect to the major radius takes the whole
+  derivative from JAX, and no term from differences: pull request 127 gave the derivative with
+  respect to the smoothing length (issue 112).

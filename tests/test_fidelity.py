@@ -867,23 +867,14 @@ def test_plant_has_the_gap_of_its_coils_and_its_derivatives_at_the_design(
     design = jnp.asarray(
         [DESIGN_RADIUS, DESIGN_WIDTH, DESIGN_RATIO, DESIGN_CASE, DESIGN_INSULATION]
     )
-    length = smoothing_length_at_the_design(reference)
     of_the_coils = gap_of_written_out_coils(COILS, reference)
 
-    coil_value = float(of_the_coils(design, length))
-    coil_slopes = np.array(jax.jacfwd(of_the_coils)(design, length))
-    # The smoothing length is enlarged with the coils, so that the derivative with respect to
-    # the major radius has a term of it. JAX gives `nan` for the derivative of a gap between
-    # coils with respect to its smoothing length (issue 112): the term is taken from
-    # differences, to the fourth order of a step of 0.3% of the length.
-    step = 3.0e-3 * length
-    by_length = (
-        of_the_coils(design, length - 2.0 * step)
-        - 8.0 * of_the_coils(design, length - step)
-        + 8.0 * of_the_coils(design, length + step)
-        - of_the_coils(design, length + 2.0 * step)
-    ) / (12.0 * step)
-    coil_slopes[0] += float(by_length * length / DESIGN_RADIUS)
+    def of_the_enlarged_coils(design: jax.Array) -> jax.Array:
+        """The gap of the coils at a design, with the smoothing length enlarged with them."""
+        return of_the_coils(design, 1.0e-4 * design[0] / reference["reference_major_radius"])
+
+    coil_value = float(of_the_enlarged_coils(design))
+    coil_slopes = np.asarray(jax.jacfwd(of_the_enlarged_coils)(design))
 
     plant_value = float(gap_of_the_plant(design, reference))
     plant_slopes = np.asarray(jax.jacfwd(gap_of_the_plant)(design, reference))

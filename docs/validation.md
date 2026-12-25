@@ -9563,10 +9563,11 @@ in the gap, and at the function's two slopes to rounding, with 32, 64, 128 and 2
 | Its derivatives with respect to the major radius, the width and the ratio of the winding pack, the thickness of the case and that of the insulation, over the value over the variable | 1e-10 | The same |
 | `coil_coil_gap` at the eight other winding packs | 2 cm | Fixed without a run. The gap of two boxes that keep their nearest corner and face is a straight line in the sides. A miss is reported |
 
-The derivative of `coil_coil_clearance` with respect to the smoothing length is `nan` by JAX
-(issue 112). The smoothing length follows the size of the coils, so that the derivative with
-respect to the major radius has a term of it, which the test takes from differences in the
-smoothing length until that issue is fixed.
+The derivative of `coil_coil_clearance` with respect to the smoothing length was `nan` by JAX
+when the case was written (issue 112). The smoothing length follows the size of the coils, so
+that the derivative with respect to the major radius has a term of it. The test took that term
+from differences in the smoothing length until the pull request of issues 112 and 115 gave the
+derivative, and takes the whole derivative from JAX since.
 
 **Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row.
 `validation/w7x_plant.py packs` prints the gap at the design and at the eight other winding
