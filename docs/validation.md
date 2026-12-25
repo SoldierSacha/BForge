@@ -89,6 +89,20 @@ calibration the plant's force, peak field and inductance are up to 4.3%, 2.9% an
 at other widths of the winding pack, which the loop does not need. Its section 20.8 tests on 800
 coil sets drawn at random that the closed line along which the field strength is taken is a
 magnetic axis. Its case and tolerances were committed before its script was run, and all are met.
+Section 21 is about the gap between neighbouring coils, which the plant has since issue 104:
+PROCESS on `helias_5b`, closed forms on coaxial loops, the plant against the eighteen coils of
+section 20.2, and the coils of Wendelstein 7-X at four times their size. Its cases and tolerances
+were committed before its functions were run on them and before PROCESS was run for it. The
+comparison with PROCESS is a validation of the arithmetic, and its three tolerances are met. Four
+of the five tolerances of the closed forms are not met. On two loops that face each other the
+slopes of the gap are 3.2e-7 and 4.4e-7 from those of the spacing rule of Lion et al., where 1e-8
+was allowed, at the smoothing length of those loops. On four loops with boxes whose nearest
+corners are 0.5 m apart the gap is 2.4e-3 m below that with 64 points on a loop, where 1e-6 of
+it was allowed, since a winding pack stands as straight pieces and lines in `coil_coil_clearance`
+(section 12.8), and the two slopes of that gap and the widest winding pack miss their tolerances
+with it. What the tests assert in the place of those four tolerances was set after the results
+were known. The tolerances of its sections 21.3 and 21.4, on the eighteen coils and on the coils
+of W7-X, are met.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -8526,8 +8540,9 @@ anew with closed forms, and the average radii of a boundary with SIMSOPT. Sectio
 the plant with the coil set, at the design and at other winding packs. Section 20.3 has the
 loop find optima that are known otherwise. Section 20.4 is about a machine that exists,
 Wendelstein 7-X. Section 20.5 gives the gap between neighbouring winding packs at every optimum
-of the loop, which the plant does not limit (issue 104,
-<https://github.com/SoldierSacha/BForge/issues/104>). Section 20.6 says which coil bears the
+of the loop, which the plant did not limit then (issue 104,
+<https://github.com/SoldierSacha/BForge/issues/104>): section 21 has the limit that it gained.
+Section 20.6 says which coil bears the
 most at those optima. Sections 20.7 and 20.8 came with issue 114
 (<https://github.com/SoldierSacha/BForge/issues/114>), which found that the field strength of a
 coil set was taken along a closed field line that need not be a magnetic axis: the one goes
@@ -9124,7 +9139,8 @@ slope for what it is: the change at one place, for a small change of the minor r
 
 ### 20.5 The gap between neighbouring winding packs at every optimum of the loop
 
-Nothing in the plant keeps the winding packs of two coils apart. The maintainer asked, at the
+Nothing in the plant kept the winding packs of two coils apart when pull request 10 was made:
+`coil_coil_gap` of section 21 came with issue 104. The maintainer asked, at the
 approval of the plan, that this pull request report the gap that `stellarator_coils` gives,
 `coil_coil_clearance`, at every optimum of the loop, so as to know whether the missing limit
 affects a result here. It is that of the coil set with the winding pack of the design, at the
@@ -9143,7 +9159,7 @@ loops, which have neither, where it is below zero.
 | The plant around the coils of W7-X | 0.575 m | 0.6595 m | 0.156 m |
 
 The gap is above what the insulation and the case take at every optimum, so the limit that the
-plant does not have affects none of these results.
+plant did not have then affects none of these results.
 
 The first three rows are those of the pieces and the lines of section 12.8, taken on
 2026-12-23. The two loops have the gaps that they had. The eighteen coils had 1.044 m: their
@@ -9326,3 +9342,369 @@ limit on the distance is what keeps these from passing for the axis of the plasm
 | 0.05 m | 750 of 916 |
 
 The minor radii are 0.1 to 0.2 m, so that a centre line 0.05 m away can put the axis beyond them.
+
+## 21. The gap between neighbouring coils: PROCESS on `helias_5b`, closed forms, a coil set, and Wendelstein 7-X at four times its size
+
+The plant gains `coil_coil_gap`, the smallest gap between two coils with their insulation and
+their cases, so that a design can keep neighbouring coils apart (issue 104,
+<https://github.com/SoldierSacha/BForge/issues/104>). This section holds the plan of that issue,
+which the maintainer approved on 2026-12-22 with five changes. Its cases and tolerances were
+written before the functions and their tests, and committed, as `a48779f`, before any of them was
+run on a case of it and before PROCESS was run for it. While the checks of that commit ran, the
+functions were tried on the eight coils of the example of `coil_set_reference`, which are in no
+case here. Section 21.4 is about the coils of Wendelstein 7-X, and waited for the pull request of
+issues 112 and 115, which changed `coil_coil_clearance`: a winding pack stood as straight boxes
+before it, and stands as pieces that turn with it, with the lines between their places, since
+(section 12.8). The results of sections 21.2 and 21.3 were first taken with the boxes. They are
+given below as the functions give them since that change, taken on 2026-12-24, with what the
+boxes gave where the two differ.
+
+**Which gap.** A coil is taken as a box: its winding pack inside the insulation and the case on
+all four sides, `coil_thickness` deep and `coil_toroidal_thickness` wide. The gap is that
+between two such boxes. On a coil set it is `coil_coil_clearance` with a winding pack of those
+two sides. It is not the distance of the centre lines less the width of a box, which is what
+Eq. (57) of J. Lion et al., Nucl. Fusion 61, 126021 (2021), holds: where two coils are turned
+against each other, the corner of one box comes closer to the other.
+
+**The form.** With `R` the major radius, `t_r` the radial and `t_t` the toroidal thickness of a
+coil, and a hat on the reference size,
+
+    g = (R / R̂) a + σ_r t_r + σ_t t_t.
+
+The three numbers are `reference_coil_coil_distance`, `coil_coil_gap_radial_slope` and
+`coil_coil_gap_toroidal_slope`. Eq. (57) is the form with `a = d_min`, `σ_r = 0` and `σ_t =
+-1`. From a coil set `coil_set_reference` takes the gap `ĝ` of the boxes of a design, brought
+to the size of the coils, and its derivatives with respect to their two sides `t̂_r` and
+`t̂_t`: the two slopes, and `a = ĝ - σ_r t̂_r - σ_t t̂_t`, the distance that the line gives
+for coils without thickness. The plant then has the gap of those coils and its first
+derivatives at that design. Only Eq. (57) is published. The line with two slopes is a
+first-order expansion of the gap of a coil set, and a choice of this model.
+
+**What was known beforehand.**
+
+- The comment of 2026-12-22 on issue 104 and the scratch script behind it, which is not in the
+  repository. On the coils of W7-X at a major radius of 22 m it gave the gap between the boxes of
+  36 winding packs by a sampling of its own, and `coil_coil_clearance` for five of them, which
+  was within 1.1 cm of the sampling. The boxes came 13 to 21 cm closer than Eq. (57) says.
+- Arithmetic on that table, done for the plan: a plane through the pack of 0.5 m by 0.676 m
+  has slopes of about -0.37 and -0.88, is within 0.8 cm of the table for the packs within
+  0.05 m, and within 3.3 cm over the whole table.
+- The maintainer's own runs, given with the approval: `jax.jacfwd` of the clearance of those
+  boxes gives slopes of -0.54 and -0.83 with 160 points on a coil, -0.44 and -0.88 with 200,
+  -0.47 and -0.83 with 480, and -0.36 and -0.92 with 640. With them the line misses the table
+  by up to 5.4 cm at 160 points and 4.8 cm at 480. That is why the whole table has no tolerance
+  below.
+- The three numbers of section 21.1, which follow from numbers that
+  `tests/test_plant_validation.py` holds and from the source of PROCESS.
+- The example of `winding_pack_set_coil_clearance`, two coaxial loops whose gap is their
+  distance less a side.
+
+Nothing of the functions of this section had been run, and the closed forms of section 21.2
+had been evaluated by arithmetic alone.
+
+### 21.1 PROCESS on `helias_5b`: the validation of the arithmetic
+
+**Reference.** PROCESS at the commit of section 1, on the same input.
+`validation/process_coil_spacing.py` runs it and prints three numbers of its output: the
+toroidal thickness of a coil, `(dx_tf_inboard_out_toroidal)`, its "Minimum coil distance",
+`(toroidalgap)`, and its "Minimal left gap between coils", `(coilcoilgap)`.
+
+**Method.** The plant is given the inputs of section 1, a `reference_coil_coil_distance` of
+0.84 m, which is `dmin` of the preset "Helias 5b", a radial slope of 0 and a toroidal slope of
+-1.
+
+| Quantity | PROCESS | Tolerance |
+|---|---|---|
+| `coil_toroidal_thickness` | `(dx_tf_inboard_out_toroidal)` | 1e-9 |
+| `coil_coil_gap` | `(coilcoilgap)` | 1e-9 |
+| Their sum | `(toroidalgap)` | 1e-9 |
+
+**What the comparison puts at risk.** PROCESS takes the toroidal thickness as the toroidal side
+of the winding pack plus twice the case and twice the insulation
+(`calculate_coil_toroidal_thickness` in `process/models/stellarator/coils/calculate.py`), the
+distance as `dmin` times the ratio of the difference of the two radii of the coils to that of
+the preset, and the left gap as the one less the other (`calculate_coil_coil_toroidal_gap`).
+Both radii follow the major radius of the plasma where `f_st_coil_aspect` is 1, its default,
+which the input does not change. With the 0.5160829464692 m of the winding pack that the tests hold, its ratio
+of 1.2, a case of 0.06 m, an insulation of 0.018 m and major radii of 22.0 m and 22.2 m, the
+three numbers are 0.586069 m, 0.832432 m and 0.246363 m. They were worked out before PROCESS
+was run for this section. So the comparison is of the arithmetic, and what it puts at risk is
+this reading of the source. PROCESS prints the gap of `helias_5b` and does not hold it: its
+constraint 82 is not among those of the input.
+
+**Results.** Every tolerance is met, and `tests/test_plant_validation.py` asserts each row.
+`validation/process_coil_spacing.py` printed the numbers of PROCESS, which are the three that were
+worked out beforehand.
+
+| Quantity | PROCESS | Tolerance |
+|---|---|---|
+| `coil_toroidal_thickness` | 0.586069122058 m | 1e-9: met |
+| `coil_coil_gap` | 0.246363310375 m | 1e-9: met |
+| Their sum | 0.832432432432 m | 1e-9: met |
+
+### 21.2 Closed forms
+
+**Cases.**
+
+- *Two coaxial loops, face to face.* Those of the tests of section 20.1: radius 1 m, 1.6 m
+  apart, with 64 points and 3 places on a side, a smoothing length of 1e-4 m, and winding packs
+  of 0.06 m along the radius by 0.04 m along the axis. With a case of 0.010 m and an insulation
+  of 0.002 m a box is 0.084 m by 0.064 m, for a design with the major radius of the boundary,
+  1 m. The faces are parallel, so that the gap is 1.6 m less the side along the axis, 1.536 m,
+  and Eq. (57) is exact: slopes of 0 and -1.
+- *Four coaxial loops, corner to corner.* One field period, with two coils in half of it: the
+  circle of radius 1 m at a height of 1.0 m and that of radius 1.5 m at a height of 1.6 m,
+  about the `z` axis, with 64 points, 3 places on a side and a smoothing length of 1e-8 m.
+  Their images are at the heights -1.0 m and -1.6 m. A winding pack of 0.08 m along the
+  radius by 0.28 m along the axis, a case of 0.008 m and an insulation of 0.002 m give boxes
+  of 0.1 m by 0.3 m. The two coils are 0.5 m apart along the radius and 0.6 m along the axis,
+  and the nearest corners of their boxes 0.4 m and 0.3 m: a gap of 0.5 m, with the slopes
+  -0.4 / 0.5 and -0.3 / 0.5. The places of a box include its corners, and the points of the
+  two circles are at the same angles about the axis, so that the sampled gap is this one.
+- *The loop on those four loops.* The widest winding pack whose gap is at least 0.25 m, with a
+  toroidal side 1.5 times the radial one and neither case nor insulation: the width varies
+  between 0.05 m and 0.4 m from a start of 0.1 m, the major radius is 1 m, and the assembly
+  has the plant's `coil_thickness`, `coil_toroidal_thickness` and `coil_coil_gap`. In closed
+  form the gap is `hypot(0.5 m - w, 0.6 m - 1.5 w)`, which is 0.25 m at a width of 0.3 m.
+
+| Quantity | Expected | Tolerance | What is left |
+|---|---|---|---|
+| The two slopes, two loops | 0 and -1 | 1e-8 | Rounding |
+| `coil_coil_gap` of the plant with the three numbers, two loops | 1.536 m | At most 1.1e-3 m below, and not above | The offset `ℓ ln K` of the smooth minimum: every place of the two faces is as close |
+| `coil_coil_gap` of the plant with the three numbers, four loops | 0.5 m | 1e-6 | The same offset, 1.3e-7 m at the most |
+| The two slopes, four loops | -0.8 and -0.6 | 1e-6 | The other places, with no weight |
+| The widest winding pack, four loops | 0.3 m | 1e-6 | The same |
+
+Sides that were exchanged, or half a side in the place of a side, fail the rows of the four
+loops.
+
+**Results.** One of the five rows is met, the second, and `tests/test_fidelity.py` asserts it.
+The first was not met from the start. The three of the four loops were met with the boxes that
+stood for a winding pack, and are not since the pull request of issues 112 and 115, pull
+request 127 (<https://github.com/SoldierSacha/BForge/pull/127>). What the tests assert in the
+place of those four rows is said below.
+
+| Quantity | Result | Tolerance |
+|---|---|---|
+| The two slopes, two loops | -3.2e-7 and -1 + 4.4e-7 | 1e-8: not met |
+| `coil_coil_gap` of the plant, two loops | 1.535423 m, 5.8e-4 m below 1.536 m | At most 1.1e-3 m below, and not above: met |
+| `coil_coil_gap` of the plant, four loops | 0.497593 m, 2.4e-3 m below 0.5 m | 1e-6: not met since pull request 127 |
+| The two slopes, four loops | -0.797816 and -0.602902 | 1e-6: not met since pull request 127 |
+| The widest winding pack, four loops | 0.298590 m, 1.4e-3 m below 0.3 m | 1e-6: not met since pull request 127 |
+
+**The two loops: the cause of the miss is the estimate behind the tolerance, not the function.**
+The tolerance took the places of the two faces for the only ones with a weight. A winding pack stands as
+straight pieces, one about each point of the coil, and a place of a face is beyond the end of the
+pieces beside the nearest one, by 0.047 m to 0.051 m along their tangent. With the 1.536 m across,
+those pieces are 7.2e-4 m to 8.5e-4 m further from the place than the nearest piece. At the
+smoothing length of these loops, 1e-4 m, they keep 2e-4 to 7e-4 of the weight of the nearest, and
+their gaps change with the sides of a box where the nearest gap does not.
+`validation/w7x_plant.py slopes` prints the slopes at three smoothing lengths:
+
+| Smoothing length | Radial slope | Toroidal slope plus one |
+|---|---|---|
+| 1e-4 m | -3.157e-7 | +4.446e-7 |
+| 3e-5 m | -2.2e-14 | +1.5e-14 |
+| 1e-5 m | Rounding | Rounding |
+
+With the boxes that stood for a winding pack before the pull request of issues 112 and 115 the
+slopes at 1e-4 m were -4.089e-6 and +1.000e-6, and the record of this row was first made with
+them.
+
+The test asserts 1e-8 at a smoothing length of 1e-5 m, and 1e-5 at that of the loops. Both were
+set after the result was known, and the tolerance of the plan stays recorded as not met. What
+the row shows: the slopes of a coil set are those of the smooth minimum, with every sampled gap
+within a few smoothing lengths of the smallest in them, and not those of the smallest gap alone.
+
+**The four loops: the pieces and the lines stand off a bent winding pack.** The case took the
+sampled gap for that of two rings, because the places of a box include its corners. That held
+for the straight boxes. Since pull request 127 a winding pack stands as straight pieces that end
+in the planes midway between the points of its coil, and as the straight lines between the same
+places of neighbouring cross-sections (section 12.8). The outer face of a piece of the inner
+loop is a plane, `1 m + t_r / 2` from the axis at its point, with `t_r` and `t_t` the sides of
+a box along the radius and along the axis. Half a step `x = π / N` about the axis from that
+point, where two pieces meet in an edge, the face is `(1 m + t_r / 2) sec x` from the axis:
+beyond the ring. The line between two inner corners of the outer loop is a chord, whose middle
+is `(1.5 m - t_r / 2) cos x` from the axis: inside the ring. The two are nearest there, and the
+sampled gap is
+
+    g = hypot((1.5 m - t_r / 2) cos x - (1 m + t_r / 2) sec x, 0.6 m - t_t).
+
+With 64 points and the box of 0.1 m by 0.3 m the edge is 1.3 mm beyond the ring and the chord
+1.7 mm inside it. The gap is 0.497593 m, with the slopes -0.797816 and -0.602902, and in the
+case of the loop it is 0.25 m at a width of 0.298590 m. So the gap comes out 2.4e-3 m too small
+with 64 points, which is the safe side: rings that it holds apart are further apart than it
+says. To the second order in `x` it is too small by 1 m times `x^2`, a fourth with twice the
+points:
+
+| Points on a loop | Closed form of what is sampled | Below the 0.5 m of two rings |
+|---|---|---|
+| 32 | 0.490403 m | 9.6e-3 m |
+| 64 | 0.497593 m | 2.4e-3 m |
+| 128 | 0.499398 m | 6.0e-4 m |
+| 256 | 0.499849 m | 1.5e-4 m |
+
+`tests/test_fidelity.py` asserts this closed form within 1e-6: the gap, both slopes and the
+widest winding pack with 64 points, and the gap with 128 points, so that the tests show the miss
+falling by four. Sides that were exchanged, or half a side in the place of a side, still fail
+them. These expected values were set after the result was known, as those of the two loops
+were, and the three rows of the plan stay recorded as not met. The maintainer's own runs on a
+trial merge, with the closed form derived again by hand, have it within 7e-8 m of the function
+in the gap, and at the function's two slopes to rounding, with 32, 64, 128 and 256 points.
+
+### 21.3 The plant against a coil set
+
+**Cases.** The eighteen coils of section 20.2, with the design of that section and a case of
+0.06 m and an insulation of 0.018 m, so that a box is 0.956 m by 0.771 m.
+
+- *At the design*, the coils that have a magnetic axis, written out at the size of the design
+  as in section 20.2: `coil_coil_clearance` with a winding pack of the two sides of a box.
+- *At other winding packs*, the coils without an axis, as in section 20.2: at 0.5, 0.7, 1.4
+  and 1.8 times the width, and at ratios of 0.5, 0.8, 2 and 3, with the same case and
+  insulation and the three numbers of the design.
+
+| Quantity | Tolerance | Why |
+|---|---|---|
+| `coil_coil_gap` of the plant at the design | 1e-10 | Exact but for rounding |
+| Its derivatives with respect to the major radius, the width and the ratio of the winding pack, the thickness of the case and that of the insulation, over the value over the variable | 1e-10 | The same |
+| `coil_coil_gap` at the eight other winding packs | 2 cm | Fixed without a run. The gap of two boxes that keep their nearest corner and face is a straight line in the sides. A miss is reported |
+
+The derivative of `coil_coil_clearance` with respect to the smoothing length was `nan` by JAX
+when the case was written (issue 112). The smoothing length follows the size of the coils, so
+that the derivative with respect to the major radius has a term of it. The test took that term
+from differences in the smoothing length until the pull request of issues 112 and 115 gave the
+derivative, and takes the whole derivative from JAX since.
+
+**Results.** Every tolerance is met, and `tests/test_fidelity.py` asserts each row.
+`validation/w7x_plant.py packs` prints the gap at the design and at the eight other winding
+packs, for both sets of eighteen coils. Its figures are measured, and none of them is a
+tolerance:
+
+| Eighteen coils | Gap at the design | The plant less the coils at the eight other winding packs |
+|---|---|---|
+| Without an axis | 1.798 m | Between -2.0e-3 m and 0 |
+| With an axis | 0.939 m | Between -1.9e-3 m and 0 |
+
+At each of the sixteen winding packs the plant is below the coils, so that its limit is the
+stricter one. The 2 cm of the plan are for the coils without an axis. On both sets the largest
+difference is at the ratio of 0.5, where the boxes are 1.76 m wide: 2.0 mm on the coils without
+an axis, which are 0.85 m apart there, and 1.9 mm on those with an axis, whose boxes overlap
+there by 1.6 mm. With the boxes that stood for a winding pack before the pull request of issues
+112 and 115 the coils with an axis were 0.951 m apart at the design and 3 cm at that ratio, where
+the plant was 1.65 cm below them. The coils without an axis were 1.798 m apart at the design
+with the boxes too, and the plant up to 2.1 mm below them. The maintainer's own run on a trial
+merge set the coils with an axis against winding packs swept along the coils: 0.9404 m at the
+design, where the function gives 0.9389 m, and an overlap of 1.7 mm at the ratio of 0.5, where it
+gives 1.6 mm. By that run the figures of the pieces are the right ones, and the 3 cm were the
+error of the boxes.
+
+### 21.4 Wendelstein 7-X at four times its size
+
+The peak field of the notebook is to come from these coils (issue 120,
+<https://github.com/SoldierSacha/BForge/issues/120>), and the gap from the same ones. The coil
+files are those of section 20.4 and are not committed, so that no test holds this section.
+`validation/w7x_coil_spacing.py` prints it. The results below are of 2026-12-24, with the
+pieces and the lines that `coil_coil_clearance` takes since the pull request of issues 112 and
+115, which this section waited for. Before that, on 2026-12-23 and after the tolerances were
+committed, the maintainer ran the script on the files of W7-X at `f77df49`, on Linux, with the
+boxes that the function took then. The three tolerances held: at most 1.6e-14 at the design on
+each of the three grids, at most 1.02 cm over the eight packs next to it, and at most 1.08 cm
+over the five packs of the sampling. The finest grid took 4.5 GiB, and the table was stopped
+there after 14 of its 36 packs. With the first version of that pull request, pull request 127,
+whose pieces kept the frame of their cross-section along their whole length, the maintainer
+found a tolerance of this section missed, with 2.03 cm where 1.5 cm is allowed (section 12.8).
+
+**Case.** The five modular coils of section 20.4 with their images, their winding packs not
+turned, for a design with a major radius of 22 m: four times the size of the machine, less
+0.2%. All lengths are at that size. The winding pack is 0.5 m deep and 0.676 m wide, as in issue
+120, with a case of 0.06 m and an insulation of 0.018 m, so that a box is 0.656 m by 0.832 m.
+The coils have 128 points and 9 places on a side, as in section 20.4, then 200 and 11, then 480
+and 15: no grid holds the points of another. The smoothing length is 1e-4 m at the size of the
+machine.
+
+The sampling of the third row stands a winding pack as straight boxes, one about each of its
+points of a coil, eight times as many as the first grid has, and takes the gaps from more places.
+The boxes are those that stood for a winding pack in `winding_pack_set_coil_clearance` when the
+case was written. Since the pull request of issues 112 and 115 that function takes pieces that
+turn with the winding pack, and the lines between their places (section 12.8), so the row sets
+the pieces and the lines of the first grid against boxes on a finer one. It does not set either
+against the winding pack itself, which section 12.3 does for the pieces.
+
+| Quantity | Reference | Tolerance | Standing |
+|---|---|---|---|
+| `coil_coil_gap` of the plant at the design, on each grid | `coil_coil_clearance` of the boxes on that grid | 1e-10 | Consistency check: exact but for rounding |
+| The same at the eight packs whose depth and width are those of the design or 0.05 m from them, with the three numbers of the design, on the first grid | The same | 1.5 cm | Consistency check: the plane through the scratch table was within 0.8 cm |
+| `coil_coil_clearance` of the boxes of five packs on the first grid: 0.35 m, 0.5 m and 0.6 m deep by 0.676 m, 0.35 m by 0.54 m and 0.6 m by 0.47 m | A sampling of the surfaces in NumPy that takes nothing from `bforge`, on 1024 points and 21 places | 1.5 cm | Consistency check: 1.1 cm was seen |
+
+Reported only, without a tolerance:
+
+- the three numbers on each of the three grids;
+- the plant with the three numbers of each grid against `coil_coil_clearance` on that grid and
+  against the sampling, over the 36 packs of the scratch table: depths of 0.35 m to 0.60 m in
+  steps of 0.05 m, by widths of 0.50, 0.55, 0.60, 0.65, 0.676 and 0.75 m;
+- what Eq. (57) gives for those packs, with the distance of the centre lines;
+- `coil_coil_clearance` of the bare winding packs less 0.156 m, beside that of the boxes;
+- the gap of the design with every winding pack turned by -45, -30, -15, 15, 30 and 45 degrees.
+
+**Results.** Every tolerance is met. The modes `gaps`, `table` and `turned` of the script printed
+them, each run once.
+
+| Quantity | Result | Tolerance |
+|---|---|---|
+| `coil_coil_gap` of the plant at the design, on each grid | 1.9e-14, 2.5e-14 and 2.2e-14 of the clearance from it | 1e-10: met |
+| The same at the eight packs next to the design, on the first grid | Below the coils at each, by 0.03 cm to 0.97 cm | 1.5 cm: met |
+| `coil_coil_clearance` of the boxes of five packs on the first grid, against the sampling | From 0.04 cm below it to 0.66 cm above | 1.5 cm: met |
+
+Reported only. The centre lines are 1.1146 m apart on the 1024 points of the sampling, and
+Eq. (57) gives that less the toroidal side of a box.
+
+| Grid | Reference distance at the size of the design | Radial slope | Toroidal slope | Gap of the boxes of the design | The plant less `coil_coil_clearance`, 36 packs | The plant less the sampling, 36 packs |
+|---|---|---|---|---|---|---|
+| 128 points, 9 places | 1.0735 m | -0.2665 | -0.9557 | 0.1035 m | -1.68 cm to 0.00 cm | -1.65 cm to +0.46 cm |
+| 200 points, 11 places | 1.1116 m | -0.3822 | -0.9121 | 0.1020 m | -3.30 cm to +0.70 cm | -2.86 cm to +0.69 cm |
+| 480 points, 15 places | 1.0898 m | -0.3168 | -0.9373 | 0.1022 m | -2.11 cm to +0.03 cm | -1.75 cm to +0.24 cm |
+
+- *Eq. (57).* For the design it gives 0.2826 m, where the boxes are 0.1035 m apart. Over the 36
+  packs it is 11.9 cm to 20.6 cm above the sampling, and 11.9 cm to 20.2 cm above
+  `coil_coil_clearance` on the three grids: the scratch run had 13 to 21 cm.
+- *The line with the three numbers of one grid* is within 1.7 cm, 3.3 cm and 2.1 cm of
+  `coil_coil_clearance` on that grid over the whole table. On the first and the third grid it
+  is above the coils by 0.03 cm at the most, and on the second by up to 0.70 cm. From grid to
+  grid the radial slope differs by up to 0.12, the toroidal slope by up to 0.04, as section 21.5
+  says, and the gap of the design by 1.5 mm.
+- *The bare winding packs* less the 0.156 m of two cases and insulations are 2 cm to 5.5 cm
+  further apart than the boxes, at the five packs of the sampling: a case that is taken off the
+  clearance of the winding packs promises too much.
+- *Winding packs that are turned.* The gap of the design is 0.0996, 0.1739, 0.1873, 0.1035,
+  0.0839, 0.0979 and 0.1773 m at -45, -30, -15, 0, 15, 30 and 45 degrees, and the sampling has
+  0.1012, 0.1756, 0.1905, 0.1014, 0.0856, 0.1003 and 0.1768 m.
+- *The memory.* On the maintainer's Mac `gaps` took 1.7 GB at the most, `turned` 0.9 GB and
+  `table` 4.6 GB. No time is recorded: the machine had other work.
+
+### 21.5 What the gap leaves out
+
+- *The winding packs are not turned.* The gap is that of the `winding_pack_rotation` that the
+  coils are given, which is zero for those of W7-X here: the sides of a box are along the normal
+  and the binormal of the centroid frame. The scratch run of 2026-12-22 had the boxes meet at
+  toroidal sides between 0.79 m and 0.96 m for turns between -45 and 45 degrees, with a winding
+  pack 0.5 m deep. Section 21.4 prints the gap for such turns.
+- *The slopes depend on the sampling.* Where several places of two coils are about as close, a
+  grid with other points finds another of them, and its slopes. On the coils of W7-X the
+  maintainer's runs gave radial slopes between -0.54 and -0.36 and toroidal slopes between -0.92
+  and -0.83 on four numbers of points, with the boxes that the clearance took then. Section 21.4
+  gives the three numbers on each of its three grids: radial slopes between -0.38 and -0.27 and
+  toroidal slopes between -0.96 and -0.91. The slopes depend on the smoothing length too, as
+  section 21.2 found.
+- *The slopes jump where the closest place moves* to another part of a coil. A design that the
+  gap holds at such a place can keep `optimize_with_corrections` from settling, as a largest
+  force that moves to another coil does (section 20.6, issue 105).
+- *The pieces.* `coil_coil_clearance` takes a winding pack as straight pieces that turn with
+  it, one about each point of a coil, and the straight lines between the places of neighbouring
+  cross-sections. They stand for it where its sides are small against the radius of curvature
+  of the centre line. At four times the size of W7-X the smallest bend radius is 1.6 m, four
+  times the 0.396 m of section 20.4, and a box is 0.66 m by 0.83 m. Sections 12.1 and 12.8 have
+  the distances by which the pieces and the lines stand off a winding pack that bends or
+  twists, and the other limits of the clearance.
+- *One coil set.* The three numbers are those of one coil set at one design. A plant that takes
+  other numbers from another coil set, with another major radius, has to bring the reference
+  distance to its own `reference_major_radius`: it goes as that radius, and the slopes stay.

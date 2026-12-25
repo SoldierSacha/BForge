@@ -3035,3 +3035,93 @@ every release.
   says too much: it now names the case in which the matrix is singular. Section 20.4 of
   `docs/validation.md` gave the loop 41 s, where the log of that day has 43 s. The docstring of
   `validation/w7x_plant.py` said that `direct` takes the most time, where `grids` takes longer.
+- Decided 2026-12-22, by the maintainer, at the approval of the plan of issue 104
+  (<https://github.com/SoldierSacha/BForge/issues/104>): the plant holds the gap between two
+  coils with their insulation and their cases, `coil_coil_gap`, and not the distance of their
+  centre lines less a width, which is Eq. (57) of Lion et al. (2021). Where neighbouring coils
+  are turned against each other the cases come closer than the centre lines say: by 13 to 21 cm
+  on the coils of W7-X at four times their size, by the scratch figures of the comment of
+  2026-12-22 on the issue. The plan asked three questions, and the maintainer answered them and
+  changed five points.
+  1. The notebook. `tests/test_examples.py` runs it, and an assembly refuses a missing input, so
+     that a plant with new inputs needs them in its `design`. It gets three lines, the spacing
+     of PROCESS's preset as Eq. (57) has it, and no constraint: its problem and its results
+     stay as they are until it changes once, for issues 45 and 120.
+  2. The line with two slopes is a stated choice. Only Eq. (57) has a source.
+  3. The build ran beside the long run of issue 84, one check at a time.
+
+  The five changes: the line has three inputs and not five, because the reference lengths enter
+  in one combination, which is `reference_coil_coil_distance`; the branch is built on that of
+  pull request 124; the comparison over the whole table of winding packs on W7-X has no
+  tolerance, because the slopes change with the points on a coil, by the maintainer's own runs
+  (section 21 of `docs/validation.md`), and those slopes are given on three grids; the runs on
+  W7-X wait for the pull request of issues 112 and 115, which changes `coil_coil_clearance`; and
+  the checks run one at a time at the lowest priority.
+- Added 2026-12-22, the plan of issue 104 as approved. The form, the cases and the tolerances
+  are in section 21 of `docs/validation.md`. The names:
+
+  ```python
+  # new
+  coil_toroidal_thickness(winding_pack_width, winding_pack_ratio, coil_case_thickness,
+                          winding_pack_insulation_thickness) -> Array   # m
+  coil_coil_gap(major_radius, reference_major_radius, coil_thickness,
+                coil_toroidal_thickness, reference_coil_coil_distance,
+                coil_coil_gap_radial_slope, coil_coil_gap_toroidal_slope) -> Array   # m
+  # changed
+  coil_set_reference(coils, coil_values, major_radius, winding_pack_width,
+                     winding_pack_ratio, coil_case_thickness,
+                     winding_pack_insulation_thickness) -> dict[str, Array]   # 22 inputs of the plant
+  ```
+
+  The plant gains the two quantities and three inputs. `stellarator_coils` does not change:
+  `coil_set_reference` evaluates its `coil_coil_clearance` once more, with a winding pack that
+  has the insulation and the case of the design on, and differentiates it with respect to the
+  two sides.
+- Added 2026-12-22, with issue 104: one tolerance of the plan is not met. On two coaxial loops
+  that face each other the slopes were to be 0 and -1 within 1e-8, and are -4.1e-6 and -1 +
+  1.0e-6 at the smoothing length of those loops, 1e-4 m. The boxes beside the nearest one keep a
+  weight in the smooth minimum there, and their gaps change with the sides. At a smoothing
+  length of 1e-5 m the slopes are 0 and -1 to rounding. The tolerance stays recorded as not
+  met, and the test asserts 1e-5 at the one length and 1e-8 at the other, both set afterwards
+  (section 21.2 of `docs/validation.md`).
+- Added 2026-12-22, with issue 104: what is left out. The winding packs are not turned from the
+  frame that the coils are given. The slopes are those of the places that the grid of a coil
+  finds closest, and of the smooth minimum over them. `stellarator_coils` has no quantity of its
+  own for the gap with the cases on. The test of the derivative with respect to the major radius
+  takes one term from differences in the smoothing length, because JAX gives `nan` for it until
+  issue 112 is fixed. Section 21.4, the coils of W7-X, is not run until the pull request of
+  issues 112 and 115 has merged, and the notebook has no constraint on the gap yet.
+- Decided 2026-12-24, by the maintainer, after `main` with pull request 127
+  (<https://github.com/SoldierSacha/BForge/pull/127>) was merged into the branch of issue 104:
+  three more tolerances of the plan are recorded as not met. On the four coaxial loops of
+  section 21.2 of `docs/validation.md` the gap was to be 0.5 m, its slopes -0.8 and -0.6 and the
+  widest winding pack 0.3 m, each within 1e-6: the values of two rings, which the straight boxes
+  gave. The pieces and the lines that stand for a winding pack since pull request 127 stand off
+  a bent one, so that the gap is 0.497593 m with 64 points on a loop, 2.4e-3 m too small, which
+  is the safe side. The slopes are -0.797816 and -0.602902, and the widest winding pack is
+  0.298590 m. The tests hold the closed form of what is sampled, `hypot((1.5 m - t_r / 2) cos x
+  - (1 m + t_r / 2) sec x, 0.6 m - t_t)` with `x` half a step about the axis, within 1e-6: the
+  gap, both slopes and the widest winding pack with 64 points, and the gap with 128 points,
+  0.499398 m, where the miss is a fourth. These expected values were set after the result was
+  known, as those of the two loops were. The maintainer's own runs on a trial merge have the
+  closed form within 7e-8 m of the function in the gap, and at its two slopes to rounding, with
+  32, 64, 128 and 256 points.
+- Added 2026-12-24, with issue 104: what else the merge of pull request 127 changed in the
+  record of section 21. The slopes of the two loops are -3.2e-7 and -1 + 4.4e-7 at 1e-4 m, where
+  the boxes gave -4.1e-6 and -1 + 1.0e-6: the tolerance of 1e-8 stays recorded as not met, and
+  both tests stay. The eighteen coils with an axis are 0.939 m apart at the design, where the
+  boxes gave 0.951 m, and the plant is within 2.0 mm of the coils at the sixteen other winding
+  packs. The maintainer's own run against winding packs swept along the coils has 0.9404 m at
+  the design and an overlap of 1.7 mm at the ratio of 0.5, where the function has 0.9389 m and
+  1.6 mm. The test of the derivative with respect to the major radius takes the whole
+  derivative from JAX, and no term from differences: pull request 127 gave the derivative with
+  respect to the smoothing length (issue 112).
+- Added 2026-12-24, with issue 104: section 21.4, the coils of W7-X, was run on the merged code,
+  and its three tolerances are met. At the design the plant is within 2.5e-14 of the coils on
+  each of the three grids. At the eight winding packs next to the design it is below the coils
+  by 0.97 cm at the most, of the 1.5 cm allowed, and the clearance is within 0.66 cm of the
+  sampling at its five packs, of the 1.5 cm allowed. Before the merge, on 2026-12-23, the
+  maintainer ran the script at `f77df49` on Linux, with the boxes: the three held there too, at
+  1.6e-14, 1.02 cm and 1.08 cm. The mode `table` took 4.6 GB at the most on the maintainer's
+  Mac, which the script and `validation/README.md` now say in the place of an estimate of 5 GB.
+  No time is recorded, because the machine had other work.
