@@ -273,7 +273,8 @@ def winding_pack_set_coil_clearance(
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
-        has no end, and a negative value have no meaning.
+        has no end, and a negative value have no meaning. At zero the derivatives of
+        the result are returned as zero.
     winding_pack_rotation : ArrayLike
         Angle by which each winding pack is turned about the tangent from the
         centroid frame of its coil, in rad, a scalar or one value for each point of
@@ -605,7 +606,8 @@ def winding_pack_set_plasma_clearance(
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
-        has no end, and a negative value have no meaning.
+        has no end, and a negative value have no meaning. At zero the derivatives of
+        the result are returned as zero.
     winding_pack_rotation : ArrayLike
         Angle by which each winding pack is turned about the tangent from the
         centroid frame of its coil, in rad, a scalar or one value for each point of
@@ -758,9 +760,11 @@ def winding_pack_set_plasma_clearance(
             length,
         )
 
+    # A ratio of zero gives sides that are not finite.
     is_defined = _has_a_result(
         smoothing_length,
         plasma,
+        stop_gradient(width) / stop_gradient(ratio),
         *_winding_pack_pieces(stop_gradient(coefficients), point_count, stop_gradient(rotation)),
     )
     return guarded(
@@ -888,8 +892,10 @@ def _first_coils_clearance(
             length,
         )
 
+    # A ratio of zero gives sides that are not finite.
     is_defined = _has_a_result(
         smoothing_length,
+        stop_gradient(width) / stop_gradient(ratio),
         *_winding_pack_pieces(stop_gradient(coefficients), point_count, stop_gradient(rotation)),
     )
     return guarded(

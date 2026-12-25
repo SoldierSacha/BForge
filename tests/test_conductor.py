@@ -295,6 +295,25 @@ def test_resistivity_rises_as_the_square_of_a_field_below_the_minimum_of_the_fit
     assert_allclose(weak_field_rise(peak_coil_field), expected, rtol=1e-9, atol=1e-15)
 
 
+def test_weak_field_rise_goes_with_the_field_times_the_ratio_of_the_resistivities() -> None:
+    # The rise is a function of the field times S, the resistivity at 273 K over that at
+    # the temperature, both without a field. At 77 K a copper of ratio 100 has an S of
+    # about 8, so 0.05 T there is below the minimum of the fit, 0.59 T, and has the rise
+    # of a field of 0.05 S at 273 K. The tests above are at 273 K, where S is 1, and
+    # would pass with S left out of the continuation.
+    without_field = copper_resistivity(77.0, 100.0, 0.0)
+    resistivity_ratio = float(copper_resistivity(273.0, 100.0, 0.0) / without_field)
+    field_product, smallest_rise = smallest_rise_of_the_fit()
+
+    expected = smallest_rise * (0.05 * resistivity_ratio / field_product) ** 2
+
+    assert 4.0 < resistivity_ratio < 12.0
+    assert 0.05 * resistivity_ratio < field_product
+    assert_allclose(
+        copper_resistivity(77.0, 100.0, 0.05) / without_field - 1.0, expected, rtol=1e-9
+    )
+
+
 def test_resistivity_does_not_step_where_the_fit_of_the_magnetoresistance_begins() -> None:
     # Up to 2026-12 the rise was zero below the minimum of the fit, and the resistivity
     # stepped by 0.2% there. One part in 1e9 to either side of the minimum, where the fit

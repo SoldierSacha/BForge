@@ -172,7 +172,8 @@ def quench_current_density_limit(
     residual_resistivity_ratio : ArrayLike
         Resistivity of the copper at 273 K over that at 4 K, both without a field,
         dimensionless. It is that of the copper as it is at the quench, after its
-        irradiation.
+        irradiation. Zero gives a limit of zero. The slope with respect to the ratio is
+        infinite there, and the derivative is returned as zero.
     peak_coil_field : ArrayLike
         Magnetic field strength at the conductor, in T, which is taken to stay through
         the discharge. Either sign gives the same limit.
@@ -354,9 +355,11 @@ def _limit_of_numbers(
         heating_time,
         superconductor_fraction,
     )
-    limit = guarded(
-        jnp.multiply, is_without_conductor, copper_fraction, stop_gradient(limit), otherwise=limit
-    )
+    # The product has the limit of copper alone as its derivative, which must be finite.
+    # Without superconductor it is not: the limit is then nan, and is put in by a choice.
+    has_slope = is_without_conductor & jnp.isfinite(limit)
+    limit = guarded(jnp.multiply, has_slope, copper_fraction, stop_gradient(limit), otherwise=limit)
+    limit = jnp.where(is_without_conductor & ~has_slope, jnp.nan, limit)
     return jnp.where(is_in_range, limit, jnp.nan)
 
 

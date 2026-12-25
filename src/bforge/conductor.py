@@ -217,7 +217,7 @@ def copper_resistivity(
     def _resistivity(temperature: Array, purity: Array, field_strength: Array) -> Array:
         """Resistivity of copper for arguments none of which is nan, in ohm m."""
         residual_resistivity = guarded(
-            jnp.divide, purity != 0.0, _COPPER_RESISTIVITY_AT_273_K, purity, otherwise=jnp.inf
+            jnp.divide, purity != 0.0, _COPPER_RESISTIVITY_AT_273_K, purity
         )
         without_field = _copper_resistivity_without_field(temperature, residual_resistivity)
         reference_resistivity = _copper_resistivity_without_field(

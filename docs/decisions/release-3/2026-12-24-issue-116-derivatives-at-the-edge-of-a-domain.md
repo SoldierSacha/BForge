@@ -47,8 +47,10 @@ The maintainer decided with it how the cases of the issue are settled:
 
 Added 2026-12-25, with the pull request of issue 116: how the rule is kept. The helper is
 `guarded` of `src/bforge/_guard.py`. It evaluates an operation where it is defined and gives
-a constant with a derivative of zero elsewhere. It either replaces the arguments by 1
-there, or, with `hold`, leaves them their values and cuts their derivatives, for an
+another value elsewhere: a constant, or the value of the operation itself, each with a
+derivative of zero, or a quantity with finite derivatives of its own, as the limit beside
+which `quench_current_density_limit` puts its slope from above. It either replaces the
+arguments by 1 there, or, with `hold`, leaves them their values and cuts their derivatives, for an
 operation that has no value at arguments of 1, as one of the shape of a coil. A result
 that is `nan` or `inf` is put in by a choice between two values and not by a product,
 because the derivative of a product with `nan` is `nan`: a product that follows a guard is
@@ -95,6 +97,32 @@ scripts of the issue, and how each was settled.
   does, still passes that on: the docstrings of `trace_field_line` and of
   `poincare_section` say so. The fields of this package do not.
 
+Added 2026-12-25, in the review of the pull request of issue 116: what the reviewers found
+in the first round, and how each was settled.
+
+- A conductor whose size is zero or below has no field, no force and no stress. Its `nan`
+  came through a logarithm and quotients whose derivatives are not finite, so that in ten
+  public functions and in three results of `stellarator_coils` a design of such a size made
+  the reverse-mode derivatives of the results beside it `nan`, as on `main`. The field of a
+  conductor, the places on a winding pack and the regularization length are now given as
+  they come out for such a size, with `hold`, and pass no derivative on. A ratio of zero, at
+  which a winding pack has no second side, is held in the same way in the two clearances
+  and in `winding_pack_bend_radius`: their values there are as before, and their derivatives
+  are zero.
+- `quench_current_density_limit` without copper, helium or superconductor is `nan`. Its
+  slope with the copper fraction was a product with the limit of copper alone, which is
+  infinite without superconductor, and made the slope of a cable beside it `nan` in reverse
+  mode, where `main` had a zero that was wrong. The `nan` is now put in by a choice.
+- The inductance that `stellarator_coils` takes from the stored energy passes no derivative
+  on where that energy is infinite, as for two coils on one centre line.
+- `copper_resistivity` at a residual resistivity ratio of minus zero is minus infinity, as
+  on `main`: the guard of this pull request had put plus infinity there.
+- Not covered: a coil set whose coefficients or currents are `nan` or infinite as the caller
+  gives them, and a field of 1e30 T, at which the fit of the magnetoresistance overflows.
+  The finite results beside them have derivatives of `nan` in reverse mode, as on `main`.
+  No model computes such a coil set, `CLAUDE.md` asks nothing of an input that is no number,
+  and its rule on overflow does not cover derivatives.
+
 Added 2026-12-25, with the pull request of issue 116: what was measured against `main` at
 6ce2832, on one machine, with scripts that are not committed.
 
@@ -109,8 +137,10 @@ Added 2026-12-25, with the pull request of issue 116: what was measured against 
   centre line with opposite currents, which its docstring says has no meaning.
 - **The time.** The compiled gradient of a sum of every finite result of
   `stellarator_coils`, in reverse mode, with `main` and the branch called in turn in one
-  process and the median taken of the ratios of a turn, over 60 turns. For 50 coils of 64
-  points without a magnetic axis it takes 0.6% longer by the wall clock and 0.8% by the
-  processor time. For the 8 coils with an axis of `tests/test_coils.py`, 0.7% and 1.3%.
-  The quarters of each run are between -1.7% and +3.6%. Two processes called one after the
-  other differed by more than that on the machine, which other work was loading.
+  process and the median taken of the ratios of a turn, over 60 turns, with the fixes of
+  the first review round in. For 50 coils of 64 points without a magnetic axis it takes
+  1.0% longer by the wall clock and 0.5% by the processor time. For the 8 coils with an
+  axis of `tests/test_coils.py`, -0.1% and 2.0%. The quarters of each run are between
+  -1.2% and +2.7%. Before those fixes the four figures were 0.6%, 0.8%, 0.7% and 1.3%, on
+  a machine that other work was loading, where two processes called one after the other
+  differed by far more than that.

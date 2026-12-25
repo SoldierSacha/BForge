@@ -16,15 +16,15 @@ def guarded(
     otherwise: ArrayLike | None = None,
     hold: bool = False,
 ) -> Array:
-    """Evaluate an operation where it is defined, and give a constant elsewhere.
+    """Evaluate an operation where it is defined, and give another value elsewhere.
 
     A division by zero, the root of zero and the logarithm of zero have a derivative
     that is ``inf`` or ``nan``. Reverse-mode differentiation multiplies it by the zero
     that every other element of a result passes back, and forward-mode differentiation
     by the zero rate of every argument that is held, and either product is ``nan``.
     Here the operation passes no derivative on where it is undefined, and the value
-    wanted there is put in afterwards. The derivative there is then zero, and that of
-    no other element is changed.
+    wanted there is put in afterwards. The derivative there is then that of the value
+    put in, zero for a constant, and that of no other element is changed.
 
     Parameters
     ----------
@@ -38,7 +38,9 @@ def guarded(
         Arguments of the operation, in any units.
     otherwise : ArrayLike or None, optional
         Value of the result where ``is_defined`` is false, in the units of the
-        result. The default is the value that the operation itself has there.
+        result. The default is the value that the operation itself has there, with a
+        derivative of zero. A constant has a derivative of zero too. A quantity that
+        is differentiated keeps its derivatives, so it must have finite ones there.
     hold : bool, optional
         What the operation is given where ``is_defined`` is false. By default each
         argument is replaced by 1 there, so that the operation is evaluated inside its
@@ -55,7 +57,8 @@ def guarded(
     Array
         The result of the operation, in its units, of the broadcast shape of
         ``is_defined`` and the result. Where ``is_defined`` is false it is
-        ``otherwise``, and its derivative with respect to everything is zero.
+        ``otherwise``, with the derivatives of ``otherwise``: zero for the default and
+        for a constant.
 
     Notes
     -----
@@ -136,4 +139,24 @@ def none_is_nan(*quantities: ArrayLike) -> Array:
     return reduce(
         jnp.logical_and,
         (~jnp.isnan(jnp.asarray(quantity, dtype=jnp.float64)) for quantity in quantities),
+    )
+
+
+def all_positive(*quantities: ArrayLike) -> Array:
+    """Whether every one of some quantities is above zero.
+
+    Parameters
+    ----------
+    *quantities : ArrayLike
+        The quantities, in any units, of shapes that broadcast against each other.
+
+    Returns
+    -------
+    Array
+        True where every quantity is above zero, with their broadcast shape. A
+        quantity that is ``nan`` is not above zero.
+    """
+    return reduce(
+        jnp.logical_and,
+        (jnp.asarray(quantity, dtype=jnp.float64) > 0.0 for quantity in quantities),
     )

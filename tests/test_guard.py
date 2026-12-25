@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from bforge._guard import guarded, guarded_formula, none_is_nan
+from bforge._guard import all_positive, guarded, guarded_formula, none_is_nan
 
 Mode = Callable[..., Callable[..., tuple[jax.Array, ...]]]
 
@@ -146,6 +146,27 @@ def test_none_is_nan_counts_infinity_as_a_number_and_broadcasts() -> None:
     found = none_is_nan(jnp.asarray([1.0, jnp.nan, jnp.inf]), 2.0, jnp.asarray([[0.0], [jnp.nan]]))
 
     assert_allclose(found, [[True, False, True], [False, False, False]], rtol=0.0)
+
+
+def test_all_positive_is_false_at_zero_below_it_and_for_no_number() -> None:
+    found = all_positive(jnp.asarray([1.0, 0.0, -1.0, jnp.nan, jnp.inf]), 2.0)
+
+    assert_allclose(found, [True, False, False, False, True], rtol=0.0)
+    assert_allclose(
+        all_positive(jnp.asarray([1.0, 3.0]), jnp.asarray([[2.0], [0.0]])),
+        [[True, True], [False, False]],
+        rtol=0.0,
+    )
+
+
+def test_derivative_of_a_value_that_is_put_in_is_its_own() -> None:
+    # The value wanted outside the domain can be a quantity that is differentiated: it
+    # then keeps its derivative, 3 here, where the operation would have had 1.
+    slope = jax.grad(
+        lambda quantity: guarded(lambda same: same, False, quantity, otherwise=3.0 * quantity)
+    )(jnp.asarray(1.0))
+
+    assert_allclose(slope, 3.0, rtol=1e-15)
 
 
 def test_guard_is_compiled_and_returns_float64() -> None:

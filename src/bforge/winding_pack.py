@@ -1,12 +1,14 @@
 """Winding packs with a rectangular cross-section: their frame, field and self-force."""
 
+from functools import partial
+
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
 from jax.lax import stop_gradient
 from numpy.typing import ArrayLike
 
-from bforge._guard import guarded
+from bforge._guard import all_positive, guarded, guarded_formula
 from bforge._validation import as_vectors
 from bforge.coil_force import _regularized_magnetic_field, curve_force_per_length
 from bforge.constants import MU_0
@@ -553,8 +555,19 @@ def winding_pack_magnetic_field(
     """
     width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
     ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
-    normal_fraction = 2.0 * jnp.asarray(normal_offset, dtype=jnp.float64) / width
-    binormal_fraction = 2.0 * jnp.asarray(binormal_offset, dtype=jnp.float64) * ratio / width
+    # A width of zero has no fractions. They are then given as they come out, and pass
+    # no derivative on.
+    has_width = all_positive(width)
+    normal_fraction = guarded(
+        lambda offset, side: 2.0 * offset / side, has_width, normal_offset, width
+    )
+    binormal_fraction = guarded(
+        lambda offset, side, sides_ratio: 2.0 * offset * sides_ratio / side,
+        has_width,
+        binormal_offset,
+        width,
+        ratio,
+    )
     field = _conductor_magnetic_field(
         curve_coefficients,
         point_count,
@@ -627,7 +640,9 @@ def winding_pack_peak_field(
     Array
         The largest field strength among the sampled places of each cross-section,
         in T, of shape ``(N,)``. A cross-section at which
-        `winding_pack_magnetic_field` is ``nan`` gets ``nan``.
+        `winding_pack_magnetic_field` is ``nan`` gets ``nan``. Where the field is zero
+        at a place, as without a current, its strength is not differentiable, and its
+        derivative is returned as zero.
 
     Raises
     ------
@@ -940,7 +955,58 @@ def _surface_places(
         If ``curve_coefficients`` does not have shape ``(M, 3)``.
     """
     width, ratio, rotation = winding_pack
-    _, normal, binormal = _frame(curve_coefficients, point_count, rotation)
+    # Sides that are not above zero have no places: a ratio of zero divides by it. The
+    # places are then given as they come out, and pass no derivative on.
+    return guarded(
+        partial(_places_of_sides, point_count=point_count),
+        all_positive(width, ratio),
+        as_vectors(curve_coefficients, "curve_coefficients"),
+        width,
+        ratio,
+        rotation,
+        normal_fraction,
+        binormal_fraction,
+        hold=True,
+    )
+
+
+def _places_of_sides(
+    coefficients: Array,
+    width: Array,
+    ratio: Array,
+    rotation: Array,
+    normal_fraction: Array,
+    binormal_fraction: Array,
+    point_count: int,
+) -> Array:
+    """Evaluate `_surface_places` for sides above zero.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    width : Array
+        Width of the winding pack, in m, a scalar.
+    ratio : Array
+        The width over the other side, dimensionless, a scalar.
+    rotation : Array
+        Rotation of the winding pack, in rad, a scalar or of shape ``(N,)``.
+    normal_fraction : Array
+        Offset of each place along the normal over half the width, dimensionless, of
+        shape ``(F, 1)``.
+    binormal_fraction : Array
+        Offset of each place along the binormal over half the other side,
+        dimensionless, of shape ``(F, 1)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+
+    Returns
+    -------
+    Array
+        The position of each place in each cross-section, in m, of shape
+        ``(F, N, 3)``.
+    """
+    _, normal, binormal = _frame(coefficients, point_count, rotation)
     # A product with a frame that is nan has a derivative that is.
     offset = guarded(
         lambda along_width, along_height: (
@@ -955,7 +1021,7 @@ def _surface_places(
         binormal,
         otherwise=jnp.nan,
     )
-    return _curve_derivative(curve_coefficients, point_count, 0) + offset
+    return _curve_derivative(coefficients, point_count, 0) + offset
 
 
 def _surface_fractions(side_point_count: int) -> tuple[Array, Array]:
@@ -1004,9 +1070,13 @@ def _regularization_length(winding_pack_width: ArrayLike, winding_pack_ratio: Ar
         that is zero or negative gives a length that is, and a ratio that is zero or
         negative gives ``nan``.
     """
-    width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
-    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
-    return jnp.sqrt(jnp.exp(_log_regularization(ratio)) / ratio) * width
+    # A ratio that is not above zero gives nan, through a root and a quotient whose
+    # derivatives are not finite: the length then passes no derivative on.
+    return guarded_formula(
+        lambda width, ratio: jnp.sqrt(jnp.exp(_log_regularization(ratio)) / ratio) * width,
+        winding_pack_width,
+        winding_pack_ratio,
+    )
 
 
 def _log_regularization(winding_pack_ratio: Array) -> Array:
@@ -1081,8 +1151,62 @@ def _conductor_magnetic_field(
         If ``curve_coefficients`` does not have shape ``(M, 3)``.
     """
     width, ratio, rotation = winding_pack
-    _, normal, binormal = _frame(curve_coefficients, point_count, rotation)
-    current = jnp.asarray(coil_current, dtype=jnp.float64)
+    # Sides that are not above zero give nan, through quotients and logarithms whose
+    # derivatives are not finite. The field is then given as it comes out, and passes no
+    # derivative on.
+    return guarded(
+        partial(_conductor_field_of_sides, point_count=point_count),
+        all_positive(width, ratio),
+        as_vectors(curve_coefficients, "curve_coefficients"),
+        coil_current,
+        width,
+        ratio,
+        rotation,
+        normal_fraction,
+        binormal_fraction,
+        hold=True,
+    )
+
+
+def _conductor_field_of_sides(
+    coefficients: Array,
+    current: Array,
+    width: Array,
+    ratio: Array,
+    rotation: Array,
+    normal_fraction: Array,
+    binormal_fraction: Array,
+    point_count: int,
+) -> Array:
+    """Evaluate `_conductor_magnetic_field` for sides above zero.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    current : Array
+        Current in the coil, in A, a scalar.
+    width : Array
+        Width of the winding pack, in m, a scalar.
+    ratio : Array
+        The width over the other side, dimensionless, a scalar.
+    rotation : Array
+        Rotation of the winding pack, in rad, a scalar or of shape ``(N,)``.
+    normal_fraction : Array
+        Offset along the normal over half the width, dimensionless, of a shape that
+        broadcasts against ``(N,)``.
+    binormal_fraction : Array
+        Offset along the binormal over half the other side, dimensionless, of a shape
+        that broadcasts against ``(N,)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+
+    Returns
+    -------
+    Array
+        The magnetic field, in T, of the broadcast shape followed by 3.
+    """
+    _, normal, binormal = _frame(coefficients, point_count, rotation)
     bar_normal, bar_binormal = _straight_bar_terms(ratio, normal_fraction, binormal_fraction)
     uniform = 0.5 * (4.0 + 2.0 * jnp.log(2.0) + _log_regularization(ratio))
 
@@ -1115,13 +1239,11 @@ def _conductor_magnetic_field(
         _is_finite_vector(normal),
         normal,
         binormal,
-        _curve_derivative(curve_coefficients, point_count, 1),
-        _curve_derivative(curve_coefficients, point_count, 2),
+        _curve_derivative(coefficients, point_count, 1),
+        _curve_derivative(coefficients, point_count, 2),
         otherwise=jnp.nan,
     )
-    self_field = winding_pack_self_magnetic_field(
-        curve_coefficients, point_count, coil_current, width, ratio
-    )
+    self_field = winding_pack_self_magnetic_field(coefficients, point_count, current, width, ratio)
     return self_field + local_field
 
 

@@ -8837,7 +8837,7 @@ none.
 | Strength and residue of the coils moved by 0.5 m | Those of the two coils, and `4 ρ (1 - ρ)` | 1e-8, 2e-8 | Rounding |
 | `closed_line_residue`, circles and two loops | `-sinh²(π k)` = -0.0491740987, strength `nan` | 1e-8 | The difference that gives `b` |
 | `closed_line_residue`, circles that wind by 0.02 m and by 0.03 m | SciPy's map: 1.4156e-7 with a strength of `nan`, and 7.1655e-7 with a finite one | 1e-4 | The residue is 1e-7 of the entries of the map |
-| `closed_line_residue`, 36 coils, and its derivative along a change of them drawn at random | 0, and a strength of `nan` with a derivative of `nan` | 1e-12, absolute | Rounding |
+| `closed_line_residue`, 36 coils, and its derivative along a change of them drawn at random | 0, and a strength of `nan` with a derivative of `nan` (of zero since 2026-12-25: the note below the results) | 1e-12, absolute | Rounding |
 | Both, where no line closes | `nan` | | |
 | Both, two coils with a minor radius of 0.04 m and of 0.045 m | `nan`, and finite | | |
 | Both, the line close to a coil | `nan` | | |
@@ -8856,6 +8856,11 @@ met with room. The points of the axis are within 3e-13 m of SciPy's line, and it
 1.3e-7 of itself beside the margin, and within 4e-10 of the closed form. Its derivatives and those
 of the length are within 8e-7 of the differences. The transform on the axis of the coils of
 Wechsung et al. is 0.4233.
+
+Since 2026-12-25 (issue 116) a result that is `nan` has derivatives of zero, so that it makes
+no derivative of another result `nan`. The strength of the 36 coils is still `nan`, and its
+derivative along the change is now zero, which `tests/test_coils.py` asserts in the place of
+the `nan` of the table.
 
 For the boundary of Landreman and Paul `validation/simsopt_surface_radii.py` printed a minor
 radius of 0.168312 m and a major radius of 1.009874 m, the same on 64 by 64 and on 128 by 128

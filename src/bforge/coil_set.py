@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
-from bforge._guard import guarded
+from bforge._guard import all_positive, guarded
 from bforge._validation import as_scalar_set, as_vector_sets, as_vectors
 from bforge.coil_force import (
     _CIRCULAR_REGULARIZATION,
@@ -394,7 +394,9 @@ def winding_pack_set_peak_field(
         The largest field strength among the sampled places of each cross-section of
         each coil, in T, of shape ``(C, N)``. A cross-section at which
         `winding_pack_magnetic_field` is ``nan`` gets ``nan``, and one with a sampled
-        place on a point of the grid of another coil gets ``inf`` or ``nan``.
+        place on a point of the grid of another coil gets ``inf`` or ``nan``. Where the
+        field is zero at a place, as without a current in any coil, its strength is not
+        differentiable, and its derivative is returned as zero.
 
     Raises
     ------
@@ -676,15 +678,15 @@ def winding_pack_set_stress(
     force_per_length = winding_pack_set_force_per_length(
         coil_set_coefficients, point_count, coil_currents, winding_pack_width, winding_pack_ratio
     )
-    side_along_binormal = jnp.asarray(winding_pack_width, dtype=jnp.float64) / jnp.asarray(
-        winding_pack_ratio, dtype=jnp.float64
-    )
     force_strength = _norm(force_per_length)
-    # A quotient of a force that is nan has a derivative with respect to the side that is.
+    # A quotient of a force that is nan has a derivative with respect to the side that is,
+    # and so has one by a side that is not above zero.
     return guarded(
-        lambda force: force / side_along_binormal,
-        ~jnp.isnan(force_strength),
+        lambda force, width, ratio: force / (width / ratio),
+        ~jnp.isnan(force_strength) & all_positive(winding_pack_width, winding_pack_ratio),
         force_strength,
+        winding_pack_width,
+        winding_pack_ratio,
         otherwise=jnp.nan,
     )
 

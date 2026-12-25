@@ -1294,9 +1294,13 @@ def _inductance_of_energy(stored_magnetic_energy: ArrayLike, coil_current: Array
         Twice the energy over the square of the current, in H, a scalar.
     """
     current = jnp.asarray(coil_current, dtype=jnp.float64)
+    # An energy that is infinite, as that of two coils on one centre line, gives an
+    # inductance that is, whose derivative with respect to the current is too.
     return guarded(
         lambda energy, largest_current: 2.0 * energy / largest_current**2,
-        none_is_nan(stored_magnetic_energy, current) & (current != 0.0),
+        jnp.isfinite(jnp.asarray(stored_magnetic_energy, dtype=jnp.float64))
+        & none_is_nan(current)
+        & (current != 0.0),
         stored_magnetic_energy,
         current,
         hold=True,

@@ -400,6 +400,43 @@ def test_slope_of_the_limit_with_the_copper_where_there_is_none(
     assert_allclose(mode(limit)(no_copper, jnp.asarray(0.21)), 0.0, atol=0.0)
 
 
+@pytest.mark.parametrize("mode", [jax.jacfwd, jax.jacrev], ids=["forward", "reverse"])
+def test_slope_with_the_copper_holds_beside_a_cable_without_superconductor(
+    mode: Callable[..., Callable[..., jax.Array]],
+) -> None:
+    # The cable of the test above without copper or helium, beside the same cable without
+    # superconductor, whose limit is nan. The copper fraction is one number for both. The
+    # first has the slope of the test above, and the second passes nothing on: the review
+    # of issue 116 found nan for the first in reverse mode, where the limit of copper
+    # alone, which is infinite without superconductor, was a factor of a product.
+    conductor_temperature, _, _, superconductor_fraction, ratio, field = CABLE_WITH_HELIUM
+    copper_integral = quench_integral(
+        copper_heat_capacity, conductor_temperature, 150.0, ratio, field
+    )
+    slope_without_helium = np.sqrt(copper_integral / (0.5 * 10.0 + 3.0)) / superconductor_fraction
+
+    def limits(copper_fraction: jax.Array) -> jax.Array:
+        return quench_current_density_limit(
+            10.0,
+            3.0,
+            conductor_temperature,
+            150.0,
+            copper_fraction,
+            0.0,
+            jnp.asarray([superconductor_fraction, 0.0]),
+            ratio,
+            field,
+        )
+
+    values = limits(jnp.asarray(0.0))
+    slopes = mode(limits)(jnp.asarray(0.0))
+
+    assert_allclose(values[0], 0.0, atol=0.0)
+    assert np.isnan(values[1])
+    assert_allclose(slopes[0], slope_without_helium, rtol=1e-9)
+    assert_allclose(slopes[1], 0.0, atol=0.0)
+
+
 @pytest.mark.parametrize(
     ("helium_fraction", "process_current_density"),
     [(0.3, 68671082.46097495), (0.0, 95377348.12827551)],

@@ -1,12 +1,13 @@
 """Magnetic field of a coil on its own centre line, and the force per length on a coil."""
 
 import math
+from functools import partial
 
 import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
-from bforge._guard import guarded
+from bforge._guard import all_positive, guarded
 from bforge._validation import as_vectors
 from bforge.constants import MU_0
 from bforge.curve import _curve_derivative, _norm, curve_tangent
@@ -200,9 +201,44 @@ def _regularized_magnetic_field(
        self magnetic field, self-force, and self-inductance for electromagnetic
        coils. II. Rectangular cross-section", arXiv:2310.12087 (2023), Eq. (23).
     """
-    position = _curve_derivative(curve_coefficients, point_count, 0)
-    velocity = _curve_derivative(curve_coefficients, point_count, 1)
-    acceleration = _curve_derivative(curve_coefficients, point_count, 2)
+    # A length that is not above zero gives nan, through a logarithm and quotients whose
+    # derivatives are not finite. The field is then given as it comes out, and passes no
+    # derivative on to the curve, the current or the length.
+    return guarded(
+        partial(_regularized_field_of_a_length, point_count=point_count),
+        all_positive(regularization_length),
+        as_vectors(curve_coefficients, "curve_coefficients"),
+        coil_current,
+        regularization_length,
+        hold=True,
+    )
+
+
+def _regularized_field_of_a_length(
+    coefficients: Array, current: Array, regularization_length: Array, point_count: int
+) -> Array:
+    """Evaluate `_regularized_magnetic_field` for a regularization length above zero.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    current : Array
+        Current in the coil, in A, a scalar.
+    regularization_length : Array
+        The length of `_regularized_magnetic_field`, in m, a scalar.
+    point_count : int
+        Number ``N`` of points, which are those of `curve_position`.
+
+    Returns
+    -------
+    Array
+        The regularized magnetic field at each point, in T, of shape ``(N, 3)``. A
+        length of zero or below gives ``nan`` with derivatives that are not finite.
+    """
+    position = _curve_derivative(coefficients, point_count, 0)
+    velocity = _curve_derivative(coefficients, point_count, 1)
+    acceleration = _curve_derivative(coefficients, point_count, 2)
     regularization = regularization_length**2
     speed = _norm(velocity)[:, None]
 
@@ -214,7 +250,6 @@ def _regularized_magnetic_field(
     grid_size = max(point_count, 1)
     point = jnp.arange(max(point_count, 0))
     one_minus_cosine = 2.0 * jnp.sin(jnp.pi * (point[:, None] - point[None, :]) / grid_size) ** 2
-    current = jnp.asarray(coil_current, dtype=jnp.float64)
 
     def _field_where_the_curve_moves(moving_speed: Array, turning: Array) -> Array:
         """Regularized field at the points whose speed is not zero, in T."""

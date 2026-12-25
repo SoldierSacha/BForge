@@ -1591,6 +1591,179 @@ EDGES: list[Edge] = [
     *DEVIATION_EDGES,
 ]
 
+# A conductor whose size is zero or below has no field, no force and no stress, and a
+# winding pack whose ratio is zero has no second side. Each case sets the result at such a
+# size beside that at a good one, which shares the coils and the currents with it, as one
+# design stands beside another.
+ONE_COIL = coil_ring(0.3, 3.0, 1.0)
+ONE_CURRENT: FloatArray = np.asarray(1.0e5)
+ROUND_WITHOUT_A_SIZE: dict[str, tuple[float, ...]] = {
+    "a radius of zero": (0.0,),
+    "a negative radius": (-0.03,),
+}
+PACK_WITHOUT_A_SIZE: dict[str, tuple[float, ...]] = {
+    "a width of zero": (0.0, 1.5),
+    "a negative width": (-0.06, 1.5),
+    "a ratio of zero": (0.06, 0.0),
+    "a negative ratio": (0.06, -1.5),
+}
+PACK_WITHOUT_A_RATIO: dict[str, tuple[float, ...]] = {"a ratio of zero": (0.06, 0.0)}
+# For each function: the call with the sizes last, the coils, the currents, sizes inside
+# the domain, and the sizes outside it.
+SizedCase = tuple[
+    Callable[..., jax.Array],
+    FloatArray,
+    FloatArray,
+    tuple[float, ...],
+    dict[str, tuple[float, ...]],
+]
+SIZED: dict[str, SizedCase] = {
+    "curve_self_magnetic_field": (
+        lambda curve, current, radius: bforge.curve_self_magnetic_field(curve, 8, current, radius),
+        ONE_COIL,
+        ONE_CURRENT,
+        (0.03,),
+        ROUND_WITHOUT_A_SIZE,
+    ),
+    "curve_self_force_per_length": (
+        lambda curve, current, radius: bforge.curve_self_force_per_length(
+            curve, 8, current, radius
+        ),
+        ONE_COIL,
+        ONE_CURRENT,
+        (0.03,),
+        ROUND_WITHOUT_A_SIZE,
+    ),
+    "curve_set_force_per_length": (
+        lambda coils, currents, radius: bforge.curve_set_force_per_length(
+            coils, 8, currents, radius
+        ),
+        RINGS,
+        CURRENTS,
+        (0.03,),
+        ROUND_WITHOUT_A_SIZE,
+    ),
+    "winding_pack_self_magnetic_field": (
+        lambda curve, current, width, ratio: bforge.winding_pack_self_magnetic_field(
+            curve, 8, current, width, ratio
+        ),
+        ONE_COIL,
+        ONE_CURRENT,
+        (0.06, 1.5),
+        PACK_WITHOUT_A_SIZE,
+    ),
+    "winding_pack_self_force_per_length": (
+        lambda curve, current, width, ratio: bforge.winding_pack_self_force_per_length(
+            curve, 8, current, width, ratio
+        ),
+        ONE_COIL,
+        ONE_CURRENT,
+        (0.06, 1.5),
+        PACK_WITHOUT_A_SIZE,
+    ),
+    "winding_pack_magnetic_field": (
+        lambda curve, current, width, ratio: bforge.winding_pack_magnetic_field(
+            curve, 8, current, width, ratio, 0.2, 0.0, 0.0
+        ),
+        ONE_COIL,
+        ONE_CURRENT,
+        (0.06, 1.5),
+        PACK_WITHOUT_A_SIZE,
+    ),
+    "winding_pack_peak_field": (
+        lambda curve, current, width, ratio: bforge.winding_pack_peak_field(
+            curve, 8, current, width, ratio, 0.2, 2
+        ),
+        ONE_COIL,
+        ONE_CURRENT,
+        (0.06, 1.5),
+        PACK_WITHOUT_A_SIZE,
+    ),
+    "winding_pack_set_force_per_length": (
+        lambda coils, currents, width, ratio: bforge.winding_pack_set_force_per_length(
+            coils, 8, currents, width, ratio
+        ),
+        RINGS,
+        CURRENTS,
+        (0.06, 1.5),
+        PACK_WITHOUT_A_SIZE,
+    ),
+    "winding_pack_set_stress": (
+        lambda coils, currents, width, ratio: bforge.winding_pack_set_stress(
+            coils, 8, currents, width, ratio
+        ),
+        RINGS,
+        CURRENTS,
+        (0.06, 1.5),
+        PACK_WITHOUT_A_SIZE,
+    ),
+    "winding_pack_set_peak_field": (
+        lambda coils, currents, width, ratio: bforge.winding_pack_set_peak_field(
+            coils, 8, currents, width, ratio, 0.2, 2
+        ),
+        RINGS,
+        CURRENTS,
+        (0.06, 1.5),
+        PACK_WITHOUT_A_SIZE,
+    ),
+    # The currents do not enter these three: they are differentiated by the coils alone.
+    "winding_pack_bend_radius": (
+        lambda curve, _, width, ratio: bforge.winding_pack_bend_radius(
+            curve, 8, width, ratio, 0.2, 1.0e-3
+        ),
+        ONE_COIL,
+        ONE_CURRENT,
+        (0.06, 1.5),
+        PACK_WITHOUT_A_RATIO,
+    ),
+    "winding_pack_set_coil_clearance": (
+        lambda coils, _, width, ratio: bforge.winding_pack_set_coil_clearance(
+            coils, 8, width, ratio, 0.2, 2, 1.0e-3
+        ),
+        RINGS,
+        CURRENTS,
+        (0.06, 1.5),
+        PACK_WITHOUT_A_RATIO,
+    ),
+    "winding_pack_set_plasma_clearance": (
+        lambda coils, _, width, ratio: bforge.winding_pack_set_plasma_clearance(
+            coils, 8, width, ratio, 0.2, PLASMA, 1.0e-3
+        ),
+        RINGS,
+        CURRENTS,
+        (0.06, 1.5),
+        PACK_WITHOUT_A_RATIO,
+    ),
+}
+
+
+def beside_a_good_size(
+    call: Callable[..., jax.Array], good: tuple[float, ...], without: tuple[float, ...]
+) -> Callable[[jax.Array, jax.Array], jax.Array]:
+    """The result at sizes inside the domain, followed by that at sizes outside it."""
+
+    def both(geometry: jax.Array, current: jax.Array) -> jax.Array:
+        return jnp.concatenate(
+            [
+                jnp.ravel(call(geometry, current, *good)),
+                jnp.ravel(call(geometry, current, *without)),
+            ]
+        )
+
+    return both
+
+
+EDGES += [
+    Edge(
+        function,
+        f"{label}, beside a conductor with a size",
+        beside_a_good_size(call, good, sizes),
+        (geometry, current),
+    )
+    for function, (call, geometry, current, good, without) in SIZED.items()
+    for label, sizes in without.items()
+]
+
 # The public functions that compute a quantity and whose docstring names no edge.
 WITHOUT_AN_EDGE: dict[str, str] = {
     "capital_cost": "a product of its arguments",
@@ -1755,6 +1928,22 @@ COIL_CASES: dict[str, tuple[dict[str, ArrayLike], set[str]]] = {
             "peak_winding_pack_stress",
         },
     ),
+    "two coils on one centre line": (
+        {"coil_set_coefficients": coils_with_second(COIL_RINGS[0])},
+        {"stored_magnetic_energy", "coil_set_inductance"},
+    ),
+    "a winding pack without a width": (
+        {"winding_pack_width": 0.0},
+        {"peak_force_per_length", "peak_coil_field", "peak_winding_pack_stress"},
+    ),
+    "a winding pack without a second side": (
+        {"winding_pack_ratio": 0.0},
+        {"peak_force_per_length", "peak_coil_field", "peak_winding_pack_stress"},
+    ),
+    "a winding pack with a negative ratio": (
+        {"winding_pack_ratio": -1.5},
+        {"peak_force_per_length", "peak_coil_field", "peak_winding_pack_stress"},
+    ),
     "no smoothing length": (
         {"smoothing_length": 0.0},
         {"coil_coil_distance", "coil_plasma_distance", "bend_radius"},
@@ -1806,6 +1995,11 @@ PLANT_CASES: dict[str, dict[str, float]] = {
     "a negative ion temperature": {"core_ion_temperature": -BASE["core_ion_temperature"]},
     "a heating without efficiency": {"heating_efficiency": 0.0},
     "neither tritium nor heating": {"core_tritium_density": 0.0, "auxiliary_heating_power": 0.0},
+    "neither copper nor helium nor superconductor": {
+        "copper_fraction": 0.0,
+        "helium_fraction": 0.0,
+        "superconductor_fraction": 0.0,
+    },
     "a winding pack without a ratio": {"winding_pack_ratio": 0.0},
     "a conductor colder than the table of helium": {"conductor_temperature": 3.0},
 }

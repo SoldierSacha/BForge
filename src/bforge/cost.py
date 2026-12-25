@@ -62,7 +62,8 @@ def fusion_island_cost(
     Parameters
     ----------
     thermal_power : ArrayLike
-        Thermal power of the plant, in W. A negative value gives ``nan``.
+        Thermal power of the plant, in W. A negative value gives ``nan``. At zero the
+        slope of the cost is infinite, and the derivative is returned as zero.
     coil_volume : ArrayLike
         Volume of the coils with their local structure, in m^3.
     shield_volume : ArrayLike
@@ -142,9 +143,11 @@ def direct_capital_cost(
         Cost of the fusion island, in US dollars of 2010.
     fusion_island_volume : ArrayLike
         Volume of the cylinder that encloses the coils, in m^3. A negative value
-        gives ``nan``.
+        gives ``nan``. At zero the slope of the cost is infinite, and the derivative
+        is returned as zero.
     thermal_power : ArrayLike
-        Thermal power of the plant, in W. A negative value gives ``nan``.
+        Thermal power of the plant, in W. A negative value gives ``nan``. At zero the
+        slope of the cost is infinite, and the derivative is returned as zero.
     net_electric_power : ArrayLike
         Net electric power of the plant, in W.
 
@@ -295,7 +298,8 @@ def operating_cost(
     installed_heating_power : ArrayLike
         Heating power that the heating systems can deliver to the plasma, in W.
     net_electric_power : ArrayLike
-        Net electric power of the plant, in W. A negative value gives ``nan``.
+        Net electric power of the plant, in W. A negative value gives ``nan``. At zero
+        the slope of the cost is infinite, and the derivative is returned as zero.
     plant_availability : ArrayLike
         Fraction of the time that the plant runs at full power, dimensionless.
     blanket_fluence_limit : ArrayLike
