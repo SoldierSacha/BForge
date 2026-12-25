@@ -3116,3 +3116,12 @@ every release.
   1.6 mm. The test of the derivative with respect to the major radius takes the whole
   derivative from JAX, and no term from differences: pull request 127 gave the derivative with
   respect to the smoothing length (issue 112).
+- Added 2026-12-24, with issue 104: section 21.4, the coils of W7-X, was run on the merged code,
+  and its three tolerances are met. At the design the plant is within 2.5e-14 of the coils on
+  each of the three grids. At the eight winding packs next to the design it is below the coils
+  by 0.97 cm at the most, of the 1.5 cm allowed, and the clearance is within 0.66 cm of the
+  sampling at its five packs, of the 1.5 cm allowed. Before the merge, on 2026-12-23, the
+  maintainer ran the script at `f77df49` on Linux, with the boxes: the three held there too, at
+  1.6e-14, 1.02 cm and 1.08 cm. The mode `table` took 4.6 GB at the most on the maintainer's
+  Mac, which the script and `validation/README.md` now say in the place of an estimate of 5 GB.
+  No time is recorded, because the machine had other work.

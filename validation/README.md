@@ -109,8 +109,8 @@ the package too, given with `PYTHONPATH`, which is how two revisions are compare
 takes three minutes, `finer` five and the other modes less.
 `w7x_coil_spacing.py` evaluates the gap between the coils of Wendelstein 7-X with their cases, for
 a design of four times their size, against a sampling of their surfaces in NumPy, and the plant's
-`coil_coil_gap` against both. It takes the coils from `w7x_plant.py`. Its last grid needs about
-5 GB.
+`coil_coil_gap` against both. It takes the coils from `w7x_plant.py`. Its mode `table` takes
+4.6 GB on its last grid.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|

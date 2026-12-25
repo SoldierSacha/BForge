@@ -15,13 +15,16 @@ beside that of the boxes. ``table`` prints, for each of the three grids, the thr
 plant at the design, and the plant against ``coil_coil_clearance`` on that grid and against the
 sampling over 36 winding packs, with what Eq. (57) of Lion et al. (2021) gives for each.
 ``turned`` prints the gap of the design with every winding pack turned about its centre line.
-The last grid needs about 5 GB.
+On the maintainer's Mac ``table`` took 4.6 GB at the most, on its last grid, ``gaps`` 1.7 GB
+and ``turned`` 0.9 GB.
 
 A coil is a box: its winding pack inside 0.06 m of case and 0.018 m of insulation. The
 sampling takes the coils from the file alone, with NumPy: its own Fourier series, images and
-frames, and the boxes that stand for a winding pack in `winding_pack_set_coil_clearance`,
-about more cross-sections and from more places. So it tests how ``coil_coil_clearance``
-samples those boxes, and not the boxes against the winding pack. It takes nothing from
+frames, and straight boxes about more cross-sections, with the gaps taken from more places.
+The boxes are those that stood for a winding pack in `winding_pack_set_coil_clearance` when
+this script was written. That function takes pieces that turn with the winding pack, and the
+lines between their places, since. So the sampling sets ``coil_coil_clearance`` on its grid
+against boxes on a finer one, and neither against the winding pack. It takes nothing from
 ``bforge``: the major radius of the boundary, with which both sides bring the coils to a major
 radius of 22 m, is worked out here as well.
 
@@ -423,11 +426,11 @@ def sampled_gap(
     -------
     float
         The smallest gap from a place on the surface of one of the first five coils to a box
-        of another coil, in m, negative inside a box. A box is that of
-        `winding_pack_set_coil_clearance`, with its half-length and its sign inside. Two
-        cross-sections whose centres are further apart than the smallest distance of two
-        centre lines plus the diagonal of a box are not compared: their boxes are further
-        apart than the closest two.
+        of another coil, in m, negative inside a box. A box is the straight one that
+        `winding_pack_set_coil_clearance` took when this script was written, with its
+        half-length and its sign inside. Two cross-sections whose centres are further apart
+        than the smallest distance of two centre lines plus the diagonal of a box are not
+        compared: their boxes are further apart than the closest two.
     """
     side = np.linspace(-0.5, 0.5, places)
     edge = np.full(places, 0.5)

@@ -9595,8 +9595,14 @@ run the figures of the pieces are the right ones, and the 3 cm were the error of
 The peak field of the notebook is to come from these coils (issue 120,
 <https://github.com/SoldierSacha/BForge/issues/120>), and the gap from the same ones. The coil
 files are those of section 20.4 and are not committed, so that no test holds this section.
-`validation/w7x_coil_spacing.py` prints it. Nothing of it is run before the pull request of
-issues 112 and 115 has merged.
+`validation/w7x_coil_spacing.py` prints it. The results below are of 2026-12-24, with the
+pieces and the lines that `coil_coil_clearance` takes since the pull request of issues 112 and
+115, which this section waited for. Before that, on 2026-12-23 and after the tolerances were
+committed, the maintainer ran the script on the files of W7-X at `f77df49`, on Linux, with the
+boxes that the function took then. The three tolerances held: at most 1.6e-14 at the design on
+each of the three grids, at most 1.02 cm over the eight packs next to it, and at most 1.08 cm
+over the five packs of the sampling. The finest grid took 4.5 GiB, and the table was stopped
+there after 14 of its 36 packs.
 
 **Case.** The five modular coils of section 20.4 with their images, their winding packs not
 turned, for a design with a major radius of 22 m: four times the size of the machine, less
@@ -9606,10 +9612,13 @@ The coils have 128 points and 9 places on a side, as in section 20.4, then 200 a
 and 15: no grid holds the points of another. The smoothing length is 1e-4 m at the size of the
 machine.
 
-The sampling of the third row stands a winding pack as the straight boxes of
-`winding_pack_set_coil_clearance`, about eight times as many points of a coil and from more
-places. It tests how `coil_coil_clearance` samples those boxes, and not the boxes against the
-winding pack, which section 12.3 does.
+The sampling of the third row stands a winding pack as straight boxes, one about each of its
+points of a coil, eight times as many as the first grid has, and takes the gaps from more places.
+The boxes are those that stood for a winding pack in `winding_pack_set_coil_clearance` when the
+case was written. Since the pull request of issues 112 and 115 that function takes pieces that
+turn with the winding pack, and the lines between their places (section 12.8), so the row sets
+the pieces and the lines of the first grid against boxes on a finer one. It does not set either
+against the winding pack itself, which section 12.3 does for the pieces.
 
 | Quantity | Reference | Tolerance | Standing |
 |---|---|---|---|
@@ -9627,6 +9636,41 @@ Reported only, without a tolerance:
 - `coil_coil_clearance` of the bare winding packs less 0.156 m, beside that of the boxes;
 - the gap of the design with every winding pack turned by -45, -30, -15, 15, 30 and 45 degrees.
 
+**Results.** Every tolerance is met. The modes `gaps`, `table` and `turned` of the script printed
+them, each run once.
+
+| Quantity | Result | Tolerance |
+|---|---|---|
+| `coil_coil_gap` of the plant at the design, on each grid | 1.9e-14, 2.5e-14 and 2.2e-14 of the clearance from it | 1e-10: met |
+| The same at the eight packs next to the design, on the first grid | Below the coils at each, by 0.03 cm to 0.97 cm | 1.5 cm: met |
+| `coil_coil_clearance` of the boxes of five packs on the first grid, against the sampling | From 0.04 cm below it to 0.66 cm above | 1.5 cm: met |
+
+Reported only. The centre lines are 1.1146 m apart on the 1024 points of the sampling, and
+Eq. (57) gives that less the toroidal side of a box.
+
+| Grid | Reference distance at the size of the design | Radial slope | Toroidal slope | Gap of the boxes of the design | The plant less `coil_coil_clearance`, 36 packs | The plant less the sampling, 36 packs |
+|---|---|---|---|---|---|---|
+| 128 points, 9 places | 1.0735 m | -0.2665 | -0.9557 | 0.1035 m | -1.68 cm to 0.00 cm | -1.65 cm to +0.46 cm |
+| 200 points, 11 places | 1.1116 m | -0.3822 | -0.9121 | 0.1020 m | -3.30 cm to +0.70 cm | -2.86 cm to +0.69 cm |
+| 480 points, 15 places | 1.0898 m | -0.3168 | -0.9373 | 0.1022 m | -2.11 cm to +0.03 cm | -1.75 cm to +0.24 cm |
+
+- *Eq. (57).* For the design it gives 0.2826 m, where the boxes are 0.1035 m apart. Over the 36
+  packs it is 11.9 cm to 20.6 cm above the sampling, and 11.9 cm to 20.2 cm above
+  `coil_coil_clearance` on the three grids: the scratch run had 13 to 21 cm.
+- *The line with the three numbers of one grid* is within 1.7 cm, 3.3 cm and 2.1 cm of
+  `coil_coil_clearance` on that grid over the whole table. On the first and the third grid it
+  is above the coils by 0.03 cm at the most, and on the second by up to 0.70 cm. From grid to
+  grid the radial slope differs by up to 0.12, the toroidal slope by up to 0.04, as section 21.5
+  says, and the gap of the design by 1.5 mm.
+- *The bare winding packs* less the 0.156 m of two cases and insulations are 2.1 cm to 5.5 cm
+  further apart than the boxes, at the five packs of the sampling: a case that is taken off the
+  clearance of the winding packs promises too much.
+- *Winding packs that are turned.* The gap of the design is 0.0996, 0.1739, 0.1873, 0.1035,
+  0.0839, 0.0979 and 0.1773 m at -45, -30, -15, 0, 15, 30 and 45 degrees, and the sampling has
+  0.1012, 0.1756, 0.1905, 0.1014, 0.0856, 0.1003 and 0.1768 m.
+- *The memory.* On the maintainer's Mac `gaps` took 1.7 GB at the most, `turned` 0.9 GB and
+  `table` 4.6 GB, which is its last grid. No time is recorded: the machine had other work.
+
 ### 21.5 What the gap leaves out
 
 - *The winding packs are not turned.* The gap is that of the `winding_pack_rotation` that the
@@ -9638,8 +9682,9 @@ Reported only, without a tolerance:
   grid with other points finds another of them, and its slopes. On the coils of W7-X the
   maintainer's runs gave radial slopes between -0.54 and -0.36 and toroidal slopes between -0.92
   and -0.83 on four numbers of points, with the boxes that the clearance took then. Section 21.4
-  gives the three numbers on each of its three grids. The slopes depend on the smoothing length
-  too, as section 21.2 found.
+  gives the three numbers on each of its three grids: radial slopes between -0.38 and -0.27 and
+  toroidal slopes between -0.96 and -0.91. The slopes depend on the smoothing length too, as
+  section 21.2 found.
 - *The slopes jump where the closest place moves* to another part of a coil. A design that the
   gap holds at such a place can keep `optimize_with_corrections` from settling, as a largest
   force that moves to another coil does (section 20.6, issue 105).
