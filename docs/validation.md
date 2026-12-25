@@ -1523,9 +1523,13 @@ for the alpha particle is 3.5 MeV, where `DT_ALPHA_ENERGY` is 3.56 MeV.
 - *The ISS04 scaling.* Studies differ in the power they insert into the scaling of H.
   Yamada et al., Nucl. Fusion 45, 1684 (2005), DOI 10.1088/0029-5515/45/12/024, Eq. (5).
   Yamada et al. take the absorbed heating power (p. 1685). `iss04_confinement_time`
-  takes the power lost by transport, with core radiation counted separately, as J. Lion
-  et al., Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf, Eqs. (7) to (9),
-  do. Eq. (9) of Lion et al. prints the density exponent as 0.52. Yamada et al. and the
+  takes the power lost by transport, with core radiation counted separately. J. Lion
+  et al., Nucl. Fusion 61, 126021 (2021), DOI 10.1088/1741-4326/ac2dbf, call the power
+  of their Eq. (9) "the combined effective plasma heating" (p. 4). PROCESS, by its
+  default `i_rad_loss` of 1, takes the heating power less the radiation of the core,
+  and Lion et al. (2025), p. 9, replace the heating power by the energy of the plasma
+  over the confinement time. Eq. (9) of Lion et al. (2021) prints the density exponent
+  as 0.52. Yamada et al. and the
   PROCESS code have 0.54, which `iss04_confinement_time` uses. Yamada et al. define the
   rotational transform `iota_2/3` at r/a = 2/3 (p. 1685), where `iss04_confinement_time`
   and section 2 take it. Lion et al. take it at s = 2/3, with s a flux surface
@@ -1558,9 +1562,13 @@ for the alpha particle is 3.5 MeV, where `DT_ALPHA_ENERGY` is 3.56 MeV.
 
 J. Sheffield and D. A. Spong, "Catalyzed D-D stellarator reactor", Fusion Sci. Technol.
 70, 36 (2016), DOI 10.13182/FST15-161, take the cost model of `bforge.cost` from an
-earlier paper on the generic reactor, which could not be consulted. They take the factor
-1.6 by which a modular coil is longer than the circle of its average radius, which
-`coil_volume` uses, from the ARIES-CS design (their Section III.B.1).
+earlier paper on the generic reactor, which could not be consulted. The report of the
+first paper on that reactor could: J. Sheffield et al., "Cost assessment of a generic
+magnetic fusion reactor", ORNL/TM-9311 (1986). Its Eq. (3.6), p. 24, has the direct
+capital cost in dollars of 1983 in the form of the model, and the text below it calls the
+factor 1.15 a contingency factor. Sheffield and Spong take the factor 1.6 by which a
+modular coil is longer than the circle of its average radius, which `coil_volume` uses,
+from the ARIES-CS design (their Section III.B.1).
 
 ### 9.4 The peak field on the coils: the form of PROCESS and Eq. (39) of Lion et al.
 
@@ -1858,9 +1866,11 @@ What the audits found:
   lost by fast particles of the neutral beams (p. 12), from four devices with major
   radii of 0.9 to 2.2 m and minor radii of 0.07 to 0.2 m (Table I). Both papers take the
   absorbed power. Since 2026-11-29 the plant gives `sudo_density_limit` the absorbed
-  power, and `iss04_confinement_time` keeps the power lost by transport, as Lion et al.
-  (2021) and PROCESS do. Lion et al. (2025) print `P = W / tau_E`, which
-  `iss04_loss_power` now cites them for, and not the form that it solves for `P`.
+  power, and `iss04_confinement_time` keeps the power lost by transport. Lion et al.
+  (2021) call theirs "the combined effective plasma heating", and PROCESS takes the
+  heating power less the radiation of the core, as the item on the ISS04 scaling of
+  section 9.2 says. Lion et al. (2025) print `P = W / tau_E`, which `iss04_loss_power`
+  now cites them for, and not the form that it solves for `P`.
 - *Bremsstrahlung.* Stott prints Eq. (13) (p. 1313) as `P_b = 5.35e-3 Z_eff n_e^2
   T_e^0.5 K_b X_rel`, with temperatures in keV, densities in 1e20 m⁻³ and powers in MW
   (p. 1310), so his coefficient is BForge's 5.35e3 W/m³. `X_rel` is the relativistic
@@ -2014,8 +2024,9 @@ of the field times `S = R(273 K) / R(T)`.
   the equation from 11 T to 22 000 T. The band of the measurements around it is wide:
   0.003 to 0.040 at 10.5 T and 1.7 to 4.5 at 1050 T, and the monograph calls the
   uncertainty "sizeable".
-- *Where it holds.* The measurements are in fields up to 10 T, from 4 to 130 K, and the
-  fit is drawn for a field times `S` of 10 T to 2.3e4 T. At 12 T a copper of ratio 100
+- *Where it holds.* The measurements are in fields up to 10 T, from 4 to 130 K with a
+  small amount at room temperature (p. 8-23), and the fit is drawn for a field times
+  `S` of 10 T to 2.3e4 T. At 12 T a copper of ratio 100
   is inside that from 4 K to 300 K. At 5 T it leaves it above 157 K.
 - *Below its plot.* The fit does not vanish without a field: it is smallest, 0.0020,
   where the field times `S` is 0.59 T, and rises again below, to 9.1 at 0.01 T.
@@ -2121,8 +2132,10 @@ tolerances were set with the results known.
   and the root that `hot_spot_temperature` finds. Four cases, with and without helium,
   with hot spots of 7.1 K, 39 K, 71 K and 110 K: the largest difference is 1.3e-9 of
   the temperature, and the tolerance is 1e-8.
-- *Over the temperature.* The two integrals of Eq. (B.14) of Lion et al. (2021) are
-  taken by QUADPACK, interval by interval, and the limit formed from them. Four cases
+- *Over the temperature.* The two integrals of Eq. (B.13) of Lion et al. (2021), which
+  their Eq. (B.14) rewrites with a further factor `η` printed beside the time that
+  neither Eq. (B.13) nor `quench_current_density_limit` has, are taken by QUADPACK,
+  interval by interval, and the limit formed from them. Four cases
   in which the fit of the magnetoresistance holds over the whole range: the largest
   difference is 1e-12 of the limit, and the tolerance is 1e-9. Two cases in which the
   fit begins inside the range, where the slope of the resistivity steps (section 11.1),
@@ -2153,7 +2166,7 @@ against a quench.
 - Its stellarator model, `process/models/stellarator/coils/quench.py`, is the one that
   runs on `helias_5b`. The time constant of the discharge is an input, 10 s, from which
   it computes the voltage across a coil as `2 (W / N) / (τ I)`, with the energy of one
-  coil and the current of one turn. Its limit is Eq. (B.14) of Lion et al. (2021)
+  coil and the current of one turn. Its limit is that of Eq. (B.13) of Lion et al. (2021)
   without the term of the superconductor, with the two integrals interpolated in two
   tables of 13 values against the operating temperature. The tables name no source, no
   upper temperature, no purity of the copper, no field and no pressure of the helium.
@@ -2331,8 +2344,10 @@ frame of the winding pack turns about the tangent.
 
 **The smooth minimum.** With `g_k` the `K` gaps that a function samples, the result is
 that of G. A. Wrenn, "An indirect method for numerical optimization using the
-Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989), Eqs. (3) and
-(4), for the functions `-g_k` and the multiplier `1 / l`:
+Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989), Eq. (3), for
+the functions `-g_k` and the multiplier `1 / l`, in the form that takes no exponential
+of a large number, which the report prints as its Eq. (4) without the multiplier on the
+largest value in the exponent:
 
     result = g_min - l ln( sum_k exp(-(g_k - g_min) / l) ),
 
@@ -7278,8 +7293,8 @@ field period.
 
 The smooth maximum of the values `g_k` with the scale `s` is
 `s ln sum exp(g_k / s)`, the function of Kreisselmeier and Steinhauser as G. A. Wrenn
-has it (NASA Contractor Report 4220 (1989), Eqs. (3) and (4), with `s` the inverse of
-its multiplier). It is at least the largest value and above it by at most `s ln K` for
+has it (NASA Contractor Report 4220 (1989), Eq. (3), with `s` the inverse of its
+multiplier). It is at least the largest value and above it by at most `s ln K` for
 `K` values (Eq. (6)), by `s ln K` exactly where all are equal. The smooth minimum of
 section 12 is the same function of the negated values.
 
