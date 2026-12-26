@@ -89,3 +89,16 @@ found, and what was done.
   so now.
 - One more test holds what `_across_rounding` says of a curve without a speed, that its
   bound is infinite: no test had held it.
+
+Decided 2026-12-26, by the maintainer, on the report of the pull request of issue 118: the
+three items of "Needs your attention" are accepted as they stand.
+
+- The branch starts from that of issue 116 and not from `main`. After the pull request of
+  issue 116 has merged, the branch takes in `main` and its base becomes `main`. If the
+  lines that the branch adds are then the same as before, it needs no new review round.
+- Commit 2529277 was read by no round to its end, and commit e996548 deleted what it wrote.
+- No reviewer verified the figures of section 17.3 of `docs/validation.md` for three
+  processors of the x86 family, or the rounding bounds on the processors of CI.
+
+What the report listed under "Work to follow" is in issue 134, with what the pull request
+of issue 116 left.
