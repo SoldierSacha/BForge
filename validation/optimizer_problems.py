@@ -49,30 +49,51 @@ class QuadraticProblem:
     """The second derivatives ``C`` of the margins, of shape ``(m, n, n)``."""
     is_equality: NDArray[np.bool_]
     """Which constraints are equalities, of shape ``(m,)``."""
+    centre: NDArray[np.float64] | None = None
+    """The point that the arrays count the variables from, of shape ``(n,)``, or None for zero.
+
+    With a centre ``c`` the cost at ``x`` is ``(x - c) @ H @ (x - c) / 2 + g @ (x - c)``, and
+    the margins and their gradients are taken in the same way. Every term is then zero at
+    ``c``, which may be between the limits, and the cost and the margins are known there to
+    far less than a rounding error of the variables.
+    """
+    cost_floor: float = 0.0
+    """What is added to the sum of the magnitudes of the terms of the cost at every point.
+
+    It is zero unless the arrays are the quadratic model of another problem at the centre,
+    whose cost is rounded there as its own terms are.
+    """
+    margin_floors: NDArray[np.float64] | float = 0.0
+    """The same for the terms of each margin, of shape ``(m,)``."""
 
     @property
     def variable_count(self) -> int:
         """Return the number of variables."""
         return int(self.slope.size)
 
+    def displaced(self, point: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return a point as the arrays count it: from the centre."""
+        point = np.asarray(point, dtype=np.float64)
+        return point if self.centre is None else point - self.centre
+
     def cost(self, point: NDArray[np.float64]) -> float:
         """Return the cost at a point."""
-        point = np.asarray(point, dtype=np.float64)
+        point = self.displaced(point)
         return float(0.5 * point @ self.curvature @ point + self.slope @ point)
 
     def gradient(self, point: NDArray[np.float64]) -> NDArray[np.float64]:
         """Return the gradient of the cost at a point."""
-        return self.curvature @ np.asarray(point, dtype=np.float64) + self.slope
+        return self.curvature @ self.displaced(point) + self.slope
 
     def margins(self, point: NDArray[np.float64]) -> NDArray[np.float64]:
         """Return the margin of every constraint at a point."""
-        point = np.asarray(point, dtype=np.float64)
+        point = self.displaced(point)
         bent = 0.5 * np.einsum("i,kij,j->k", point, self.bends, point)
         return self.rates @ point - self.bounds + bent
 
     def jacobian(self, point: NDArray[np.float64]) -> NDArray[np.float64]:
         """Return the gradient of every margin at a point, one row per constraint."""
-        return self.rates + np.einsum("kij,j->ki", self.bends, np.asarray(point, dtype=np.float64))
+        return self.rates + np.einsum("kij,j->ki", self.bends, self.displaced(point))
 
     def violation(self, point: NDArray[np.float64]) -> float:
         """Return the largest violation of a constraint at a point."""
@@ -100,7 +121,7 @@ class QuadraticProblem:
             margins_jacobian=self.jacobian,
             margins_hessian=lambda _: self.bends,
             is_equality=self.is_equality.copy(),
-            offsets=np.zeros(self.variable_count),
+            offsets=np.zeros(self.variable_count) if self.centre is None else -self.centre,
         )
 
 
@@ -487,6 +508,142 @@ def tangled_problem(
         at_the_point,
     )
     return problem, nice_point, multipliers[is_kept]
+
+
+SMALL_MULTIPLIER_FAMILIES = ("plain", "box", "saddle", "two")
+# The judges of section 13 of docs/validation.md look for lower points up to this far from a
+# result, in every variable.
+JUDGED_REACH = 1.0e-4
+
+
+def small_multiplier_problem(
+    generator: np.random.Generator, family: str
+) -> tuple[QuadraticProblem, float, float]:
+    """Draw a problem of the families of issue 101, with what tells whether its start is a saddle.
+
+    In ``u_1 ... u_n`` and ``v``, each from -1/2 to 1/2: minimize ``m v + c.u v + v**2 / 2 +
+    u E u / 2`` over ``v >= u K u / 2``, with couplings ``c`` whose sizes differ by up to
+    1000 times and a multiplier ``m`` of 2.5e-8 to 1e-6. The start is ``u = v = 0``, which the
+    problem is centred on, so that every variable is zero there in its own unit. ``plain``
+    has that bound alone. ``box`` has in seven problems of ten a second constraint,
+    ``R**2 / 2 - |u|**2 / 2 >= 0`` in all the ``u`` or in one. ``saddle`` is ``box`` with
+    bends of either sign in ``K``, and ``two`` is ``plain`` with one ``u``.
+
+    With the problem come the least eigenvalue of ``E + m K`` and 64 rounding errors of the
+    terms of that eigenvalue along its eigenvector. At the start the multiplier of the bound
+    is ``m``, and the start is a saddle where the eigenvalue is below zero by more than those
+    rounding errors.
+
+    Every term of the cost and of the margins is zero at the start, and none is at the points
+    beside it that a judge compares it with. The floors of the problem are the sums of the
+    magnitudes of those terms `JUDGED_REACH` from the start in every variable, so that a
+    difference between two such points counts only beyond their rounding.
+    """
+    count = 1 if family == "two" else int(generator.integers(1, 4))
+    couplings = generator.choice([-1, 1], count) * 10.0 ** generator.uniform(-3, 0, count)
+    multiplier = 10.0 ** generator.uniform(-7.6, -6)
+    bend = 10.0 ** generator.uniform(2, 7.5)
+    spread = generator.integers(-1, 2, (int(generator.integers(1, count + 1)), count))
+    held = bend * (spread.T @ spread).astype(float)
+    if family == "saddle":
+        held -= 10.0 ** generator.uniform(0, 7) * np.diag(generator.integers(0, 2, count)).astype(
+            float
+        )
+    drawn = generator.integers(-1, 2, (count, count))
+    level = 10.0 ** generator.uniform(-9, -1) * (drawn + drawn.T) / 2.0
+    if generator.random() < 0.4:
+        level = np.abs(level) * np.eye(count)
+    size = count + 1
+    curvature = np.zeros((size, size))
+    curvature[:count, :count] = level
+    curvature[:count, count] = curvature[count, :count] = couplings
+    curvature[count, count] = 1.0
+    rates, bounds, bends = [np.eye(size)[count]], [0.0], [np.zeros((size, size))]
+    bends[0][:count, :count] = -held
+    if family in ("box", "saddle") and generator.random() < 0.7:
+        radius = 10.0 ** generator.uniform(-6.7, -5)
+        variable, is_all = int(generator.integers(0, count)), generator.random() < 0.3
+        ball = np.zeros((size, size))
+        for index in range(count) if is_all else [variable]:
+            ball[index, index] = -1.0
+        rates.append(np.zeros(size))
+        bounds.append(-0.5 * radius**2)
+        bends.append(ball)
+    reach = np.full(size, JUDGED_REACH)
+    problem = QuadraticProblem(
+        curvature=curvature,
+        slope=multiplier * np.eye(size)[count],
+        rates=np.array(rates),
+        bounds=np.array(bounds),
+        bends=np.array(bends),
+        is_equality=np.zeros(len(rates), dtype=bool),
+        centre=np.full(size, 0.5),
+        cost_floor=float(multiplier * JUDGED_REACH + 0.5 * reach @ np.abs(curvature) @ reach),
+        margin_floors=np.abs(np.array(rates)) @ reach
+        + 0.5 * np.einsum("i,kij,j->k", reach, np.abs(np.array(bends)), reach),
+    )
+    values, vectors = np.linalg.eigh(level + multiplier * held)
+    lowest = np.abs(vectors[:, 0])
+    terms = float(lowest @ (np.abs(level) + multiplier * np.abs(held)) @ lowest)
+    return problem, float(values[0]), 64.0 * float(np.finfo(np.float64).eps) * terms
+
+
+BENT_WAY_FAMILY = "bent"
+
+
+def bent_way_problem(generator: np.random.Generator) -> tuple[QuadraticProblem, float, float]:
+    """Draw a version of the second example of issue 101, whose way down from the start bends.
+
+    In ``u_1 ... u_n`` with ``n`` of 1 to 3, ``v`` and ``w``: minimize ``m v + (v + w)**2 / 2 -
+    sum(c_i u_i**2) / 2 + (h.u) (v + w)`` over ``v >= sum(k_i u_i**2) / 2``, with a multiplier
+    ``m`` of 2.5e-8 to 1e-6, ``c_i`` of 1e-3 to 1e-1, couplings ``h_i`` of 1e-5 to 1e-3 of
+    either sign, and ``m k_i`` of 0.6 to 1.2 times ``c_i``. The example has one ``u``, ``m`` =
+    4.2e-7, ``c`` = 1e-2, ``h`` = 1e-4 and ``m k = 0.95 c``. The start is ``u = v = w = 0``.
+    On the bound, with ``w = -v - h.u``, the cost is ``sum((m k_i - c_i) u_i**2) / 2`` less a
+    term of ``h**2``: lower than at the start along a ``u_i`` with ``m k_i < c_i``. The way there
+    bends, since ``v`` follows the bound and ``w`` has to make up for ``v``.
+
+    With the problem come the least of the ``m k_i - c_i`` and 64 rounding errors of its
+    terms. At the start the multiplier of the bound is ``m``, and the start is a saddle where
+    that least is below zero by more than those rounding errors.
+
+    The arrays count every variable from the start, as those of `small_multiplier_problem`
+    do, and the floors are taken in the same way. The family is meant for a refinement that
+    is told that each variable runs from 0 to 1 and is 1/2 at the start, with no offset: it
+    then takes every variable to be 1/2 in size there, and a fall to count from 64 rounding
+    errors of terms of that size.
+    """
+    count = int(generator.integers(1, 4))
+    lacking = 10.0 ** generator.uniform(-3, -1, count)
+    couplings = generator.choice([-1, 1], count) * 10.0 ** generator.uniform(-5, -3, count)
+    multiplier = 10.0 ** generator.uniform(-7.6, -6)
+    held = generator.uniform(0.6, 1.2, count) * lacking / multiplier
+    size, of_v, of_w = count + 2, count, count + 1
+    of_u = np.arange(count)
+    curvature = np.zeros((size, size))
+    curvature[of_u, of_u] = -lacking
+    curvature[np.ix_([of_v, of_w], [of_v, of_w])] = 1.0
+    for other in (of_v, of_w):
+        curvature[of_u, other] = curvature[other, of_u] = couplings
+    rates = np.eye(size)[[of_v]]
+    bends = np.zeros((1, size, size))
+    bends[0, of_u, of_u] = -held
+    reach = np.full(size, JUDGED_REACH)
+    problem = QuadraticProblem(
+        curvature=curvature,
+        slope=multiplier * np.eye(size)[of_v],
+        rates=rates,
+        bounds=np.zeros(1),
+        bends=bends,
+        is_equality=np.zeros(1, dtype=bool),
+        centre=np.full(size, 0.5),
+        cost_floor=float(multiplier * JUDGED_REACH + 0.5 * reach @ np.abs(curvature) @ reach),
+        margin_floors=np.abs(rates) @ reach
+        + 0.5 * np.einsum("i,kij,j->k", reach, np.abs(bends), reach),
+    )
+    least = float(np.min(multiplier * held - lacking))
+    terms = float(np.max(multiplier * held + lacking))
+    return problem, least, 64.0 * float(np.finfo(np.float64).eps) * terms
 
 
 def start_beside(

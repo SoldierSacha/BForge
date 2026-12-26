@@ -63,9 +63,10 @@ no distance follows from the conditions of a proof, and none is asked.
 A search that finds nothing as low as the point it starts from has failed, and says
 nothing. Where one has failed, and where a lower point is found, the judge is asked again
 with four times the starts and the points, and then with sixteen times, and the three
-count together (`pooled`). Where a radius is left at which each of them failed, and none
-found a lower point, the script tries to prove in rational arithmetic that no feasible
-point of the problem is lower, at any distance (`is_proven`). Where that fails, and where a
+count together (`pooled`). Where a radius is left at which each of them failed on the whole
+problem, and none found a lower point in that problem or in the kept one, the script tries to
+prove in rational arithmetic that no feasible point of the problem is lower, at any distance
+(`is_proven`). Where that fails, and where a
 search has failed at some radius only, it tries to prove it within each such radius
 (`settled_by_proof`). It does the same for a lower point along a curved constraint that the
 search cannot tell from a saddle (`is_proven_no_saddle`). What a proof has settled is listed
@@ -76,10 +77,11 @@ point. A lower point that the search found is never explained away.
 
 A result may violate a constraint by up to the tolerance of 1e-7. The judge then has no
 exactly feasible point to measure from, or one whose cost is that of the violation and not
-of the point. Where a result that violates a constraint fails the judge, or the judge finds
-a lower point and had no feasible point at hand beside the result to measure from
-(`feasible_beside`), it is judged once more, on the problem with every constraint that it
-violates moved to where it stands, so that it meets them all, and is listed apart.
+of the point. Where the search of a result that violates a constraint fails or has no
+feasible point, or the judge finds a lower point and had no feasible point at hand beside the
+result to measure from (`feasible_beside`), it is judged once more, on the problem with every
+constraint that it violates moved to where it stands, so that it meets them all, and is
+listed apart. A lower point that was found from a feasible point at hand stands as it is.
 
 In the families that only this script has the multipliers are known from the numbers drawn.
 Where a result is the nice point of its problem, and the gradients of what holds that point
@@ -93,13 +95,25 @@ shallow.
 The script prints how many results are of each kind, how many limits and inequalities
 hold the results that turn weakly, and for every result that turns and is not clean what
 the judge found. It exits with an error if the bar is not met.
+
+The tests of this script begin from results that ``tests/data/refined_results.json`` keeps
+as the refinement gave them on the machine of the bar: on another processor the refinement
+of a seeded problem can end at another point. When ``refine`` changes what it returns, the
+file is made again on that machine, and compared with the one before::
+
+    uv run python -W ignore validation/optimizer_turned_results.py keep <the file>
+
+A result that is named after the file, as ``"weak 16300/0"`` for start 0 of seed 16300, is
+added to it.
 """
 
 import collections
+import json
 import sys
 from dataclasses import replace
 from fractions import Fraction
 from multiprocessing import Pool
+from pathlib import Path
 from typing import Any, NamedTuple
 from unittest.mock import patch
 
@@ -161,8 +175,11 @@ SETTLED = 1.0e-9
 # The kinds of a result that meet the bar, and those that do not, which begin with FAILS.
 FAILS = "FAILS"
 UNCHANGED = "the same in every number, converged or not"
-CLEAN = "turned, nothing lower within 1e-4"
-PROVEN = "turned, the search failed and exact arithmetic proves that nothing is lower"
+CLEAN = "turned, no point lower by as much as counts was found within 1e-4"
+PROVEN = (
+    "turned, the search failed and exact arithmetic proves that no feasible point is lower by "
+    "as much as counts"
+)
 PAST_A_HOLD = "turned, a lower point past a limit or a constraint that clearly holds it"
 HIGHER_ORDER = "turned, a lower point along a curved constraint, and no saddle"
 UNHELD = "FAILS: turned, a lower point with everything kept that clearly holds it"
@@ -235,7 +252,7 @@ def everything_holding(
     A limit that pulls with nothing, to 64 rounding errors of the terms of the gradient along
     its variable, holds nothing. The multipliers balance the gradient without it.
     """
-    size = np.abs(point)
+    size = np.abs(problem.displaced(point))
     terms = np.abs(problem.curvature) @ size + np.abs(problem.slope)
     terms += np.abs(multipliers) @ (np.abs(problem.rates) + np.abs(problem.bends) @ size)
     is_pulled = inward_pull(problem, point, multipliers) > 64.0 * EPSILON * terms
@@ -411,7 +428,7 @@ def kept_on(problem: QuadraticProblem, point: NDArray[np.float64], hold: Hold) -
     return replace(
         problem,
         rates=np.vstack([problem.rates, np.eye(size)[hold.limits]]),
-        bounds=np.concatenate([problem.bounds, point[hold.limits]]),
+        bounds=np.concatenate([problem.bounds, problem.displaced(point)[hold.limits]]),
         bends=np.concatenate([problem.bends, np.zeros((count, size, size))]),
         is_equality=np.concatenate(
             [problem.is_equality | hold.constraints, np.ones(count, dtype=bool)]
@@ -464,7 +481,10 @@ def standing(whole: Verdict, kept: Verdict, is_curved: bool, has_upward_curvatur
     further, along = first_fall(whole), first_fall(kept)
     if not has_searched(kept):
         # A search of the kept problem that failed matters where either problem has a lower
-        # point: a radius at which it failed is then one that nothing is known of.
+        # point: a radius at which it failed is then one that nothing is known of. So does a
+        # kept problem with no exactly feasible point beside the result, which has no fall to
+        # show. Where the whole problem has nothing lower, neither has the kept one: every
+        # point that meets it meets the whole problem.
         return CLEAN if further is None and along is None else NOT_SEARCHED
     if along is None:
         return CLEAN if further is None else PAST_A_HOLD
@@ -530,12 +550,19 @@ def pooled(verdicts: list[Verdict]) -> Verdict:
     Each starts from the same feasible point, gives how much lower the lowest that it finds
     within 1e-7 of that is, its polish, and how much lower still it finds one within each
     radius. Together they know the lowest of each, so that a fall within a radius is
-    counted from the lowest point that any of them found within 1e-7.
+    counted from the lowest point that any of them found within 1e-7, which is the point
+    that the verdict is measured from. The point that is kept for a radius is that of the
+    verdict which found the lowest within it.
     """
     first = verdicts[0]
-    polish = max(verdict.polish for verdict in verdicts)
+    lowest_found = max(verdicts, key=lambda verdict: verdict.polish)
+    polish = lowest_found.polish
     lowest = [
         max(verdict.polish + verdict.falls[index] for verdict in verdicts)
+        for index in range(len(RADII))
+    ]
+    lowest_within = [
+        max(verdicts, key=lambda verdict, index=index: verdict.polish + verdict.falls[index])
         for index in range(len(RADII))
     ]
     return replace(
@@ -543,26 +570,35 @@ def pooled(verdicts: list[Verdict]) -> Verdict:
         polish=polish,
         falls=tuple(fall - polish for fall in lowest),
         cost=first.cost - (polish - first.polish),
+        measured_from=lowest_found.measured_from,
+        found=tuple(
+            verdict.found[index] if verdict.found else None
+            for index, verdict in enumerate(lowest_within)
+        ),
     )
 
 
 def searched(
-    problem: QuadraticProblem, point: NDArray[np.float64], proof: Proof, seed: int
+    problem: QuadraticProblem,
+    point: NDArray[np.float64],
+    proof: Proof,
+    seed: int,
+    efforts: tuple[int, ...] = EFFORTS,
 ) -> Verdict:
     """Return the verdict of the judge, searched again where it found a fall or failed.
 
     Each time takes four times the starts and the points of the one before, and counts
     with the others (`pooled`). A margin that is zero but for rounding may be open by as
-    much, so that the noise of the cost has that of each margin added, times its
-    multiplier. The judge is given the feasible point that is at hand beside the result
-    (`feasible_beside`), which it may not come to by itself.
+    much, so that the noise of the cost has that of each margin added, times the most
+    that its multiplier can be (`largest_multipliers`). The judge is given the feasible
+    point that is at hand beside the result (`feasible_beside`), which it may not come to
+    by itself.
     """
     known = feasible_beside(problem, point, proof)
-    from_margins = (
-        np.abs(proof.multipliers) @ margin_terms(problem, point)[: proof.multipliers.size]
-    )
+    count = proof.multipliers.size
+    from_margins = largest_multipliers(problem, proof) @ margin_terms(problem, point)[:count]
     verdicts: list[Verdict] = []
-    for effort in EFFORTS:
+    for effort in efforts:
         generator = np.random.default_rng(seed + 1000003 * effort)
         starts, samples = effort * START_COUNT, effort * SAMPLE_COUNT
         verdict = judge(problem, point, generator, starts, samples, radii=RADII, known=known)
@@ -574,6 +610,43 @@ def searched(
         if has_searched(found) and first_fall(found) is None:
             break
     return found
+
+
+def largest_multipliers(problem: QuadraticProblem, proof: Proof) -> NDArray[np.float64]:
+    """Return the multiplier that the rounding of each margin is counted at beside a proof.
+
+    The judge takes a point for feasible where its margins as computed are not negative
+    (`is_exactly_feasible`). The rounding of a margin then leaves room that the constraint
+    does not have, and a cost with a slope against the constraint is lower in that room, by
+    the room times the multiplier of the constraint at the minimum, which is within 1e-7 of
+    the point of the proof and need not be that point. There every inequality that a move of
+    1e-7 reaches may hold, whether the proof gives it a multiplier or not. Each of those,
+    and every constraint that the proof holds the point by, counts at the size of the
+    multiplier of the proof plus what such a move changes it by where all of them hold
+    together (`changes_by_a_move`). A constraint that no such move reaches has zero. A
+    problem that is kept on limits has more constraints than the proof has multipliers:
+    those of the limits come last and have no number here.
+
+    This is the form that the maintainer decided on, and it has no bound. Where two of the
+    gradients all but coincide along the variables off their limits, or one all but
+    vanishes, a move changes their multipliers by as much as one likes, and the noise is
+    then large enough to hide a fall that is real: section 13.7 of ``docs/validation.md``
+    has a case. And where several constraints share a gradient the change is shared between
+    them, so that one of them alone could have more.
+    """
+    count = proof.multipliers.size
+    own = replace(
+        problem,
+        rates=problem.rates[:count],
+        bounds=problem.bounds[:count],
+        bends=problem.bends[:count],
+        is_equality=problem.is_equality[:count],
+    )
+    reach = TOLERANCE_ON_A_STEP * np.sum(np.abs(own.jacobian(proof.point)), axis=1)
+    is_near = own.margins(proof.point) <= reach
+    near = Hold(proof.holding.constraints | is_near, proof.holding.limits)
+    changes, _ = changes_by_a_move(own, proof.point, proof.multipliers, near)
+    return np.asarray(np.abs(proof.multipliers) + changes)
 
 
 def lowest_open_change(problem: QuadraticProblem, proof: Proof) -> Fraction:
@@ -836,10 +909,13 @@ def judged(
     kind, why = found_by_judge(case.problem, result.point, proof, seed)
     violation = case.problem.violation(result.point)
     # With no feasible point at hand the judge measures from one that it had to look for, and
-    # what it then finds lower may be the way back from there.
-    has_lower_point = kind.startswith((PAST_A_HOLD, HIGHER_ORDER))
+    # what it then finds lower may be the way back from there. A lower point that it finds
+    # from a feasible point at hand is real, and is not judged a second time on the moved
+    # problem, where the fall may be smaller: a result that fails by one fails.
+    has_lower_point = kind.startswith((PAST_A_HOLD, HIGHER_ORDER, UNHELD, SHALLOW))
     is_adrift = has_lower_point and feasible_beside(case.problem, result.point, proof) is None
-    if violation == 0.0 or not (kind.startswith(FAILS) or is_adrift):
+    has_no_verdict = kind.startswith((NOT_SEARCHED, NOT_FEASIBLE))
+    if violation == 0.0 or not (has_no_verdict or is_adrift):
         return kind + beside, why
     after, found = found_by_judge(moved_to(case.problem, result.point), result.point, proof, seed)
     return (
@@ -911,8 +987,41 @@ def findings(arguments: tuple[str, str, int]) -> list[Finding]:
     return found
 
 
+def named(name: str) -> tuple[str, int, int]:
+    """Return the family, the seed and the start of a result from its name, ``weak 16300/0``."""
+    family, numbers = name.split()
+    seed, index = numbers.split("/")
+    return family, int(seed), int(index)
+
+
+def keep(path: Path, more: list[str]) -> None:
+    """Refine the results that a file keeps by name, and those named besides, and write it.
+
+    Each is kept with its point, its multipliers in the units of the problem and the point
+    of its proof, in the order of the families, the seeds and the starts. A result that no
+    proof verifies ends the run, and the file is left as it was.
+    """
+    kept = {}
+    for name in sorted({*json.loads(path.read_text()), *more}, key=named):
+        family, seed, index = named(name)
+        case = posed(family, seed)
+        start, objective_scale = case.starts[index]
+        result, held_point = refined_with_proof(case.problem, start, objective_scale)
+        if not result.converged or held_point is None:
+            raise SystemExit(f"{name} is not verified by a proof: {result.message}")
+        kept[name] = {
+            "point": np.asarray(result.point).tolist(),
+            "multipliers": (np.asarray(result.multipliers) * objective_scale).tolist(),
+            "held_point": held_point.tolist(),
+        }
+    path.write_text(json.dumps(kept, indent=1))
+
+
 def main() -> None:
-    """Run a family of the command line and say whether the bar is met."""
+    """Run a family of the command line and say whether the bar is met, or keep results."""
+    if sys.argv[1] == "keep":
+        keep(Path(sys.argv[2]), sys.argv[3:])
+        return
     revision, family, first, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
     if family not in FAMILIES:
         raise SystemExit(f"no family {family!r}: one of {', '.join(FAMILIES)}")

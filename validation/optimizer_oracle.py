@@ -16,7 +16,7 @@ prove that one is, since it looks at the candidates that SLSQP and a random samp
 give and at no others.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.typing import NDArray
@@ -43,6 +43,10 @@ class Verdict:
     """Eight rounding errors of the terms of the cost."""
     cost: float = float("nan")
     """The cost of the point that the falls are measured from."""
+    measured_from: NDArray[np.float64] | None = field(default=None, compare=False)
+    """That point, which is exactly feasible, if one was found."""
+    found: tuple[NDArray[np.float64] | None, ...] = field(default=(), compare=False)
+    """The lowest exactly feasible point found within each judged radius, or None."""
 
     @property
     def is_feasible(self) -> bool:
@@ -154,16 +158,17 @@ def independent_multipliers(
 
 def margin_terms(problem: QuadraticProblem, point: NDArray[np.float64]) -> NDArray[np.float64]:
     """Return the sum of the magnitudes of the terms of each margin at a point."""
-    size = np.abs(point)
+    size = np.abs(problem.displaced(point))
     bent = 0.5 * np.einsum("i,kij,j->k", size, np.abs(problem.bends), size)
-    return np.asarray(np.abs(problem.rates) @ size + np.abs(problem.bounds) + bent)
+    terms = np.abs(problem.rates) @ size + np.abs(problem.bounds) + bent
+    return np.asarray(terms + problem.margin_floors)
 
 
 def cost_noise(problem: QuadraticProblem, point: NDArray[np.float64]) -> float:
     """Return eight rounding errors of the sum of the magnitudes of the terms of the cost."""
-    size = np.abs(point)
+    size = np.abs(problem.displaced(point))
     terms = np.abs(problem.slope) @ size + 0.5 * size @ np.abs(problem.curvature) @ size
-    return float(8.0 * EPSILON * terms)
+    return float(8.0 * EPSILON * (terms + problem.cost_floor))
 
 
 def is_exactly_feasible(problem: QuadraticProblem, point: NDArray[np.float64]) -> bool:
@@ -287,15 +292,17 @@ def judge(
         cost, polished = problem.cost(reference), reference
     if known is not None and problem.cost(known) < cost:
         cost, polished = problem.cost(known), known
-    lowest_costs = [
-        lowest_exactly_feasible(problem, polished, radius, generator, start_count, sample_count)[0]
+    lowest = [
+        lowest_exactly_feasible(problem, polished, radius, generator, start_count, sample_count)
         for radius in radii
     ]
-    falls = tuple(cost - lowest_cost for lowest_cost in lowest_costs)
+    falls = tuple(cost - lowest_cost for lowest_cost, _ in lowest)
     return Verdict(
         moved=float(np.max(np.abs(reference - point))),
         polish=problem.cost(reference) - cost,
         falls=falls,
         noise=cost_noise(problem, polished),
         cost=cost,
+        measured_from=polished,
+        found=tuple(place for _, place in lowest),
     )
