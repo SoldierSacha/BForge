@@ -608,8 +608,8 @@ def winding_pack_set_plasma_clearance(
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
         has no end, and a negative value have no meaning. At zero, for a width above
         zero, the result is its limit as the ratio goes to zero from above, and so are
-        its derivatives. A ratio of minus zero gives ``nan`` for a width of zero or
-        above, and so does a ratio of zero for a width of zero or below.
+        its derivatives. A ratio of minus zero gives ``nan`` or ``inf`` for a width of
+        zero or above, and so does a ratio of zero for a width of zero or below.
     winding_pack_rotation : ArrayLike
         Angle by which each winding pack is turned about the tangent from the
         centroid frame of its coil, in rad, a scalar or one value for each point of

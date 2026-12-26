@@ -151,27 +151,28 @@ Added 2026-12-25, in the review of the pull request of issue 116: what the revie
 in the third round, on the fixes of the second.
 
 - With the quotient alone guarded, `winding_pack_set_plasma_clearance` again passed a
-  derivative on from sizes at which it is `nan`: a ratio of minus zero at a width of zero or
-  above, and a ratio of zero at a width of zero or below. It is now held wherever its second
-  side, the width over the ratio, is no number or is minus infinity. Where that side has no
-  end, at a ratio of zero and a width above zero, it has its limit from above with its
-  slopes, as before.
+  derivative on from sizes at which it is `nan` or `inf`: a ratio of minus zero at a width
+  of zero or above, and a ratio of zero at a width of zero or below. It is now held wherever
+  its second side, the width over the ratio, is no number or is minus infinity. Where that
+  side has no end, at a ratio of zero and a width above zero, it has its limit from above
+  with its slopes, as before.
 - The thirteen functions of the size cases of `tests/test_edge_derivatives.py` were then
   called at each pair of a width of 0.06 m, zero, minus zero and -0.06 m with a ratio of 1.5,
-  zero, minus zero and -1.5, and those of a round conductor at a radius of zero, minus zero
-  and -0.03 m, each beside a good size and with its sizes among its results: 159 cases, in
-  both modes. No finite result has a derivative that is not finite. Against `main`, at the
-  same sizes, no value is of another kind, and no derivative that was finite has changed
-  but on results that are `nan`.
+  zero, minus zero and -1.5 but the good one, of 0.06 m with 1.5, and those of a round
+  conductor at a radius of zero, minus zero and -0.03 m, each beside a good size and with its
+  sizes among its results: 159 cases, in both modes, of which 150 are the fifteen pairs for
+  each of ten functions. No finite result has a derivative that is not finite. Against
+  `main`, at the same sizes, no value is of another kind, and no derivative that was finite
+  has changed but on results that are `nan`.
 
 Added 2026-12-25, in the review of the pull request of issue 116: the fourth round, on the
 fix of the third, found the code right and two things beside it. A sentence of the docstring
-of `winding_pack_set_plasma_clearance` said that a ratio of minus zero gives `nan`, which is
-so for a width of zero or above: a negative width over a ratio of minus zero is a side
-without an end, and gives a number without a meaning, as on `main`. And no test held the
-slopes of that clearance at a width of zero, where a guard on sides above zero would have
-kept the value and lost them: two cases of `tests/test_edge_derivatives.py` now compare
-them with the slope from inside.
+of `winding_pack_set_plasma_clearance` said that a ratio of minus zero gives `nan`. It
+gives `nan` or `inf` for a width of zero or above: a negative width over a ratio of minus
+zero is a side without an end, and gives a number without a meaning, as on `main`. And no
+test held the slopes of that clearance at a width of zero, where a guard on sides above zero
+would have kept the value and lost them: two cases of `tests/test_edge_derivatives.py` now
+compare them with the slope from inside.
 
 Added 2026-12-25, with the pull request of issue 116: what was measured against `main` at
 6ce2832, on one machine, with scripts that are not committed.
@@ -194,3 +195,41 @@ Added 2026-12-25, with the pull request of issue 116: what was measured against 
   -1.2% and +2.7%. Before those fixes the four figures were 0.6%, 0.8%, 0.7% and 1.3%, on
   a machine that other work was loading, where two processes called one after the other
   differed by far more than that.
+
+Decided 2026-12-26, by the maintainer, on the report of the pull request of issue 116: the
+wording of a sentence that the fifth round of the review, the last that was allowed, found
+still wrong. For a width above zero over a ratio of minus zero, and for a width below zero
+over a ratio of zero, `winding_pack_set_plasma_clearance` gives `nan` or `inf`, as on
+`main`. The physics reviewer found `inf` for 43 of 12,473 random sets of coils. The
+maintainer found it in 18 of 151,200 random cases, with `nan` in all others and a number in
+none. The sentence of the docstring now reads, in the maintainer's words: "A ratio of minus
+zero gives ``nan`` or ``inf`` for a width of zero or above, and so does a ratio of zero for
+a width of zero or below." The two sentences above that said `nan` alone are changed where
+they stand. So is the list of the sizes of the 159 cases, which named sixteen pairs where
+the count is of the fifteen beside the good one. The maintainer allowed a sixth round for
+this change, read by the fix-checker alone. The message of commit 346b038 says `nan` alone,
+and stays as it is.
+
+Decided 2026-12-26, by the maintainer, on the report of the pull request of issue 116: what
+else the report asked.
+
+- A derivative of zero for a result that is `nan` is accepted, and with it the changed row
+  of section 20.1 of `docs/validation.md`. The maintainer tried it on coils that lose their
+  magnetic axis: `main` gives `nan` for the derivative of every other result, even of
+  `coil_set_length`, and the branch gives the values of a central difference. In the example
+  of issue 122, `optimize` still refuses such a point by its value.
+- The results that rounding makes and that differ from `main` are accepted: the Poincaré
+  sections with radii of 1e17 m and beyond, and `curve_set_deviation_sensitivity` for
+  opposite currents on one centre line. So is the running time. On the maintainer's machine
+  the gradient takes the same time as on `main`.
+- What else the reports of this pull request and of that of issue 118 listed under "Needs
+  your attention" and "Work to follow" is in issue 134, which was opened before the merge:
+  the kink of `winding_pack_set_coil_clearance` in the width at a width of zero, the
+  derivatives of a plasma clearance that is `inf`, and ten more. On the `inf` beside a
+  finite clearance the maintainer remarked that a set without a coil or without a point of
+  the plasma is known from the shapes of the arrays, so that a constant `inf` there may
+  settle both points at once.
+- The branch takes in `main`, which has pull request 130. The one conflict is in
+  `validation/papers.md`, and the rows of both sides are kept. The tables of the notebook do
+  not change: the maintainer ran it with `main` and the branches of issues 116 and 118
+  together.
