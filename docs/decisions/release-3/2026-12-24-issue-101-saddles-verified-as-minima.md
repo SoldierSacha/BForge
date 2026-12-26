@@ -300,8 +300,8 @@
   entry above put to the maintainer. The cure is issue 129
   (<https://github.com/SoldierSacha/BForge/issues/129>). The script of the bar knows the
   kind by the message of the result (`ends_refused` of
-  `validation/optimizer_left_results.py`), prints how many a run has, and fails a run that
-  has more than three by itself. The second rehearsal met none in its 399,630 results.
+  `validation/optimizer_left_results.py`), and prints how many a run has.
+  The second rehearsal met none in its 399,630 results.
 - Decided 2026-12-25, by the maintainer, for issue 101 and before any case of its bar was
   run: the script of the bar takes for rounding, at a new end, what the refinement itself
   allows a margin to be off, with the terms as the refinement counts them
@@ -343,9 +343,8 @@
 - Added 2026-12-25, with issue 101: the second rehearsal of its bar, at `078e09e` on the
   seeds of the first, failed on no case. Of its 399,630 results, 381,486 are the same in
   every number as in the first rehearsal and were passed by, as the maintainer had set, and
-  the 16,830 calls of the batteries and 1,314 other results were run again and sorted. The
-  script judged the 844 of those results that left or are starts that are saddles, and the
-  one call that left. None is of kind C.
+  the 16,830 calls of the batteries and 1,314 other results were run again and sorted.
+  None is of kind C.
   After the script took the allowance of the refinement, 434 results of the seeded cases were
   judged again, among them the 100 whose new end violates a constraint by more than the script
   took for rounding before: none fails, and none is of kind C. Of the 20 results of `bent`

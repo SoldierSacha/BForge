@@ -6991,8 +6991,7 @@ in every number as at `b879d2a`, and none of them was passed by.
 
 Together these are 399,630 results. Of the 1,314 results that were not passed by, 469 are
 the same in every number as at `b879d2a` and one raised an error with both modules. The
-other 844 left or are starts that are saddles, which are the results that the script
-judges, and of the calls of the batteries it judged the one that left. None is of kind C, and no start of the four
+other 844 left or are starts that are saddles. None is of kind C, and no start of the four
 families that is a saddle is verified at the start. For line 7: of the new ends that are
 converged and were judged, 3 of 39 of `box`, 18 of 79 of `saddle`, none of 48 of `plain`, 29 of
 356 of `tangled`, 2 of 42 of `coupled`, none of 22 of `weak` and 10 of 161 of `shared` have
