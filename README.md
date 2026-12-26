@@ -15,8 +15,8 @@ says what each release delivers.
 
 [`docs/validation.md`](docs/validation.md) compares the model of a stellarator plant
 with the PROCESS systems code and with a published design, and
-[`examples/`](examples/) holds a notebook on what limits the net electric power of a
-plant.
+[`examples/`](examples/) holds a notebook on what limits the net electric power and the
+size of a plant.
 
 ## Conventions
 

@@ -112,7 +112,13 @@ takes three minutes, `finer` five and the other modes less.
 `w7x_coil_spacing.py` evaluates the gap between the coils of Wendelstein 7-X with their cases, for
 a design of four times their size, against a sampling of their surfaces in NumPy, and the plant's
 `coil_coil_gap` against both. It takes the coils from `w7x_plant.py`. Its mode `table` takes
-up to 4.6 GB.
+up to 4.6 GB. Its modes `notebook` and `finer` take the six numbers of those coils that
+`examples/net_electric_power_sensitivities.ipynb` has, at the winding pack where the smallest
+plant of that notebook ends: `notebook` on the grid of the coils that the notebook's numbers
+are from, and `finer` on two finer ones. Both print each pass with the plant against the coils
+themselves, and `notebook` also prints that plant from other starts and for other net powers.
+Both run the code cells of the notebook, from which they take the plant and its problem.
+`notebook` takes 8 to 13 minutes and up to 3.0 GB, and `finer` 28 minutes and 5.4 GB.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|
@@ -122,7 +128,7 @@ up to 4.6 GB.
 | `twisted_bar.py` | The field along its axis that a straight bar has because it twists, over its surface | 19.4 |
 | `process_force_form.py` | The largest force and the stress of `helias_5b` by the form of PROCESS and by the plant, against what PROCESS prints | 7.3 |
 | `w7x_plant.py` | The magnetic axis, the stored energy and the current of the coils of W7-X, the plant against them and against two sets of made-up coils at other winding packs, the optimum of the loop around them, the gaps between winding packs, which coil bears the most at each optimum, the loop where that changes, and the plant's gap between neighbouring coils on the made-up coils | 20.2, 20.4 to 20.6, 21.2, 21.3 |
-| `w7x_coil_spacing.py` | The gap between the coils of W7-X with their cases at four times their size, by `coil_coil_clearance` and by a sampling in NumPy, and the plant's `coil_coil_gap` against both | 21.4 |
+| `w7x_coil_spacing.py` | The gap between the coils of W7-X with their cases at four times their size, by `coil_coil_clearance` and by a sampling in NumPy, and the plant's `coil_coil_gap` against both; and the six numbers of those coils in the notebook of `examples/`, with the smallest plant that the notebook finds | 21.4, `validation-notebook-coils-and-quench-limit` |
 | `axis_from_circles.py` | `optimize` from circles to coils with a magnetic axis and a given field strength | 20.7 |
 | `axis_scan.py` | The magnetic axis and the field strength along it on 800 coil sets drawn at random, against closed field lines of SciPy | 20.8 |
 | `clearance_lines.py` | The time and the memory of a clearance between winding packs and of its gradient, the largest change of its derivative as one coil passes another, two quantities of the coils of section 19.2 bit for bit, the overlaps like a plus sign that have a positive clearance, the gap between the eighteen coils with more points, the gaps from the corners of twisting winding packs to their pieces, the gaps beside those winding packs against the distance to them, the clearances of the coils of NCSX, HSX and W7-X against the swept winding packs of `simsopt_swept_packs.py`, and how far the place that the search of a line finds is above its lowest place | 12.5, 12.8, 20.5 |
