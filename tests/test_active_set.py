@@ -7930,16 +7930,30 @@ def test_a_step_to_the_least_is_no_move_by_what_a_limit_forbids_of_it() -> None:
     # limit with the slope the other way is the mirror. Found by the ninth review, for
     # which a copy of the code that took a step with any forbidden component for no move
     # passed this test.
+    #
+    # All of this holds whichever variable the limit is on. With the two variables
+    # exchanged, which exchanges the components of every step, and the first of them on its
+    # lower limit, the limit forbids the 1.6e-7 and the 1.65e-7, and what is left moves the
+    # second variable by 9.6e-8 and by 8.6e-8: no move, and what is left of the whole step
+    # is the short one. The upper limit with the slope the other way is the mirror. Found
+    # by the tenth review, for which a copy of the code that left what a limit forbids out
+    # of the count for the last variable alone passed this test.
     slope = -1.6e-8
     root = np.sqrt(0.3725)
     whole_step = -slope * np.array([6.0, -10.0])
     flatter = -slope * np.array([(root - 0.35) / (2 * root), -1 / (4 * root)]) / (0.65 - root)
 
-    def principal(way: float, second_variable: float, first_variable: float = 0.5) -> Any:
+    def principal(
+        way: float,
+        second_variable: float,
+        first_variable: float = 0.5,
+        is_exchanged: bool = False,
+    ) -> Any:
+        order = slice(None, None, -1) if is_exchanged else slice(None)
         lagrangian = _OpenLagrangian(
-            slope=np.array([way * slope, 0.0]),
+            slope=np.array([way * slope, 0.0])[order],
             slope_errors=np.zeros(2),
-            second=np.array([[1.0, 0.5], [0.5, 0.3]]),
+            second=np.array([[1.0, 0.5], [0.5, 0.3]])[order, order],
             second_errors=np.zeros((2, 2)),
             gradients=np.zeros((0, 2)),
             gradient_errors=np.zeros((0, 2)),
@@ -7977,6 +7991,11 @@ def test_a_step_to_the_least_is_no_move_by_what_a_limit_forbids_of_it() -> None:
         assert_allclose(with_one_left.moves[0], [0.0, way * whole_step[1]], rtol=1e-9, atol=0.0)
         assert_allclose(with_one_left.moves[1], [0.0, way * flatter[1]], rtol=1e-9, atol=0.0)
         assert_allclose(with_one_left.short_step, [0.0, 0.0], rtol=0.0, atol=0.0)
+    for way, first_variable in ((1.0, 0.0), (-1.0, 1.0)):
+        on_the_other = principal(way, 0.5, first_variable, is_exchanged=True)
+        assert on_the_other.moves == []
+        left_of_it = [0.0, way * whole_step[0]]
+        assert_allclose(on_the_other.short_step, left_of_it, rtol=1e-9, atol=0.0)
 
 
 def test_a_slope_that_a_limit_forbids_most_of_is_not_followed() -> None:
