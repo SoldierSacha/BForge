@@ -74,8 +74,9 @@ Added 2026-12-25, with the pull request of issue 118: what else it settled.
 Added 2026-12-25, in the review of the pull request of issue 118: what the first round
 found, and what was done.
 
-- The tests held each bound, and not the comparison that uses it: the three guards could be
-  moved to a tenth of the bound or to ten times it, and that of `curve_torsion` given the
+- The tests held each bound, and not the comparison that uses it: the guards of
+  `curve_torsion` and of `surface_normal` could be moved to a tenth of their bound or to ten
+  times it, that of the frame to a tenth of its bound, and that of `curve_torsion` given the
   error of another derivative, without a test failing. Three tests now hold the inequality
   itself, one for `curve_torsion`, one for the frame and one for `surface_normal`. Each
   makes curves or surfaces whose vector is of the size of its bound, within it for some and
