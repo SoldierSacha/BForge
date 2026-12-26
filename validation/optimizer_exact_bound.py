@@ -54,6 +54,8 @@ def exact(values: ArrayLike) -> NDArray[np.object_]:
 def exact_margins(problem: QuadraticProblem, point: NDArray[np.float64]) -> NDArray[np.object_]:
     """Return the margin of every constraint at a point, without rounding."""
     place, bends = exact(point), exact(problem.bends)
+    if problem.centre is not None:
+        place = place - exact(problem.centre)
     bent = np.array([place @ bend @ place / 2 for bend in bends], dtype=np.object_)
     return np.asarray(exact(problem.rates) @ place - exact(problem.bounds) + bent)
 

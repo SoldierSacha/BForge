@@ -184,8 +184,8 @@ class OptimizationResult:
         refinement that follows it.
     message : str
         Why the optimization stopped. Where ``converged`` is true it says that the
-        second-order conditions for a local minimum hold: that is the verdict of the
-        test, with the limits of the test. See the notes of `optimize`.
+        test of the second-order conditions for a local minimum passed: that is the
+        verdict of the test, with the limits of the test. See the notes of `optimize`.
     """
 
     values: dict[str, Array]
@@ -254,7 +254,10 @@ def optimize(
         Largest number of iterations of the optimizer and steps of the refinement
         that follows it, together. The optimizer may use half of them, rounded down
         but at least one, and the refinement the rest. A value below 1 returns the
-        starting point as not converged.
+        starting point as not converged. Whatever the value, the refinement leaves a
+        point that passed its test for a lower one beside it 30 times at the most (see
+        the notes): where it would do so once more, the result is not converged and
+        says that the iteration limit was reached.
 
     Returns
     -------
@@ -306,8 +309,11 @@ def optimize(
     the point stays feasible and the quantity does not rise, each to within its
     rounding error. A point that violates a constraint is first brought back to the
     constraints, by the trust-region reflective method for bounded least squares
-    [4]_ and then by Newton steps. The result is ``converged`` only if no move is
-    left and every constraint holds, whatever SLSQP itself reports.
+    [4]_ and then by Newton steps. Where no move is left, the directions along which
+    the Lagrangian falls beyond its rounding errors are searched once more for a
+    lower point, as the first item below says. The result is ``converged`` only if
+    no move is left, no lower point is found and every constraint holds, whatever
+    SLSQP itself reports.
 
     SLSQP is given half of the iterations. Where the constraints, taken to first
     order at a point that violates them, are met only outside the limits, it can
@@ -342,17 +348,39 @@ def optimize(
     does ``converged`` say how near a lower point can be: past a limit or a constraint
     that holds the point, or along a constraint that curves, a point that meets every
     limit and constraint may be lower close by. Section 13.7 of
-    ``docs/validation.md`` has three results with such a point within 2e-7.
+    ``docs/validation.md`` has three results with such a point within 2e-7, and
+    :ref:`the validation record <validation-saddles-verified-as-minima>` counts the
+    results that have one within 1e-4.
 
     The test relies on second derivatives, on tolerances and on double precision, so
     that:
 
-    - a saddle can be reported as converged where a very small coupling hides its
-      curvature. With ``a``, ``b`` and ``q`` between -1/2 and 1/2 and ``q >= 0``, the
-      quantity ``-b**2 / 2 + 1e-9 * a * b + q + a * q`` is converged from the middle,
-      where its curvature along ``b`` is -1 and from where it falls to -0.125. This
-      is open as issue 101 of the repository;
-
+    - the moves of the quadratic model can miss a way down, and the test then
+      passes at a saddle: where a coupling far smaller than the other second
+      derivatives hides a curvature or a slope, where moving the point by 1e-7 of
+      the distance between the limits could cancel either through a multiplier or a
+      coupling, and where a limit or a constraint holds the point clearly only
+      beside another. A point that passes is therefore held to the proof that the
+      item on small multipliers, below, describes, with the limits and constraints
+      by which it passed. Where that proof does not hold, the Lagrangian is followed
+      from the point along every principal direction of its curvature in which it
+      falls beyond its rounding errors, by its curvature or by its slope, to the
+      lowest point that meets the constraints and is lower by more than 64 rounding
+      errors of the minimized quantity. A slope along a direction that curves
+      upward is followed only where the step to where the model is least along such
+      directions is more than 1e-7 of the distance between the limits of a variable:
+      a shorter one is within what ``converged`` allows. The point is left for the
+      lowest point that is found, and that is done 30 times at the most: such steps
+      can each gain next to nothing, and a result that would be left once more is
+      not converged. Where no lower point is found the result is converged as
+      before, and may still be a saddle: one
+      whose fall is smaller than those rounding errors, lies between the directions
+      that are followed, or begins past a rise along them. A point that is left may
+      also be one that a limit or a constraint holds with a very small multiplier,
+      and the result then ends lower without being converged where rounding stops
+      the moves from there.
+      :ref:`The validation record <validation-saddles-verified-as-minima>` has the
+      rule and what it leaves;
     - along a direction with neither slope nor curvature the minimized quantity is
       level to second order, and the point passes although it may be a point of
       inflection or a maximum of higher order, such as the origin for ``x**3`` or for
