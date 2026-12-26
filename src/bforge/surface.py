@@ -563,15 +563,16 @@ def _surface_tangents(
     # cosine or its sine to 2 more, the two products of a term to 2, and a sum to as
     # many units as it has terms.
     term_count = coefficients.shape[0] * coefficients.shape[1]
+    poloidal_weight = poloidal_order[None, :, None]
+    toroidal_weight = jnp.abs(toroidal_rate)[None, None, :]
     phase_size = (
-        poloidal_order[None, :, None] * poloidal_angle[:, None, None]
+        poloidal_weight * poloidal_angle[:, None, None]
         + jnp.abs(toroidal_order)[None, None, :] * period_angle[:, None, None]
     )
     unit_count = _ROUNDING_UNIT * (5.0 * phase_size + 4.0 + term_count)
-    radius_size = unit_count * jnp.abs(stop_gradient(coefficients))[None, :, :, 0]
-    height_size = unit_count * jnp.abs(stop_gradient(coefficients))[None, :, :, 1]
-    poloidal_weight = poloidal_order[None, :, None]
-    toroidal_weight = jnp.abs(toroidal_rate)[None, None, :]
+    coefficient_size = jnp.abs(stop_gradient(coefficients))
+    radius_size = unit_count * coefficient_size[None, :, :, 0]
+    height_size = unit_count * coefficient_size[None, :, :, 1]
     # The cosine and the sine of the toroidal angle are right to 4 units of the angle
     # and 2 more, and the product with one of them to 1.
     turn = _ROUNDING_UNIT * (4.0 * jnp.abs(toroidal_angle) + 3.0)

@@ -506,15 +506,9 @@ def documented_rounding_of_the_area_vector(
             radius, radius_poloidal, height_poloidal, radius_toroidal, height_toroidal = value
             turn = half_epsilon * (4.0 * toroidal_angle + 3.0)
             poloidal_error = 1.5 * (error[1] + turn * abs(radius_poloidal)) + error[2]
-            toroidal_error = (
-                1.5
-                * (
-                    error[3]
-                    + error[0]
-                    + (turn + half_epsilon) * (abs(radius_toroidal) + abs(radius))
-                )
-                + error[4]
-            )
+            radial_size = abs(radius_toroidal) + abs(radius)
+            radial_error = error[3] + error[0] + (turn + half_epsilon) * radial_size
+            toroidal_error = 1.5 * radial_error + error[4]
             poloidal_length = np.hypot(radius_poloidal, height_poloidal)
             toroidal_length = np.sqrt(radius_toroidal**2 + radius**2 + height_toroidal**2)
             bounds.append(

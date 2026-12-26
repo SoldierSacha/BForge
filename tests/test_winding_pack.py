@@ -495,12 +495,13 @@ def documented_rounding_of_the_frame(curve: FloatArray, point_count: int) -> Flo
 def test_rounding_bound_of_the_frame_is_that_of_the_docstring() -> None:
     # GENERAL_CURVE, and the same 1000 m from the origin, where the position has fewer
     # digits and the bound is larger.
-    far = GENERAL_CURVE + 1000.0 * np.eye(GENERAL_CURVE.shape[0], 3)
-    for curve in (GENERAL_CURVE, far):
-        bound = np.asarray(_across_rounding(jnp.asarray(curve), 16))[:, 0]
-        assert_allclose(bound, documented_rounding_of_the_frame(curve, 16), rtol=1e-9)
-    near = np.asarray(_across_rounding(jnp.asarray(GENERAL_CURVE), 16))
-    assert np.all(np.asarray(_across_rounding(jnp.asarray(far), 16)) > 10.0 * near)
+    far_curve = GENERAL_CURVE + 1000.0 * np.eye(GENERAL_CURVE.shape[0], 3)
+    near_bound = np.asarray(_across_rounding(jnp.asarray(GENERAL_CURVE), 16))[:, 0]
+    far_bound = np.asarray(_across_rounding(jnp.asarray(far_curve), 16))[:, 0]
+
+    assert_allclose(near_bound, documented_rounding_of_the_frame(GENERAL_CURVE, 16), rtol=1e-9)
+    assert_allclose(far_bound, documented_rounding_of_the_frame(far_curve, 16), rtol=1e-9)
+    assert np.all(far_bound > 10.0 * near_bound)
 
 
 def test_frame_has_no_direction_where_the_tangent_lies_along_the_line_from_the_centroid() -> None:
