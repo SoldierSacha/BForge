@@ -7038,6 +7038,134 @@ eleventh round that the maintainer had allowed for it:
   refinement is taken, and that its counts of what a move credits are of the rule before
   that allowance.
 
+**What the bar found**, on 2026-12-25 at `673c44c`, run once and with every case made to its
+end. Two results fail line 2, both of `shared 8000 40000`, and every other line is met. The
+two were worked by hand, below, and go to the maintainer. Each was worked twice, with exact
+arithmetic for its costs and margins: by whoever ran the bar, and by a reader who had the
+two lines of the log and none of the scripts of the first working. The two workings agree,
+and their scripts are not in the repository.
+
+| Case | Results | The same in every number | Left, or starts that are saddles | Of those | Fail |
+|---|---|---|---|---|---|
+| `sloped`, seeds 0 to 299 | 1,800 | 1,800 | 0 | | 0 |
+| `two`, 0 to 2999 | 3,000 | 2,999 | 1 | 1 start that is a saddle left | 0 |
+| `plain`, 0 to 2999 | 3,000 | 2,917 | 83 | 28 starts that are saddles left, 55 that had a lower point | 0 |
+| `box`, 0 to 2999 | 3,000 | 2,899 | 101 | 31 starts that are saddles left, 69 that had a lower point, 1 of kind B | 0 |
+| `saddle`, 0 to 2999 | 3,000 | 2,846 | 154 | 131 starts that are saddles left, 22 that had a lower point, 1 of kind B | 0 |
+| `tangled`, 0 to 1499 | 9,000 | 8,394 | 606 | 595 that had a lower point, 10 of kind A, 1 of kind B | 0 |
+| `coupled`, 2000 to 3999 | 12,000 | 11,896 | 104 | 101 that had a lower point, 3 of kind A | 0 |
+| `curved`, 0 to 2999 | 18,000 | 17,989 | 11 | 10 that had a lower point, 1 of kind B | 0 |
+| `mixed`, 0 to 2999 | 18,000 | 17,999 | 1 | 1 that had a lower point | 0 |
+| `weak`, 12000 to 23999 | 72,000 | 71,934 | 66 | 26 that had a lower point, 26 of kind A, 14 of kind B | 0 |
+| `shared`, 0 to 7999 | 48,000 | 47,743 | 257 | 232 that had a lower point, 15 of kind A, 8 of kind B, 2 of kind C | 0 |
+| `shared`, 8000 to 39999 | 192,000 | 190,818 | 1,182 | 1,026 that had a lower point, 79 of kind A, 75 of kind B, 2 that end higher by the script | 2 |
+| The batteries | 16,830 calls | 16,830 | 0 | | 0 |
+
+Together these are 399,630 results, and 2,566 results of the seeded cases are not the same in
+every number: 191 starts that are saddles and are left, 2,137 results that had a lower point,
+133 of kind A, 101 of kind B, 2 of kind C and the 2 that fail. No start raised an error. Of
+the results that had a lower point, 39 are measured with the constraints moved to the old
+result, 13 with them moved to the new end and 6 with both.
+
+- *Line 1.* Every result that was not converged at `b879d2a` is the same in every number.
+- *Line 2.* Two results fail it, `shared` 15554, start 3, and `shared` 23693, start 4. One
+  more new end is above its old result by the feasible points beside them: that of `shared`
+  28634, start 5, by 3.6e-15, which is less than the 2e-14 that count there. The logs list no
+  other result that leaves with a new end above its old one.
+- *Line 3.* No right result is lost. The two results of kind C, of the three that the bar
+  allows, are starts 1 and 2 of `shared` 1947, worked by hand below. The batteries have
+  none.
+- *Line 4.* The four families have the 28, 31, 131 and 1 starts that are saddles which
+  "The cases" gave, and none of them is verified at the start.
+- *Line 5.* Each of the seven examples meets the table, and the test of the sixth passes.
+- *Line 6.* The four recoveries of section 18.2, and the optimization of section 19.2 with
+  its balance, print every digit that they printed in the eighth run of the bar of section
+  13.7. That run was made at `0c73c4c`, whose library and coil scripts are those of
+  `b879d2a`. The case of order 16 gives its result in every digit: no step, converged, and
+  the same values, multipliers and ranges. The scratch harness that runs it also counts
+  the calls of some functions of the refinement, and has 8 of `_solve` and of
+  `_has_other_curvature` where it had 1 of each: seven of those of `_solve` are made by the
+  proof that a point which passes the test is now asked for (`_held_point`), as a count of
+  the callers shows. Of what
+  `stage_two_coils.py compare` prints at the coils of section 19.2, three quantities of the
+  plant differ from that run: `coil_coil_clearance` is 0.0726165 where it was 0.0726076,
+  `coil_plasma_clearance` is 0.2377869 where it was 0.2377746, and
+  `magnetic_field_strength` differs in its last two digits. A fourth,
+  `closed_line_residue`, is new. The coils that the run keeps are those of the earlier run
+  in every number. As the maintainer had set, the case was run on `main` at `6ce2832`,
+  from a copy of its tree: with the coils that the branch keeps it prints the 52 lines of
+  the branch, and from its own run of the problem it keeps the same coils in every number
+  and prints what the branch prints of the optimization, of the comparison and of the
+  balance. The lines of `stage_two_optimization.py steps` differ in times alone.
+- *Line 7.* Of the 2,447 new ends that are converged, 110 have a lower point within 1e-4 with
+  the constraints moved to them: 16 of 83 of `box`, 32 of 117 of `saddle`, 49 of 546 of
+  `tangled` and 13 of 1,182 of `shared 8000 40000`, by 2.1e-6 at the most, in `tangled`.
+  At 14 more the search failed or found no feasible point. Of the 4,451 results that stay
+  converged on the first 100 seeds of each case, 155 have a lower point within 1e-4, by
+  2.5e-8 at the most, in `curved`, and at 4 more the search failed or found no feasible
+  point. The largest fall that
+  the script counted as none is 9.7e-9 beside a new end and 4.6e-7 beside a result that
+  stays, both in `tangled`. Between the two ends of a result it is 1.0e-4, in `weak`, at
+  a result of kind B whose new end is 1.6e-6 lower and 1.2e-2 away: no new end of `weak`
+  is above its old result at all.
+- *The family `bent`*, for the record. Of its 3,000 starts, 2,688 are the same in every
+  number, 85 starts that are saddles are left, 225 results that had a lower point are
+  left, one saddle is verified at its start, seed 1745, and one result, seed 2635, is not
+  to be measured: as with seed 10000770 of the second rehearsal, the judge finds no
+  feasible point beside the old result once the bound is moved to the new end, and the old
+  result is off that bound by 6.2e-12.
+
+*`shared` 15554, start 3*, which fails line 2. Four variables, two equalities and an
+inequality. At `b879d2a` it is converged after one step, at a point that is off the two
+equalities by 1.0e-8 and 4.2e-8, within the tolerance of the refinement. With the change
+the search finds a lower point from there and takes it: a step of 4.9e-6 to a point that
+meets the equalities to 6e-16 and the inequality by 3.0e-11, is converged, and has a cost
+6.5e-12 below that of the old result. The judge finds a lower point beside the old result
+and has no feasible point at hand beside it, so that the script moves the two equalities to
+the old result and measures both ends on that problem, as "An old result that violates a
+constraint within the tolerance" has it, above. The new end is then off the equalities by
+what the old result was off them. It lies in a corner, with its first variable on its upper
+limit and the inequality 3.0e-11 from its bound, and within 1e-7 of it the moved equalities
+and the inequality cannot be met with that variable left on its limit: to first order by
+the first working, and by a bound in exact arithmetic of the second, which puts the
+variable at least 4.55e-9 inside its limit. The lowest exactly feasible point that the judge
+finds there has it 4.6e-9 inside, and the cost falls toward that limit at a rate of 1.0: the
+point costs 4.6e-9 more than the one beside the old result, where 7.1e-14 counts. On the
+problem as posed no feasible point is within 1e-7 of the old result, which the second
+working proves in exact arithmetic. The judge measures the old result from a feasible point
+2.2e-7 away, and the lowest point that it finds within 1e-4 of that is 6.5e-12 lower and
+4.7e-6 away: it is the new end, to the 5e-10 of the judge's polish. No step of the
+refinement raised the cost. The rise is on the moved problem alone.
+
+*`shared` 23693, start 4*, which fails line 2. Two variables, with the cost
+`x0 x1 - x1**2 / 2 - 0.75 x1` and the one constraint `x1 <= 1e-7`. The start,
+(0.74999981, 0), is converged at `b879d2a` with no step. With the change the search takes
+the step to the least along the direction that curves upward, (1.386e-7, 8.57e-8), which
+moves `x0` by more than 1e-7 and is a move for that, and takes `x1` off its limit by less:
+the cost falls from 0 to -8.2e-15. The next step (`_settling_step`) puts `x1`, which is
+within 1e-7 of its limit, back on it, where the cost is 0 again, exactly. From there the
+search finds nothing below the lowest value that the refinement has had, and the point is
+converged, 1.386e-7 from the old result along `x0` and at the same cost. Line 2 compares the
+lowest feasible points within 1e-7 of the two ends. Each has `x1` at 1e-7 and `x0` lower by
+1e-7, at costs of -3.416e-14 and -2.030e-14, and that beside the new end is higher by 1e-7
+times the 1.386e-7 between the ends: 1.386e-14, in exact arithmetic by both workings. Every
+term of the cost is zero at both ends, so that the script counts next to no noise there, and
+2.8e-28 counts. Both ends have a lower point within 1e-4, by 1.0e-11. The rise is of second
+order in the tolerance of the refinement, between two points of one cost. The docstring of
+`refine` names its cause among the exceptions to a quantity that does not rise: a variable
+within that tolerance of a limit counts as on it, and putting it there may raise the
+quantity by as much.
+
+*`shared` 1947, starts 1 and 2*, the two results of kind C. One problem of two variables,
+with an inequality and an equality whose gradients are opposite at (0.5, 0.75). The two
+starts are within 3e-10 of that point, with scales of the cost of 0.01 and 100, and each is
+converged there at `b879d2a` with no step. Along the equality the cost falls from there by
+2.5e-13 within 1e-4, where 3.1e-10 and 3.5e-11 count as a fall with what the multipliers of
+the two results can be: by the judge nothing is lower. The search takes a step of 4.5e-4
+along the equality to where the inequality stops it, (0.49977634, 0.74955279), which is
+2.2e-11 lower: less than counts. There the run ends not converged, with the message that
+no step which the derivatives point to lowers the minimized quantity.
+
 **What a search costs.** A point that passes the test is asked for one proof more, and a
 search is made only where that proof does not hold. The start of the moves is then tried
 once, and the end of the short step where there is one, and every move in at most 31 parts,

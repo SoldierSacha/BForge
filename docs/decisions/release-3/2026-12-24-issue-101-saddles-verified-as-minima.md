@@ -357,3 +357,18 @@
   commits after `078e09e` alone and found no fault in the script of the bar. Sentences of
   the validation record that kind C and the allowance of the refinement had left stale or
   imprecise are corrected. No code of the library and none of the scripts changes.
+- Added 2026-12-25, with issue 101: the bar of
+  [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) was run
+  once, at `673c44c`, with every case made to its end. Two of its 399,630 results fail line
+  2, both of `shared 8000 40000`, and every other line is met: no right result is lost, two
+  results are of kind C of the three that the bar allows, and no start of the four families
+  that is a saddle is verified at its start. The two that fail were worked by hand twice,
+  as the bar asks, and are put to the maintainer. One ends higher on the problem that the
+  script moves to an old result which is off two equalities within the tolerance, and not
+  on the problem as posed, where its new end is the lowest point that the judge finds
+  beside the old result. The other ends at the cost of its old result and 1.4e-7 from it,
+  after a step of the search and a step that puts a variable back on its limit, and the
+  lowest feasible point within 1e-7 of it is 1.4e-14 above that beside the old result. Of
+  what the coil cases of line 6 print, three quantities of the plant differ from what
+  `b879d2a` gives, and `main` at `6ce2832` prints them as the branch does. The section has
+  the cases.
