@@ -4,8 +4,9 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
 from bforge._validation import as_surface_coefficients
-from bforge.curve import _norm
+from bforge.curve import _norm, _unit_vectors
 
 
 def surface_position(
@@ -119,10 +120,11 @@ def surface_position(
     >>> [round(float(coordinate), 4) for coordinate in position[0]]
     [2.8284, 2.8284, 0.0]
     """
-    position, _, _ = _surface_tangents(
+    position, _, _, has_periods = _surface_tangents(
         plasma_surface_coefficients, field_period_count, poloidal_point_count, toroidal_point_count
     )
-    return position
+    # Without field periods a point has a height and no toroidal angle.
+    return jnp.where(has_periods | jnp.array([False, False, True]), position, jnp.nan)
 
 
 def surface_normal(
@@ -210,10 +212,10 @@ def surface_normal(
     >>> [round(float(component), 4) for component in normal[0]]
     [0.7071, 0.7071, 0.0]
     """
-    area_vector = _surface_area_vector(
+    area_vector, has_periods = _surface_area_vector(
         plasma_surface_coefficients, field_period_count, poloidal_point_count, toroidal_point_count
     )
-    return area_vector / _norm(area_vector)[:, None]
+    return jnp.where(has_periods, _unit_vectors(area_vector), jnp.nan)
 
 
 def surface_element_area(
@@ -248,8 +250,9 @@ def surface_element_area(
     -------
     Array
         The area of the element of each point, in m^2, of shape ``(P,)``. It is zero
-        where the two derivatives of the surface are parallel or one of them is zero,
-        and its derivatives with respect to the coefficients are ``nan`` there.
+        where the two derivatives of the surface are parallel or one of them is zero.
+        It is not differentiable there, and its derivatives with respect to the
+        coefficients are returned as zero.
 
     Raises
     ------
@@ -301,13 +304,17 @@ def surface_element_area(
     >>> print(f"{4 * float(element_area.sum()):.4f}")
     118.4353
     """
-    area_vector = _surface_area_vector(
+    area_vector, has_periods = _surface_area_vector(
         plasma_surface_coefficients, field_period_count, poloidal_point_count, toroidal_point_count
     )
-    period_count = jnp.asarray(field_period_count, dtype=jnp.float64)
     poloidal_step = 2.0 * jnp.pi / max(poloidal_point_count, 1)
-    toroidal_step = jnp.pi / (period_count * max(toroidal_point_count, 1))
-    return _norm(area_vector) * poloidal_step * toroidal_step
+    toroidal_step = guarded(
+        lambda period_count: jnp.pi / (period_count * max(toroidal_point_count, 1)),
+        has_periods,
+        field_period_count,
+        otherwise=1.0,
+    )
+    return jnp.where(has_periods, _norm(area_vector) * poloidal_step * toroidal_step, jnp.nan)
 
 
 def _average_radii(
@@ -325,7 +332,10 @@ def _average_radii(
     Returns
     -------
     tuple[Array, Array]
-        The major radius :math:`R` and the minor radius :math:`a`, in m, scalars.
+        The major radius :math:`R` and the minor radius :math:`a`, in m, scalars. A
+        surface whose mean cross-section has no area gives a minor radius of zero, at
+        which its slope is infinite and its derivative is returned as zero, and a major
+        radius that is ``inf`` or ``nan``.
 
     Raises
     ------
@@ -360,15 +370,26 @@ def _average_radii(
     coefficients = as_surface_coefficients(
         plasma_surface_coefficients, "plasma_surface_coefficients"
     )
-    position, poloidal_tangent, _ = _surface_tangents(
+    position, poloidal_tangent, _, has_periods = _surface_tangents(
         coefficients, field_period_count, 3 * coefficients.shape[0], 3 * coefficients.shape[1]
     )
     distance = _norm(position[:, :2])
     area_density = distance * poloidal_tangent[:, 2]
     mean_area_density = jnp.mean(area_density)
-    minor_radius = jnp.sqrt(2.0 * jnp.abs(mean_area_density))
-    major_radius = jnp.mean(distance * area_density) / (2.0 * mean_area_density)
-    return major_radius, minor_radius
+    has_area = mean_area_density != 0.0
+    minor_radius = guarded(
+        lambda mean_density: jnp.sqrt(2.0 * jnp.abs(mean_density)), has_area, mean_area_density
+    )
+    major_radius = guarded(
+        lambda moment, mean_density: moment / (2.0 * mean_density),
+        has_area,
+        jnp.mean(distance * area_density),
+        mean_area_density,
+    )
+    return (
+        jnp.where(has_periods, major_radius, jnp.nan),
+        jnp.where(has_periods, minor_radius, jnp.nan),
+    )
 
 
 def _surface_area_vector(
@@ -376,7 +397,7 @@ def _surface_area_vector(
     field_period_count: int,
     poloidal_point_count: int,
     toroidal_point_count: int,
-) -> Array:
+) -> tuple[Array, Array]:
     """Cross product of the two derivatives of a surface, along its normal.
 
     Parameters
@@ -392,20 +413,21 @@ def _surface_area_vector(
 
     Returns
     -------
-    Array
+    tuple[Array, Array]
         The derivative of the position with respect to the toroidal angle, crossed with
         that with respect to the poloidal angle, at each point, in m^2, of shape
-        ``(P, 3)``.
+        ``(P, 3)``. And whether the number of field periods is not zero, a scalar:
+        where it is zero the product means nothing, as `_surface_tangents` says.
 
     Raises
     ------
     ValueError
         If ``plasma_surface_coefficients`` does not have shape ``(M + 1, 2N + 1, 2)``.
     """
-    _, poloidal_tangent, toroidal_tangent = _surface_tangents(
+    _, poloidal_tangent, toroidal_tangent, has_periods = _surface_tangents(
         plasma_surface_coefficients, field_period_count, poloidal_point_count, toroidal_point_count
     )
-    return jnp.cross(toroidal_tangent, poloidal_tangent)
+    return jnp.cross(toroidal_tangent, poloidal_tangent), has_periods
 
 
 def _surface_tangents(
@@ -413,7 +435,7 @@ def _surface_tangents(
     field_period_count: int,
     poloidal_point_count: int,
     toroidal_point_count: int,
-) -> tuple[Array, Array, Array]:
+) -> tuple[Array, Array, Array, Array]:
     """Points of a surface and its derivatives with respect to its two angles.
 
     Parameters
@@ -429,10 +451,14 @@ def _surface_tangents(
 
     Returns
     -------
-    tuple[Array, Array, Array]
+    tuple[Array, Array, Array, Array]
         The position, its derivative with respect to the poloidal angle and its
         derivative with respect to the toroidal angle, at each point, in m and each of
-        shape ``(P, 3)``, the toroidal angle changing fastest.
+        shape ``(P, 3)``, the toroidal angle changing fastest. And whether the number
+        of field periods is not zero, a scalar. Where it is zero no point has a
+        toroidal angle: the three are then taken at the angle zero, so that they and
+        their derivatives are finite, and the caller sets what depends on the angle to
+        ``nan``.
 
     Raises
     ------
@@ -455,7 +481,8 @@ def _surface_tangents(
     # The toroidal angle times the number of field periods, which is what the series
     # takes, does not depend on that number.
     period_angle = jnp.pi * (toroidal_index + 0.5) / max(toroidal_point_count, 1)
-    toroidal_angle = period_angle / period_count
+    has_periods = period_count != 0.0
+    toroidal_angle = guarded(jnp.divide, has_periods, period_angle, period_count, otherwise=0.0)
 
     # The axes are the point, the poloidal order and the toroidal order.
     phase = (
@@ -489,4 +516,4 @@ def _surface_tangents(
         ],
         axis=1,
     )
-    return position, poloidal_tangent, toroidal_tangent
+    return position, poloidal_tangent, toroidal_tangent, has_periods

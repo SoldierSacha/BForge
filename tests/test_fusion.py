@@ -118,6 +118,24 @@ def test_reactivity_is_finite_at_the_edges_of_the_supported_range() -> None:
     assert reactivity[1] >= 0.0
 
 
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_reactivity_of_an_infinite_temperature_is_nan_and_leaves_the_other_entries(
+    differentiate: Callable[[Callable[[jax.Array], jax.Array]], Callable[[jax.Array], jax.Array]],
+) -> None:
+    # The fit has no value at an infinite temperature. The reactivity of one entry does
+    # not depend on the temperature of another, so the derivative of the two entries
+    # with a value with respect to the infinite temperature is zero, and the entry
+    # without a value passes no derivative on.
+    temperatures = jnp.asarray([14.0 * KEV, np.inf, 15.0 * KEV])
+
+    jacobian = np.asarray(differentiate(deuterium_tritium_reactivity)(temperatures))
+
+    assert np.isnan(float(deuterium_tritium_reactivity(np.inf)))
+    assert np.all(np.diag(jacobian)[[0, 2]] > 0.0)
+    assert_allclose(jacobian - np.diag(np.diag(jacobian)), 0.0, atol=0.0)
+    assert jacobian[1, 1] == 0.0
+
+
 def test_reactivity_broadcasts_and_returns_float64() -> None:
     reactivity = deuterium_tritium_reactivity(np.full((2, 3), 10.0 * KEV))
 
@@ -309,6 +327,54 @@ def test_fusion_power_of_a_profile_that_diverges_at_the_edge_is_nan(
     assert np.isnan(float(power))
 
 
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+@pytest.mark.parametrize(
+    ("core_ion_temperature", "density_peaking", "temperature_peaking"),
+    [
+        (15.0 * KEV, -0.25, 0.0),
+        (15.0 * KEV, -30.0, 1.2),
+        (15.0 * KEV, 0.35, -30.0),
+        (-15.0 * KEV, 0.35, 1.2),
+        (-1.0e-3 * KEV, 0.35, 1.2),
+    ],
+)
+def test_derivatives_of_the_fusion_power_where_it_is_nan_are_zero(
+    differentiate: Callable[..., Callable[..., tuple[jax.Array, ...]]],
+    core_ion_temperature: float,
+    density_peaking: float,
+    temperature_peaking: float,
+) -> None:
+    # The docstring states it: an optimizer that reads only the gradient can take such a
+    # point for a stationary one. At an exponent of -30 the powers of the profile are
+    # very large, and a negative temperature makes the reactivity nan.
+    arguments = (425.0, 1.0e20, 1.0e20, core_ion_temperature, density_peaking, temperature_peaking)
+
+    derivatives = differentiate(fusion_power, argnums=tuple(range(6)))(*arguments)
+
+    assert np.isnan(float(fusion_power(*arguments)))
+    assert_allclose(np.asarray(derivatives), 0.0, atol=0.0)
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_a_temperature_outside_the_domain_leaves_the_derivatives_of_the_other_entries(
+    differentiate: Callable[..., Callable[..., tuple[jax.Array, ...]]],
+) -> None:
+    # The power is proportional to the volume, which the four entries share, so its
+    # derivative with respect to the volume is the power over the volume for the two
+    # entries inside the domain. Reverse mode passes a zero back through the entries
+    # with a negative and with an infinite temperature, which are nan, and that must not
+    # spoil them.
+    temperatures = np.array([10.0, -1.0, np.inf, 15.0]) * KEV
+    arguments = (100.0, 1.0e20, 1.0e20, temperatures, 1.0, 1.0)
+    power = np.asarray(fusion_power(*arguments))
+
+    derivatives = np.asarray(differentiate(fusion_power, argnums=tuple(range(6)))(*arguments)[0])
+
+    assert np.all(np.isnan(power[1:3]))
+    assert_allclose(derivatives[[0, 3]], power[[0, 3]] / 100.0, rtol=1e-13)
+    assert_allclose(derivatives[1:3], 0.0, atol=0.0)
+
+
 def test_fusion_power_is_nan_only_for_the_entries_outside_the_domain() -> None:
     power = np.asarray(
         fusion_power(425.0, 1.0e20, 1.0e20, 15.0 * KEV, np.array([0.35, -0.35, 0.0]), 1.2)
@@ -341,6 +407,33 @@ def test_fusion_power_is_zero_for_a_cold_plasma_missing_fuel_or_no_volume(
     assert float(fusion_power(425.0, 0.0, 2.1e20, 15.0 * KEV, *profile)) == 0.0
     assert float(fusion_power(0.0, 2.4e20, 2.1e20, 15.0 * KEV, *profile)) == 0.0
     assert np.isnan(float(fusion_power(425.0, 2.4e20, 2.1e20, -1.0 * KEV, *profile)))
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_derivatives_of_the_fusion_power_of_a_cold_plasma_are_zero(
+    differentiate: Callable[..., Callable[..., tuple[jax.Array, ...]]],
+) -> None:
+    # The reactivity is zero below 1e-6 keV, so the power is zero for every temperature
+    # on the axis from zero up to there, whatever the other arguments are: its slope
+    # from the positive side at zero is zero, and so is that with respect to each of
+    # the others.
+    derivatives = differentiate(fusion_power, argnums=tuple(range(6)))(
+        425.0, 2.4e20, 2.1e20, 0.0, 0.35, 1.2
+    )
+
+    assert_allclose(np.asarray(derivatives), 0.0, atol=0.0)
+
+
+def test_derivative_at_a_flat_density_is_the_slope_towards_a_peaked_one() -> None:
+    # Zero is the edge of the domain of an exponent. With a uniform temperature the
+    # power is proportional to 1 / (1 + 2 alpha_n), so its slope with respect to the
+    # density exponent at a flat profile is minus twice the power.
+    arguments = (425.0, 2.0e20, 2.0e20, 14.0 * KEV)
+    flat_power = float(fusion_power(*arguments, 0.0, 0.0))
+
+    slope = jax.grad(fusion_power, argnums=4)(*arguments, 0.0, 0.0)
+
+    assert_allclose(slope, -2.0 * flat_power, rtol=1e-9)
 
 
 def test_fusion_power_does_not_overflow_at_the_edges_of_the_supported_range() -> None:

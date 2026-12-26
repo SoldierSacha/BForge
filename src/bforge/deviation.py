@@ -5,6 +5,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
 from bforge.coil_set import _coil_set, curve_set_magnetic_field
 from bforge.flux import relative_squared_flux
 from bforge.surface import surface_element_area, surface_normal, surface_position
@@ -62,9 +63,9 @@ def curve_set_deviation_sensitivity(
     correlation_angle : ArrayLike
         Angle :math:`l` of the curve parameter over which the deviation of a coil stays
         correlated, in rad, a scalar. An infinite angle is a rigid shift of each coil,
-        and the derivative of the result with respect to it is ``nan`` there. Zero gives
-        every order from 1 the weight 2 of the Notes, and a negative angle the result
-        of its magnitude.
+        and the derivative of the result with respect to it is zero there, the limit of
+        the slope at large angles. Zero gives every order from 1 the weight 2 of the
+        Notes, and a negative angle the result of its magnitude.
 
     Returns
     -------
@@ -207,7 +208,7 @@ def curve_set_deviation_sensitivity(
     padding_row_count = max(row_count - coefficients.shape[1], 0)
     padded_coefficients = jnp.pad(coefficients, ((0, 0), (0, padding_row_count), (0, 0)))
 
-    def coil_curvature(coil: tuple[Array, Array]) -> Array:
+    def coil_curvature(coil: tuple[Array, Array]) -> tuple[Array, Array]:
         """Second derivatives of the flux in the coefficients of the deviation of one coil.
 
         Parameters
@@ -218,8 +219,9 @@ def curve_set_deviation_sensitivity(
 
         Returns
         -------
-        Array
-            The second derivative with respect to each coefficient, dimensionless, of shape
+        tuple[Array, Array]
+            The second derivative with respect to each coefficient, dimensionless, and
+            whether the flux that it is taken of is finite, both of shape
             ``(3 (2 K + 1),)``.
         """
         curve, current = coil
@@ -227,10 +229,13 @@ def curve_set_deviation_sensitivity(
         other_field = field - own_field
         return _flux_curvature(curve, current, point_count, row_count, other_field, boundary)
 
-    curvature: Array = jax.lax.map(coil_curvature, (padded_coefficients, currents))
+    curvature, has_flux = jax.lax.map(coil_curvature, (padded_coefficients, currents))
     variance = _deviation_variance(row_count, correlation_angle)
     # Half the sum over the 2 Np images of each coil, which give equal terms.
-    return field_period_count * jnp.sum(curvature * jnp.repeat(variance, 3))
+    sensitivity = field_period_count * jnp.sum(curvature * jnp.repeat(variance, 3))
+    # `relative_squared_flux` passes no derivative on where it is not finite, so its
+    # second derivatives say nothing there, and the result is set to nan.
+    return jnp.where(jnp.all(has_flux), sensitivity, jnp.nan)
 
 
 def _deviation_variance(row_count: int, correlation_angle: ArrayLike) -> Array:
@@ -255,7 +260,14 @@ def _deviation_variance(row_count: int, correlation_angle: ArrayLike) -> Array:
     """
     angle = jnp.asarray(correlation_angle, dtype=jnp.float64)
     harmonic = (jnp.arange(row_count) + 1) // 2
-    weight = jnp.where(harmonic == 0, 1.0, 2.0 * jnp.exp(-0.5 * (harmonic * angle) ** 2))
+    # At an infinite angle the weights of the orders from 1 are zero and no longer change
+    # with the angle, but the derivative of the expression is the product of zero and inf.
+    decaying_weight = guarded(
+        lambda finite_angle: 2.0 * jnp.exp(-0.5 * (harmonic * finite_angle) ** 2),
+        jnp.isfinite(angle),
+        angle,
+    )
+    weight = jnp.where(harmonic == 0, 1.0, decaying_weight)
     # An order counts once in the variance at a point, where the squares of its sine and
     # of its cosine add to one: the sum is over the constant and the cosines.
     return weight / jnp.sum(weight[::2])
@@ -268,7 +280,7 @@ def _flux_curvature(
     row_count: int,
     other_field: Array,
     boundary: tuple[Array, Array, Array],
-) -> Array:
+) -> tuple[Array, Array]:
     """Second derivatives of the flux in the coefficients of the deviation of one coil.
 
     Parameters
@@ -291,10 +303,11 @@ def _flux_curvature(
 
     Returns
     -------
-    Array
+    tuple[Array, Array]
         The second derivative of the relative squared flux with respect to each
         coefficient of a deviation, dimensionless, of shape ``(3 row_count,)``: the
-        three components of each row in turn.
+        three components of each row in turn. And whether the flux without a deviation
+        is finite, of the same shape.
     """
     position, normal, area = boundary
 
@@ -316,7 +329,7 @@ def _flux_curvature(
         )
         return relative_squared_flux(other_field + own_field, normal, area)
 
-    def second_derivative(direction: Array) -> Array:
+    def second_derivative(direction: Array) -> tuple[Array, Array]:
         """Second derivative of the flux along one direction of the deviation.
 
         Parameters
@@ -326,21 +339,23 @@ def _flux_curvature(
 
         Returns
         -------
-        Array
-            The second derivative at no deviation, dimensionless, a scalar.
+        tuple[Array, Array]
+            The second derivative at no deviation, dimensionless, and whether the flux
+            there is finite, both scalars.
         """
-        slope: Array = jax.jvp(
-            lambda deviation: jax.jvp(deviated_flux, (deviation,), (direction,))[1],
+        _, slope, flux = jax.jvp(
+            lambda deviation: jax.jvp(deviated_flux, (deviation,), (direction,))[::-1],
             (jnp.zeros_like(curve),),
             (direction,),
-        )[1]
-        return slope
+            has_aux=True,
+        )
+        return slope, jnp.isfinite(flux)
 
     # One direction for each component of each row of a deviation: the rows of an
     # identity, which a coil of a higher order pads with zeros.
     directions = jnp.eye(3 * row_count, curve.size).reshape((3 * row_count, *curve.shape))
-    curvature: Array = jax.lax.map(second_derivative, directions)
-    return curvature
+    curvature, has_flux = jax.lax.map(second_derivative, directions)
+    return curvature, has_flux
 
 
 def _whole_surface(

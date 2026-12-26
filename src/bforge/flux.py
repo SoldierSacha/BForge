@@ -1,9 +1,12 @@
 """The squared flux of a magnetic field through a surface, which coils are to make small."""
 
+from functools import reduce
+
 import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
 from bforge._validation import as_counted_vectors, as_scalar_set, as_vectors
 
 
@@ -41,7 +44,9 @@ def squared_flux(
     -------
     Array
         The squared flux, in T^2 m^2, a scalar. It is zero where the normal field
-        meets its target at every point. No points give zero.
+        meets its target at every point. No points give zero. A point at which the
+        field, the normal, the area or the target is not finite gives ``inf`` or
+        ``nan``.
 
     Raises
     ------
@@ -96,12 +101,26 @@ def squared_flux(
     3.25
     """
     field = as_vectors(magnetic_field, "magnetic_field")
-    normal_field, area = _normal_field(field, plasma_surface_normal, surface_element_area)
-    if target_normal_field is not None:
-        normal_field = normal_field - as_scalar_set(
-            target_normal_field, field.shape[0], "target_normal_field"
-        )
-    return 0.5 * jnp.sum(normal_field**2 * area)
+    normal, area = _normal_and_area(field, plasma_surface_normal, surface_element_area)
+    target = (
+        jnp.zeros_like(area)
+        if target_normal_field is None
+        else as_scalar_set(target_normal_field, field.shape[0], "target_normal_field")
+    )
+    # A product with a quantity that is not finite has it as its derivative. The flux
+    # is then given as it comes out, and passes no derivative on.
+    return guarded(
+        lambda held_field, held_normal, held_area, held_target: (
+            0.5
+            * jnp.sum((jnp.sum(held_field * held_normal, axis=1) - held_target) ** 2 * held_area)
+        ),
+        _is_finite(field, normal, area, target),
+        field,
+        normal,
+        area,
+        target,
+        hold=True,
+    )
 
 
 def relative_squared_flux(
@@ -133,8 +152,10 @@ def relative_squared_flux(
         The relative squared flux, in m^2, a scalar. It is between zero, for a field
         that lies in the surface everywhere, and half the sum of the areas, for one
         that is along the normal everywhere. A point at which the field is exactly
-        zero gives ``nan``. What rounding leaves of sources that cancel is in general
-        not zero, and then gives a number: the notes say which. No points give zero.
+        zero gives ``nan``, and one at which the field, the normal or the area is not
+        finite gives ``inf`` or ``nan``. What rounding leaves of sources that cancel is
+        in general not zero, and then gives a number: the notes say which. No points
+        give zero.
 
     Raises
     ------
@@ -193,14 +214,31 @@ def relative_squared_flux(
     0.3607
     """
     field = as_vectors(magnetic_field, "magnetic_field")
-    normal_field, area = _normal_field(field, plasma_surface_normal, surface_element_area)
-    return 0.5 * jnp.sum(normal_field**2 / jnp.sum(field**2, axis=1) * area)
+    normal, area = _normal_and_area(field, plasma_surface_normal, surface_element_area)
+    has_field = jnp.all(jnp.sum(field**2, axis=1) > 0.0)
+    # Where a point has no field or a quantity is not finite, the flux is given as it
+    # comes out, and passes no derivative on.
+    return guarded(
+        lambda held_field, held_normal, held_area: (
+            0.5
+            * jnp.sum(
+                jnp.sum(held_field * held_normal, axis=1) ** 2
+                / jnp.sum(held_field**2, axis=1)
+                * held_area
+            )
+        ),
+        has_field & _is_finite(field, normal, area),
+        field,
+        normal,
+        area,
+        hold=True,
+    )
 
 
-def _normal_field(
+def _normal_and_area(
     field: Array, plasma_surface_normal: ArrayLike, surface_element_area: ArrayLike
 ) -> tuple[Array, Array]:
-    """Take the component of a field along the normal of a surface at each of its points.
+    """Validate the normal of a surface and the area of its elements at the points of a field.
 
     Parameters
     ----------
@@ -214,8 +252,8 @@ def _normal_field(
     Returns
     -------
     tuple[Array, Array]
-        The component of the field along the normal at each point, in T, and the area of
-        each point, in m^2 and as a ``float64`` array, both of shape ``(P,)``.
+        The normal at each point, dimensionless and of shape ``(P, 3)``, and the area of
+        each point, in m^2 and of shape ``(P,)``, both as ``float64`` arrays.
 
     Raises
     ------
@@ -226,4 +264,20 @@ def _normal_field(
     point_count = field.shape[0]
     normal = as_counted_vectors(plasma_surface_normal, point_count, "plasma_surface_normal")
     area = as_scalar_set(surface_element_area, point_count, "surface_element_area")
-    return jnp.sum(field * normal, axis=1), area
+    return normal, area
+
+
+def _is_finite(*quantities: Array) -> Array:
+    """Find whether every entry of some quantities is finite.
+
+    Parameters
+    ----------
+    *quantities : Array
+        The quantities, in any units and of any shapes.
+
+    Returns
+    -------
+    Array
+        True where no entry of a quantity is ``nan`` or infinite, a scalar.
+    """
+    return reduce(jnp.logical_and, (jnp.all(jnp.isfinite(quantity)) for quantity in quantities))

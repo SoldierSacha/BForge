@@ -117,6 +117,10 @@ takes in `main`, how my answers are recorded and when a session merges the PR.
   every input is zero or has a magnitude between 1e-30 and 1e30 in SI units.
   Outside that range, overflow, underflow and NumPy's floating-point warnings are
   acceptable: do not handle them, test them or report them in a review.
+- Where a value is finite at the edge of a domain, its derivative is the slope from
+  inside, or zero where there is no finite one, and the docstring says which. An
+  output that is `nan` makes no derivative of another output `nan`, in forward or in
+  reverse mode. The rule on overflow is for values and does not cover derivatives.
 - Public names are re-exported from `bforge/__init__.py` and listed in `__all__`.
   Anything not exported there is private.
 

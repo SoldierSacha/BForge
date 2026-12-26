@@ -448,13 +448,131 @@ def test_boundary_without_extent_has_no_normal() -> None:
 
     assert_allclose(surface_element_area(circle, 2, 4, 3), np.zeros(12), atol=1e-300)
     assert np.all(np.isnan(np.asarray(surface_normal(circle, 2, 4, 3))))
-    # The area is the length of a vector that vanishes here, and the derivative of a
-    # length at zero comes out as nan, although this area is zero whatever the two
-    # coefficients are.
+    # The area is the length of a vector that vanishes here, which has no derivative at
+    # zero. This area is zero whatever the two coefficients are, and the derivative is
+    # returned as zero.
     gradient = jax.grad(lambda coefficients: jnp.sum(surface_element_area(coefficients, 2, 4, 3)))(
         jnp.asarray(circle)
     )
-    assert np.all(np.isnan(np.asarray(gradient)))
+    assert_allclose(gradient, np.zeros_like(circle), atol=0.0)
+
+
+# R = 3 + cos(theta) - cos(2 theta) and Z = sin(theta) - sin(2 theta) / 2: both
+# derivatives with respect to the poloidal angle vanish at the angle zero, so the points
+# there have an element without area and no normal.
+PINCHED_BOUNDARY: FloatArray = np.array([[[3.0, 0.0]], [[1.0, 1.0]], [[-1.0, -0.5]]])
+PINCHED_GRID = (2, 4, 3)
+# The points at the poloidal angle zero come first.
+PINCHED_POINT_COUNT = PINCHED_GRID[2]
+
+
+@pytest.mark.parametrize("function", [surface_normal, surface_element_area])
+def test_point_without_a_normal_leaves_the_derivatives_at_the_other_points(
+    function: SurfaceFunction,
+) -> None:
+    # Reverse mode passes a zero back through the points without a normal, which must
+    # leave the derivatives at the others as they are: central differences.
+    def elsewhere(coefficients: FloatArray | jax.Array) -> jax.Array:
+        return function(coefficients, *PINCHED_GRID)[PINCHED_POINT_COUNT:]
+
+    jacobian = np.asarray(jax.jacrev(elsewhere)(jnp.asarray(PINCHED_BOUNDARY)))
+
+    step = 1e-6
+    for index in np.ndindex(*PINCHED_BOUNDARY.shape):
+        offset = np.zeros_like(PINCHED_BOUNDARY)
+        offset[index] = step
+        finite_difference = np.asarray(
+            elsewhere(PINCHED_BOUNDARY + offset) - elsewhere(PINCHED_BOUNDARY - offset)
+        ) / (2.0 * step)
+        assert_allclose(
+            jacobian[(..., *index)],
+            finite_difference,
+            rtol=1e-6,
+            atol=1e-6 * np.abs(jacobian).max(),
+        )
+
+
+def test_element_without_area_has_a_derivative_of_zero() -> None:
+    # The area is the length of a vector that is linear in the coefficients and zero here:
+    # it rises on either side, has no slope, and its derivative is returned as zero.
+    at_the_pinch = np.asarray(surface_element_area(PINCHED_BOUNDARY, *PINCHED_GRID))
+    jacobian = np.asarray(
+        jax.jacrev(lambda coefficients: surface_element_area(coefficients, *PINCHED_GRID))(
+            jnp.asarray(PINCHED_BOUNDARY)
+        )
+    )
+
+    assert_allclose(at_the_pinch[:PINCHED_POINT_COUNT], np.zeros(PINCHED_POINT_COUNT), atol=0.0)
+    assert np.all(
+        np.isnan(np.asarray(surface_normal(PINCHED_BOUNDARY, *PINCHED_GRID))[:PINCHED_POINT_COUNT])
+    )
+    assert_allclose(
+        jacobian[:PINCHED_POINT_COUNT],
+        np.zeros((PINCHED_POINT_COUNT, *PINCHED_BOUNDARY.shape)),
+        atol=0.0,
+    )
+
+
+def test_no_field_periods_leave_the_derivative_of_the_height() -> None:
+    # Without field periods a point has no toroidal angle, and its x and y are nan. Its
+    # height is the series of Z, of which the test takes the term Z_10 sin(theta): its
+    # derivative with respect to Z_10 is sin(theta), and with respect to an R it is zero.
+    poloidal_point_count, toroidal_point_count = 4, 3
+    jacobian = np.asarray(
+        jax.jacrev(
+            lambda coefficients: surface_position(
+                coefficients, 0, poloidal_point_count, toroidal_point_count
+            )[:, 2]
+        )(jnp.asarray(TORUS))
+    )
+
+    poloidal_angle = np.repeat(
+        2.0 * np.pi * np.arange(poloidal_point_count) / poloidal_point_count, toroidal_point_count
+    )
+    assert_allclose(jacobian[:, 1, 0, 1], np.sin(poloidal_angle), rtol=1e-13, atol=1e-15)
+    assert_allclose(jacobian[..., 0], np.zeros((12, 2, 1)), atol=0.0)
+
+
+def test_average_radii_of_a_surface_without_a_cross_section() -> None:
+    # R = R0 + a cos(theta) with no height: the cross-section is a line and has no area,
+    # so the minor radius is zero and there is no major radius. The minor radius is the
+    # root of the area over pi, whose slope at zero is infinite: its derivative is
+    # returned as zero.
+    without_height = np.array([[[TORUS_MAJOR_RADIUS, 0.0]], [[TORUS_MINOR_RADIUS, 0.0]]])
+
+    major_radius, minor_radius = _average_radii(without_height, 2)
+    derivative = jax.grad(lambda coefficients: _average_radii(coefficients, 2)[1])(
+        jnp.asarray(without_height)
+    )
+
+    assert not np.isfinite(major_radius)
+    assert_allclose(minor_radius, 0.0, atol=0.0)
+    assert_allclose(derivative, np.zeros_like(without_height), atol=0.0)
+
+
+def test_no_field_periods_leave_no_average_radii() -> None:
+    assert np.all(np.isnan(np.asarray(_average_radii(TORUS, 0))))
+
+
+def test_no_field_periods_leave_the_derivatives_of_another_surface() -> None:
+    # The normal and the areas of a surface without field periods are nan. Beside them,
+    # the area of half a field period of the same torus with two periods keeps its
+    # derivative with respect to R_00, which is 2 pi^2 a / Np.
+    def areas(coefficients: jax.Array) -> jax.Array:
+        return jnp.stack(
+            [
+                jnp.sum(surface_element_area(coefficients, 2, 8, 3)),
+                jnp.sum(surface_element_area(coefficients, 0, 8, 3)),
+                jnp.sum(surface_normal(coefficients, 0, 8, 3)),
+            ]
+        )
+
+    values = np.asarray(areas(jnp.asarray(TORUS)))
+    jacobian = np.asarray(jax.jacrev(areas)(jnp.asarray(TORUS)))
+
+    assert np.all(np.isnan(values[1:]))
+    assert_allclose(jacobian[0, 0, 0, 0], 2.0 * np.pi**2 * TORUS_MINOR_RADIUS / 2, rtol=1e-12)
+    assert_allclose(jacobian[1:], np.zeros((2, *TORUS.shape)), atol=0.0)
 
 
 def test_sum_over_the_points_is_exact_for_a_polynomial_summand_alone() -> None:

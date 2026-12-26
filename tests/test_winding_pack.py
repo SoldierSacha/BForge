@@ -30,7 +30,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 from scipy.integrate import quad
 
 from bforge import (
@@ -561,6 +561,46 @@ def test_curl_and_divergence_in_a_straight_bar() -> None:
     current_density = COIL_CURRENT / (BAR_WIDTH * BAR_HEIGHT)
     for offset in ([0.02, 0.03], [-0.11, 0.01], [0.13, -0.09]):
         jacobian = np.asarray(jax.jacfwd(in_plane_field)(jnp.asarray(offset)))
+        assert_allclose(jacobian[1, 0] - jacobian[0, 1], MU_0 * current_density, rtol=1e-4)
+        assert_allclose(jacobian[0, 0] + jacobian[1, 1], 0.0, atol=1e-4 * MU_0 * current_density)
+
+
+@pytest.mark.parametrize(
+    "offset",
+    [
+        [-0.5 * BAR_WIDTH, 0.03],
+        [0.5 * BAR_WIDTH, -0.05],
+        [0.02, 0.5 * BAR_HEIGHT],
+        [-0.11, -0.5 * BAR_HEIGHT],
+    ],
+    ids=["inner face", "outer face", "upper face", "lower face"],
+)
+def test_curl_and_divergence_on_a_face_of_a_straight_bar_are_those_inside(
+    offset: list[float],
+) -> None:
+    # The derivative of the field at a place on a face of the conductor is its slope from
+    # inside, so that Ampere's law holds there as it does inside: curl B = mu_0 J, with
+    # J = I / (width height), and div B = 0. A derivative taken half from inside and half
+    # from outside, where there is no current, gives half of that curl. Half the height
+    # times the ratio over half the width rounds to just above 1, so the upper and the
+    # lower face are also places that rounding has put past a face.
+    circle = circle_coefficients(BAR_RADIUS)
+    frame = jnp.stack(
+        [
+            winding_pack_normal(circle, BAR_POINT_COUNT, 0.0)[0],
+            winding_pack_binormal(circle, BAR_POINT_COUNT, 0.0)[0],
+        ]
+    )
+
+    def in_plane_field(place: jax.Array) -> jax.Array:
+        field = winding_pack_magnetic_field(
+            circle, BAR_POINT_COUNT, COIL_CURRENT, BAR_WIDTH, BAR_RATIO, 0.0, place[0], place[1]
+        )
+        return frame @ field[0]
+
+    current_density = COIL_CURRENT / (BAR_WIDTH * BAR_HEIGHT)
+    for mode in (jax.jacfwd, jax.jacrev):
+        jacobian = np.asarray(mode(in_plane_field)(jnp.asarray(offset)))
         assert_allclose(jacobian[1, 0] - jacobian[0, 1], MU_0 * current_density, rtol=1e-4)
         assert_allclose(jacobian[0, 0] + jacobian[1, 1], 0.0, atol=1e-4 * MU_0 * current_density)
 
@@ -1318,6 +1358,77 @@ def test_gradient_with_respect_to_the_ratio_is_finite_at_the_corners() -> None:
     step = 1e-6
     finite_difference = (corner_peak(ratio + step) - corner_peak(ratio - step)) / (2.0 * step)
     assert_allclose(jax.grad(corner_peak)(ratio), finite_difference, rtol=1e-6)
+
+
+# A circular coil of radius 2 m with 1 MA in a winding pack of 0.05 m along the normal by
+# 0.1 m along the binormal.
+FACE_CIRCLE = [[0.0, 0.0, 0.0], [0.0, 2.0, 0.0], [2.0, 0.0, 0.0]]
+
+
+def field_in_the_face_coil(
+    winding_pack_width: ArrayLike = 0.05,
+    winding_pack_ratio: ArrayLike = 0.5,
+    normal_offset: ArrayLike = 0.0,
+    binormal_offset: ArrayLike = 0.0,
+    component: int = 2,
+) -> jax.Array:
+    """One Cartesian component of the field at a place of the first cross-section, in T."""
+    return winding_pack_magnetic_field(
+        FACE_CIRCLE,
+        8,
+        1.0e6,
+        winding_pack_width,
+        winding_pack_ratio,
+        0.0,
+        normal_offset,
+        binormal_offset,
+    )[0, component]
+
+
+# A function of one argument, the value of the argument at which the place is on a face,
+# and the sign of the change of the argument that moves the place into the conductor.
+FACE_SLOPES: dict[str, tuple[Callable[[ArrayLike], jax.Array], float, float]] = {
+    "the normal offset": (lambda a: field_in_the_face_coil(normal_offset=a), -0.025, 1.0),
+    "the binormal offset": (
+        lambda a: field_in_the_face_coil(binormal_offset=a, component=0),
+        0.05,
+        -1.0,
+    ),
+    "the width, with the place held": (
+        lambda a: field_in_the_face_coil(winding_pack_width=a, normal_offset=-0.025),
+        0.05,
+        1.0,
+    ),
+    "the ratio, with the place held": (
+        lambda a: field_in_the_face_coil(winding_pack_ratio=a, binormal_offset=0.05, component=0),
+        0.5,
+        -1.0,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", FACE_SLOPES)
+def test_derivative_of_the_field_on_a_face_is_the_slope_from_inside(name: str) -> None:
+    # The field is finite on a face of the conductor and has no meaning beyond it. The
+    # expected slope is the difference quotient of the field between the face and a
+    # place 1e-7 of the argument inside, which is off by that step times the second
+    # derivative over the first: below 1e-5 of the slope for these four.
+    function, face, inward = FACE_SLOPES[name]
+    step = 1.0e-7 * inward
+
+    quotient = (function(face + step) - function(face)) / step
+
+    assert_allclose(jax.grad(function)(face), quotient, rtol=1e-5)
+
+
+def test_derivative_of_the_field_one_float_past_a_face_is_the_slope_from_inside() -> None:
+    # An offset that rounding has put one float past a face has the field of the face,
+    # and the same slope from inside.
+    function, face, _ = FACE_SLOPES["the normal offset"]
+    past_the_face = float(np.nextafter(face, -1.0))
+
+    assert_allclose(function(past_the_face), function(face), rtol=1e-15)
+    assert_allclose(jax.grad(function)(past_the_face), jax.grad(function)(face), rtol=1e-12)
 
 
 def test_functions_compile() -> None:

@@ -416,6 +416,89 @@ def test_point_on_the_loop_is_nan_for_that_point_only(loop_function: LoopFunctio
 
 
 @pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])
+def test_point_on_the_loop_leaves_the_derivatives_at_another_point(
+    loop_function: LoopFunction,
+) -> None:
+    # Two points on a loop of radius 5 beside one off it. Reverse mode passes a zero back
+    # through the two on the loop, which must leave the derivatives at the third as they
+    # are: the result over the current, to which it is proportional, and a central
+    # difference in the radius.
+    position = [[5.0, 0.0, 0.0], [1.0, 2.0, 0.5], [3.0, 4.0, 0.0]]
+
+    def off_the_loop(coil_radius: ArrayLike, coil_current: ArrayLike) -> jax.Array:
+        return loop_function(position, coil_radius, coil_current)[1]
+
+    by_radius, by_current = jax.jacrev(off_the_loop, argnums=(0, 1))(
+        jnp.asarray(5.0), jnp.asarray(40.0)
+    )
+
+    assert_allclose(by_current, np.asarray(off_the_loop(5.0, 40.0)) / 40.0, rtol=1e-13)
+    step = 1e-5
+    finite_difference = np.asarray(
+        off_the_loop(5.0 + step, 40.0) - off_the_loop(5.0 - step, 40.0)
+    ) / (2.0 * step)
+    assert_allclose(
+        by_radius, finite_difference, rtol=1e-7, atol=1e-7 * np.abs(finite_difference).max()
+    )
+
+
+@pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])
+def test_loop_of_zero_radius_leaves_the_derivatives_of_another_loop(
+    loop_function: LoopFunction,
+) -> None:
+    # Two loops with one current in one result. The loop of zero radius gives nan, and the
+    # other one its result over the current, to which it is proportional.
+    def both_loops(coil_current: ArrayLike) -> jax.Array:
+        return jnp.stack(
+            [loop_function(OFF_CONDUCTOR_POINTS, radius, coil_current) for radius in (0.8, 0.0)]
+        )
+
+    derivative = np.asarray(jax.jacrev(both_loops)(jnp.asarray(40.0)))
+
+    assert np.all(np.isnan(np.asarray(both_loops(40.0))[1]))
+    assert_allclose(
+        derivative[0], np.asarray(loop_function(OFF_CONDUCTOR_POINTS, 0.8, 40.0)) / 40.0, rtol=1e-13
+    )
+
+
+@pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])
+@pytest.mark.parametrize("missing", [np.nan, np.inf])
+def test_point_that_is_not_finite_leaves_the_derivatives_at_another_point(
+    loop_function: LoopFunction, missing: float
+) -> None:
+    # A point that another function hands over can be nan, as one of a field line that
+    # has ended is. It gets nan, and the result at the point beside it keeps its
+    # derivative with respect to the current, which is the result over the current.
+    position = [[0.3, 0.9, 0.2], [missing, 0.0, 0.5]]
+
+    def result(coil_current: ArrayLike) -> jax.Array:
+        return loop_function(position, 0.8, coil_current)
+
+    values = np.asarray(result(40.0))
+    by_current = np.asarray(jax.jacrev(result)(jnp.asarray(40.0)))
+
+    assert np.all(np.isnan(values[1]))
+    assert_allclose(by_current[0], values[0] / 40.0, rtol=1e-13)
+
+
+@pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])
+@pytest.mark.parametrize("coil_current", [np.nan, np.inf])
+def test_current_that_is_not_finite_passes_no_derivative_on(
+    loop_function: LoopFunction, coil_current: float
+) -> None:
+    # A product with such a current has it as its derivative with respect to the radius.
+    # The result passes none on.
+    def result(coil_radius: ArrayLike) -> jax.Array:
+        return loop_function(OFF_CONDUCTOR_POINTS, coil_radius, coil_current)
+
+    values = np.asarray(result(0.8))
+    by_radius = np.asarray(jax.jacrev(result)(jnp.asarray(0.8)))
+
+    assert not np.all(np.isfinite(values))
+    assert_allclose(by_radius, np.zeros_like(values), atol=0.0)
+
+
+@pytest.mark.parametrize("loop_function", [loop_magnetic_field, loop_vector_potential])
 @pytest.mark.parametrize("coil_radius", [1.0e-30, 0.8, 3.0, 1.0e30])
 def test_point_computed_on_the_loop_is_nan(loop_function: LoopFunction, coil_radius: float) -> None:
     # Points (R cos t, R sin t, 0) are on the loop only to rounding: their computed

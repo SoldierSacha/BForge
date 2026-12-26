@@ -6,12 +6,21 @@ place is taken by the conservation of the neutron power, by the coefficients of 
 attenuation fit in the units of its source, and by the properties of an exponential.
 """
 
+from collections.abc import Callable
+
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 from numpy.testing import assert_allclose
 
-from bforge import YEAR, coil_neutron_fluence, neutron_wall_load
+from bforge import (
+    DT_FUSION_ENERGY,
+    DT_NEUTRON_ENERGY,
+    YEAR,
+    coil_neutron_fluence,
+    neutron_wall_load,
+)
 
 MEGAWATT = 1.0e6
 
@@ -37,6 +46,29 @@ def test_peak_wall_load_is_the_average_times_the_peaking() -> None:
     average = neutron_wall_load(3.0e9, 2000.0, 1.0)
 
     assert_allclose(neutron_wall_load(3.0e9, 2000.0, 1.6), 1.6 * average, rtol=1e-14)
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_a_wall_without_area_leaves_the_derivatives_of_the_other_entries(
+    differentiate: Callable[..., Callable[..., tuple[jax.Array, ...]]],
+) -> None:
+    # The load is proportional to the fusion power, which the entries share, so its
+    # derivative with respect to it is the peaking times the share of the neutrons over
+    # the area. Reverse mode passes a zero back through the entry that is inf, and
+    # forward mode the zero rate of the arguments that are held, and neither may spoil
+    # the derivatives of the entries on either side.
+    areas = np.array([2000.0, 0.0, 4000.0])
+
+    derivatives = np.asarray(
+        differentiate(neutron_wall_load, argnums=(0, 1, 2))(3.0e9, areas, 1.6)[0]
+    )
+
+    assert float(neutron_wall_load(3.0e9, 0.0, 1.6)) == np.inf
+    assert_allclose(
+        derivatives[[0, 2]],
+        1.6 * (DT_NEUTRON_ENERGY / DT_FUSION_ENERGY) / areas[[0, 2]],
+        rtol=1e-14,
+    )
 
 
 def test_fluence_at_unit_inputs_is_the_coefficient_of_the_fit() -> None:

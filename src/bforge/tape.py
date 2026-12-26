@@ -5,9 +5,10 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded
 from bforge._validation import as_scalar_set, as_vectors
 from bforge.curve import _curve_derivative, _norm
-from bforge.winding_pack import _frame_at_points, _from_centroid
+from bforge.winding_pack import _frame_at_points, _from_centroid, _is_finite_vector
 
 
 def tape_bending_strain(
@@ -223,7 +224,9 @@ def tape_strain(
     -------
     Array
         The largest tensile strain across the tape, dimensionless, of shape ``(N,)``.
-        A point at which `winding_pack_normal` is ``nan`` gets ``nan``.
+        A point at which `winding_pack_normal` is ``nan`` gets ``nan``. Where the
+        bending strain is zero it is not differentiable, and its part of the
+        derivative is returned as zero, as in `tape_bending_strain`.
 
     Raises
     ------
@@ -315,13 +318,38 @@ def _edge_strains(
         (_from_centroid(coefficients, point_count), velocity, rotation),
         (velocity, _curve_derivative(coefficients, point_count, 2), rotation_rate),
     )
-    speed = _norm(velocity)
-    binormal_curvature = jnp.sum(tangent_rate * binormal, axis=-1) / speed
-    twist_rate = jnp.sum(normal_rate * binormal, axis=-1) / speed
     width = jnp.asarray(tape_width, dtype=jnp.float64)
-    bending_strain = 0.5 * width * jnp.abs(binormal_curvature)
-    torsional_strain = twist_rate * twist_rate * width * width / 12.0
-    return bending_strain, torsional_strain
+
+    def _strains(
+        rate_of_tangent: Array, rate_of_normal: Array, along_height: Array, moving_speed: Array
+    ) -> Array:
+        """Bending and torsional strain at points with a frame, of shape ``(N, 2)``."""
+        binormal_curvature = (
+            jnp.sum(rate_of_tangent * along_height, axis=-1, keepdims=True) / moving_speed
+        )
+        twist_rate = jnp.sum(rate_of_normal * along_height, axis=-1, keepdims=True) / moving_speed
+        # The magnitude has no derivative at zero, where zero is returned for it.
+        bending_strain = guarded(
+            lambda curvature: 0.5 * width * jnp.abs(curvature),
+            binormal_curvature != 0.0,
+            binormal_curvature,
+            otherwise=0.0,
+        )
+        torsional_strain = twist_rate * twist_rate * width * width / 12.0
+        return jnp.concatenate([bending_strain, torsional_strain], axis=-1)
+
+    # A point without a frame gets nan: the strains are products with its binormal.
+    speed = _norm(velocity)[:, None]
+    edge_strains = guarded(
+        _strains,
+        _is_finite_vector(binormal) & (speed > 0.0),
+        tangent_rate,
+        normal_rate,
+        binormal,
+        speed,
+        otherwise=jnp.nan,
+    )
+    return edge_strains[:, 0], edge_strains[:, 1]
 
 
 def _rotation_and_rate(winding_pack_rotation: ArrayLike, point_count: int) -> tuple[Array, Array]:

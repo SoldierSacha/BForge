@@ -4,6 +4,7 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
+from bforge._guard import guarded_formula
 from bforge.constants import DT_FUSION_ENERGY, DT_NEUTRON_ENERGY
 
 _MEGAWATT = 1.0e6
@@ -69,13 +70,13 @@ def neutron_wall_load(
     >>> float(bforge.neutron_wall_load(3e9, 2000.0, 1.0))
     1.1963e+06
     """
-    neutron_power = (DT_NEUTRON_ENERGY / DT_FUSION_ENERGY) * jnp.asarray(
-        fusion_power, dtype=jnp.float64
-    )
-    return (
-        jnp.asarray(wall_load_peaking, dtype=jnp.float64)
-        * neutron_power
-        / jnp.asarray(first_wall_area, dtype=jnp.float64)
+    return guarded_formula(
+        lambda fusion, area, peaking: (
+            peaking * ((DT_NEUTRON_ENERGY / DT_FUSION_ENERGY) * fusion) / area
+        ),
+        fusion_power,
+        first_wall_area,
+        wall_load_peaking,
     )
 
 
@@ -144,17 +145,18 @@ def coil_neutron_fluence(
     >>> float(bforge.coil_neutron_fluence(1e6, 0.05, 0.45, 0.34, 0.06, bforge.YEAR))
     1.8461e+21
     """
-    shielding_thickness = (
-        jnp.asarray(first_wall_thickness, dtype=jnp.float64)
-        + jnp.asarray(blanket_thickness, dtype=jnp.float64)
-        + jnp.asarray(shield_thickness, dtype=jnp.float64)
-        + jnp.asarray(coil_case_thickness, dtype=jnp.float64)
-    )
-    wall_load_in_megawatts = jnp.asarray(neutron_wall_load, dtype=jnp.float64) / _MEGAWATT
-    return (
-        _ITER90_FLUENCE_FACTOR
-        * _ITER90_FLUENCE_RATE
-        * wall_load_in_megawatts
-        * jnp.asarray(full_power_time, dtype=jnp.float64)
-        * jnp.exp(-_ITER90_FLUENCE_ATTENUATION * shielding_thickness)
+    return guarded_formula(
+        lambda wall_load, first_wall, blanket, shield, coil_case, time: (
+            _ITER90_FLUENCE_FACTOR
+            * _ITER90_FLUENCE_RATE
+            * (wall_load / _MEGAWATT)
+            * time
+            * jnp.exp(-_ITER90_FLUENCE_ATTENUATION * (first_wall + blanket + shield + coil_case))
+        ),
+        neutron_wall_load,
+        first_wall_thickness,
+        blanket_thickness,
+        shield_thickness,
+        coil_case_thickness,
+        full_power_time,
     )

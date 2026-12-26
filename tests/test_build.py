@@ -225,6 +225,20 @@ def test_gap_without_a_reference_size_is_not_finite() -> None:
     assert not jnp.isfinite(coil_coil_gap(22.0, 0.0, 0.7, 0.6, PRESET_COIL_DISTANCE, 0.0, -1.0))
 
 
+def test_a_gap_without_a_reference_size_leaves_the_derivatives_of_other_gaps() -> None:
+    # dg/dR = a / R_ref for each reference size, with a the reference distance. The gap
+    # at a reference size of zero is not finite, and its derivative is zero.
+    reference_radii = jnp.asarray([22.2, 0.0, 11.1])
+
+    for jacobian in (jax.jacfwd, jax.jacrev):
+        size_slope, distance_slope = jacobian(coil_coil_gap, (0, 4))(
+            jnp.asarray(22.2), reference_radii, 0.7, 0.6, jnp.asarray(1.12), -0.4, -0.9
+        )
+
+        assert_allclose(size_slope, [1.12 / 22.2, 0.0, 1.12 / 11.1], rtol=1e-14)
+        assert_allclose(distance_slope, [1.0, 0.0, 2.0], rtol=1e-14)
+
+
 def test_lengths_are_float64_jax_arrays_and_broadcast() -> None:
     distances = coil_plasma_distance(
         np.array([20.0, 24.0]),

@@ -1098,9 +1098,10 @@ def test_axis_outside_the_plasma_gives_no_field_strength() -> None:
 
 def test_circles_without_rotational_transform_have_no_field_strength() -> None:
     # Thirty-six circles in poloidal planes. Every line between them closes, with a residue of
-    # zero, so that no one of them is the axis. The derivative of the strength along a change of
-    # the coils is no number either. That of the residue is zero: it is a product of two terms
-    # which are both zero for coils that are their own mirror image in the plane Z = 0.
+    # zero, so that no one of them is the axis. The strength is nan by a choice between two
+    # values, so that its derivative along a change of the coils is zero. That of the residue
+    # is zero too: it is a product of two terms which are both zero for coils that are their
+    # own mirror image in the plane Z = 0.
     torus = np.array([[[1.0, 0.0]], [[0.2, 0.2]]])
     results = axis_results(stellarator_coils(3, POINT_COUNT, 2, torus, 4, 2))
     circles, currents = jnp.asarray(poloidal_coils(6, 3, 0.4, 1.0)), jnp.full(6, 1.0e5)
@@ -1112,7 +1113,7 @@ def test_circles_without_rotational_transform_have_no_field_strength() -> None:
     strength_slope, residue_slope = jax.jacfwd(
         lambda step: results(circles + step * change, currents)
     )(jnp.asarray(0.0))
-    assert np.isnan(strength_slope)
+    assert_allclose(strength_slope, 0.0, atol=0.0)
     assert_allclose(residue_slope, 0.0, atol=1e-12)
 
 
@@ -1377,16 +1378,16 @@ def test_a_boundary_without_coefficients_is_the_origin() -> None:
         assert np.isnan(quantities[name]), name
 
 
-def test_derivative_of_the_largest_force_is_nan_where_a_coil_bears_no_force() -> None:
-    # Without a current no point bears a force, and the magnitude of a force of zero
-    # has no derivative.
+def test_derivative_of_the_largest_force_is_zero_where_no_point_bears_a_force() -> None:
+    # Without a current no point bears a force. The magnitude of a force of zero has no
+    # derivative, and zero is taken for it.
     assembly = stellarator_coils(1, 16, 2, TORUS, 4, 2)
 
     def largest_force(coils: jax.Array) -> jax.Array:
         inputs = {**LOOP_INPUTS, "coil_set_coefficients": coils, "coil_currents": np.zeros(1)}
         return assembly.evaluate(inputs)["peak_force_per_length"]
 
-    assert np.all(np.isnan(jax.grad(largest_force)(jnp.asarray(LOOP[None]))))
+    assert_allclose(jax.grad(largest_force)(jnp.asarray(LOOP[None])), 0.0, atol=0.0)
 
 
 @pytest.mark.parametrize("wrong_shape", [(2, 1), (2, 2, 2), (2, 1, 3), (1, 2)])

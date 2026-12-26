@@ -692,8 +692,33 @@ def test_derivative_with_respect_to_the_angle_is_that_of_a_difference() -> None:
     assert_allclose(jax.grad(of_angle)(SOURCE_ANGLE), difference, rtol=1e-6)
 
 
-def test_derivative_with_respect_to_an_infinite_angle_is_nan() -> None:
-    assert np.isnan(jax.grad(of_angle)(np.inf))
+def test_derivative_with_respect_to_an_infinite_angle_is_zero() -> None:
+    # The weight of every order from 1 is 2 exp(-n^2 l^2 / 2), whose slope
+    # -2 n^2 l exp(-n^2 l^2 / 2) tends to zero as the angle l grows.
+    assert_allclose(jax.grad(of_angle)(np.inf), 0.0, atol=0.0)
+
+
+def test_infinite_angle_leaves_the_derivative_with_respect_to_a_current() -> None:
+    # With the angle held, forward mode multiplies its rate of zero by the derivative with
+    # respect to it, which must leave the derivative with respect to a current as it is:
+    # a central difference.
+    def of_second_current(second_current: jax.Array, correlation_angle: float) -> jax.Array:
+        return small_case(
+            coil_currents=jnp.stack([jnp.asarray(BASE_CURRENTS[0]), second_current]),
+            correlation_angle=correlation_angle,
+        )
+
+    second_current = jnp.asarray(BASE_CURRENTS[1])
+    step = 1.0e-4 * BASE_CURRENTS[1]
+    difference = (
+        of_second_current(second_current + step, np.inf)
+        - of_second_current(second_current - step, np.inf)
+    ) / (2.0 * step)
+
+    for derivative in (jax.jacfwd, jax.jacrev):
+        by_current, by_angle = derivative(of_second_current, argnums=(0, 1))(second_current, np.inf)
+        assert_allclose(by_current, difference, rtol=1e-6)
+        assert_allclose(by_angle, 0.0, atol=0.0)
 
 
 def test_function_compiles_and_maps_over_the_angle(small_sensitivity: float) -> None:

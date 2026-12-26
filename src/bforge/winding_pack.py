@@ -1,14 +1,18 @@
 """Winding packs with a rectangular cross-section: their frame, field and self-force."""
 
+from functools import partial
+
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.lax import stop_gradient
 from numpy.typing import ArrayLike
 
+from bforge._guard import all_positive, guarded, guarded_formula
 from bforge._validation import as_vectors
 from bforge.coil_force import _regularized_magnetic_field, curve_force_per_length
 from bforge.constants import MU_0
-from bforge.curve import _curve_derivative, _norm
+from bforge.curve import _curve_derivative, _norm, _unit_vectors
 
 # Largest offset over half its side that is on the surface of the conductor. An offset
 # computed from the sides, such as half the width over the ratio, can round to one unit
@@ -435,8 +439,10 @@ def winding_pack_magnetic_field(
         The magnetic field in each cross-section, in T, of shape ``(N, 3)``. A place
         outside the conductor, for which the model is not derived, gets ``nan``; a
         place on its surface gets the field, also where an offset over half its side
-        rounds to above 1 by up to four times the machine epsilon of ``float64``. A
-        cross-section at which `winding_pack_normal` is ``nan`` gets ``nan``.
+        rounds to above 1 by up to four times the machine epsilon of ``float64``. The
+        derivative of the field at a place on a face of the conductor is the slope from
+        inside, also for a place that rounding has put past the face. A cross-section
+        at which `winding_pack_normal` is ``nan`` gets ``nan``.
 
     Raises
     ------
@@ -498,7 +504,10 @@ def winding_pack_magnetic_field(
     In :math:`G`, the term :math:`-x \ln x`, whose slope is infinite on the surface
     of the conductor, cancels in the sums and is left out. The field is finite at
     the corners of the cross-section, where its derivatives with respect to the
-    offsets are not. Where :math:`a` is much shorter than :math:`b` the terms of
+    offsets are not: the number that is returned for one of them there is finite and
+    is no slope. The derivative at a place that moves with a corner, as where both
+    offsets are half the sides and the sides change, is the slope from inside. Where
+    :math:`a` is much shorter than :math:`b` the terms of
     :math:`\mathbf{B}_0` nearly cancel, and rounding leaves an error of the order of
     :math:`\epsilon b / a` times the field at the middle of the wide face, with
     :math:`\epsilon` the machine epsilon.
@@ -546,15 +555,26 @@ def winding_pack_magnetic_field(
     """
     width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
     ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
-    normal_fraction = 2.0 * jnp.asarray(normal_offset, dtype=jnp.float64) / width
-    binormal_fraction = 2.0 * jnp.asarray(binormal_offset, dtype=jnp.float64) * ratio / width
+    # A width of zero has no fractions. They are then given as they come out, and pass
+    # no derivative on.
+    has_width = all_positive(width)
+    normal_fraction = guarded(
+        lambda offset, side: 2.0 * offset / side, has_width, normal_offset, width
+    )
+    binormal_fraction = guarded(
+        lambda offset, side, sides_ratio: 2.0 * offset * sides_ratio / side,
+        has_width,
+        binormal_offset,
+        width,
+        ratio,
+    )
     field = _conductor_magnetic_field(
         curve_coefficients,
         point_count,
         coil_current,
         (width, ratio, winding_pack_rotation),
-        normal_fraction,
-        binormal_fraction,
+        _on_or_inside_face(normal_fraction),
+        _on_or_inside_face(binormal_fraction),
     )
     in_conductor = (jnp.abs(normal_fraction) <= _SURFACE_FRACTION) & (
         jnp.abs(binormal_fraction) <= _SURFACE_FRACTION
@@ -620,7 +640,9 @@ def winding_pack_peak_field(
     Array
         The largest field strength among the sampled places of each cross-section,
         in T, of shape ``(N,)``. A cross-section at which
-        `winding_pack_magnetic_field` is ``nan`` gets ``nan``.
+        `winding_pack_magnetic_field` is ``nan`` gets ``nan``. Where the field is zero
+        at a place, as without a current, its strength is not differentiable, and its
+        derivative is returned as zero.
 
     Raises
     ------
@@ -687,7 +709,52 @@ def winding_pack_peak_field(
         if magnetic_field is None
         else as_vectors(magnetic_field, "magnetic_field")
     )
-    return jnp.max(_norm(field + other_field), axis=0)
+    return _peak_over_places(_norm(field + other_field), 0)
+
+
+def _peak_over_places(field_strength: Array, place_axis: int) -> Array:
+    """Largest field strength among the places of each cross-section.
+
+    Parameters
+    ----------
+    field_strength : Array
+        Field strength at each place of each cross-section, in T.
+    place_axis : int
+        Axis of ``field_strength`` that runs over the places of a cross-section.
+
+    Returns
+    -------
+    Array
+        The largest value along ``place_axis``, in T, of the shape of
+        ``field_strength`` without that axis. A cross-section with a place at which
+        the field strength is ``nan`` gets ``nan`` with a derivative of zero.
+    """
+    by_section = jnp.moveaxis(field_strength, place_axis, -1)
+    peak = guarded(
+        lambda strength: jnp.max(strength, axis=-1, keepdims=True),
+        ~jnp.any(jnp.isnan(by_section), axis=-1, keepdims=True),
+        by_section,
+        otherwise=jnp.nan,
+    )
+    return peak[..., 0]
+
+
+def _on_or_inside_face(fraction: Array) -> Array:
+    """Put an offset that lies past a face of the conductor on that face.
+
+    Parameters
+    ----------
+    fraction : Array
+        Offset over half its side, dimensionless.
+
+    Returns
+    -------
+    Array
+        The fraction, or the nearer of -1 and 1 where it lies outside them, with the
+        derivative of the fraction in either case, so that a place which rounding has
+        put past a face has the field of the face and its slope from inside.
+    """
+    return fraction + stop_gradient(jnp.clip(fraction, -1.0, 1.0) - fraction)
 
 
 def _frame(
@@ -769,14 +836,51 @@ def _frame_at_points(
         The tangent, the normal and the binormal, each dimensionless and of shape
         ``(N, 3)``.
     """
-    tangent = velocity / _norm(velocity)[:, None]
-    across = from_centroid - jnp.sum(from_centroid * tangent, axis=-1, keepdims=True) * tangent
-    centroid_normal = across / _norm(across)[:, None]
-    centroid_binormal = jnp.cross(tangent, centroid_normal)
-    angle = rotation[..., None]
-    normal = jnp.cos(angle) * centroid_normal - jnp.sin(angle) * centroid_binormal
-    binormal = jnp.sin(angle) * centroid_normal + jnp.cos(angle) * centroid_binormal
+    # Each step is guarded where the one before it is undefined, so that a point without
+    # a frame gets nan with derivatives of zero, and passes none to the other points.
+    tangent = _unit_vectors(velocity)
+    across = guarded(
+        lambda outward, along: outward - jnp.sum(outward * along, axis=-1, keepdims=True) * along,
+        _is_finite_vector(tangent),
+        from_centroid,
+        tangent,
+        otherwise=jnp.nan,
+    )
+    centroid_normal = _unit_vectors(across)
+
+    def _turned(along: Array, outward: Array, angle: Array) -> Array:
+        """Turn the centroid frame into the normal and the binormal of the winding pack."""
+        centroid_binormal = jnp.cross(along, outward)
+        normal = jnp.cos(angle) * outward - jnp.sin(angle) * centroid_binormal
+        binormal = jnp.sin(angle) * outward + jnp.cos(angle) * centroid_binormal
+        return jnp.stack([normal, binormal])
+
+    normal, binormal = guarded(
+        _turned,
+        _is_finite_vector(centroid_normal),
+        tangent,
+        centroid_normal,
+        rotation[..., None],
+        otherwise=jnp.nan,
+    )
     return tangent, normal, binormal
+
+
+def _is_finite_vector(vectors: Array) -> Array:
+    """Whether every component of each vector is finite.
+
+    Parameters
+    ----------
+    vectors : Array
+        Vectors of shape ``(..., 3)``, in any units.
+
+    Returns
+    -------
+    Array
+        True where no component of a vector is ``nan`` or infinite, of shape
+        ``(..., 1)``.
+    """
+    return jnp.all(jnp.isfinite(vectors), axis=-1, keepdims=True)
 
 
 def _curvature_in_frame(
@@ -851,11 +955,74 @@ def _surface_places(
         If ``curve_coefficients`` does not have shape ``(M, 3)``.
     """
     width, ratio, rotation = winding_pack
-    _, normal, binormal = _frame(curve_coefficients, point_count, rotation)
-    offset = (0.5 * width) * (
-        normal_fraction[:, :, None] * normal + (binormal_fraction / ratio)[:, :, None] * binormal
+    # A ratio of zero gives a side that is not finite, and no places. They are then
+    # given as they come out, and pass no derivative on. A width of zero has places, at
+    # the centre of each cross-section.
+    return guarded(
+        partial(_places_of_sides, point_count=point_count),
+        jnp.isfinite(stop_gradient(width) / stop_gradient(ratio)),
+        as_vectors(curve_coefficients, "curve_coefficients"),
+        width,
+        ratio,
+        rotation,
+        normal_fraction,
+        binormal_fraction,
+        hold=True,
     )
-    return _curve_derivative(curve_coefficients, point_count, 0) + offset
+
+
+def _places_of_sides(
+    coefficients: Array,
+    width: Array,
+    ratio: Array,
+    rotation: Array,
+    normal_fraction: Array,
+    binormal_fraction: Array,
+    point_count: int,
+) -> Array:
+    """Evaluate `_surface_places` for sides that are finite.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    width : Array
+        Width of the winding pack, in m, a scalar.
+    ratio : Array
+        The width over the other side, dimensionless, a scalar.
+    rotation : Array
+        Rotation of the winding pack, in rad, a scalar or of shape ``(N,)``.
+    normal_fraction : Array
+        Offset of each place along the normal over half the width, dimensionless, of
+        shape ``(F, 1)``.
+    binormal_fraction : Array
+        Offset of each place along the binormal over half the other side,
+        dimensionless, of shape ``(F, 1)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+
+    Returns
+    -------
+    Array
+        The position of each place in each cross-section, in m, of shape
+        ``(F, N, 3)``.
+    """
+    _, normal, binormal = _frame(coefficients, point_count, rotation)
+    # A product with a frame that is nan has a derivative that is.
+    offset = guarded(
+        lambda along_width, along_height: (
+            (0.5 * width)
+            * (
+                normal_fraction[:, :, None] * along_width
+                + (binormal_fraction / ratio)[:, :, None] * along_height
+            )
+        ),
+        _is_finite_vector(normal),
+        normal,
+        binormal,
+        otherwise=jnp.nan,
+    )
+    return _curve_derivative(coefficients, point_count, 0) + offset
 
 
 def _surface_fractions(side_point_count: int) -> tuple[Array, Array]:
@@ -904,9 +1071,13 @@ def _regularization_length(winding_pack_width: ArrayLike, winding_pack_ratio: Ar
         that is zero or negative gives a length that is, and a ratio that is zero or
         negative gives ``nan``.
     """
-    width = jnp.asarray(winding_pack_width, dtype=jnp.float64)
-    ratio = jnp.asarray(winding_pack_ratio, dtype=jnp.float64)
-    return jnp.sqrt(jnp.exp(_log_regularization(ratio)) / ratio) * width
+    # A ratio that is not above zero gives nan, through a root and a quotient whose
+    # derivatives are not finite: the length then passes no derivative on.
+    return guarded_formula(
+        lambda width, ratio: jnp.sqrt(jnp.exp(_log_regularization(ratio)) / ratio) * width,
+        winding_pack_width,
+        winding_pack_ratio,
+    )
 
 
 def _log_regularization(winding_pack_ratio: Array) -> Array:
@@ -981,32 +1152,99 @@ def _conductor_magnetic_field(
         If ``curve_coefficients`` does not have shape ``(M, 3)``.
     """
     width, ratio, rotation = winding_pack
-    _, normal, binormal = _frame(curve_coefficients, point_count, rotation)
-    normal_curvature, binormal_curvature = _curvature_in_frame(
-        _curve_derivative(curve_coefficients, point_count, 1),
-        _curve_derivative(curve_coefficients, point_count, 2),
-        normal,
-        binormal,
+    # Sides that are not above zero give nan, through quotients and logarithms whose
+    # derivatives are not finite. The field is then given as it comes out, and passes no
+    # derivative on.
+    return guarded(
+        partial(_conductor_field_of_sides, point_count=point_count),
+        all_positive(width, ratio),
+        as_vectors(curve_coefficients, "curve_coefficients"),
+        coil_current,
+        width,
+        ratio,
+        rotation,
+        normal_fraction,
+        binormal_fraction,
+        hold=True,
     )
 
+
+def _conductor_field_of_sides(
+    coefficients: Array,
+    current: Array,
+    width: Array,
+    ratio: Array,
+    rotation: Array,
+    normal_fraction: Array,
+    binormal_fraction: Array,
+    point_count: int,
+) -> Array:
+    """Evaluate `_conductor_magnetic_field` for sides above zero.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the centre line, in m, of shape ``(M, 3)``.
+    current : Array
+        Current in the coil, in A, a scalar.
+    width : Array
+        Width of the winding pack, in m, a scalar.
+    ratio : Array
+        The width over the other side, dimensionless, a scalar.
+    rotation : Array
+        Rotation of the winding pack, in rad, a scalar or of shape ``(N,)``.
+    normal_fraction : Array
+        Offset along the normal over half the width, dimensionless, of a shape that
+        broadcasts against ``(N,)``.
+    binormal_fraction : Array
+        Offset along the binormal over half the other side, dimensionless, of a shape
+        that broadcasts against ``(N,)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+
+    Returns
+    -------
+    Array
+        The magnetic field, in T, of the broadcast shape followed by 3.
+    """
+    _, normal, binormal = _frame(coefficients, point_count, rotation)
     bar_normal, bar_binormal = _straight_bar_terms(ratio, normal_fraction, binormal_fraction)
-    curved_normal, curved_binormal = _curvature_terms(
-        ratio, normal_fraction, binormal_fraction, normal_curvature, binormal_curvature
-    )
     uniform = 0.5 * (4.0 + 2.0 * jnp.log(2.0) + _log_regularization(ratio))
-    along_normal = ratio / width * bar_normal + curved_normal / 16.0 - uniform * binormal_curvature
-    along_binormal = (
-        ratio / width * bar_binormal + curved_binormal / 16.0 + uniform * normal_curvature
+
+    def _field_in_the_frame(
+        along_width: Array, along_height: Array, velocity: Array, acceleration: Array
+    ) -> Array:
+        """Field of the straight bar and of the curvature at a cross-section with a frame, in T."""
+        normal_curvature, binormal_curvature = _curvature_in_frame(
+            velocity, acceleration, along_width, along_height
+        )
+        curved_normal, curved_binormal = _curvature_terms(
+            ratio, normal_fraction, binormal_fraction, normal_curvature, binormal_curvature
+        )
+        along_normal = (
+            ratio / width * bar_normal + curved_normal / 16.0 - uniform * binormal_curvature
+        )
+        along_binormal = (
+            ratio / width * bar_binormal + curved_binormal / 16.0 + uniform * normal_curvature
+        )
+        return (
+            MU_0
+            * current
+            / (4.0 * jnp.pi)
+            * (along_normal[..., None] * along_width + along_binormal[..., None] * along_height)
+        )
+
+    # A cross-section without a frame gets nan: the terms above are products with it.
+    local_field = guarded(
+        _field_in_the_frame,
+        _is_finite_vector(normal),
+        normal,
+        binormal,
+        _curve_derivative(coefficients, point_count, 1),
+        _curve_derivative(coefficients, point_count, 2),
+        otherwise=jnp.nan,
     )
-    local_field = (
-        MU_0
-        * jnp.asarray(coil_current, dtype=jnp.float64)
-        / (4.0 * jnp.pi)
-        * (along_normal[..., None] * normal + along_binormal[..., None] * binormal)
-    )
-    self_field = winding_pack_self_magnetic_field(
-        curve_coefficients, point_count, coil_current, width, ratio
-    )
+    self_field = winding_pack_self_magnetic_field(coefficients, point_count, current, width, ratio)
     return self_field + local_field
 
 
@@ -1049,11 +1287,12 @@ def _straight_bar_terms(
             half_logarithm = 0.5 * _log_or_zero(squared_distance)
             sign = normal_sign * binormal_sign
             along_normal = along_normal - sign * (
-                binormal_distance * _arctan_of_ratio(normal_distance, binormal_distance)
+                binormal_distance
+                * _arctan_of_ratio(normal_distance, binormal_distance, -binormal_sign)
                 + normal_distance * half_logarithm
             )
             along_binormal = along_binormal + sign * (
-                normal_distance * _arctan_of_ratio(binormal_distance, normal_distance)
+                normal_distance * _arctan_of_ratio(binormal_distance, normal_distance, -normal_sign)
                 + binormal_distance * half_logarithm
             )
     return along_normal, along_binormal
@@ -1107,7 +1346,7 @@ def _curvature_terms(
                 + 4.0
                 * ratio
                 * normal_distance**2
-                * _arctan_of_ratio(binormal_distance, ratio * normal_distance)
+                * _arctan_of_ratio(binormal_distance, ratio * normal_distance, -normal_sign)
                 * binormal_curvature
             )
             along_binormal = along_binormal + sign * (
@@ -1116,7 +1355,7 @@ def _curvature_terms(
                 - 4.0
                 / ratio
                 * binormal_distance**2
-                * _arctan_of_ratio(ratio * normal_distance, binormal_distance)
+                * _arctan_of_ratio(ratio * normal_distance, binormal_distance, -binormal_sign)
                 * normal_curvature
             )
     return along_normal, along_binormal
@@ -1140,22 +1379,38 @@ def _log_or_zero(argument: Array) -> Array:
     return jnp.where(positive, jnp.log(jnp.where(positive, argument, 1.0)), 0.0)
 
 
-def _arctan_of_ratio(numerator: Array, denominator: Array) -> Array:
-    """Arctangent of a ratio that is zero, with a zero derivative, where the denominator is.
+def _arctan_of_ratio(numerator: Array, denominator: Array, inside_sign: float) -> Array:
+    r"""Arctangent of a ratio, with its limit from inside where the denominator is zero.
 
     Parameters
     ----------
     numerator : Array
         Numerator of the ratio, in any units.
     denominator : Array
-        Denominator of the ratio, in the units of the numerator.
+        Denominator of the ratio, in the units of the numerator: a distance from a
+        face of the conductor, which is zero on that face.
+    inside_sign : float
+        Sign of the denominator inside the conductor, 1 or -1.
 
     Returns
     -------
     Array
-        The principal value of the arctangent, in rad, or zero where the denominator
-        is zero. Every use multiplies it by a factor that vanishes with the
-        denominator.
+        The principal value of the arctangent, in rad. Where the denominator is zero
+        it is the limit as the denominator goes to zero from inside the conductor,
+        :math:`\pi / 2` with the sign of the numerator times ``inside_sign``, or zero
+        where the numerator is zero as well, each with a zero derivative.
+
+    Notes
+    -----
+    Every use multiplies the arctangent by a factor that vanishes with the
+    denominator, so the limit does not change a value. It is the derivative of that
+    product with respect to the denominator on the face, taken from inside.
     """
-    nonzero = denominator != 0.0
-    return jnp.where(nonzero, jnp.arctan(numerator / jnp.where(nonzero, denominator, 1.0)), 0.0)
+    limit = (0.5 * jnp.pi * inside_sign) * jnp.sign(stop_gradient(numerator))
+    return guarded(
+        lambda top, bottom: jnp.arctan(top / bottom),
+        denominator != 0.0,
+        numerator,
+        denominator,
+        otherwise=limit,
+    )

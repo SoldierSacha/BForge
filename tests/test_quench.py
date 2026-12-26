@@ -44,6 +44,7 @@ PIECE_TEMPERATURES = (
 CABLE_WITH_HELIUM = (4.2, 0.34, 0.21, 0.15, 100.0, 12.0)
 CABLE_WITHOUT_HELIUM = (20.0, 0.5, 0.0, 0.1, 300.0, 0.0)
 CABLE_IN_A_WEAK_FIELD = (4.5, 0.25, 0.3, 0.05, 50.0, 0.4)
+CABLE_WITHOUT_HELIUM_IN_A_WEAK_FIELD = (77.0, 0.34, 0.0, 0.15, 100.0, 0.106)
 CABLES = [CABLE_WITH_HELIUM, CABLE_WITHOUT_HELIUM, CABLE_IN_A_WEAK_FIELD]
 
 
@@ -153,6 +154,45 @@ def quench_integral(
             for lower_edge, upper_edge in itertools.pairwise(edges)
         )
     )
+
+
+def limit_by_another_quadrature(
+    discharge_time: float,
+    detection_time: float,
+    cable: tuple[float, float, float, float, float, float],
+    hot_spot_temperature_limit: float,
+) -> float:
+    """Limit on the current density in the superconductor by QUADPACK, in A/m^2.
+
+    Lion et al. (2021), Eq. (B.14), without the term of the superconductor: the current
+    density over the winding pack is
+    sqrt(f_cu (f_cu q_cu + f_he q_he) / (tau / 2 + t_d)), with q the integral of each heat
+    capacity over the resistivity of copper, taken piece by piece.
+    """
+    (
+        conductor_temperature,
+        copper_fraction,
+        helium_fraction,
+        superconductor_fraction,
+        residual_resistivity_ratio,
+        peak_coil_field,
+    ) = cable
+    copper_integral, helium_integral = (
+        quench_integral(
+            heat_capacity,
+            conductor_temperature,
+            hot_spot_temperature_limit,
+            residual_resistivity_ratio,
+            peak_coil_field,
+        )
+        for heat_capacity in (copper_heat_capacity, helium_heat_capacity)
+    )
+    winding_pack_current_density = np.sqrt(
+        copper_fraction
+        * (copper_fraction * copper_integral + helium_fraction * helium_integral)
+        / (0.5 * discharge_time + detection_time)
+    )
+    return float(winding_pack_current_density / superconductor_fraction)
 
 
 def central_difference(
@@ -266,59 +306,135 @@ def test_hot_spot_of_a_small_load_rises_by_the_heat_over_the_heat_capacity(
 
 
 @pytest.mark.parametrize(
-    ("cable", "hot_spot_temperature_limit"),
+    ("cable", "hot_spot_temperature_limit", "rtol"),
     [
-        (CABLE_WITH_HELIUM, 154.2),
-        (CABLE_WITH_HELIUM, 300.0),
-        (CABLE_WITH_HELIUM, 6.8),
-        (CABLE_WITHOUT_HELIUM, 150.0),
-        (CABLE_IN_A_WEAK_FIELD, 250.0),
+        (CABLE_WITH_HELIUM, 154.2, 1e-9),
+        (CABLE_WITH_HELIUM, 300.0, 1e-9),
+        (CABLE_WITH_HELIUM, 6.8, 1e-9),
+        (CABLE_WITHOUT_HELIUM, 150.0, 1e-9),
+        (CABLE_IN_A_WEAK_FIELD, 250.0, 1e-7),
+        (CABLE_WITHOUT_HELIUM_IN_A_WEAK_FIELD, 100.0, 1e-5),
     ],
 )
 def test_limit_is_the_published_one_with_its_integrals_by_another_quadrature(
-    cable: tuple[float, float, float, float, float, float], hot_spot_temperature_limit: float
+    cable: tuple[float, float, float, float, float, float],
+    hot_spot_temperature_limit: float,
+    rtol: float,
 ) -> None:
-    # Lion et al. (2021), Eq. (B.14), without the term of the superconductor: the
-    # current density over the winding pack is
-    # sqrt(f_cu (f_cu q_cu + f_he q_he) / (tau / 2 + t_d)), with q the integral of each
-    # heat capacity over the resistivity of copper, taken here by QUADPACK piece by
-    # piece. In the weak field the fit of the magnetoresistance stops inside the range,
-    # where the resistivity steps by 0.2%, which the fixed quadrature does not resolve.
-    (
-        conductor_temperature,
-        copper_fraction,
-        helium_fraction,
-        superconductor_fraction,
-        residual_resistivity_ratio,
-        peak_coil_field,
-    ) = cable
-    copper_integral = quench_integral(
-        copper_heat_capacity,
-        conductor_temperature,
-        hot_spot_temperature_limit,
-        residual_resistivity_ratio,
-        peak_coil_field,
-    )
-    helium_integral = quench_integral(
-        helium_heat_capacity,
-        conductor_temperature,
-        hot_spot_temperature_limit,
-        residual_resistivity_ratio,
-        peak_coil_field,
-    )
+    # In the two weak fields the fit of the magnetoresistance begins inside the range,
+    # where the slope of the resistivity steps, which the fixed quadrature does not
+    # resolve: the limit differs by 4.8e-9 over the long range and by 1.4e-6 over the
+    # short one. The tolerances were set with these results known.
     discharge_time, detection_time = 10.0, 3.0
-    winding_pack_current_density = np.sqrt(
-        copper_fraction
-        * (copper_fraction * copper_integral + helium_fraction * helium_integral)
-        / (0.5 * discharge_time + detection_time)
-    )
 
     limit = quench_current_density_limit(
         discharge_time, detection_time, cable[0], hot_spot_temperature_limit, *cable[1:]
     )
 
-    rtol = 1e-5 if cable is CABLE_IN_A_WEAK_FIELD else 1e-9
-    assert_allclose(limit, winding_pack_current_density / superconductor_fraction, rtol=rtol)
+    expected = limit_by_another_quadrature(
+        discharge_time, detection_time, cable, hot_spot_temperature_limit
+    )
+    assert_allclose(limit, expected, rtol=rtol)
+
+
+@pytest.mark.parametrize(
+    ("peak_coil_field", "rtol"),
+    [(0.01, 1e-1), (0.05, 1e-2), (0.2, 1e-2), (0.4, 1e-5), (12.0, 1e-5)],
+)
+def test_derivative_of_the_limit_with_the_field_is_that_of_another_quadrature(
+    peak_coil_field: float, rtol: float
+) -> None:
+    # The expected derivative is the central difference of the limit by QUADPACK, with a
+    # step of 1e-3 of the field. From 0.006 T to 0.28 T the fit of the magnetoresistance
+    # begins inside the range of this integral, from 4.2 K to 150 K, at a temperature
+    # that moves with the field. The slope of the resistivity steps there, and the fixed
+    # quadrature takes the derivative of the limit with an error of 6.5% at 0.01 T, 0.4%
+    # at 0.05 T and 0.1% at 0.2 T. The tolerances were set with these results known.
+    conductor = CABLE_WITH_HELIUM[:5]
+
+    def limit(field: jax.Array) -> jax.Array:
+        return quench_current_density_limit(10.0, 3.0, conductor[0], 150.0, *conductor[1:], field)
+
+    step = 1.0e-3 * peak_coil_field
+    raised, lowered = (
+        limit_by_another_quadrature(10.0, 3.0, (*conductor, field), 150.0)
+        for field in (peak_coil_field + step, peak_coil_field - step)
+    )
+
+    assert_allclose(jax.grad(limit)(peak_coil_field), (raised - lowered) / (2.0 * step), rtol=rtol)
+
+
+@pytest.mark.parametrize("mode", [jax.jacfwd, jax.jacrev], ids=["forward", "reverse"])
+def test_slope_of_the_limit_with_the_copper_where_there_is_none(
+    mode: Callable[..., Callable[..., jax.Array]],
+) -> None:
+    # Without helium the limit of the test above is the copper fraction times
+    # sqrt(q_cu / (tau / 2 + t_d)) over the fraction of superconductor: it is zero where
+    # there is no copper and has that slope there, taken here by QUADPACK. With helium
+    # the limit goes as the root of the copper fraction, whose slope is infinite at zero,
+    # and zero is returned for it. A limit of zero does not change with the helium.
+    conductor_temperature, _, _, superconductor_fraction, ratio, field = CABLE_WITH_HELIUM
+    copper_integral = quench_integral(
+        copper_heat_capacity, conductor_temperature, 150.0, ratio, field
+    )
+    slope_without_helium = np.sqrt(copper_integral / (0.5 * 10.0 + 3.0)) / superconductor_fraction
+
+    def limit(copper_fraction: jax.Array, helium_fraction: jax.Array) -> jax.Array:
+        return quench_current_density_limit(
+            10.0,
+            3.0,
+            conductor_temperature,
+            150.0,
+            copper_fraction,
+            helium_fraction,
+            superconductor_fraction,
+            ratio,
+            field,
+        )
+
+    no_copper = jnp.asarray(0.0)
+    with_the_copper, with_the_helium = mode(limit, argnums=(0, 1))(no_copper, jnp.asarray(0.0))
+    assert_allclose(limit(no_copper, jnp.asarray(0.0)), 0.0, atol=0.0)
+    assert_allclose(with_the_copper, slope_without_helium, rtol=1e-9)
+    assert_allclose(with_the_helium, 0.0, atol=0.0)
+    assert_allclose(mode(limit)(no_copper, jnp.asarray(0.21)), 0.0, atol=0.0)
+
+
+@pytest.mark.parametrize("mode", [jax.jacfwd, jax.jacrev], ids=["forward", "reverse"])
+def test_slope_with_the_copper_holds_beside_a_cable_without_superconductor(
+    mode: Callable[..., Callable[..., jax.Array]],
+) -> None:
+    # The cable of the test above without copper or helium, beside the same cable without
+    # superconductor, whose limit is nan. The copper fraction is one number for both. The
+    # first has the slope of the test above, and the second passes nothing on: the review
+    # of issue 116 found nan for the first in reverse mode, where the limit of copper
+    # alone, which is infinite without superconductor, was a factor of a product.
+    conductor_temperature, _, _, superconductor_fraction, ratio, field = CABLE_WITH_HELIUM
+    copper_integral = quench_integral(
+        copper_heat_capacity, conductor_temperature, 150.0, ratio, field
+    )
+    slope_without_helium = np.sqrt(copper_integral / (0.5 * 10.0 + 3.0)) / superconductor_fraction
+
+    def limits(copper_fraction: jax.Array) -> jax.Array:
+        return quench_current_density_limit(
+            10.0,
+            3.0,
+            conductor_temperature,
+            150.0,
+            copper_fraction,
+            0.0,
+            jnp.asarray([superconductor_fraction, 0.0]),
+            ratio,
+            field,
+        )
+
+    values = limits(jnp.asarray(0.0))
+    slopes = mode(limits)(jnp.asarray(0.0))
+
+    assert_allclose(values[0], 0.0, atol=0.0)
+    assert np.isnan(values[1])
+    assert_allclose(slopes[0], slope_without_helium, rtol=1e-9)
+    assert_allclose(slopes[1], 0.0, atol=0.0)
 
 
 @pytest.mark.parametrize(

@@ -2439,6 +2439,59 @@ THREE_CIRCLES: FloatArray = np.stack(
 )
 
 
+def test_plasma_clearance_at_a_ratio_of_zero_is_its_limit_from_above_with_its_slopes() -> None:
+    # At a ratio of zero the second side of a winding pack has no end. The clearance to
+    # the plasma is then the limit as the ratio goes to zero from above, which a ratio of
+    # 1e-12 has already: the second side is then 5e10 m from the centre line, far beyond
+    # every point of the plasma. The rule on derivatives asks for the slopes from inside
+    # at such an edge: those of that ratio, and none with the ratio itself. The review of
+    # issue 116 found nan by the sizes on main, and zero for all three after a first fix.
+    def clearance(coils: jax.Array, width: jax.Array, ratio: jax.Array) -> jax.Array:
+        return winding_pack_set_plasma_clearance(
+            coils, SMALL_POINT_COUNT, width, ratio, 0.2, PLASMA_POINTS, 1.0e-2
+        )
+
+    coils, width = jnp.asarray(THREE_COILS), jnp.asarray(WINDING_PACK_WIDTH)
+    at_zero = (coils, width, jnp.asarray(0.0))
+    inside = (coils, width, jnp.asarray(1.0e-12))
+
+    assert_allclose(clearance(*at_zero), clearance(*inside), rtol=1e-14)
+    for mode in (jax.jacfwd, jax.jacrev):
+        by_coils, by_width, by_ratio = mode(clearance, argnums=(0, 1, 2))(*at_zero)
+        limit_by_coils, limit_by_width, _ = mode(clearance, argnums=(0, 1, 2))(*inside)
+        assert_allclose(by_coils, limit_by_coils, rtol=1e-12, atol=1e-14)
+        assert_allclose(by_width, limit_by_width, rtol=1e-12)
+        assert_allclose(by_ratio, 0.0, atol=0.0)
+        # The slope with the width is not zero: a wider pack is nearer to the plasma.
+        assert float(by_width) < -0.1
+
+
+@pytest.mark.parametrize(("width", "ratio"), [(0.0, 1.5), (-0.06, 1.5), (0.06, -1.5)])
+def test_slope_of_the_coil_clearance_with_the_coils_at_sides_that_are_not_positive(
+    width: float, ratio: float
+) -> None:
+    # A width of zero puts every place at the centre of its cross-section, and a negative
+    # side has no meaning, but the clearance is a number at each and changes with the
+    # coils as a central difference says. A guard that held the places for such sides
+    # left the value as it was and made this slope wrong: the review of issue 116.
+    coils = jnp.asarray(np.stack([poloidal_circle(3.0, 1.0, angle) for angle in (0.3, 1.1, 2.0)]))
+    change = jnp.asarray(np.random.default_rng(0).standard_normal(coils.shape))
+
+    def clearance(coil_set_coefficients: jax.Array) -> jax.Array:
+        return winding_pack_set_coil_clearance(coil_set_coefficients, 8, width, ratio, 0.2, 3, 0.05)
+
+    step = 1.0e-6
+    central_difference = (clearance(coils + step * change) - clearance(coils - step * change)) / (
+        2.0 * step
+    )
+    _, slope = jax.jvp(clearance, (coils,), (change,))
+    gradient = jax.grad(clearance)(coils)
+
+    assert np.isfinite(clearance(coils))
+    assert_allclose(slope, central_difference, rtol=1e-6)
+    assert_allclose(jnp.sum(gradient * change), central_difference, rtol=1e-6)
+
+
 @pytest.mark.parametrize(
     "result",
     [

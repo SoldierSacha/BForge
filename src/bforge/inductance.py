@@ -5,9 +5,11 @@ import math
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.lax import stop_gradient
 from numpy.typing import ArrayLike
 
 from bforge._elliptic import bulirsch_cel_tail
+from bforge._guard import guarded, guarded_formula
 from bforge._validation import as_scalar_set, as_square_matrix, as_vector_sets
 from bforge.coil_force import _CIRCULAR_REGULARIZATION
 from bforge.constants import MU_0
@@ -231,7 +233,10 @@ def winding_pack_inductance_matrix(
     >>> print(f"{float(inductance_matrix[0, 0]):.3e} {float(inductance_matrix[0, 1]):.3e}")
     9.754e-06 2.225e-06
     """
-    regularization_length = _regularization_length(winding_pack_width, winding_pack_ratio)
+    # A ratio that is not positive leaves the length undefined, and its derivatives too.
+    regularization_length = guarded_formula(
+        _regularization_length, winding_pack_width, winding_pack_ratio
+    )
     return _regularized_inductance_matrix(coil_set_coefficients, point_count, regularization_length)
 
 
@@ -252,7 +257,8 @@ def coil_set_magnetic_energy(inductance_matrix: ArrayLike, coil_currents: ArrayL
     Array
         The energy of the magnetic field of the coil set, in J, a scalar. It is
         positive for the inductance matrix of a coil set, whatever the signs of the
-        currents, and zero for no coils.
+        currents, and zero for no coils. An entry of the matrix that is not finite, as
+        that of two coils that meet, or a current that is not, gives ``inf`` or ``nan``.
 
     Raises
     ------
@@ -294,7 +300,17 @@ def coil_set_magnetic_energy(inductance_matrix: ArrayLike, coil_currents: ArrayL
     """
     matrix = as_square_matrix(inductance_matrix, "inductance_matrix")
     currents = as_scalar_set(coil_currents, matrix.shape[0], "coil_currents")
-    return 0.5 * jnp.einsum("i,ij,j->", currents, matrix, currents)
+    # A product with an entry or a current that is not finite has it as its derivative.
+    # The energy is then given as it comes out, and passes no derivative on.
+    return guarded(
+        lambda held_matrix, held_currents: (
+            0.5 * jnp.einsum("i,ij,j->", held_currents, held_matrix, held_currents)
+        ),
+        jnp.all(jnp.isfinite(matrix)) & jnp.all(jnp.isfinite(currents)),
+        matrix,
+        currents,
+        hold=True,
+    )
 
 
 def _regularized_inductance_matrix(
@@ -337,7 +353,12 @@ def _regularized_inductance_matrix(
     position: Array = jax.vmap(lambda curve: _curve_derivative(curve, point_count, 0))(coefficients)
     velocity: Array = jax.vmap(lambda curve: _curve_derivative(curve, point_count, 1))(coefficients)
     squared_speed = jnp.sum(velocity**2, axis=-1)
-    regularization = regularization_length**2
+    # A conductor without a cross-section, or with one that is not finite, has no
+    # self-inductance. Its sums are taken with a length of 1, which keeps them and their
+    # derivatives finite, and the diagonal is set to nan at the end.
+    has_cross_section = (regularization_length > 0.0) & jnp.isfinite(regularization_length)
+    length = jnp.where(has_cross_section, regularization_length, 1.0)
+    regularization = length**2
     coil = jnp.arange(coefficients.shape[0])
 
     grid_size = max(point_count, 1)
@@ -370,7 +391,16 @@ def _regularized_inductance_matrix(
             same_coil, regularization, 0.0
         )
         alignment = jnp.sum(row_velocity[None, :, None, :] * velocity[:, None, :, :], axis=-1)
-        integrand = alignment / jnp.sqrt(squared_distance)
+        # Two coils that meet at a point of the grid are at no distance there. One is
+        # added to the squared distance at such a point, which keeps the quotient and its
+        # derivatives finite, and what a quotient by zero gives is added to the quotient:
+        # inf with the sign of the alignment, or nan where that is zero. Elsewhere zero is
+        # added, which changes nothing. A select in the place of each sum would do the
+        # same, and takes longer in reverse mode.
+        is_touching = squared_distance == 0.0
+        integrand = alignment / jnp.sqrt(
+            squared_distance + jnp.where(is_touching, 1.0, 0.0)
+        ) + jnp.where(is_touching, stop_gradient(alignment) * jnp.inf, 0.0)
         peak = row_squared_speed[:, None] / jnp.sqrt(
             squared_chord * row_squared_speed[:, None] + regularization
         )
@@ -389,15 +419,13 @@ def _regularized_inductance_matrix(
     # The integral of the peak over one curve parameter is 4 s^2 K(m) / d, with s the
     # speed, d^2 = 4 s^2 + lambda^2 and the complementary modulus lambda / d.
     far_distance = jnp.sqrt(4.0 * squared_speed + regularization)
-    distance_sum = far_distance + regularization_length
+    distance_sum = far_distance + length
     peak_integral = (
         4.0
         * squared_speed
-        * bulirsch_cel_tail(
-            distance_sum, far_distance * regularization_length, 2.0, 2.0 * distance_sum
-        )
+        * bulirsch_cel_tail(distance_sum, far_distance * length, 2.0, 2.0 * distance_sum)
     )
     self_inductance_term = jnp.where(
-        regularization_length > 0.0, 0.5 * MU_0 * jnp.mean(peak_integral, axis=1), jnp.nan
+        has_cross_section, 0.5 * MU_0 * jnp.mean(peak_integral, axis=1), jnp.nan
     )
     return MU_0 * jnp.pi * integral_mean + jnp.diag(self_inductance_term)

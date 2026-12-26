@@ -3,8 +3,11 @@
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.lax import stop_gradient
 from numpy.typing import ArrayLike
 from scipy.interpolate import PchipInterpolator
+
+from bforge._guard import guarded, none_is_nan
 
 # Fit of the resistivity of copper, NIST Monograph 177, Eq. (8-1), in SI units: the
 # resistivity at 273 K in ohm m, from which the residual resistivity follows, and the
@@ -24,11 +27,15 @@ _COPPER_REFERENCE_TEMPERATURE = 273.0
 # coefficients, from the constant up, of the polynomial in log10(B S) that gives the
 # log10 of the rise, with B in T. The fit has its smallest value where log10(B S) is
 # the one real root of the derivative of the polynomial, and it is applied from there up.
+# Below, the rise is that smallest value times the square of B S over its value there.
 _KOHLER_COEFFICIENTS = (-2.662, 0.3168, 0.6229, -0.1839, 0.01827)
-_KOHLER_STATIONARY_POINTS = np.polynomial.Polynomial(_KOHLER_COEFFICIENTS).deriv().roots()
-_KOHLER_SMALLEST_FIELD_PRODUCT = 10.0 ** float(
+_KOHLER_POLYNOMIAL = np.polynomial.Polynomial(_KOHLER_COEFFICIENTS)
+_KOHLER_STATIONARY_POINTS = _KOHLER_POLYNOMIAL.deriv().roots()
+_KOHLER_SMALLEST_LOG_FIELD_PRODUCT = float(
     _KOHLER_STATIONARY_POINTS[np.isreal(_KOHLER_STATIONARY_POINTS)].real.min()
 )
+_KOHLER_SMALLEST_FIELD_PRODUCT = 10.0**_KOHLER_SMALLEST_LOG_FIELD_PRODUCT
+_KOHLER_SMALLEST_RISE = 10.0 ** float(_KOHLER_POLYNOMIAL(_KOHLER_SMALLEST_LOG_FIELD_PRODUCT))
 
 # Heat capacity of copper per mole, White and Collocott (1984). Eq. (1): coefficients of
 # T, T^3, ..., T^11 in mJ/(mol K), for a mole of 63.54 g, up to 25 K. Table 3: for each
@@ -120,11 +127,13 @@ def copper_resistivity(
     Parameters
     ----------
     conductor_temperature : ArrayLike
-        Temperature of the copper, in K. Zero gives the residual resistivity, and a
-        negative value gives ``nan``.
+        Temperature of the copper, in K. Zero gives the residual resistivity, where
+        the derivative is the slope from above, which is zero, and a negative value
+        gives ``nan``.
     residual_resistivity_ratio : ArrayLike
         Resistivity of the copper at 273 K over that at 4 K, both without a field,
-        dimensionless: the higher, the purer the copper. Zero gives ``inf``.
+        dimensionless: the higher, the purer the copper. Zero gives ``inf``, with the
+        sign of the zero.
     peak_coil_field : ArrayLike
         Magnetic field strength at the copper, in T, taken to be perpendicular to the
         current. Either sign gives the same resistivity.
@@ -164,9 +173,14 @@ def copper_resistivity(
 
     for a field in T, where both resistivities are those of the first equation. This
     fit does not vanish without a field: it is smallest, 0.002, where
-    :math:`B \rho(273\ \mathrm{K}) / \rho(T)` is 0.59 T, and rises again below. The
-    rise is taken as zero below that point, so that the resistivity steps by 0.2%
-    there.
+    :math:`B \rho(273\ \mathrm{K}) / \rho(T)` is 0.59 T, and rises again below. It is
+    applied down to that point. Below it the rise is that smallest value times the
+    square of :math:`B \rho(273\ \mathrm{K}) / \rho(T)` over 0.59 T, because the
+    magnetoresistance of a simple metal goes as the square of a weak field and depends
+    on the field through that product alone [3]_. This continuation is a choice of this
+    package and not of [1]_. With it the resistivity is continuous and has no rise
+    without a field, and its derivative with respect to the field steps where the fit
+    begins.
 
     The source states the first fit from 2 to 900 K, within 15% of measurements on
     coppers of a residual resistivity ratio of 19 to 1530. It gives the measurements of
@@ -184,6 +198,10 @@ def copper_resistivity(
     .. [2] J. G. Hust and A. B. Lankford, "Thermal conductivity of aluminum, copper,
        iron, and tungsten for temperatures from 1 K to the melting point", NBSIR 84-3007,
        National Bureau of Standards (1984), Eqs. (1.2.3) to (1.2.6) and p. 22.
+    .. [3] M. K. Chan et al., "Validity of Kohler's rule in the pseudogap phase of the
+       cuprate superconductors", Phys. Rev. Lett. 113, 177005 (2014),
+       DOI 10.1103/PhysRevLett.113.177005, arXiv:1402.4472, p. 1: the rule of Kohler
+       and the weak-field limit of a simple metal.
 
     Examples
     --------
@@ -196,28 +214,34 @@ def copper_resistivity(
     >>> float(bforge.copper_resistivity(20.0, 100.0, 12.0))
     6.49646e-10
     """
-    residual_resistivity = _COPPER_RESISTIVITY_AT_273_K / jnp.asarray(
-        residual_resistivity_ratio, dtype=jnp.float64
+
+    def _resistivity(temperature: Array, purity: Array, field_strength: Array) -> Array:
+        """Resistivity of copper for arguments none of which is nan, in ohm m."""
+        residual_resistivity = guarded(
+            jnp.divide, purity != 0.0, _COPPER_RESISTIVITY_AT_273_K, purity
+        )
+        without_field = _copper_resistivity_without_field(temperature, residual_resistivity)
+        reference_resistivity = _copper_resistivity_without_field(
+            jnp.asarray(_COPPER_REFERENCE_TEMPERATURE), residual_resistivity
+        )
+        # A resistivity that is not finite is returned as it is: the rise would be a
+        # product with it, and a derivative of that product is not finite.
+        return guarded(
+            _copper_resistivity_in_a_field,
+            jnp.isfinite(without_field) & jnp.isfinite(reference_resistivity),
+            without_field,
+            reference_resistivity,
+            field_strength,
+            otherwise=stop_gradient(without_field),
+        )
+
+    # An argument that is nan passes no derivative on, and neither does a field that is
+    # not finite, for which the resistivity is nan.
+    arguments = (conductor_temperature, residual_resistivity_ratio, peak_coil_field)
+    is_defined = none_is_nan(*arguments) & jnp.isfinite(
+        jnp.asarray(peak_coil_field, dtype=jnp.float64)
     )
-    resistivity = _copper_resistivity_without_field(
-        jnp.asarray(conductor_temperature, dtype=jnp.float64), residual_resistivity
-    )
-    reference_resistivity = _copper_resistivity_without_field(
-        jnp.asarray(_COPPER_REFERENCE_TEMPERATURE), residual_resistivity
-    )
-    field_product = (
-        jnp.abs(jnp.asarray(peak_coil_field, dtype=jnp.float64))
-        * reference_resistivity
-        / resistivity
-    )
-    # Below the smallest value of the fit the polynomial is evaluated with a stand-in, so
-    # that neither the value nor its derivatives are nan, and the rise replaced by zero.
-    is_in_fit = field_product >= _KOHLER_SMALLEST_FIELD_PRODUCT
-    log_field_product = jnp.log10(jnp.where(is_in_fit, field_product, 1.0))
-    log_rise = jnp.zeros_like(log_field_product)
-    for coefficient in reversed(_KOHLER_COEFFICIENTS):
-        log_rise = log_rise * log_field_product + coefficient
-    return resistivity * (1.0 + jnp.where(is_in_fit, 10.0**log_rise, 0.0))
+    return guarded(_resistivity, is_defined, *arguments, hold=True)
 
 
 def copper_heat_capacity(conductor_temperature: ArrayLike) -> Array:
@@ -377,6 +401,48 @@ def helium_heat_capacity(conductor_temperature: ArrayLike) -> Array:
     return jnp.where(is_in_range, heat_capacity, jnp.nan)
 
 
+def _copper_resistivity_in_a_field(
+    resistivity: Array, reference_resistivity: Array, field_strength: Array
+) -> Array:
+    """Compute the resistivity of copper in a transverse field from that without one.
+
+    Parameters
+    ----------
+    resistivity : Array
+        Resistivity without a field, in ohm m.
+    reference_resistivity : Array
+        Resistivity of the same copper at 273 K without a field, in ohm m.
+    field_strength : Array
+        Magnetic field strength, in T. Either sign gives the same resistivity.
+
+    Returns
+    -------
+    Array
+        The resistivity, in ohm m, with the broadcast shape of the arguments: that
+        without a field times one plus the rise of `copper_resistivity`.
+    """
+    field_product = jnp.abs(field_strength) * reference_resistivity / resistivity
+    is_in_fit = field_product >= _KOHLER_SMALLEST_FIELD_PRODUCT
+
+    def _fitted_rise(product: Array) -> Array:
+        """Rise of the resistivity by Eq. (8-7), for a field product in T."""
+        log_field_product = jnp.log10(product)
+        log_rise = jnp.zeros_like(log_field_product)
+        for coefficient in reversed(_KOHLER_COEFFICIENTS):
+            log_rise = log_rise * log_field_product + coefficient
+        return 10.0**log_rise
+
+    weak_field_rise = _KOHLER_SMALLEST_RISE * (field_product / _KOHLER_SMALLEST_FIELD_PRODUCT) ** 2
+    # A product that is negative or nan, which a residual resistivity ratio outside its
+    # domain gives, has no rise.
+    rise = jnp.where(
+        (field_product >= 0.0) & ~is_in_fit,
+        weak_field_rise,
+        guarded(_fitted_rise, is_in_fit, field_product, otherwise=0.0),
+    )
+    return resistivity * (1.0 + rise)
+
+
 def _copper_resistivity_without_field(temperature: Array, residual_resistivity: Array) -> Array:
     """Evaluate the fit of the resistivity of copper without a magnetic field.
 
@@ -392,23 +458,48 @@ def _copper_resistivity_without_field(temperature: Array, residual_resistivity: 
     Array
         The resistivity, in ohm m, with the broadcast shape of the arguments.
     """
-    saturation = (
-        _COPPER_IDEAL_COEFFICIENT
-        * _COPPER_SATURATION_COEFFICIENT
-        * temperature**_COPPER_SATURATION_EXPONENT
-        * jnp.exp(-((_COPPER_SATURATION_TEMPERATURE / temperature) ** _COPPER_SATURATION_POWER))
+
+    def _lattice_resistivity(positive_temperature: Array) -> Array:
+        """Resistivity of the lattice above 0 K, in ohm m."""
+        saturation = (
+            _COPPER_IDEAL_COEFFICIENT
+            * _COPPER_SATURATION_COEFFICIENT
+            * positive_temperature**_COPPER_SATURATION_EXPONENT
+            * jnp.exp(
+                -(
+                    (_COPPER_SATURATION_TEMPERATURE / positive_temperature)
+                    ** _COPPER_SATURATION_POWER
+                )
+            )
+        )
+        return (
+            _COPPER_IDEAL_COEFFICIENT
+            * positive_temperature**_COPPER_IDEAL_EXPONENT
+            / (1.0 + saturation)
+        )
+
+    # The lattice has no resistivity at 0 K, and the powers have no derivative there.
+    ideal_resistivity = guarded(
+        _lattice_resistivity,
+        temperature > 0.0,
+        temperature,
+        otherwise=jnp.where(temperature == 0.0, 0.0, jnp.nan),
     )
-    ideal_resistivity = (
-        _COPPER_IDEAL_COEFFICIENT * temperature**_COPPER_IDEAL_EXPONENT / (1.0 + saturation)
+
+    def _total_resistivity(lattice: Array, residual: Array) -> Array:
+        """Sum of the three terms of Eq. (8-1), in ohm m."""
+        # P7 rho_i rho_0 / (rho_i + rho_0), written so that an infinite residual
+        # resistivity gives P7 rho_i and not infinity over infinity.
+        matthiessen_deviation = _COPPER_MATTHIESSEN_DEVIATION * lattice / (lattice / residual + 1.0)
+        return residual + lattice + matthiessen_deviation
+
+    return guarded(
+        _total_resistivity,
+        temperature >= 0.0,
+        ideal_resistivity,
+        residual_resistivity,
+        otherwise=jnp.nan,
     )
-    # P7 rho_i rho_0 / (rho_i + rho_0), written so that an infinite residual resistivity
-    # gives P7 rho_i and not infinity over infinity.
-    matthiessen_deviation = (
-        _COPPER_MATTHIESSEN_DEVIATION
-        * ideal_resistivity
-        / (ideal_resistivity / residual_resistivity + 1.0)
-    )
-    return residual_resistivity + ideal_resistivity + matthiessen_deviation
 
 
 def _helium_density(temperature: Array) -> Array:

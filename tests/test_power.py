@@ -11,8 +11,11 @@ on its input tests/regression/input_files/stellarator_helias.IN.DAT. They are in
 its output file and are written here in W.
 """
 
+from collections.abc import Callable
+
 import jax
 import numpy as np
+import pytest
 from numpy.testing import assert_allclose
 
 from bforge import (
@@ -186,3 +189,37 @@ def test_an_efficiency_or_a_temperature_of_zero_gives_infinity_without_raising()
     assert np.isinf(heating_electric_power(1.0e7, 0.0))
     assert np.isinf(cryogenic_electric_power(1.0e5, 0.0, 0.13))
     assert np.isinf(cryogenic_electric_power(1.0e5, 4.5, 0.0))
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_an_efficiency_or_a_temperature_of_zero_leaves_the_derivatives_of_the_other_entries(
+    differentiate: Callable[..., Callable[..., tuple[jax.Array, ...]]],
+) -> None:
+    # Each power is proportional to the heating power or to the heat load, which the
+    # entries share, so its derivative with respect to it is the power over it: one over
+    # the heating efficiency, and the Carnot work per unit of heat over the cryogenic
+    # efficiency. Reverse mode passes a zero back through the entry that is inf, and
+    # forward mode the zero rate of the arguments that are held, and neither may spoil
+    # the derivatives of the entries on either side.
+    heating_efficiencies = np.array([0.4, 0.0, 0.5])
+    temperatures = np.array([4.5, 0.0, 20.0])
+    cryogenic_efficiencies = np.array([0.13, 0.0, 0.2])
+
+    by_heating_power = differentiate(heating_electric_power, argnums=(0, 1))(
+        1.0e7, heating_efficiencies
+    )[0]
+    by_heat_load = differentiate(cryogenic_electric_power, argnums=(0, 1, 2))
+    at_a_temperature_of_zero = by_heat_load(1.0e5, temperatures, 0.13)[0]
+    at_an_efficiency_of_zero = by_heat_load(1.0e5, 4.5, cryogenic_efficiencies)[0]
+
+    assert_allclose(np.asarray(by_heating_power)[[0, 2]], [1.0 / 0.4, 1.0 / 0.5], rtol=1e-14)
+    assert_allclose(
+        np.asarray(at_a_temperature_of_zero)[[0, 2]],
+        [288.65 / 4.5 / 0.13, 273.15 / 20.0 / 0.13],
+        rtol=1e-14,
+    )
+    assert_allclose(
+        np.asarray(at_an_efficiency_of_zero)[[0, 2]],
+        [288.65 / 4.5 / 0.13, 288.65 / 4.5 / 0.2],
+        rtol=1e-14,
+    )

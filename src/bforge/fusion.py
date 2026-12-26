@@ -4,7 +4,8 @@ import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
-from bforge._profile import nan_outside_profile_domain, profile_integral
+from bforge._guard import guarded
+from bforge._profile import is_in_profile_domain, profile_integral
 from bforge.constants import DT_FUSION_ENERGY, KEV
 
 # Bosch and Hale, Table VII, deuterium-tritium column. Temperatures are in keV and
@@ -41,7 +42,8 @@ def deuterium_tritium_reactivity(ion_temperature: ArrayLike) -> Array:
         Ion temperature as the energy :math:`k_B T`, in J. A negative value gives
         ``nan``. The fit is valid from 0.2 keV to 100 keV and is extrapolated outside
         that range, except below 1e-6 keV, where it is far smaller than any float64
-        and zero is returned.
+        and zero is returned with a derivative of zero. At zero that is the slope from
+        the positive side.
 
     Returns
     -------
@@ -81,9 +83,11 @@ def deuterium_tritium_reactivity(ion_temperature: ArrayLike) -> Array:
     1.1362e-22
     """
     temperature = jnp.asarray(ion_temperature, dtype=jnp.float64) / KEV
-    # A plasma too cold to react, or an unphysical one, is given a harmless stand-in for
-    # the fit, so that neither the value nor any derivative overflows.
-    is_reacting = temperature > _UNDERFLOW_TEMPERATURE
+    # A plasma too cold to react, an unphysical one, or one of infinite temperature, is
+    # given a harmless stand-in for the fit, so that neither the value nor any derivative
+    # overflows.
+    is_finite = jnp.isfinite(temperature)
+    is_reacting = (temperature > _UNDERFLOW_TEMPERATURE) & is_finite
     safe_temperature = jnp.where(is_reacting, temperature, 1.0)
     first, second, third, fourth, fifth, sixth, seventh = _FIT_COEFFICIENTS
     correction = (
@@ -103,7 +107,7 @@ def deuterium_tritium_reactivity(ion_temperature: ArrayLike) -> Array:
         * jnp.sqrt(xi / (_REDUCED_MASS_ENERGY * safe_temperature**3))
         * jnp.exp(-3.0 * xi)
     )
-    cold_or_unphysical_reactivity = jnp.where(temperature >= 0.0, 0.0, jnp.nan)
+    cold_or_unphysical_reactivity = jnp.where((temperature >= 0.0) & is_finite, 0.0, jnp.nan)
     return jnp.where(is_reacting, reactivity, cold_or_unphysical_reactivity)
 
 
@@ -127,15 +131,18 @@ def fusion_power(
         Tritium density on the magnetic axis, in m^-3.
     core_ion_temperature : ArrayLike
         Ion temperature on the magnetic axis, as the energy :math:`k_B T`, in J. Zero
-        gives zero power and a negative value gives ``nan``.
+        gives zero power with a derivative of zero, which is the slope from the
+        positive side. A negative value gives ``nan``.
     density_peaking : ArrayLike
         Exponent :math:`\alpha_n` of the density profile, dimensionless. Zero is a flat
-        profile. A negative value describes a density that is infinite at the plasma
-        edge and gives ``nan``.
+        profile, and the derivative there is the slope from the positive side. A
+        negative value describes a density that is infinite at the plasma edge and
+        gives ``nan``.
     temperature_peaking : ArrayLike
         Exponent :math:`\alpha_T` of the temperature profile, dimensionless. Zero is a
-        flat profile. A negative value describes a temperature that is infinite at the
-        plasma edge and gives ``nan``.
+        flat profile, and the derivative there is the slope from the positive side. A
+        negative value describes a temperature that is infinite at the plasma edge and
+        gives ``nan``.
 
     Returns
     -------
@@ -170,9 +177,8 @@ def fusion_power(
       narrower than the spacing of the points, and the error is about 1e-2 at 300;
     - with a temperature peaking of 20, it is 2e-9.
 
-    Where an exponent between -3 and 0 gives ``nan``, ``jax.grad`` returns zero for
-    every argument, and where a negative temperature does, it returns zero for the
-    temperature and for its exponent. An optimizer that reads only the gradient can
+    Where a negative exponent or a negative temperature gives ``nan``, ``jax.grad``
+    returns zero for every argument, so an optimizer that reads only the gradient can
     take such a point for a stationary one. Section 9.9 of ``docs/validation.md`` gives
     the points sampled.
 
@@ -193,21 +199,75 @@ def fusion_power(
     """
     density_exponent = jnp.asarray(density_peaking, dtype=jnp.float64)
     temperature_exponent = jnp.asarray(temperature_peaking, dtype=jnp.float64)
+    volume = jnp.asarray(plasma_volume, dtype=jnp.float64)
+    deuterium_density = jnp.asarray(core_deuterium_density, dtype=jnp.float64)
+    tritium_density = jnp.asarray(core_tritium_density, dtype=jnp.float64)
     core_temperature = jnp.asarray(core_ion_temperature, dtype=jnp.float64)
+    has_finite_profiles = is_in_profile_domain(density_exponent, temperature_exponent)
+    # The power is not finite where the volume, a density or the temperature is not, and
+    # a product of the volume or of a density with a reactivity that is nan would have a
+    # derivative that is. The power of a negative temperature is that of the formula
+    # itself.
+    power = guarded(
+        _fusion_power_of_profiles,
+        jnp.isfinite(volume)
+        & jnp.isfinite(deuterium_density)
+        & jnp.isfinite(tritium_density)
+        & jnp.isfinite(core_temperature)
+        & has_finite_profiles
+        & (core_temperature >= 0.0),
+        volume,
+        deuterium_density,
+        tritium_density,
+        core_temperature,
+        density_exponent,
+        temperature_exponent,
+        hold=True,
+    )
+    return jnp.where(has_finite_profiles, power, jnp.nan)
 
+
+def _fusion_power_of_profiles(
+    plasma_volume: Array,
+    core_deuterium_density: Array,
+    core_tritium_density: Array,
+    core_ion_temperature: Array,
+    density_exponent: Array,
+    temperature_exponent: Array,
+) -> Array:
+    """Integrate the fusion power over profiles that are finite at the plasma edge.
+
+    Parameters
+    ----------
+    plasma_volume : Array
+        Volume of the plasma, in m^3.
+    core_deuterium_density : Array
+        Deuterium density on the magnetic axis, in m^-3.
+    core_tritium_density : Array
+        Tritium density on the magnetic axis, in m^-3.
+    core_ion_temperature : Array
+        Ion temperature on the magnetic axis, as the energy, in J, zero or positive.
+    density_exponent : Array
+        Exponent of the density profile, dimensionless, zero or positive.
+    temperature_exponent : Array
+        Exponent of the temperature profile, dimensionless, zero or positive.
+
+    Returns
+    -------
+    Array
+        The fusion power of `fusion_power`, in W, with the broadcast shape of the
+        arguments.
+    """
     reaction_rate_integral = profile_integral(
         2.0 * density_exponent,
         lambda shape: deuterium_tritium_reactivity(
-            core_temperature[..., None] * shape ** temperature_exponent[..., None]
+            core_ion_temperature[..., None] * shape ** temperature_exponent[..., None]
         ),
     )
-    power = (
+    return (
         DT_FUSION_ENERGY
-        * jnp.asarray(plasma_volume, dtype=jnp.float64)
-        * jnp.asarray(core_deuterium_density, dtype=jnp.float64)
-        * jnp.asarray(core_tritium_density, dtype=jnp.float64)
+        * plasma_volume
+        * core_deuterium_density
+        * core_tritium_density
         * reaction_rate_integral
     )
-    # A negative exponent is a profile that is infinite at the plasma edge. The fixed
-    # points never reach the edge, so the sum above would be finite and meaningless.
-    return nan_outside_profile_domain(power, density_exponent, temperature_exponent)
