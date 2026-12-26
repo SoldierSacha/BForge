@@ -42,6 +42,8 @@ from bforge import (
     curve_tangent,
     filament_magnetic_field,
     loop_magnetic_field,
+    tape_bending_strain,
+    winding_pack_bend_radius,
     winding_pack_binormal,
     winding_pack_magnetic_field,
     winding_pack_normal,
@@ -49,7 +51,8 @@ from bforge import (
     winding_pack_self_force_per_length,
     winding_pack_self_magnetic_field,
 )
-from bforge.winding_pack import _across_rounding, _surface_fractions
+from bforge.curve import _curve_derivative, _norm, _unit_vectors
+from bforge.winding_pack import _across_rounding, _from_centroid, _surface_fractions
 
 FloatArray = NDArray[np.float64]
 
@@ -474,13 +477,21 @@ def exact_across(curve: FloatArray) -> tuple[FloatArray, float]:
     return direction / np.linalg.norm(direction), length
 
 
+def terms_of_the_position_and_the_velocity(
+    row_count: int, point_count: int
+) -> tuple[FloatArray, FloatArray]:
+    """What multiplies each row of a curve in its position and in its velocity, at each point."""
+    order = ((np.arange(row_count) + 1) // 2).astype(np.float64)
+    phase = np.outer(2.0 * np.pi * np.arange(point_count) / point_count, order)
+    is_sine = np.arange(row_count) % 2 == 1
+    terms: FloatArray = np.where(is_sine, np.sin(phase), np.cos(phase))
+    rates: FloatArray = order * np.where(is_sine, np.cos(phase), -np.sin(phase))
+    return terms, rates
+
+
 def documented_rounding_of_the_frame(curve: FloatArray, point_count: int) -> FloatArray:
     """The bound of the Notes of `winding_pack_normal`, written out term by term."""
-    order = (np.arange(curve.shape[0]) + 1) // 2
-    phase = np.outer(2.0 * np.pi * np.arange(point_count) / point_count, order)
-    is_sine = np.arange(curve.shape[0]) % 2 == 1
-    terms = np.where(is_sine, np.sin(phase), np.cos(phase))
-    rates = order * np.where(is_sine, np.cos(phase), -np.sin(phase))
+    terms, rates = terms_of_the_position_and_the_velocity(curve.shape[0], point_count)
     position_sum = np.linalg.norm(np.abs(terms) @ np.abs(curve), axis=1)
     velocity_sum = np.linalg.norm(np.abs(rates) @ np.abs(curve), axis=1)
     from_centroid = np.linalg.norm(terms[:, 1:] @ curve[1:], axis=1)
@@ -502,6 +513,19 @@ def test_rounding_bound_of_the_frame_is_that_of_the_docstring() -> None:
     assert_allclose(near_bound, documented_rounding_of_the_frame(GENERAL_CURVE, 16), rtol=1e-9)
     assert_allclose(far_bound, documented_rounding_of_the_frame(far_curve, 16), rtol=1e-9)
     assert np.all(far_bound > 10.0 * near_bound)
+
+
+def test_rounding_bound_of_the_frame_is_infinite_where_the_curve_has_no_speed() -> None:
+    # A curve of one term is a point: the derivative of its position is zero, it has no
+    # tangent, and no vector across one can be told from rounding.
+    point = np.zeros((3, 3))
+    point[0] = [1.0, 2.0, 3.0]
+
+    bound = np.asarray(_across_rounding(jnp.asarray(point), 8))
+
+    assert bound.shape == (8, 1)
+    assert np.all(np.isposinf(bound))
+    assert np.all(np.isnan(np.asarray(winding_pack_normal(point, 8, 0.0))))
 
 
 def test_frame_has_no_direction_where_the_tangent_lies_along_the_line_from_the_centroid() -> None:
@@ -533,10 +557,60 @@ def test_normal_near_the_line_from_the_centroid_is_right_to_the_rounding_of_its_
         if length <= 2.0 * bound:
             continue
         normal = np.asarray(winding_pack_normal(curve, 8, 0.0))[0]
-        assert_allclose(normal, expected, rtol=0.0, atol=2.0 * bound / (length - bound))
+        assert_allclose(normal, expected, rtol=0.0, atol=bound / (length - bound))
         returned += 1
     # Every exponent has curves beyond the bound, so the comparison is made.
     assert returned >= 10
+
+
+def test_frame_is_nan_where_its_numerator_is_within_the_bound_of_the_docstring() -> None:
+    # Each curve has one point, which is not the first, at which its velocity lies along
+    # the line from the centroid: one row is solved for that, and is then moved by 3e-16
+    # to 1e-11 of the largest coordinate of the centre, and of 1 m at the least, so that
+    # the numerator of the normal there is of the size of its bound, within it for some
+    # curves and beyond it for others. The right-hand side is that of the Notes, written
+    # out term by term. The left-hand side is the numerator, formed as the frame forms it.
+    # Where the frame is nan, so are the strain of a tape and the bend radius of a winding
+    # pack, which take the frame with its bound.
+    rng = np.random.default_rng(118)
+    just_within = just_beyond = 0
+    for _ in range(300):
+        row_count, point_count = int(rng.choice([5, 7, 9])), int(rng.choice([5, 7, 8, 12, 16]))
+        curve = rng.normal(size=(row_count, 3))
+        curve[0] = rng.normal(size=3) * 10.0 ** rng.uniform(0.0, 3.0)
+        place = int(rng.integers(1, point_count))
+        distance_over_speed = float(rng.choice([-1.0, 1.0]) * 10.0 ** rng.uniform(-1.0, 1.0))
+        terms, rates = terms_of_the_position_and_the_velocity(row_count, point_count)
+        weights = (terms - distance_over_speed * rates)[place]
+        row = 1 + int(np.argmax(np.abs(weights[1:])))
+        others = np.delete(np.arange(1, row_count), row - 1)
+        curve[row] = -(weights[others] @ curve[others]) / weights[row]
+        step = 10.0 ** rng.uniform(-15.5, -11.0) * max(1.0, float(np.abs(curve[0]).max()))
+        curve[row] += step * rng.normal(size=3)
+
+        coefficients = jnp.asarray(curve)
+        outward = _from_centroid(coefficients, point_count)
+        along = _unit_vectors(_curve_derivative(coefficients, point_count, 1))
+        across = outward - jnp.sum(outward * along, axis=-1, keepdims=True) * along
+        length = float(_norm(across)[place])
+        bound = documented_rounding_of_the_frame(curve, point_count)[place]
+        # A numerator within 1e-6 of its bound may round to either side of it.
+        if abs(length / bound - 1.0) < 1.0e-6:
+            continue
+        is_within = length <= bound
+        for direction in (winding_pack_normal, winding_pack_binormal):
+            is_nan = np.isnan(np.asarray(direction(curve, point_count, 0.3))[place])
+            assert np.all(is_nan == is_within)
+        if 0.5 < length / bound < 2.0:
+            strain = tape_bending_strain(curve, point_count, 0.3, 0.004)
+            assert bool(np.isnan(np.asarray(strain)[place])) == is_within
+            radius = winding_pack_bend_radius(curve, point_count, 0.01, 1.5, 0.3, 1.0e-3)
+            assert bool(np.isnan(np.asarray(radius))) == is_within
+            just_within += int(is_within)
+            just_beyond += int(not is_within)
+    # The comparison is made on both sides of the bound, within a factor of two of it.
+    assert just_within >= 8
+    assert just_beyond >= 8
 
 
 # The straight bar: a circle so large that its curvature does not matter.

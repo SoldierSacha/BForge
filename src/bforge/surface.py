@@ -201,15 +201,19 @@ def surface_normal(
     Each derivative is a sum of the :math:`T = (M + 1)(2N + 1)` terms of a series, and
     is rounded. With :math:`\epsilon` the machine epsilon, 2.2e-16, the term of the
     orders :math:`m` and :math:`n` is right to :math:`w\, \epsilon / 2` of its
-    magnitude, to first order, with
+    amplitude, to first order, with
     :math:`w = 5\, (m\, \theta + |n|\, N_p\, \varphi) + 4 + T`: five half-epsilons of
     the two products of its phase, four for its cosine or sine and its two products,
-    and :math:`T` for the sum. The cosine and the sine of the toroidal angle add
-    :math:`(4 \varphi + 3)\, \epsilon / 2` of a radial component, and one half-epsilon
-    more where two of them are added. An error of a radial component is in two
-    coordinates and counts 1.5 times. With :math:`e_\theta` and :math:`e_\varphi` the
-    sums of these errors over the terms of the two derivatives, of which the toroidal
-    one also has the terms of :math:`R` itself, the normal is ``nan`` where
+    and :math:`T` for the sum. The amplitude of a term is the size of its coefficient
+    times the order that the derivative multiplies it by, :math:`m` or
+    :math:`|n|\, N_p`, and not its value at the point: an error of the phase moves a
+    term that is zero there as much as any other. The cosine and the sine of the
+    toroidal angle add :math:`(4 \varphi + 3)\, \epsilon / 2` of a radial component,
+    and one half-epsilon more where two of them are added. An error of a radial
+    component is in two coordinates and counts 1.5 times. With :math:`e_\theta` and
+    :math:`e_\varphi` the sums of these errors over the terms of the two derivatives,
+    of which the toroidal one also has the terms of :math:`R` itself, the normal is
+    ``nan`` where
 
     .. math::
 

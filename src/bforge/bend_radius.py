@@ -402,6 +402,10 @@ def _frame_rate(
     rotation_rate : Array
         Derivative of the rotation with respect to the curve parameter, in rad per
         rad, of shape ``(N,)``.
+    across_rounding : Array
+        Bound of the rounding error of the part of ``from_centroid`` across the
+        tangent, in m, of shape ``(N, 1)``, as `_across_rounding` gives it. It is
+        taken as constant along the curve.
 
     Returns
     -------

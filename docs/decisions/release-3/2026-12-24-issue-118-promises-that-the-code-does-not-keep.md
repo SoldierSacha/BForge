@@ -38,11 +38,15 @@ its result at the most.
   that of `t`, and three epsilons of `|δ|` for the scalar product, the product and the
   difference. The centre of a coil far from the origin enters through `σ_0`.
 - A term of a derivative of a surface, with the orders `m` and `n`, is right to
-  `5 (m θ + |n| N_p φ) + 4 + T` units of its magnitude, with `T` the number of terms: the
-  angles of the surface are floating-point numbers, so that the sine of an angle that
-  should be `π` is 1.2e-16 and not zero. The cosine and the sine of the toroidal angle add
-  `4 φ + 3` units of a radial component. `surface_normal` is `nan` where the cross product
-  of the two derivatives is no longer than the bound of a cross product with these errors.
+  `5 (m θ + |n| N_p φ) + 4 + T` units of its amplitude, with `T` the number of terms. The
+  amplitude is the size of its coefficient times the order that the derivative multiplies
+  it by, and not its value at the point: the angles of the surface are floating-point
+  numbers, so that the sine of an angle that should be `π` is 1.2e-16 and not zero. For a
+  curve the phases are counted in whole numbers, a term that should be zero is zero, and
+  the bound takes the values of the terms. The cosine and the sine of the toroidal angle
+  add `4 φ + 3` units of a radial component. `surface_normal` is `nan` where the cross
+  product of the two derivatives is no longer than the bound of a cross product with
+  these errors.
 - The bounds are sufficient and not sharp. On curves whose numerator is zero in exact
   arithmetic, every one of the 399 of the script of the issue and of the 200 of the tests
   gets `nan`. On curves moved off that case, a normal is returned wherever the exact
@@ -66,3 +70,24 @@ Added 2026-12-25, with the pull request of issue 118: what else it settled.
 - The sampled figures of section 17.3 are those of an Apple processor: the script printed
   them again there on 2026-12-25. The figures for three processors of the x86 family are
   those of the script of the issue and were not made again.
+
+Added 2026-12-25, in the review of the pull request of issue 118: what the first round
+found, and what was done.
+
+- The tests held each bound, and not the comparison that uses it: the three guards could be
+  moved to a tenth of the bound or to ten times it, and that of `curve_torsion` given the
+  error of another derivative, without a test failing. Three tests now hold the inequality
+  itself, one for `curve_torsion`, one for the frame and one for `surface_normal`. Each
+  makes curves or surfaces whose vector is of the size of its bound, within it for some and
+  beyond it for others, writes the right-hand side out from the Notes, and asks that the
+  points that are `nan` be those within it. The curves have that vector at a point of the
+  grid that is not the first. The test of the frame asks the same of `tape_bending_strain`
+  and of `winding_pack_bend_radius`, which take the frame with its bound.
+- The test of a normal that is returned allowed twice what this file says, the bound over
+  what is left of the length. It now allows that, which the reviewers measured to hold with
+  a margin of more than ten.
+- The Notes of `surface_normal` and this file said that a term of a surface is right to a
+  fraction "of its magnitude", where the bound takes the amplitude of the term. Both say
+  so now.
+- One more test holds what `_across_rounding` says of a curve without a speed, that its
+  bound is infinite: no test had held it.

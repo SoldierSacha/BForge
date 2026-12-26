@@ -26,7 +26,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_array_equal
 from numpy.typing import NDArray
 
 from bforge import surface_element_area, surface_normal, surface_position
@@ -538,6 +538,37 @@ def test_flat_ring_has_no_normal_at_its_edges() -> None:
 
     assert np.all(np.isnan(normal[[0, 2]]))
     assert_allclose(normal[[1, 3]], [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]], rtol=0.0, atol=1e-15)
+
+
+def test_normal_is_nan_where_the_area_vector_is_within_the_bound_of_the_docstring() -> None:
+    # Rings that are flat but for a height of 3e-17 to 3e-13 m, with a major radius that
+    # changes with the toroidal angle: where the radius does not change with the poloidal
+    # angle, the area vector is that height times the radius, which is of the size of its
+    # bound: within it at some points and beyond it at others. The right-hand side is that
+    # of the Notes, written out term by term. The left-hand side is the cross product of
+    # the two derivatives as the library forms it.
+    rng = np.random.default_rng(118)
+    just_within = just_beyond = 0
+    for _ in range(100):
+        grid = (int(rng.choice([1, 2, 5])), int(rng.choice([4, 6, 8, 12])), int(rng.integers(1, 4)))
+        ring = np.zeros((3, 3, 2))
+        ring[0, 1, 0] = 3.0 + 0.3 * rng.normal()
+        ring[1, 1] = [1.0, 10.0 ** rng.uniform(-16.5, -12.5)]
+        ring[2, 1, 0] = 0.1 * rng.normal()
+        ring[0, 2, 0] = 0.05 * rng.normal()
+
+        ratio = np.linalg.norm(
+            np.asarray(_surface_area_vector(ring, *grid)[0]), axis=1
+        ) / documented_rounding_of_the_area_vector(ring, *grid)
+        is_nan = np.isnan(np.asarray(surface_normal(ring, *grid))).all(axis=1)
+        # An area vector within 1e-6 of its bound may round to either side of it.
+        is_clear = np.abs(ratio - 1.0) >= 1.0e-6
+        assert_array_equal(is_nan[is_clear], (ratio <= 1.0)[is_clear])
+        just_within += int(np.sum((ratio > 0.5) & (ratio < 1.0) & is_clear))
+        just_beyond += int(np.sum((ratio > 1.0) & (ratio < 2.0) & is_clear))
+    # The comparison is made on both sides of the bound, within a factor of two of it.
+    assert just_within >= 8
+    assert just_beyond >= 8
 
 
 def test_normals_of_boundaries_with_an_extent_are_all_returned() -> None:
