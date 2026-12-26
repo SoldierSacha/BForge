@@ -107,7 +107,8 @@ is about the notebook of `examples/`: the six numbers that it takes
 from the coils of Wendelstein 7-X at four times their size, the smallest plant that it finds with
 them and with the dump of a published design, and the answers to the three questions of issue 45
 on its quench limit. It is a record and no validation: its numbers were seen before it was
-written, it has no tolerance, and no test holds what comes from the coil files.
+written, it has no tolerance, and no test holds the six numbers that the notebook has from the
+coil files.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
