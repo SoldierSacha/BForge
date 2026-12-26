@@ -230,10 +230,12 @@ def blanket_volume(
 
     .. math::
 
-        V_\mathrm{blanket} = 2 \pi^2 R \left( (a_w + t)^2 - a_w^2 \right).
+        V_\mathrm{blanket} = 2 \pi^2 R \left( (a_w + t)^2 - a_w^2 \right)
+            = 2 \pi^2 R \, t \, (2 a_w + t).
 
-    The source writes each torus with an ellipticity. Here both are circular, with
-    the average minor radius, as in `torus_volume`.
+    The product is what is evaluated: the difference of the two tori loses the digits
+    of a thin layer. The source writes each torus with an ellipticity. Here both are
+    circular, with the average minor radius, as in `torus_volume`.
 
     References
     ----------
@@ -252,8 +254,10 @@ def blanket_volume(
     ) -> Array:
         """Volume between the torus of the first wall and that of the blanket, in m^3."""
         wall_minor_radius = minor + scrape_off
-        outer_minor_radius = wall_minor_radius + first_wall + blanket
-        return _torus_volume(major, outer_minor_radius) - _torus_volume(major, wall_minor_radius)
+        thickness = first_wall + blanket
+        # The difference of the two squares as a product, which keeps the digits of a
+        # thin layer.
+        return 2.0 * jnp.pi**2 * major * thickness * (2.0 * wall_minor_radius + thickness)
 
     return guarded_formula(
         _volume,
@@ -471,11 +475,13 @@ def structure_volume(
     .. math::
 
         V_\mathrm{structure} = 2 \pi^2 R_c \left( (a_c + w)^2 - (a_c - w)^2 \right)
-            - \frac{V_\mathrm{coil}}{1.6}.
+            - \frac{V_\mathrm{coil}}{1.6}
+            = 8 \pi^2 R_c \, a_c \, w - \frac{V_\mathrm{coil}}{1.6}.
 
-    The factor 1.6 that `coil_volume` applies to the length of a coil is not in the
-    volume the source subtracts. The source writes the shell with an ellipticity;
-    here it is circular.
+    The product is what is evaluated: the difference of the two tori loses the digits
+    of a thin winding pack. The factor 1.6 that `coil_volume` applies to the length of
+    a coil is not in the volume the source subtracts. The source writes the shell with
+    an ellipticity; here it is circular.
 
     References
     ----------
@@ -491,7 +497,9 @@ def structure_volume(
 
     def _volume(major: Array, minor: Array, width: Array, coils: Array) -> Array:
         """Volume of the shell around the coils less that of the coils, in m^3."""
-        shell_volume = _torus_volume(major, minor + width) - _torus_volume(major, minor - width)
+        # The difference of the two squares as a product, which keeps the digits of a
+        # thin winding pack.
+        shell_volume = 8.0 * jnp.pi**2 * major * minor * width
         return shell_volume - coils / _COIL_LENGTH_FACTOR
 
     return guarded_formula(

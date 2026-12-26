@@ -23,6 +23,7 @@ one test that involves a field checks the orientation of the curve through
 """
 
 from collections.abc import Callable
+from fractions import Fraction
 
 import jax
 import jax.numpy as jnp
@@ -44,6 +45,7 @@ from bforge import (
     filament_curve_coefficients,
     filament_magnetic_field,
 )
+from bforge.curve import _cross_product_rounding, _curve_derivative, _curve_derivative_rounding
 
 FloatArray = NDArray[np.float64]
 CurveFunction = Callable[[ArrayLike, int], jax.Array]
@@ -460,6 +462,166 @@ def test_a_straight_point_has_zero_curvature_and_no_torsion() -> None:
     # Away from its turning points TURNING_LINE is straight: r' x r'' = 0.
     assert_allclose(np.asarray(curve_curvature(TURNING_LINE, 4))[[1, 3]], 0.0, rtol=0.0, atol=1e-15)
     assert np.all(np.isnan(np.asarray(curve_torsion(TURNING_LINE, 4))[[1, 3]]))
+
+
+# A vector that is made of rounding has no direction: item 6 of issue 118.
+
+# (0.6, 0.48, 0.64) (cos(phi) + cos(2 phi) / 4): a straight line that is traced to and
+# fro. Its first and second derivatives are parallel, and their cross product is made of
+# the rounding of their coordinates alone.
+SLANTED_LINE: FloatArray = np.zeros((5, 3))
+SLANTED_LINE[2] = [0.6, 0.48, 0.64]
+SLANTED_LINE[4] = 0.25 * SLANTED_LINE[2]
+
+
+def terms_of_a_derivative(row_count: int, point_count: int, derivative_order: int) -> FloatArray:
+    """What multiplies each row of a curve in its first or second derivative, at each point."""
+    order = ((np.arange(row_count) + 1) // 2).astype(np.float64)
+    phase = np.outer(2.0 * np.pi * np.arange(point_count) / point_count, order)
+    is_sine = np.arange(row_count) % 2 == 1
+    if derivative_order == 1:
+        terms: FloatArray = order * np.where(is_sine, np.cos(phase), -np.sin(phase))
+    else:
+        terms = -(order**2) * np.where(is_sine, np.sin(phase), np.cos(phase))
+    return terms
+
+
+def documented_rounding_of_a_derivative(
+    curve: FloatArray, point_count: int, derivative_order: int
+) -> FloatArray:
+    """The bound e_k of the Notes of `curve_torsion`, written out term by term."""
+    terms = terms_of_a_derivative(curve.shape[0], point_count, derivative_order)
+    magnitude_sum = np.linalg.norm(np.abs(terms) @ np.abs(curve), axis=1)
+    bound: FloatArray = 0.5 * (curve.shape[0] + 6) * float(np.finfo(np.float64).eps) * magnitude_sum
+    return bound
+
+
+def test_rounding_bounds_of_a_curve_are_those_of_the_docstring() -> None:
+    for derivative_order in (1, 2):
+        assert_allclose(
+            _curve_derivative_rounding(jnp.asarray(GENERAL_CURVE), 16, derivative_order),
+            documented_rounding_of_a_derivative(GENERAL_CURVE, 16, derivative_order),
+            rtol=1e-9,
+        )
+    # Lengths of 3 and 5 with errors of 1e-3 and 1e-4: 1e-3 * 5 + 3 * 1e-4, and three
+    # halves of an epsilon times 15 for the cross product itself.
+    assert_allclose(
+        _cross_product_rounding(*(jnp.asarray(number) for number in (3.0, 1.0e-3, 5.0, 1.0e-4))),
+        5.3e-3 + 1.5 * float(np.finfo(np.float64).eps) * 15.0,
+        rtol=1e-15,
+    )
+
+
+def test_torsion_of_a_line_that_rounding_bends_is_nan() -> None:
+    # Issue 118 found torsions of up to 6e16 per m here, where the docstring promised
+    # nan: the cross product of the two derivatives was about 1e-16 of their product.
+    assert np.all(np.isnan(np.asarray(curve_torsion(SLANTED_LINE, 8))))
+
+
+def test_torsion_is_nan_where_the_cross_product_is_within_the_bound_of_the_docstring() -> None:
+    # Each curve has one point, which is not the first, at which its acceleration lies
+    # along its velocity: one row is solved for that, and is then moved by 3e-16 to 1e-12,
+    # so that the cross product there is of the size of its bound, within it for some
+    # curves and beyond it for others. The right-hand side is that of the Notes, written
+    # out term by term. The left-hand side is the cross product of the two derivatives,
+    # formed as `curve_torsion` forms it.
+    rng = np.random.default_rng(118)
+    epsilon = float(np.finfo(np.float64).eps)
+    just_within = just_beyond = 0
+    for _ in range(300):
+        row_count, point_count = int(rng.choice([5, 7, 9])), int(rng.choice([5, 7, 8, 12, 16]))
+        curve = rng.normal(size=(row_count, 3))
+        place = int(rng.integers(1, point_count))
+        rate_over_speed = float(rng.choice([-1.0, 1.0]) * 10.0 ** rng.uniform(-1.0, 1.0))
+        weights = (
+            terms_of_a_derivative(row_count, point_count, 2)
+            - rate_over_speed * terms_of_a_derivative(row_count, point_count, 1)
+        )[place]
+        row = 1 + int(np.argmax(np.abs(weights[1:])))
+        others = np.delete(np.arange(row_count), row)
+        curve[row] = -(weights[others] @ curve[others]) / weights[row]
+        curve[row] += 10.0 ** rng.uniform(-15.5, -12.0) * rng.normal(size=3)
+
+        coefficients = jnp.asarray(curve)
+        velocity = _curve_derivative(coefficients, point_count, 1)
+        acceleration = _curve_derivative(coefficients, point_count, 2)
+        cross = jnp.cross(velocity, acceleration)
+        cross_length = float(jnp.sqrt(jnp.sum(cross * cross, axis=-1))[place])
+        speed = float(jnp.linalg.norm(velocity[place]))
+        rate = float(jnp.linalg.norm(acceleration[place]))
+        bound = (
+            documented_rounding_of_a_derivative(curve, point_count, 1)[place] * rate
+            + speed * documented_rounding_of_a_derivative(curve, point_count, 2)[place]
+            + 1.5 * epsilon * speed * rate
+        )
+        # A cross product within 1e-6 of its bound may round to either side of it.
+        if abs(cross_length / bound - 1.0) < 1.0e-6:
+            continue
+        is_nan = bool(np.isnan(np.asarray(curve_torsion(curve, point_count))[place]))
+        assert is_nan == (cross_length <= bound)
+        just_within += int(0.5 < cross_length / bound < 1.0)
+        just_beyond += int(1.0 < cross_length / bound < 2.0)
+    # The comparison is made on both sides of the bound, within a factor of two of it.
+    assert just_within >= 8
+    assert just_beyond >= 8
+
+
+def test_torsion_of_a_plane_curve_far_from_the_origin_is_zero_and_not_nan() -> None:
+    # The constant term does not enter a derivative, so an ellipse 3000 m from the
+    # origin keeps a cross product far above the rounding of its terms.
+    ellipse = [[1000.0, -3000.0, 2000.0], [0.0, 1.0, 0.0], [2.0, 0.0, 0.0]]
+    assert_allclose(curve_torsion(ellipse, 16), 0.0, atol=1e-15)
+
+
+@pytest.mark.parametrize("exponent", [-12.0, -9.0, -6.0, -3.0])
+def test_torsion_near_a_straight_point_is_right_to_the_rounding_of_its_terms(
+    exponent: float,
+) -> None:
+    # At the first point of a curve of five rows the velocity is the first sine row and
+    # twice the second, the acceleration is minus the first cosine row and four times the
+    # second, and the third derivative is minus the first sine row and eight times the
+    # second. Here the acceleration is minus three times the velocity, and the first
+    # cosine row is then moved across the velocity by 10^exponent, so that the exact
+    # cross product has that size. The expected torsion is taken in exact arithmetic.
+    curve = np.array(
+        [[0.0, 0.0, 0.0], [1.0, 2.0, -1.0], [17.0, -8.0, -3.0], [1.0, -1.0, 2.0], [-2.0, 2.0, 3.0]]
+    )
+    curve[2, 1] += 10.0**exponent
+    rows = [[Fraction(float(entry)) for entry in row] for row in curve]
+    velocity = [rows[1][i] + 2 * rows[3][i] for i in range(3)]
+    acceleration = [-(rows[2][i] + 4 * rows[4][i]) for i in range(3)]
+    jerk = [-(rows[1][i] + 8 * rows[3][i]) for i in range(3)]
+    cross = [
+        velocity[1] * acceleration[2] - velocity[2] * acceleration[1],
+        velocity[2] * acceleration[0] - velocity[0] * acceleration[2],
+        velocity[0] * acceleration[1] - velocity[1] * acceleration[0],
+    ]
+    zero = Fraction(0)
+    squared_length = sum((part * part for part in cross), zero)
+    expected = float(sum((cross[i] * jerk[i] for i in range(3)), zero) / squared_length)
+    length = float(squared_length) ** 0.5
+    jerk_length = float(sum((part * part for part in jerk), zero)) ** 0.5
+
+    coefficients = jnp.asarray(curve)
+    bound = float(
+        _cross_product_rounding(
+            jnp.linalg.norm(jnp.asarray([float(part) for part in velocity])),
+            _curve_derivative_rounding(coefficients, 8, 1)[0],
+            jnp.linalg.norm(jnp.asarray([float(part) for part in acceleration])),
+            _curve_derivative_rounding(coefficients, 8, 2)[0],
+        )
+    )
+    torsion = float(curve_torsion(curve, 8)[0])
+
+    # The cross product is above four times its bound, so the torsion is returned, and
+    # it is off by the bound in the numerator and twice the bound in the squared length.
+    assert length > 4.0 * bound
+    assert_allclose(
+        torsion,
+        expected,
+        rtol=0.0,
+        atol=4.0 * bound * (jerk_length / length**2 + abs(expected) / length),
+    )
 
 
 def test_a_curve_without_coefficients_is_a_point_at_the_origin() -> None:

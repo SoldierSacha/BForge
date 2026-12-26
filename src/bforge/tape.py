@@ -6,9 +6,14 @@ from jax import Array
 from numpy.typing import ArrayLike
 
 from bforge._guard import guarded
-from bforge._validation import as_scalar_set, as_vectors
+from bforge._validation import as_scalar_or_scalar_set, as_vectors
 from bforge.curve import _curve_derivative, _norm
-from bforge.winding_pack import _frame_at_points, _from_centroid, _is_finite_vector
+from bforge.winding_pack import (
+    _across_rounding,
+    _frame_at_points,
+    _from_centroid,
+    _is_finite_vector,
+)
 
 
 def tape_bending_strain(
@@ -310,13 +315,19 @@ def _edge_strains(
     coefficients = as_vectors(curve_coefficients, "curve_coefficients")
     rotation, rotation_rate = _rotation_and_rate(winding_pack_rotation, point_count)
     velocity = _curve_derivative(coefficients, point_count, 1)
+    across_rounding = _across_rounding(coefficients, point_count)
     # The frame at a point is a function of the vector from the centroid, of the
     # velocity and of the rotation there. Along the curve these change at the rates of
     # the velocity, of the acceleration and of the rotation.
     (_, _, binormal), (tangent_rate, normal_rate, _) = jax.jvp(
         _frame_at_points,
-        (_from_centroid(coefficients, point_count), velocity, rotation),
-        (velocity, _curve_derivative(coefficients, point_count, 2), rotation_rate),
+        (_from_centroid(coefficients, point_count), velocity, rotation, across_rounding),
+        (
+            velocity,
+            _curve_derivative(coefficients, point_count, 2),
+            rotation_rate,
+            jnp.zeros_like(across_rounding),
+        ),
     )
     width = jnp.asarray(tape_width, dtype=jnp.float64)
 
@@ -375,11 +386,11 @@ def _rotation_and_rate(winding_pack_rotation: ArrayLike, point_count: int) -> tu
     ValueError
         If ``winding_pack_rotation`` is neither a scalar nor of shape ``(N,)``.
     """
-    grid_shape = (max(point_count, 0),)
-    rotation = jnp.asarray(winding_pack_rotation, dtype=jnp.float64)
-    if rotation.ndim == 0:
-        return jnp.broadcast_to(rotation, grid_shape), jnp.zeros(grid_shape)
-    rotation = as_scalar_set(rotation, grid_shape[0], "winding_pack_rotation")
+    rotation = as_scalar_or_scalar_set(
+        winding_pack_rotation, max(point_count, 0), "winding_pack_rotation"
+    )
+    if jnp.asarray(winding_pack_rotation).ndim == 0:
+        return rotation, jnp.zeros(rotation.shape)
     return rotation, _periodic_derivative(rotation)
 
 

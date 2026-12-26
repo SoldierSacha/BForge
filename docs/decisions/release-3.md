@@ -57,6 +57,9 @@ section 13, the decisions that hold for every release.
   the regularized integral, Eq. (17), by the order of the squared ratio of the
   conductor radius to the scale of the coil, which the model neglects in any
   case, and the net force of a coil on itself is zero only to that order.
+  Corrected 2026-12-25, with issue 118: the order is that square times the
+  logarithm of the ratio, as the docstrings of `curve_self_magnetic_field`,
+  `curve_self_force_per_length` and `winding_pack_self_force_per_length` have it.
 - Added 2026-11-27, with pull request 2: the field of the other coils at a coil
   is that of the polylines of `curve_filament_vertices`, with an error of second
   order in the number of segments, and not a second field function that sums
@@ -113,7 +116,12 @@ section 13, the decisions that hold for every release.
   major radius, without the factor of PROCESS for the number of coils, which
   PROCESS sets to one. With the same current in every coil it is the sum of all
   entries of the inductance matrix, which is how pull request 10 will correct it.
-  The stored energy is an output only, until pull request 7 uses it.
+  The stored energy is an output only, until pull request 7 uses it. Corrected
+  2026-12-25, with issue 118: each entry of that sum has the signs of both its
+  currents. In a set of `symmetric_coil_set` half of the coils carry a current of
+  the opposite sign, and the plain sum is not the inductance of the set: for the
+  50 circular coils of the script of the issue it is 3.30e-4 H, where the
+  inductance is 6.28e-4 H.
 - Added 2026-11-27, with pull request 4: the long solenoid of this list is a
   solenoid of thin tape against the current sheet of Lorenz. The matrix has the
   mutual inductance of two turns as that of filaments at their centres, so its sum
@@ -249,8 +257,10 @@ section 13, the decisions that hold for every release.
   `quench_current_density_limit`, is that at which the place of the quench reaches a
   given temperature when no heat leaves it: Eq. (B.14) of Lion et al. without the
   term of the superconductor, with the current constant for a detection time before
-  it decays. It is given as a current density in the superconductor, to compare with
-  `superconductor_current_density`. With the critical current and the stress it is
+  it decays (corrected 2026-12-25, with issue 118: Eq. (B.14) is printed with a further
+  factor `η` beside the time, which Eq. (B.13), which it rewrites, does not have, and
+  neither has the function). It is given as a current density in the superconductor, to
+  compare with `superconductor_current_density`. With the critical current and the stress it is
   the third limit on the current density of the coils, and a design states it as
   `at_most("superconductor_current_density", "quench_current_density_limit")`. The
   interim cap that `release-1.md` asked for is no longer needed.
@@ -358,7 +368,9 @@ section 13, the decisions that hold for every release.
   one length for a whole coil set, which a design bounds with `at_least`: the smooth
   minimum of the Kreisselmeier-Steinhauser function, as G. A. Wrenn writes it (NASA
   Contractor Report 4220 (1989), Eqs. (3), (4) and (6)), over the gaps or the radii that
-  a function samples. It is at most the smallest of them and below it by at most
+  a function samples (corrected 2026-12-25, with issue 118: the function is that of
+  Eq. (3), and Eq. (4) of the report is printed without the multiplier on the largest
+  value in the exponent). It is at most the smallest of them and below it by at most
   `smoothing_length` times the logarithm of their number, which grows with the samples.
   The penalties of SIMSOPT were not taken: each has its threshold built in and is no
   distance. The paper of Kreisselmeier and Steinhauser (1979) was not opened: the
@@ -561,8 +573,9 @@ section 13, the decisions that hold for every release.
   | Pull request 8 | Four clearances, `bend_radius`, `turn_bend_radius` | As in pull request 8, for the coils of half a field period against all coils |
 
   The smooth maximum is the Kreisselmeier-Steinhauser function of `_smooth` (Wrenn,
-  Eqs. (3), (4) and (6)), with a scale in the units of each quantity. For the origin of
-  the curve parameter, the docstring says to hold one coefficient of the first harmonic
+  Eqs. (3), (4) and (6); corrected 2026-12-25, with issue 118: Eqs. (3) and (6), as the
+  entry of pull request 8 now says), with a scale in the units of each quantity. For the
+  origin of the curve parameter, the docstring says to hold one coefficient of the first harmonic
   of each coil, with equal limits.
 
   The validation is an axisymmetric target that must recover circular coils, and it runs
@@ -2533,7 +2546,12 @@ section 13, the decisions that hold for every release.
     function: `stellarator_coils` gives the mean field strength along it. Newton's method is
     damped by 1e-7 of the size of its matrix. Where every line near the axis closes, the
     matrix is singular, and the damping then keeps the line whose mean distance from the `z`
-    axis is that of the centre line of the boundary.
+    axis is that of the centre line of the boundary. Corrected 2026-12-25, with issue 118:
+    that is so where the ripple of the field is small, as for the 36 coils of the tests. For
+    the four coils of the example of `coil_set_reference` the script of the issue found the
+    line that was kept at a mean distance of 2.944 m, on `main` at ae83ea8, where the centre
+    line of the boundary is at 3 m. Since pull request 124 a closed line whose residue is zero
+    is no axis, and none is given for those four coils.
   - `coil_current` is the largest current of any coil. The plant has one current for all its
     coils, and the largest is the one whose field and force it limits. Where the currents
     differ, the inductance is defined so that the plant stores the energy of the coil set.

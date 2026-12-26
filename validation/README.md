@@ -1,10 +1,14 @@
 # Validation against reference codes
 
 BForge is compared with SIMSOPT, with PROCESS and with cfspopcon. None is a dependency,
-and nothing here runs in the tests or in CI. `docs/validation.md` records each comparison,
-and the tests hold the numbers that the reference code printed. Two kinds of script
-compare with no reference code: the scripts that evaluate published numbers or `bforge`,
-and the batteries of the optimizer, at the end, which run `bforge` on random problems.
+and no reference code runs in the tests or in CI. Of this folder the tests use what needs
+none: `tests/test_makegrid.py` loads `stellopt_coils_reader.py` for the texts that it
+holds, `tests/test_validation_scripts.py` loads and runs scripts of the batteries of the
+optimizer, and other tests read files of `validation/data/`. `docs/validation.md` records
+each comparison, and the tests hold the numbers that the reference code printed. Two kinds
+of script compare with no reference code: the scripts that evaluate published numbers or
+`bforge`, and the batteries of the optimizer, at the end, which run `bforge` on random
+problems.
 
 ## Setting up
 
