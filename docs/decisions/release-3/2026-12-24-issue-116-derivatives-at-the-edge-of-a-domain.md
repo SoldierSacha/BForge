@@ -209,3 +209,27 @@ they stand. So is the list of the sizes of the 159 cases, which named sixteen pa
 the count is of the fifteen beside the good one. The maintainer allowed a sixth round for
 this change, read by the fix-checker alone. The message of commit 346b038 says `nan` alone,
 and stays as it is.
+
+Decided 2026-12-26, by the maintainer, on the report of the pull request of issue 116: what
+else the report asked.
+
+- A derivative of zero for a result that is `nan` is accepted, and with it the changed row
+  of section 20.1 of `docs/validation.md`. The maintainer tried it on coils that lose their
+  magnetic axis: `main` gives `nan` for the derivative of every other result, even of
+  `coil_set_length`, and the branch gives the values of a central difference. In the example
+  of issue 122, `optimize` still refuses such a point by its value.
+- The results that rounding makes and that differ from `main` are accepted: the Poincaré
+  sections with radii of 1e17 m and beyond, and `curve_set_deviation_sensitivity` for
+  opposite currents on one centre line. So is the running time. On the maintainer's machine
+  the gradient takes the same time as on `main`.
+- What else the reports of this pull request and of that of issue 118 listed under "Needs
+  your attention" and "Work to follow" is in issue 134, which was opened before the merge:
+  the kink of `winding_pack_set_coil_clearance` in the width at a width of zero, the
+  derivatives of a plasma clearance that is `inf`, and ten more. On the `inf` beside a
+  finite clearance the maintainer remarked that a set without a coil or without a point of
+  the plasma is known from the shapes of the arrays, so that a constant `inf` there may
+  settle both points at once.
+- The branch takes in `main`, which has pull request 130. The one conflict is in
+  `validation/papers.md`, and the rows of both sides are kept. The tables of the notebook do
+  not change: the maintainer ran it with `main` and the branches of issues 116 and 118
+  together.
