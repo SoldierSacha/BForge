@@ -343,7 +343,9 @@
 - Added 2026-12-25, with issue 101: the second rehearsal of its bar, at `078e09e` on the
   seeds of the first, failed on no case. Of its 399,630 results, 381,486 are the same in
   every number as in the first rehearsal and were passed by, as the maintainer had set, and
-  the 16,830 calls of the batteries and 1,314 other results were judged. None is of kind C.
+  the 16,830 calls of the batteries and 1,314 other results were run again and sorted. The
+  script judged the 844 of those results that left or are starts that are saddles, and the
+  one call that left. None is of kind C.
   After the script took the allowance of the refinement, 434 results of the seeded cases were
   judged again, among them the 100 whose new end violates a constraint by more than the script
   took for rounding before: none fails, and none is of kind C. Of the 20 results of `bent`

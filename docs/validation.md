@@ -6410,15 +6410,10 @@ here, before the runs:
   the refinement counts them, with each variable at its size in the problem as the
   refinement is given it (`refined_allowances`). The refinement takes a point that is
   off by no more for one that meets the constraint, so that an end of it can be off by as
-  much. The script takes the allowance at the end itself. The refinement gave the step
-  that reached the end 64 rounding errors of the terms at the start of that step and along
-  it, which after a long step is another figure: the tenth review traced the steps of
-  `box` 100153, where a step half the range of a variable long was allowed 2.2450e-11 and
-  the script would take 2.4243e-11 at its end, and the last step was allowed what the
-  script takes. An end that is off by more than the script takes fails as not to be
-  measured, as before. A new end that is off by rounding has a cost of its own that the
-  violation may have bought. On the seeds of the third review, and with the eight rounding
-  errors that the script took for rounding then, 157 such ends of the four families have
+  much. The script takes the allowance at the end itself. A new end that is off by rounding
+  has a cost of its own that the violation may have bought. On the seeds of the third
+  review, and with the eight rounding errors that the script took for rounding then, 157
+  such ends of the four families have
   no feasible point by the judge, and at 29 of them that cost is below the lowest exactly
   feasible point within two spacings of the end by more than counts as a fall, by 9e-23 to
   4e-20. The old result is measured on the same moved problem, and no result was shown to be
@@ -6462,8 +6457,8 @@ here, before the runs:
   lowers the minimized quantity. The script knows the kind by that message
   (`ends_refused`), lists each such result, and prints how many a run has. The three
   that the bar allows are counted over all of its cases, the calls of the batteries with
-  them, and a run of `optimizer_left_results.py` that has more than three fails by
-  itself. The table of the batteries lists a call of this kind and neither counts it nor
+  them, and a run of `optimizer_left_results.py` on a family other than `bent` that has more
+  than three fails by itself. The table of the batteries lists a call of this kind and neither counts it nor
   fails for it: such calls are added to the count by hand. The sixth review met the
   kind on two of 150 more starts of one problem of `weak`, which "What the rule does not
   do" has, below. The second rehearsal met none in its 399,630 results. The cure is issue 129, which
@@ -6975,11 +6970,11 @@ result which comes out the same in every number as in the first rehearsal needs 
 search by the judge. A scratch script, which is not in the repository, refined every start
 with the module of `b879d2a`, with that of `bfc8424`, which the first rehearsal judged, and
 with the change. It passed by each result that is the same in every number as at `bfc8424`,
-and sorted and judged every other by the functions of `optimizer_left_results.py`, as that
+and sorted every other by the functions of `optimizer_left_results.py`, as that
 script was at `078e09e`. The five results that failed the first rehearsal are each the same
 in every number as at `b879d2a`, and none of them was passed by.
 
-| Case | Results | As in the first rehearsal | Judged now | Of those that were judged now |
+| Case | Results | As in the first rehearsal | Not passed by | Of those that were not passed by |
 |---|---|---|---|---|
 | `box` | 3,000 | 2,946 | 54 | 6 the same as at `b879d2a`, 16 starts that are saddles left, 32 that had a lower point |
 | `saddle` | 3,000 | 2,869 | 131 | 12 the same, 96 starts that are saddles left, 22 that had a lower point, 1 of kind B |
@@ -6994,9 +6989,12 @@ in every number as at `b879d2a`, and none of them was passed by.
 | `shared` | 240,000 | 239,393 | 607 | 445 the same, 147 that had a lower point, 5 of kind A, 9 of kind B, 1 that raised with both modules |
 | The batteries | 16,830 calls | | 16,830 | 16,829 the same in every number, 1 of kind B |
 
-Together these are 399,630 results. None is of kind C, and no start of the four families
-that is a saddle is verified at the start. For line 7: of the new ends that are converged
-and were judged now, 3 of 39 of `box`, 18 of 79 of `saddle`, none of 48 of `plain`, 29 of
+Together these are 399,630 results. Of the 1,314 results that were not passed by, 469 are
+the same in every number as at `b879d2a` and one raised an error with both modules. The
+other 844 left or are starts that are saddles, which are the results that the script
+judges, and of the calls of the batteries it judged the one that left. None is of kind C, and no start of the four
+families that is a saddle is verified at the start. For line 7: of the new ends that are
+converged and were judged, 3 of 39 of `box`, 18 of 79 of `saddle`, none of 48 of `plain`, 29 of
 356 of `tangled`, 2 of 42 of `coupled`, none of 22 of `weak` and 10 of 161 of `shared` have
 a lower point within 1e-4, by 3.9e-9 at the most. The largest fall that counted as none
 between the two ends of a result is 3.6e-8, in `weak`, and the most that a new end is above
