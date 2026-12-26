@@ -418,7 +418,7 @@ class _SearchStart(NamedTuple):
     """What a search along the moves of a `_Descent` starts from."""
 
     to_beat: float
-    """The lowest value known within `POINT_TOLERANCE` of the point, over the scale."""
+    """The value that a point has to be below (see `_lowest_point`), over the scale."""
     level: float | None
     """The Lagrangian at the start of the moves, or None if the start is not restored."""
     settled: float
@@ -1283,12 +1283,11 @@ def _lowest_point(
     -----
     A point counts as lower only below `lowest_value`, which the given point and every
     feasible point before it have had, and below the two other feasible points that are
-    known beside the given one: the start of the moves with the constraints restored,
-    which is within `POINT_TOLERANCE` of it, and the end of the step to where the model is
-    least along the directions that curve upward, where that step is too short to be a
-    move (see `_principal_moves`), which is within that tolerance of the start. Without the
-    last, a point that is short of that least by less than the tolerance would be left for
-    one that is no lower than the least.
+    known beside the given one, each with the constraints restored: the start of the
+    moves, and the end of the step to where the model is least along the directions that
+    curve upward, where that step is too short to be a move (see `_principal_moves`).
+    Without the last, a point that is short of that least by less than `POINT_TOLERANCE`
+    would be left for one that is no lower than the least.
 
     The lowest point over all the moves is taken, and not the first: a search that takes
     the point along the first move which gives one can gain next to nothing at every step

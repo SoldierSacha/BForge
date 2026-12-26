@@ -6223,8 +6223,10 @@ the test of the second-order conditions passes with some working set:
    than rounding. What restoring the start of the move itself takes is not charged to a
    part. A point counts as lower where the minimized quantity is below what it was at every
    feasible point before, the given one among them, and below the two other feasible points
-   that are known beside that one: `x`, which is within 1e-7 of it, and the end of the step
-   of 2 that is too short to be a move, which is within 1e-7 of `x`. What the rounding of a
+   that are known beside that one, each with the constraints restored: `x`, and the end of
+   the step of 2 that is too short to be a move. `x` is within 1e-7 of the given point, and
+   with the constraints restored it can be further: it is 1.23e-7 from it in `shared` 15554,
+   start 3, of the bar. What the rounding of a
    constraint that is brought to zero can
    buy at its multiplier is counted against the fall, and a fall counts from 64 rounding
    errors of the terms of the quantity on, as in the proof. A point within 1e-7 of the given
@@ -6740,7 +6742,7 @@ whose gradient is a difference of such terms. Over all 9,000 starts of that case
 different ends, 8 were unbalanced before and are not now, and 13 are new, on five seeds where
 the old result stayed on its start. The measure is
 taken at the end itself, where the multipliers of a result are those of a point within 1e-7,
-and it was not decided how many of the 147 are a fault.
+and it was not decided how many of the 147 are a fault. The ordinary step is issue 135.
 
 *What the maintainer decided*, on that day and with the first two failures at hand, which a
 version of the rule that the maintainer had written from its text lost too:
@@ -6784,7 +6786,8 @@ variable away, with nothing lower beside it: without the part that result stays 
 `b879d2a`. A move that takes a variable off its limit along a constraint that it keeps to is
 therefore still not searched from its shortest part, which "What the rule does not do" has,
 and the part is proposed to the maintainer for a change of its own. The maintainer decided
-on 2026-12-25 that it stays out of this change, and it goes to an issue with these figures.
+on 2026-12-25 that it stays out of this change, and it goes to an issue with these figures,
+which is issue 136.
 
 *What the rule as it now is was tried on before it was built*, in a scratch copy of the
 package, on seeds that the bar does not use:
@@ -7047,10 +7050,11 @@ eleventh round that the maintainer had allowed for it:
 
 **What the bar found**, on 2026-12-25 at `673c44c`, run once and with every case made to its
 end. Two results fail line 2, both of `shared 8000 40000`, and every other line is met. The
-two were worked by hand, below, and go to the maintainer. Each was worked twice, with exact
-arithmetic for its costs and margins: by whoever ran the bar, and by a reader who had the
-two lines of the log and none of the scripts of the first working. The two workings agree,
-and their scripts are not in the repository.
+two were worked by hand, below, and went to the maintainer, who accepted both on
+2026-12-26, as they are recorded: "What the maintainer decided of the two results" has it,
+below. Each was worked twice, with exact arithmetic for its costs and margins: by whoever
+ran the bar, and by a reader who had the two lines of the log and none of the scripts of
+the first working. The two workings agree, and their scripts are not in the repository.
 
 | Case | Results | The same in every number | Left, or starts that are saddles | Of those | Fail |
 |---|---|---|---|---|---|
@@ -7173,6 +7177,47 @@ along the equality to where the inequality stops it, (0.49977634, 0.74955279), w
 2.2e-11 lower: less than counts. There the run ends not converged, with the message that
 no step which the derivatives point to lowers the minimized quantity.
 
+*What the maintainer decided of the two results*, on 2026-12-26. Both results that fail line
+2 are accepted as they are recorded. Neither the library nor the script of the bar is
+changed for them, and the bar is not run again. The maintainer had both run again on another
+processor, with the numbers above. For `shared` 15554, start 3, that run has the nearest
+feasible point 1.23e-7 from the old result, and nothing within 1e-3 of the new end lower by
+more than rounding. On seeds from 40,000,000 on, with 6,000 problems of the four families
+and 5,220 starts of the seven older ones, it has this: all 93 saddles that `b879d2a`
+verifies at their start are left, no right result is lost, and no result that was not
+converged changed. These figures are the maintainer's.
+
+Three issues were opened on that day for what this section leaves:
+
+- Issue 135 is the ordinary step, which takes a point for stationary with a slope left where
+  a coupling of rounding size hides it. "What the first rehearsal found" has it.
+- Issue 136 is what the search still leaves: the limit on the moves that are searched at a
+  point with the times of "What a search costs", the part that passes over what a limit
+  takes back, a step that a limit cuts short and that ends as polish, the saddles that
+  stay, and the cause of `shared` 23693, start 4. For that result the maintainer tried a
+  cure: to pass over every trial that takes a variable off its limit by 1e-7 or less,
+  however far the other variables move. The start then has its old result again. But of
+  30,000 starts of `shared`, on seeds 15000 to 15999 and 23000 to 26999, 38 results change,
+  and 22 of them then keep a lower point beside them where the change ends converged with
+  nothing lower. It is no repair, and its script is not in the repository. The issue also
+  lists what a limit leaves of a step to the least, and kind C of line 3.
+- Issue 137 is the judge and the script of the bar: `shared` 15554, start 3, where moving
+  the equalities to the old result fails a better end, and what the reviews found of the
+  two. The next change of the optimizer uses the same judge and begins with that issue.
+
+A sentence of a docstring was false of `shared` 15554, start 3, and is corrected in the
+commit that records this decision, which changes prose alone. The docstring of
+`_lowest_point` put the start of the moves with the constraints restored within 1e-7 of the
+point that the search is made for: restoring the constraints moves that start by 1.23e-7
+there, as the trace of the second working has it. The field `to_beat` of `_SearchStart` was
+called the lowest value known within 1e-7 of the point. It is that in this result. But the
+value at the restored start is among those that it is the lowest of, so that the sentence
+rested on the same clause, and it is reworded too. Step 3 of "The rule", above, had the
+clause as well and is corrected with it. Without its docstrings, the syntax tree of
+`src/bforge/_active_set.py` is that of `673c44c`, at which the bar ran, and no other file of
+`src/` differs from that commit. `main` was taken in once more after the bar, at `559840a`,
+which changes no file of `src/`.
+
 **What a search costs.** A point that passes the test is asked for one proof more, and a
 search is made only where that proof does not hold. The start of the moves is then tried
 once, and the end of the short step where there is one, and every move in at most 31 parts,
@@ -7202,8 +7247,8 @@ move costs. Forty directions searched whole, both ways, would take 20 to 28 minu
 second rate, and 14 to 16 where each search ends as these did. The maintainer had asked that
 a limit on the search be proposed if they took more than ten: the report of the pull request
 proposes one, and none is built. The maintainer decided on 2026-12-25 that such a limit
-stays out of this change, and it goes to an issue with these times. The script of the
-timing is not in the repository.
+stays out of this change, and it goes to an issue with these times, which is issue 136.
+The script of the timing is not in the repository.
 
 What a search can cost beyond its trials is steps. A step that it finds is followed by the
 derivatives of the new point. A refinement takes 30 such steps and no more.
@@ -7273,7 +7318,9 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   it takes a variable off its limit: the two results of the rehearsal are then the same in
   every number as at `b879d2a`. The result of the review now ends lower than it began, at
   4.2e-34 and 1.2e-6 from where `b879d2a` ends. Line 2 of the bar asks of every result that
-  leaves that it does not end higher.
+  leaves that it does not end higher. One result of the bar fails it so, `shared` 23693,
+  start 4, where the step of the search is longer than the tolerance in another variable:
+  "What the bar found" has it, and it is in issue 136.
 - *A new end can have a lower point close by.* Line 7 counts them. In the sample of `tangled`
   above they are of the two kinds that section 13.7 lists and passes: a lower point past a
   bound that clearly holds the end, and one along a constraint that curves, where the fall is
@@ -7324,7 +7371,7 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   `8639c6b` leaves 1,160 converged results of `b879d2a` for a converged point within 1e-7
   of them. The review did not put those to the script of the bar. It is the kind that the
   threshold of 1e-7 is against, where the model's step does not show it, and it is listed
-  for the maintainer with the pull request.
+  for the maintainer with the pull request. It is in issue 136.
 - *The judge measures each of two ends from a feasible point of its own.* For each end it
   takes a feasible point beside it and asks whether a point is lower than that one. What it
   finds beside the two ends is pooled, but the two points that it measures from are not the
@@ -7333,7 +7380,7 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   above the least, where 1e-29 counts: the new end, which is nearer to the least than the
   old result, has a lower point by the judge and the old result none, and the script fails
   it by line 3. The review met this at `8639c6b`, at `fff6b88` and with the step as it is
-  counted now. Listed for the maintainer with the pull request.
+  counted now. Listed for the maintainer with the pull request. It is in issue 137.
 - *A step that a limit cuts short can end as polish.* A step to the least that counts by
   what the model gives is a move also where a limit further along cuts it to less than
   1e-7, since its end puts a variable on that limit. The search takes the lowest of the
@@ -7346,13 +7393,13 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   change is not as `8639c6b` on 49: its end is nearer to the least on 33 of them, as far
   on 15 and further on 1, by the ninth review's count in full precision, and on 14 the
   two ends are within 1e-12 of each other. Listed for the maintainer with the pull
-  request.
+  request. It is in issue 136.
 - *A move off a limit along a constraint is not searched from its shortest part.* A part
   that takes a variable off its limit by less than 1e-9 has the variable put back on the
   limit. Where the move keeps to a constraint that ties that variable to another, the
   constraint is then off by the rest of the part, restoring it takes the part back, and the
   search of the move ends there, at its first part. "What the first rehearsal found" has the
-  results that showed it and what passing over such a part did.
+  results that showed it and what passing over such a part did. It is in issue 136.
 - *Not every wrong result of the older families is left.* A result of `curved` with a lower
   point within 1e-5 stays where its way down bends along a constraint that the working set of
   the proof does not hold.

@@ -372,3 +372,52 @@
   what the coil cases of line 6 print, three quantities of the plant differ from what
   `b879d2a` gives, and `main` at `6ce2832` prints them as the branch does. The section has
   the cases.
+- Decided 2026-12-26, by the maintainer, for issue 101 and with the two results at hand:
+  both results that fail line 2 of the bar are accepted as they are recorded. Neither the
+  library nor the script of the bar is changed for them, and the bar is not run again. The
+  maintainer had both run again on another processor, with the numbers of the record. For
+  `shared` 15554, start 3, that run has the nearest feasible point 1.23e-7 from the old
+  result, and nothing within 1e-3 of the new end lower by more than rounding. On seeds from
+  40,000,000 on, with 6,000 problems of the four families and 5,220 starts of the seven
+  older ones, it has this: all 93 saddles that `b879d2a` verifies at their start are left,
+  no right result is lost, and no result that was not converged changed. These figures are
+  the maintainer's.
+- Decided 2026-12-26, by the maintainer, for issue 101: what else the report of the pull
+  request had put to the maintainer.
+  - The false clause of the docstring of `_lowest_point` is corrected now, as prose: the
+    start of the moves with the constraints restored is not always within 1e-7 of the point
+    that the search is made for. The field `to_beat` of `_SearchStart` was called the
+    lowest value known within 1e-7 of the point, and the value at that start is among those
+    that it is the lowest of: it is reworded with it, which the maintainer did not name. So
+    is the same clause in step 3 of the rule, in
+    [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima).
+    Without its docstrings, the syntax tree of `src/bforge/_active_set.py` is that of
+    `673c44c`, at which the bar ran.
+  - The five more calls of the unit test that the eleventh review wrote out are left out:
+    no line of the rule picks a variable by its position.
+  - The count of the review rounds stands as the report gave it. The messages of `62cf23e`
+    and `c8a08ae`, which have one imprecise sentence each, stay as they are, because the
+    record names commits by their hashes.
+  - Three issues are opened now, so that the record names them. Issue 135
+    (<https://github.com/SoldierSacha/BForge/issues/135>) is the ordinary step that
+    verifies a point with a slope left. Issue 136
+    (<https://github.com/SoldierSacha/BForge/issues/136>) is what the search still leaves,
+    with `shared` 23693, start 4, and its cause, and with a cure that the maintainer tried
+    and that is no repair: passing over every trial that takes a variable off its limit by
+    1e-7 or less, however far the others move, gives that start its old result back, but on
+    seeds 15000 to 15999 and 23000 to 26999 of `shared`, 30,000 starts, it changes 38
+    results, and 22 of them then keep a lower point beside them where the change ends
+    converged with nothing lower. The script of that is not in the repository. Issue 137
+    (<https://github.com/SoldierSacha/BForge/issues/137>) is the judge: what the reviews
+    found of it, and `shared` 15554, start 3, where moving the equalities to the old result
+    fails a better end. The next change of the optimizer uses the same judge and begins
+    with that issue.
+  - One commit holds the docstring, the numbers of the issues and this record. The checker
+    of prose reads it, what it finds may be corrected without another round, and the code
+    has no further review.
+  - The pull request is merged by the session, and no longer by the maintainer: once
+    GitHub's checks are green on the last commit, the draft mark is taken off and it is
+    merged. Where `main` has moved it is merged in first, and the bar stays valid unless
+    `main` changed `src/bforge/_active_set.py` or `src/bforge/optimization.py`. `main` had
+    moved, to `559840a`, which changes no file of `src/`, and was merged in before this
+    entry.
