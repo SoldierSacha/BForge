@@ -6410,14 +6410,23 @@ here, before the runs:
   the refinement counts them, with each variable at its size in the problem as the
   refinement is given it (`refined_allowances`). The refinement takes a point that is
   off by no more for one that meets the constraint, so that an end of it can be off by as
-  much. A new end that is off by rounding has a cost of its own that the violation
-  may have bought. On the seeds of the third review, 157 such ends of the four families have
+  much. The script takes the allowance at the end itself. The refinement gave the step
+  that reached the end 64 rounding errors of the terms at the start of that step and along
+  it, which after a long step is another figure: the tenth review traced the steps of
+  `box` 100153, where a step half the range of a variable long was allowed 2.2450e-11 and
+  the script would take 2.4243e-11 at its end, and the last step was allowed what the
+  script takes. An end that is off by more than the script takes fails as not to be
+  measured, as before. A new end that is off by rounding has a cost of its own that the
+  violation may have bought. On the seeds of the third review, and with the eight rounding
+  errors that the script took for rounding then, 157 such ends of the four families have
   no feasible point by the judge, and at 29 of them that cost is below the lowest exactly
   feasible point within two spacings of the end by more than counts as a fall, by 9e-23 to
   4e-20. The old result is measured on the same moved problem, and no result was shown to be
   sorted wrongly. For seed 100648 of `box`, which passes as 9.9e-21 lower with a bound moved
   to its new end, the fourth review found the cost of the new end 5.0e-23 below the lowest
-  exactly feasible point within two spacings of it.
+  exactly feasible point within two spacings of it. At the new end of `box` 100153, which
+  is moved to only since the decision of 2026-12-25, the tenth review found the violation
+  times the multiplier of the bound at 1.9e-16, where 4.2e-16 counts as a fall.
 - *Two ends in one neighbourhood.* The judge finds the lowest exactly feasible point beside
   each end by a search. Two searches of one neighbourhood end at two points, and their costs
   differ by more than counts as a fall where the cost has next to no rounding: that
@@ -6438,6 +6447,14 @@ here, before the runs:
   could count as none. The script prints the largest fall that it counted as none between two
   ends, and beside it the most that a new end is above the old one by the feasible points
   beside them. Line 2 is read with both.
+- *What the coil cases of line 6 are held to.* The branch took in `main` at `6ce2832` on
+  2026-12-25, before any case was run, and the cases of line 6 are held to that `main`.
+  Where a digit differs from what `b879d2a` gives, the same case is run on `6ce2832`
+  before it is called a failure. On the maintainer's machine the recovery of order 1 and
+  the pinned one give the same digits at `b879d2a` and at `6ce2832`, and the problem of
+  section 19.2 was not run there. `main` is not merged again before the bar, and a later
+  merge does not ask for the bar again unless it changes `src/bforge/_active_set.py` or
+  `src/bforge/optimization.py`. Decided by the maintainer on 2026-12-25.
 - *A right result that is left where the moves are refused.* Kind C of line 3 is what
   issue 129 costs a right result: nothing is lower within 1e-4 of the old result, a step
   of the search takes it to a point that is not higher by as much as counts, and the run
@@ -6445,7 +6462,9 @@ here, before the runs:
   lowers the minimized quantity. The script knows the kind by that message
   (`ends_refused`), lists each such result, and prints how many a run has. The three
   that the bar allows are counted over all of its cases, the calls of the batteries with
-  them, and a run that has more than three fails by itself. The sixth review met the
+  them, and a run of `optimizer_left_results.py` that has more than three fails by
+  itself. The table of the batteries lists a call of this kind and neither counts it nor
+  fails for it: such calls are added to the count by hand. The sixth review met the
   kind on two of 150 more starts of one problem of `weak`, which "What the rule does not
   do" has, below. The second rehearsal met none in its 399,630 results. The cure is issue 129, which
   is no part of this change. Added by the maintainer on 2026-12-25, before any case was
@@ -6762,7 +6781,8 @@ that has a lower point within 1e-4 for a converged point 2.2 lower, 0.87 of the 
 variable away, with nothing lower beside it: without the part that result stays as it is at
 `b879d2a`. A move that takes a variable off its limit along a constraint that it keeps to is
 therefore still not searched from its shortest part, which "What the rule does not do" has,
-and the part is proposed to the maintainer for a change of its own.
+and the part is proposed to the maintainer for a change of its own. The maintainer decided
+on 2026-12-25 that it stays out of this change, and it goes to an issue with these figures.
 
 *What the rule as it now is was tried on before it was built*, in a scratch copy of the
 package, on seeds that the bar does not use:
@@ -6935,8 +6955,8 @@ and before any case of the bar was run. Neither review found a fault in the code
 things were corrected, in a tenth round that the maintainer allowed:
 
 - *The test passed for a copy that takes a step with any forbidden component for no move.*
-  In each of its cases with a variable on a limit, what the limit leaves of the step is
-  less than 1e-7. A copy of the code whose two counts are zero wherever a limit forbids a
+  In each of its cases in which a limit forbids a component of the step, what the limit
+  leaves is less than 1e-7. A copy of the code whose two counts are zero wherever a limit forbids a
   component of the step passed all 558 tests of `tests/test_active_set.py`, and differs
   from the rule on 5,335 of 20,000 random models of the review. The test now has the first
   variable on the limit that forbids its 9.6e-8, with the second in the middle of its
@@ -6948,6 +6968,78 @@ things were corrected, in a tenth round that the maintainer allowed:
   reason for a move, in the words that the docstring lost with the eighth review. It is
   true of the case of that test, where the cost falls all along the move, and is taken
   out all the same.
+
+**What the second rehearsal found**, on 2026-12-25 at `078e09e`, on the seeds of the first
+and before any case of the bar was run. No case failed. The maintainer had set that a
+result which comes out the same in every number as in the first rehearsal needs no new
+search by the judge. A scratch script, which is not in the repository, refined every start
+with the module of `b879d2a`, with that of `bfc8424`, which the first rehearsal judged, and
+with the change. It passed by each result that is the same in every number as at `bfc8424`,
+and sorted and judged every other by the functions of `optimizer_left_results.py`, as that
+script was at `078e09e`. The five results that failed the first rehearsal are each the same
+in every number as at `b879d2a`, and none of them was passed by.
+
+| Case | Results | As in the first rehearsal | Judged now | Of those that were judged now |
+|---|---|---|---|---|
+| `box` | 3,000 | 2,946 | 54 | 6 the same as at `b879d2a`, 16 starts that are saddles left, 32 that had a lower point |
+| `saddle` | 3,000 | 2,869 | 131 | 12 the same, 96 starts that are saddles left, 22 that had a lower point, 1 of kind B |
+| `two` | 3,000 | 3,000 | 0 | |
+| `plain` | 3,000 | 2,950 | 50 | 21 starts that are saddles left, 29 that had a lower point |
+| `sloped` | 1,800 | 1,800 | 0 | |
+| `tangled` | 9,000 | 8,600 | 400 | 374 that had a lower point, 26 of kind A |
+| `coupled` | 12,000 | 11,956 | 44 | 42 that had a lower point, 2 of kind A |
+| `curved` | 18,000 | 18,000 | 0 | |
+| `mixed` | 18,000 | 18,000 | 0 | |
+| `weak` | 72,000 | 71,972 | 28 | 6 the same, 6 that had a lower point, 13 of kind A, 3 of kind B |
+| `shared` | 240,000 | 239,393 | 607 | 445 the same, 147 that had a lower point, 5 of kind A, 9 of kind B, 1 that raised with both modules |
+| The batteries | 16,830 calls | | 16,830 | 16,829 the same in every number, 1 of kind B |
+
+Together these are 399,630 results. None is of kind C, and no start of the four families
+that is a saddle is verified at the start. For line 7: of the new ends that are converged
+and were judged now, 3 of 39 of `box`, 18 of 79 of `saddle`, none of 48 of `plain`, 29 of
+356 of `tangled`, 2 of 42 of `coupled`, none of 22 of `weak` and 10 of 161 of `shared` have
+a lower point within 1e-4, by 3.9e-9 at the most. The largest fall that counted as none
+between the two ends of a result is 3.6e-8, in `weak`, and the most that a new end is above
+the old one 2.4e-14, in `shared`. Of the 3,000 starts of `bent`, which is run for the
+record, 2,678 are the same in every number, 71 starts that are saddles are left, 2 saddles
+are verified at the start, 229 results that had a lower point are left, and 20 were not to
+be measured by the script as it then was.
+
+*After the script took the allowance of the refinement*, at `b3f724f`, the results of those
+seeds that the change of the script can touch were judged again, as the maintainer had set:
+those that failed as not to be measured, of which the seeded cases had none, and those whose
+new end violates a constraint by more than the script took for rounding before. A scratch
+script found 100 such results among those that leave in the eleven seeded cases. It judged
+334 others with them, whose old result violates a constraint and whose new end violates one
+at all, since the script may measure those on a problem that is moved. Of the 434, 390 had
+a lower point, 28 are of kind A and 16 of kind B. None fails, none is of kind C, and three
+are measured with the constraints moved to the new end. The batteries, run again, gave what
+they had given: 16,829 calls the same in every number and one of kind B. Of `bent`, 170
+results were judged again. Of the 20 that were not to be measured, 19 are now results that
+had a lower point. One, seed 10000770, is still not to be measured: with the bound moved to
+its new end the judge finds no feasible point beside the old result, which is off that bound
+by 1.3e-12.
+
+**What the tenth review found**, on 2026-12-25, of the fixes of the ninth and of the two
+changes of the script that the maintainer had decided, at `b3f724f`, and before any case of
+the bar was run. It read those three commits alone, as the maintainer had set. Neither
+review found a fault in the script or in the tests' values. What was corrected, in the
+eleventh round that the maintainer had allowed for it:
+
+- *The test passed for a copy that leaves what a limit forbids out of the count for the
+  last variable alone.* Wherever the first variable was on a limit in the test, what the
+  limit forbids of it was 9.6e-8 or 8.6e-8, which counts neither way. The test now has its
+  case with the two variables exchanged, at the lower limit and at the upper, and that copy
+  fails it.
+- *Sentences that kind C had left as they were.* Two sentences of "What the rule does not
+  do" still said that a right result which is left where the moves are refused fails line
+  3. They say now when that was so.
+- *Smaller.* The record of the ninth review said of every case of the test with a
+  variable on a limit what holds of those in which the limit forbids a component. The
+  message of commit `62cf23e` says the same and stays as it is. And the paragraph "A new
+  end that violates a constraint by rounding" now says where the allowance of the
+  refinement is taken, and that its counts of what a move credits are of the rule before
+  that allowance.
 
 **What a search costs.** A point that passes the test is asked for one proof more, and a
 search is made only where that proof does not hold. The start of the moves is then tried
@@ -6977,7 +7069,9 @@ point took 1.7 times as long in the second. Beyond that the Newton step about do
 move costs. Forty directions searched whole, both ways, would take 20 to 28 minutes at the
 second rate, and 14 to 16 where each search ends as these did. The maintainer had asked that
 a limit on the search be proposed if they took more than ten: the report of the pull request
-proposes one, and none is built. The script of the timing is not in the repository.
+proposes one, and none is built. The maintainer decided on 2026-12-25 that such a limit
+stays out of this change, and it goes to an issue with these times. The script of the
+timing is not in the repository.
 
 What a search can cost beyond its trials is steps. A step that it finds is followed by the
 derivatives of the new point. A refinement takes 30 such steps and no more.
@@ -7009,7 +7103,8 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   the script on it: by the feasible points beside them the two ends are as good as each
   other, and the result passes as one that had a lower point. A fall counts from 3e-28 on
   there, and the judge finds a point beside the old result that is lower by more. Where the
-  judge found none, such a result would fail line 3 as lost.
+  judge found none, such a result would have failed line 3 as lost when this was written,
+  and is of kind C since the maintainer's decision of 2026-12-25.
 - *Forms of the second example that are not followed to their least.* The second review of
   the change found two forms of it that were still converged at the saddle. With every
   variable from 0 to 1 and the saddle at 1/2, the largest fall that a search saw before the
@@ -7076,15 +7171,16 @@ derivatives of the new point. A refinement takes 30 such steps and no more.
   more and 18 end at the 30, and of 3,600 of `tangled` one takes eight or more.
 - *A right result can be lost where the moves are refused after a step of the search.* The
   third review drew 150 more starts of one problem of `weak`, as the family draws its six.
-  By the script of the bar two of them fail line 3, with the change as it was rehearsed and
-  as it is: the result at `b879d2a` is converged with nothing lower within 1e-4, the search
+  By the script of the bar as it was then, two of them failed line 3, with the change as it
+  was rehearsed and as it is: the result at `b879d2a` is converged with nothing lower within 1e-4, the search
   takes one step of 1.1e-6 and of 5.5e-7 along the floor of the valley, to a point that is
   lower by 4.2e-15 and by 1.5e-14 where 2e-14 counts, and the refinement ends there not
   converged, with the message that no step lowers the minimized quantity. That is neither
   of the two reasons of the first rehearsal. The review found no other on 2,400 starts of
   400 problems of the family, and the six starts of a seed need not meet it. It was put to
   the maintainer on 2026-12-25, who named the kind in line 3 of the bar on that day: it
-  is kind C, of which the bar allows three.
+  is kind C, of which the bar allows three. The tenth review put both results to the
+  script as it is, which sorts them so.
 - *What a limit leaves of a step to the least is not the least with that variable held.*
   The directions of the search are those that are open at the point, and a variable on a
   limit, with nothing that presses it there, is among them. Where the model has its least

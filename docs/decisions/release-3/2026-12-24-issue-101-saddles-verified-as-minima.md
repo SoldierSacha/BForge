@@ -314,3 +314,45 @@
   constraint by more than the script took for rounding before. If that fails on something
   that kind C or this allowance covers, the work goes on, and anything else is put to the
   maintainer.
+- Decided 2026-12-25, by the maintainer, for issue 101 and before any case of its bar was
+  run: the coil cases of line 6 of the bar are held to the `main` that the branch took in,
+  `6ce2832`. Where a digit differs from what `b879d2a` gives, the same case is run on that
+  `main` before it is called a failure. On the maintainer's machine the recovery of order 1
+  and the pinned one give the same digits at `b879d2a` and at `6ce2832`, and the problem of
+  section 19.2 of `docs/validation.md` was not run there. `main` is not merged again before
+  the bar. A later merge does not ask for the bar again unless it changes
+  `src/bforge/_active_set.py` or `src/bforge/optimization.py`.
+- Confirmed 2026-12-25, by the maintainer: what the entries above put to the maintainer of
+  the rule and of its records. The 1e-7 of a step to the least is asked of the step as the
+  model gives it, without what a limit forbids. A trial within 1e-7 that takes a variable
+  off its limit is passed over. The family `bent` is a record only. The entry on issue 123
+  is in a file of its own, where the task had asked for it in
+  `docs/decisions/release-3.md`. And the docstring of `_principal_moves` is as the eighth
+  review left it. The costs of the maintainer's points (3) and (4), which the sixth review
+  measured, are accepted.
+- Decided 2026-12-25, by the maintainer, for issue 101: a limit of 16 moves searched at a
+  point stays out of this change, and so does the part that passes over what a limit
+  takes back of a move. Two issues are opened when the pull request is ready. One is for
+  the ordinary step, which verifies points with a slope left because a coupling of
+  rounding size hides it, or issue 66 if that has the same cause. The other is for what
+  the search still leaves: that limit with the times at the kept end of the problem of
+  section 19.2, the part that was dropped with its figures, a step that a limit cuts
+  short and that ends as polish, and the saddles that stay.
+- Decided 2026-12-25, by the maintainer, for issue 101: the branch is pushed before its
+  pull request is opened, and the pull request is merged by the maintainer.
+- Added 2026-12-25, with issue 101: the second rehearsal of its bar, at `078e09e` on the
+  seeds of the first, failed on no case. Of its 399,630 results, 381,486 are the same in
+  every number as in the first rehearsal and were passed by, as the maintainer had set, and
+  the 16,830 calls of the batteries and 1,314 other results were judged. None is of kind C.
+  After the script took the allowance of the refinement, 434 results of the seeded cases were
+  judged again, among them the 100 whose new end violates a constraint by more than the script
+  took for rounding before: none fails, and none is of kind C. Of the 20 results of `bent`
+  that were not to be measured, 19 are measured now.
+  [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) has the cases.
+- Changed 2026-12-25, by the tenth review of the change for issue 101 and before any case of
+  its bar was run: the test of what a limit forbids of a step has its case with the two
+  variables exchanged, at either limit. A copy of the code that left what a limit forbids
+  out of the count for the last variable alone had passed it. The review read the three
+  commits after `078e09e` alone and found no fault in the script of the bar. Sentences of
+  the validation record that kind C and the allowance of the refinement had left stale or
+  imprecise are corrected. No code of the library and none of the scripts changes.
