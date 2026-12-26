@@ -69,3 +69,33 @@ Added 2026-12-25, with pull request 130: what the record has beyond the decision
   numbered 0 to 4 in the record. Pass 2 meets the 1 cm of the decision.
 - The three questions of issue 45 are answered in
   [`validation-notebook-questions-on-the-quench-limit`](#validation-notebook-questions-on-the-quench-limit).
+
+## The maintainer's answers on pull request 130
+
+Decided 2026-12-26, by the maintainer, who had read the notebook and the report of pull
+request 130.
+
+1. The result stands: the smallest plant has a major radius of 21.01 m and makes 1059 MW. So
+   do the second set of six numbers, for the HELIAS 5-B point, and the two readings of the
+   decision: the numbers are taken at the major radius of a design as well as at its winding
+   pack, and the passes go on until the sides stay within 0.1 mm. The reason given is the
+   maintainer's own runs, which no script of the repository prints.
+2. The notebook says that its multipliers depend on the grid on which the coils of W7-X are
+   sampled, in a paragraph of the maintainer's words directly below the table of the
+   multipliers. The six numbers of the notebook stay as they are.
+3. `tests/test_examples.py` compares every table that a run of a notebook shows with the one
+   in the committed file, and names the cell that differs. Until then it ran the notebook and
+   did not look at what it prints, so that a change of the library could leave the committed
+   tables, and the text about them, wrong with no failing test. Where a digit depends on the
+   platform or on the versions that CI has, the notebook prints fewer digits there.
+4. The messages of two pushed commits, each of which had a wrong "alone", are reworded on the
+   same trees, and the branch is pushed again, forced with a lease.
+5. The hold on the pull request ends, and it merges once CI has passed on its last commit.
+
+The report of the pull request had three more items under "Needs your attention": the figures
+that the record takes from the comment on issue 45, from issue 120 and from the maintainer's
+1429 MW, which no committed script prints; that no reviewer ran the mode `finer` of
+`validation/w7x_coil_spacing.py`; and two departures from the process, the code-simplifier
+before the first commit and the adaptation to the rules of pull request 111 in the merge
+commit of `main`. The maintainer answered none of them singly, and gave the word to merge
+with them listed.

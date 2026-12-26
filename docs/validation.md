@@ -9729,9 +9729,12 @@ numbers come from, what its results rest on, and what the three questions of iss
 
 **It is a record and no validation.** Every number in it was seen before the section was written,
 and it has no tolerance. The coil files are those of section 20.4 and are not committed, so that
-no test holds a number that comes from them. `tests/test_examples.py` runs the notebook, which
-asserts that its optima converge, that each of the nine multipliers of its optimum is unique, and
-that the multiplier of the fluence limit is the finite difference of two more optima within 1e-4.
+no test can take a number from them, and none holds the six numbers that the notebook has from
+them. `tests/test_examples.py` runs the notebook and compares each table of the run with the one
+in the committed notebook, which holds what the notebook computes from those numbers. The
+notebook asserts that its optima converge, that each of the nine multipliers of its optimum is
+unique, and that the multiplier of the fluence limit is the finite difference of two more optima
+within 1e-4.
 `validation/w7x_coil_spacing.py` prints what the tables below have, with its modes `notebook` and
 `finer`. It takes the plant and its problem from the notebook, whose code cells it runs. The
 results are of 2026-12-24, and those of `finer` of the night that followed.
@@ -9857,7 +9860,8 @@ The multipliers move with the grid more than the plant does. Over the three grid
 of room saves 9.616 cm to 9.751 cm of major radius, 1e21 m⁻² of fluence 7.262 cm to 7.365 cm, 1%
 of the quench limit 2.294 cm to 2.412 cm and a centimetre of gap 3.731 cm to 4.122 cm. The
 multiplier of the beta limit goes from 0.802 cm to 1.935 cm for a percentage point. The notebook
-has those of the first grid.
+has those of the first grid, and says below its table how far those of the two finer grids are
+from them.
 
 (validation-notebook-smallest-plant)=
 ### 22.2 The smallest plant
