@@ -1,0 +1,98 @@
+# The time of the tests: a basis built once, compiled programs kept, and smaller tests
+
+Decided 2026-12-26, by the maintainer, with the answers on pull requests 131 and 132.
+Nobody had measured what those two cost to compile. By the maintainer's count the GitHub
+job for Python 3.14 took 36 minutes on `main` at `6ce2832`, 61 on `346b038` and 76 on
+`e996548`. The test files that `main` had already went from 2,148 s to 3,650 s there,
+because the traced program of `stellarator_coils` grew from 18,239 steps to 31,072, and
+`tests/test_edge_derivatives.py` takes 12 to 15 minutes. The two pull requests were not
+held for it. The pull request after them makes three changes, and the fourth section
+gives the times.
+
+## 1. The basis of a curve is built once
+
+`_harmonic_basis` gives the terms of a Fourier series on the uniform grid of a curve. It
+depends on three whole numbers alone, and it was built again at every use, inside every
+program that JAX traced. It is now built outside the traced program, under
+`jax.ensure_compile_time_eval`, and `functools.lru_cache` keeps the 32 results that were
+used last, so that a traced program takes the basis as a constant. A number that is
+given as an array of one element, which cannot be looked up as it stands, names the same
+result as before.
+
+The traced program of `stellarator_coils` on the eight coils of `tests/test_coils.py`
+has 15,158 steps in place of 31,072, and that of the gradient of a weighted sum of its
+results 30,695 in place of 46,609. On those coils every value, compiled or not, and the
+compiled gradient are the same bit for bit. On a set of fifty coils, five of 64 points
+in half of each of five field periods, the values are the same bit for bit too, and the
+compiled gradient differs by rounding, by 2.1e-15 of its largest entry.
+
+## 2. A run of the tests keeps the programs that JAX compiles
+
+`conftest.py` points JAX's own store of compiled programs (`jax_compilation_cache_dir`,
+with its two lower limits at zero) at a folder outside the repository, one for every
+checkout of a machine. It needs no new dependency.
+
+- Two runs must not share a folder. JAX writes a program in place, and a run that read
+  one that another run had half written would warn, which pytest takes as an error. So
+  each run has a folder of its own, filled at its start with links to the programs that
+  earlier runs left, and it moves the programs that it compiled back one by one when it
+  ends. A run that was interrupted moves nothing, and a later run removes the folder of
+  a run that was killed.
+- The store does not grow without end: a program is removed 30 days after it was
+  written, and the oldest are removed beyond 4 GiB. `conftest.py` does this itself,
+  because the bound that JAX offers (`jax_compilation_cache_max_size`) needs the package
+  `filelock`.
+- Programs of another JAX, another Python and another processor are kept apart. JAX
+  gives a program the same name whatever the processor. Under Python 3.14 it compresses
+  a program with `zstd`, and under an earlier Python without the package `zstandard`
+  with `zlib`, and it names both alike.
+- The store is not used where `CI` is set. The machines of GitHub may differ in their
+  processor, and a program is compiled for the processor that it is compiled on.
+
+## 3. Two of the slowest tests of the two pull requests are smaller
+
+- `test_frame_is_nan_where_its_numerator_is_within_the_bound_of_the_docstring` drew its
+  300 curves in fifteen shapes, and JAX compiles for each shape. It draws them in four,
+  and takes 5 s in place of 11 s. The nine mutants of the bound that it has to catch, in
+  the frame, in the strain of a tape and in the bend radius, still fail it.
+- The integrals that the tests of the quench limit compare with are made by QUADPACK,
+  which asks for the integrand several hundred times for one integral, one temperature
+  at a time: 399, 609 and 756 times in three integrals that were counted. The integrand
+  is compiled. The tests of `tests/test_quench.py` that take 2 s or more take 22 s
+  together in place of 71 s.
+
+The walk of `tests/test_edge_derivatives.py` is left as it is. Each of its cases
+differentiates a public function in both modes, and most of its time goes into compiling
+those derivatives, which section 2 saves in a repeated run: its tests of 2 s or more took
+142 s together in a first run with the store and 52 s in a repeated one. Its slowest
+case, the reference numbers of coils without a magnetic axis, evaluates the whole
+assembly, which is small already: two coils of 16 points in half of one field period,
+and a boundary of 4 by 2 points.
+
+## 4. The times
+
+All on one Mac of 12 cores and 18 GB, with JAX 0.12.1 and Python 3.14, each run alone of
+its kind but beside the work of other sessions, at a load average of 3 to 8. The time
+is the one that pytest prints for the whole suite. The processor time is that of pytest
+with everything it started, from `/usr/bin/time`, to 10 s. Where the run was part of a
+run of all checks, the 32 s of the other checks are taken off.
+
+| The tree | Store | Tests | Time | Processor time |
+|---|---|---|---|---|
+| `main` at `97a5a03` | none | 4,831 | 2,284 s, and 2,307 s in a second run | 3,750 s in the second run |
+| with section 1 | none | 4,833 | 2,088 s | not taken |
+| with sections 1 and 3 | none | 4,833 | 1,998 s | 3,390 s |
+| with sections 1 to 3, a first run | empty | 4,852 | 1,523 s | 2,370 s |
+| with sections 1 to 3, a repeated run | as the first run left it | 4,852 | 878 s | 1,150 s |
+
+The first run left 38,273 programs of 185 MiB in the store, and the repeated run added
+none. The second run of `main` was made from a copy of its tree without the folder of
+git, in which the one test that asks git for a revision fails at once.
+
+A first run is shorter with the store too, because one run asks for the same program
+more than once. In its first run `tests/test_coil_set.py` asked for 3,871 programs and
+read 743 of them back, and took 40.6 s in place of 57.1 s without the store.
+
+On GitHub the store is off, so that a run there gains from sections 1 and 3 alone. The
+jobs of one commit differ by more than that there: on `e405e13`, whose tree is that of
+`main` before these changes, the five test jobs took 67, 68, 82, 106 and 116 minutes.
