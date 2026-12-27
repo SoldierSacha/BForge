@@ -8,7 +8,7 @@ from jax import Array
 from numpy.typing import ArrayLike
 
 from bforge._guard import all_positive, guarded
-from bforge._validation import as_vectors
+from bforge._validation import as_counted_or_uniform_vectors, as_vectors
 from bforge.constants import MU_0
 from bforge.curve import _curve_derivative, _norm, curve_tangent
 
@@ -307,8 +307,8 @@ def curve_force_per_length(
     Raises
     ------
     ValueError
-        If ``curve_coefficients`` or ``magnetic_field`` does not have shape
-        ``(N, 3)``.
+        If ``curve_coefficients`` does not have shape ``(M, 3)``, or if
+        ``magnetic_field`` has neither the shape ``(N, 3)`` nor the shape ``(1, 3)``.
 
     Notes
     -----
@@ -347,7 +347,7 @@ def curve_force_per_length(
     >>> [float(component) for component in force[0]]
     [2000.0, 0.0, 0.0]
     """
-    field = as_vectors(magnetic_field, "magnetic_field")
+    field = as_counted_or_uniform_vectors(magnetic_field, max(point_count, 0), "magnetic_field")
     tangent = curve_tangent(curve_coefficients, point_count)
     current = jnp.asarray(coil_current, dtype=jnp.float64)
     # A product with a tangent or a field that is not finite has a derivative that is not.

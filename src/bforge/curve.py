@@ -1,12 +1,24 @@
 """Closed curves given by Fourier coefficients, such as the centre line of a coil."""
 
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 from jax.lax import stop_gradient
 from numpy.typing import ArrayLike
 
 from bforge._guard import guarded
 from bforge._validation import as_vectors
+
+# Half the machine epsilon: the largest relative error of one rounded operation.
+_ROUNDING_UNIT = 0.5 * float(np.finfo(np.float64).eps)
+# Rounding errors of a term of `_harmonic_basis`, in units of `_ROUNDING_UNIT`: three of
+# its angle, two of the cosine or the sine and one of the product with the order.
+_BASIS_ROUNDING = 6
+# Rounding errors of a cross product beyond those of its factors, in the same units and
+# times the lengths of the factors. A coordinate is a difference of two products, right
+# to two units of the sum of their magnitudes, and the vector of those sums is no longer
+# than sqrt(2) times the product of the lengths: 3 is above 2 sqrt(2).
+_CROSS_PRODUCT_ROUNDING = 3.0
 
 
 def curve_position(curve_coefficients: ArrayLike, point_count: int) -> Array:
@@ -369,7 +381,9 @@ def curve_torsion(curve_coefficients: ArrayLike, point_count: int) -> Array:
         right-handed screw, and changes sign when the curve is mirrored. A point at
         which the curvature is zero, where no plane of the curve is defined, gets
         ``nan``, and so does a point at which the derivative of the position is
-        zero.
+        zero. The curvature counts as zero where the cross product of the Notes is no
+        longer than the rounding error of the terms it comes from, which the Notes
+        bound.
 
     Raises
     ------
@@ -389,6 +403,23 @@ def curve_torsion(curve_coefficients: ArrayLike, point_count: int) -> Array:
     The derivatives are those of the Fourier series, term by term, so they are
     exact.
 
+    Each coordinate of a derivative is a sum of the ``M`` terms of its series, and is
+    rounded. With :math:`\epsilon` the machine epsilon, 2.2e-16, and
+    :math:`\sigma_k` the length of the vector whose coordinates are the sums of the
+    magnitudes of the terms of the :math:`k`-th derivative, the error of that
+    derivative is at most :math:`e_k = (M + 6)\, \epsilon\, \sigma_k / 2` to first
+    order: half an epsilon for each term of the sum, and six for a term itself. The
+    cross product is taken as zero, and the torsion is ``nan``, where
+
+    .. math::
+
+        |\mathbf{r}' \times \mathbf{r}''| \le e_1 |\mathbf{r}''|
+            + |\mathbf{r}'|\, e_2 + \tfrac{3}{2} \epsilon\, |\mathbf{r}'|\, |\mathbf{r}''|,
+
+    whose last term is the rounding of the cross product itself. A straight line that
+    is traced to and fro is an example: its two derivatives are parallel, and their
+    cross product is made of rounding alone.
+
     References
     ----------
     .. [1] S. Hurwitz, M. Landreman and T. M. Antonsen, "Efficient calculation of the
@@ -405,15 +436,23 @@ def curve_torsion(curve_coefficients: ArrayLike, point_count: int) -> Array:
     >>> float(bforge.curve_torsion(saddle, 8)[1])
     1.5
     """
-    velocity = _curve_derivative(curve_coefficients, point_count, 1)
-    acceleration = _curve_derivative(curve_coefficients, point_count, 2)
-    jerk = _curve_derivative(curve_coefficients, point_count, 3)
+    coefficients = as_vectors(curve_coefficients, "curve_coefficients")
+    velocity = _curve_derivative(coefficients, point_count, 1)
+    acceleration = _curve_derivative(coefficients, point_count, 2)
+    jerk = _curve_derivative(coefficients, point_count, 3)
     binormal_direction = jnp.cross(velocity, acceleration)
     triple_product = jnp.sum(binormal_direction * jerk, axis=-1)
     binormal_squared_norm = jnp.sum(binormal_direction * binormal_direction, axis=-1)
+    rounding = _cross_product_rounding(
+        stop_gradient(_norm(velocity)),
+        _curve_derivative_rounding(coefficients, point_count, 1),
+        stop_gradient(_norm(acceleration)),
+        _curve_derivative_rounding(coefficients, point_count, 2),
+    )
+    # A cross product that is no longer than its rounding error is taken as zero.
     return guarded(
         jnp.divide,
-        binormal_squared_norm > 0.0,
+        binormal_squared_norm > rounding * rounding,
         triple_product,
         binormal_squared_norm,
         otherwise=jnp.nan,
@@ -600,6 +639,68 @@ def _curve_derivative(
     """
     coefficients = as_vectors(curve_coefficients, "curve_coefficients")
     return _harmonic_basis(coefficients.shape[0], point_count, derivative_order) @ coefficients
+
+
+def _curve_derivative_rounding(
+    coefficients: Array, point_count: int, derivative_order: int
+) -> Array:
+    """Bound of the rounding error of a derivative of the Fourier series of a curve.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+    derivative_order : int
+        How many times the series is differentiated. Zero is the position.
+
+    Returns
+    -------
+    Array
+        A bound of the length of the error of `_curve_derivative` at each point, in m
+        and of shape ``(N,)``, to first order in the unit of rounding, with a
+        derivative of zero. A coordinate is a sum of ``M`` products of a term of the
+        basis, which is right to `_BASIS_ROUNDING` units, with a coefficient, and a sum
+        of ``M`` products to ``M`` units of the sum of their magnitudes. The bound is
+        ``M + 6`` units of the length of the vector of those sums.
+    """
+    basis = _harmonic_basis(coefficients.shape[0], point_count, derivative_order)
+    magnitude = jnp.abs(basis) @ jnp.abs(stop_gradient(coefficients))
+    unit_count = coefficients.shape[0] + _BASIS_ROUNDING
+    bound: Array = unit_count * _ROUNDING_UNIT * jnp.linalg.norm(magnitude, axis=-1)
+    return bound
+
+
+def _cross_product_rounding(
+    first_length: Array, first_rounding: Array, second_length: Array, second_rounding: Array
+) -> Array:
+    """Bound of the rounding error of the cross product of two vectors.
+
+    Parameters
+    ----------
+    first_length : Array
+        Length of the first vector, in its units, of any shape.
+    first_rounding : Array
+        Bound of the length of the error of the first vector, in its units.
+    second_length : Array
+        Length of the second vector, in its units.
+    second_rounding : Array
+        Bound of the length of the error of the second vector, in its units.
+
+    Returns
+    -------
+    Array
+        A bound of the length of the error of the cross product, in the product of the
+        two units and with the broadcast shape of the arguments, to first order: the
+        error of each vector times the length of the other, and
+        `_CROSS_PRODUCT_ROUNDING` units of rounding of the product of the two lengths.
+    """
+    return (
+        first_rounding * second_length
+        + first_length * second_rounding
+        + _CROSS_PRODUCT_ROUNDING * _ROUNDING_UNIT * first_length * second_length
+    )
 
 
 def _harmonic_basis(row_count: int, point_count: int, derivative_order: int) -> Array:

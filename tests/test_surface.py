@@ -26,11 +26,11 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_array_equal
 from numpy.typing import NDArray
 
 from bforge import surface_element_area, surface_normal, surface_position
-from bforge.surface import _average_radii
+from bforge.surface import _average_radii, _surface_area_vector
 
 FloatArray = NDArray[np.float64]
 SurfaceFunction = Callable[..., jax.Array]
@@ -455,6 +455,129 @@ def test_boundary_without_extent_has_no_normal() -> None:
         jnp.asarray(circle)
     )
     assert_allclose(gradient, np.zeros_like(circle), atol=0.0)
+
+
+# A vector that is made of rounding has no direction: item 6 of issue 118.
+
+
+def documented_rounding_of_the_area_vector(
+    coefficients: FloatArray, field_periods: int, poloidal_count: int, toroidal_count: int
+) -> FloatArray:
+    """The bound of the Notes of `surface_normal`, written out term by term."""
+    half_epsilon = 0.5 * float(np.finfo(np.float64).eps)
+    toroidal_limit = coefficients.shape[1] // 2
+    term_count = coefficients.shape[0] * coefficients.shape[1]
+    bounds = []
+    for poloidal_index in range(poloidal_count):
+        for toroidal_index in range(toroidal_count):
+            poloidal_angle = 2.0 * np.pi * poloidal_index / poloidal_count
+            period_angle = np.pi * (toroidal_index + 0.5) / toroidal_count
+            toroidal_angle = period_angle / field_periods
+            # The radius, its two derivatives and those of the height, and their errors.
+            value = np.zeros(5)
+            error = np.zeros(5)
+            for poloidal_order in range(coefficients.shape[0]):
+                for column in range(coefficients.shape[1]):
+                    toroidal_order = column - toroidal_limit
+                    radius_term, height_term = coefficients[poloidal_order, column]
+                    phase = poloidal_order * poloidal_angle - toroidal_order * period_angle
+                    rate = field_periods * toroidal_order
+                    weight = half_epsilon * (
+                        5.0 * (poloidal_order * poloidal_angle + abs(toroidal_order) * period_angle)
+                        + 4.0
+                        + term_count
+                    )
+                    value += [
+                        radius_term * np.cos(phase),
+                        -poloidal_order * radius_term * np.sin(phase),
+                        poloidal_order * height_term * np.cos(phase),
+                        rate * radius_term * np.sin(phase),
+                        -rate * height_term * np.cos(phase),
+                    ]
+                    error += weight * np.abs(
+                        [
+                            radius_term,
+                            poloidal_order * radius_term,
+                            poloidal_order * height_term,
+                            rate * radius_term,
+                            rate * height_term,
+                        ]
+                    )
+            radius, radius_poloidal, height_poloidal, radius_toroidal, height_toroidal = value
+            turn = half_epsilon * (4.0 * toroidal_angle + 3.0)
+            poloidal_error = 1.5 * (error[1] + turn * abs(radius_poloidal)) + error[2]
+            radial_size = abs(radius_toroidal) + abs(radius)
+            radial_error = error[3] + error[0] + (turn + half_epsilon) * radial_size
+            toroidal_error = 1.5 * radial_error + error[4]
+            poloidal_length = np.hypot(radius_poloidal, height_poloidal)
+            toroidal_length = np.sqrt(radius_toroidal**2 + radius**2 + height_toroidal**2)
+            bounds.append(
+                toroidal_error * poloidal_length
+                + toroidal_length * poloidal_error
+                + 3.0 * half_epsilon * toroidal_length * poloidal_length
+            )
+    return np.array(bounds)
+
+
+def test_rounding_bound_of_the_normal_is_that_of_the_docstring() -> None:
+    grid = (ELLIPSE_FIELD_PERIODS, 6, 4)
+    bound = _surface_area_vector(ROTATING_ELLIPSE, *grid)[2]
+
+    assert_allclose(
+        bound, documented_rounding_of_the_area_vector(ROTATING_ELLIPSE, *grid), rtol=1e-9
+    )
+
+
+def test_flat_ring_has_no_normal_at_its_edges() -> None:
+    # R = 3 + cos(theta) and Z = 0. The poloidal derivative is -sin(theta) along the
+    # radius: zero at the outer edge, and at the inner edge the sine of an angle that is
+    # pi to rounding, 1.2e-16, where issue 118 found the normal (0, 0, 1). Between the
+    # edges the ring is flat, and its normal is along z.
+    flat_ring = np.array([[[3.0, 0.0]], [[1.0, 0.0]]])
+    normal = np.asarray(surface_normal(flat_ring, 1, 4, 1))
+
+    assert np.all(np.isnan(normal[[0, 2]]))
+    assert_allclose(normal[[1, 3]], [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]], rtol=0.0, atol=1e-15)
+
+
+def test_normal_is_nan_where_the_area_vector_is_within_the_bound_of_the_docstring() -> None:
+    # Rings that are flat but for a height of 3e-17 to 3e-13 m, with a major radius that
+    # changes with the toroidal angle: where the radius does not change with the poloidal
+    # angle, the area vector is that height times the radius, which is of the size of its
+    # bound: within it at some points and beyond it at others. The right-hand side is that
+    # of the Notes, written out term by term. The left-hand side is the cross product of
+    # the two derivatives as the library forms it.
+    rng = np.random.default_rng(118)
+    just_within = just_beyond = 0
+    for _ in range(100):
+        grid = (int(rng.choice([1, 2, 5])), int(rng.choice([4, 6, 8, 12])), int(rng.integers(1, 4)))
+        ring = np.zeros((3, 3, 2))
+        ring[0, 1, 0] = 3.0 + 0.3 * rng.normal()
+        ring[1, 1] = [1.0, 10.0 ** rng.uniform(-16.5, -12.5)]
+        ring[2, 1, 0] = 0.1 * rng.normal()
+        ring[0, 2, 0] = 0.05 * rng.normal()
+
+        ratio = np.linalg.norm(
+            np.asarray(_surface_area_vector(ring, *grid)[0]), axis=1
+        ) / documented_rounding_of_the_area_vector(ring, *grid)
+        is_nan = np.isnan(np.asarray(surface_normal(ring, *grid))).all(axis=1)
+        # An area vector within 1e-6 of its bound may round to either side of it.
+        is_clear = np.abs(ratio - 1.0) >= 1.0e-6
+        assert_array_equal(is_nan[is_clear], (ratio <= 1.0)[is_clear])
+        just_within += int(np.sum((ratio > 0.5) & (ratio < 1.0) & is_clear))
+        just_beyond += int(np.sum((ratio > 1.0) & (ratio < 2.0) & is_clear))
+    # The comparison is made on both sides of the bound, within a factor of two of it.
+    assert just_within >= 8
+    assert just_beyond >= 8
+
+
+def test_normals_of_boundaries_with_an_extent_are_all_returned() -> None:
+    # No point of a torus or of the rotating ellipse has parallel derivatives: the bound
+    # of rounding refuses none of them.
+    assert np.all(np.isfinite(np.asarray(surface_normal(TORUS, 5, 64, 16))))
+    assert np.all(
+        np.isfinite(np.asarray(surface_normal(ROTATING_ELLIPSE, ELLIPSE_FIELD_PERIODS, 64, 32)))
+    )
 
 
 # R = 3 + cos(theta) - cos(2 theta) and Z = sin(theta) - sin(2 theta) / 2: both

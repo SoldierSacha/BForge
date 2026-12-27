@@ -9,10 +9,20 @@ from jax.lax import stop_gradient
 from numpy.typing import ArrayLike
 
 from bforge._guard import all_positive, guarded, guarded_formula
-from bforge._validation import as_vectors
+from bforge._validation import (
+    as_counted_or_uniform_vectors,
+    as_scalar_or_scalar_set,
+    as_vectors,
+)
 from bforge.coil_force import _regularized_magnetic_field, curve_force_per_length
 from bforge.constants import MU_0
-from bforge.curve import _curve_derivative, _norm, _unit_vectors
+from bforge.curve import (
+    _ROUNDING_UNIT,
+    _curve_derivative,
+    _curve_derivative_rounding,
+    _norm,
+    _unit_vectors,
+)
 
 # Largest offset over half its side that is on the surface of the conductor. An offset
 # computed from the sides, such as half the width over the ratio, can round to one unit
@@ -50,12 +60,16 @@ def winding_pack_normal(
         The unit vector at each point, dimensionless, of shape ``(N, 3)``. It is
         perpendicular to the tangent. A point at which the tangent points straight
         at the centroid or away from it, or lies on it, gets ``nan``, and so does a
-        point at which the derivative of the position is zero.
+        point at which the derivative of the position is zero. The tangent counts as
+        pointing straight at the centroid where the numerator of the normal of the
+        Notes is no longer than the rounding error of the terms it comes from, which
+        the Notes bound.
 
     Raises
     ------
     ValueError
-        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+        If ``curve_coefficients`` does not have shape ``(M, 3)``, or if
+        ``winding_pack_rotation`` is neither a scalar nor of shape ``(N,)``.
 
     Notes
     -----
@@ -89,6 +103,30 @@ def winding_pack_normal(
     coil, the faster the nearer the tangent comes to that line. Section 10 of
     ``docs/validation.md`` gives measured rates, and section 5.1 compares the frame
     with that of SIMSOPT.
+
+    The numerator :math:`\boldsymbol{\delta} - (\boldsymbol{\delta} \cdot \mathbf{t})
+    \, \mathbf{t}` is the difference of two vectors of the length of
+    :math:`\boldsymbol{\delta}`, each rounded. With :math:`\epsilon` the machine
+    epsilon, 2.2e-16, and :math:`\sigma_0` and :math:`\sigma_1` the lengths of the
+    vectors whose coordinates are the sums of the magnitudes of the ``M`` terms of the
+    series of the position and of its derivative, the frame is ``nan`` where
+
+    .. math::
+
+        |\boldsymbol{\delta} - (\boldsymbol{\delta} \cdot \mathbf{t}) \, \mathbf{t}|
+        \le (M + 6)\, \epsilon \left( \sigma_0 + |\boldsymbol{\delta}|
+        \frac{\sigma_1}{|\mathbf{r}'|} \right) + 8\, \epsilon\, |\boldsymbol{\delta}|.
+
+    To first order that is the rounding error of the numerator: twice the error of
+    :math:`\boldsymbol{\delta}`, which is :math:`(M + 6)\, \epsilon\, \sigma_0 / 2`
+    for the sum of the series and half an epsilon of :math:`|\boldsymbol{\delta}|` for
+    the difference from the centroid; :math:`2 |\boldsymbol{\delta}|` times the error
+    of the tangent, which is that of the derivative over the speed and two epsilons
+    for the norm and the division; and three epsilons of :math:`|\boldsymbol{\delta}|`
+    for the scalar product, the product and the difference. A direction that is
+    returned is therefore not made of rounding alone. A coil whose centre is far from
+    the origin has a larger :math:`\sigma_0`, and loses its frame a little farther
+    from the line.
 
     References
     ----------
@@ -144,7 +182,8 @@ def winding_pack_binormal(
     Raises
     ------
     ValueError
-        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+        If ``curve_coefficients`` does not have shape ``(M, 3)``, or if
+        ``winding_pack_rotation`` is neither a scalar nor of shape ``(N,)``.
 
     Notes
     -----
@@ -447,7 +486,8 @@ def winding_pack_magnetic_field(
     Raises
     ------
     ValueError
-        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+        If ``curve_coefficients`` does not have shape ``(M, 3)``, or if
+        ``winding_pack_rotation`` is neither a scalar nor of shape ``(N,)``.
 
     Notes
     -----
@@ -647,8 +687,9 @@ def winding_pack_peak_field(
     Raises
     ------
     ValueError
-        If ``curve_coefficients`` or ``magnetic_field`` does not have shape
-        ``(N, 3)``.
+        If ``curve_coefficients`` does not have shape ``(M, 3)``, if
+        ``winding_pack_rotation`` is neither a scalar nor of shape ``(N,)``, or if
+        ``magnetic_field`` has neither the shape ``(N, 3)`` nor the shape ``(1, 3)``.
 
     Notes
     -----
@@ -707,7 +748,7 @@ def winding_pack_peak_field(
     other_field = (
         jnp.zeros((1, 3))
         if magnetic_field is None
-        else as_vectors(magnetic_field, "magnetic_field")
+        else as_counted_or_uniform_vectors(magnetic_field, max(point_count, 0), "magnetic_field")
     )
     return _peak_over_places(_norm(field + other_field), 0)
 
@@ -781,13 +822,17 @@ def _frame(
     Raises
     ------
     ValueError
-        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+        If ``curve_coefficients`` does not have shape ``(M, 3)``, or if
+        ``winding_pack_rotation`` is neither a scalar nor of shape ``(N,)``.
     """
     coefficients = as_vectors(curve_coefficients, "curve_coefficients")
     return _frame_at_points(
         _from_centroid(coefficients, point_count),
         _curve_derivative(coefficients, point_count, 1),
-        jnp.asarray(winding_pack_rotation, dtype=jnp.float64),
+        as_scalar_or_scalar_set(
+            winding_pack_rotation, max(point_count, 0), "winding_pack_rotation"
+        ),
+        _across_rounding(coefficients, point_count),
     )
 
 
@@ -811,8 +856,45 @@ def _from_centroid(coefficients: Array, point_count: int) -> Array:
     return _curve_derivative(coefficients, point_count, 0) - centroid
 
 
+def _across_rounding(coefficients: Array, point_count: int) -> Array:
+    """Bound of the rounding error of the vector that gives a winding pack its normal.
+
+    Parameters
+    ----------
+    coefficients : Array
+        Fourier coefficients of the curve, in m, of shape ``(M, 3)``.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+
+    Returns
+    -------
+    Array
+        The bound of the Notes of `winding_pack_normal` on the length of the error of
+        the part of the vector from the centroid across the tangent, at each point, in
+        m and of shape ``(N, 1)``, with a derivative of zero. It is infinite where the
+        speed is zero.
+    """
+    from_centroid = stop_gradient(_norm(_from_centroid(coefficients, point_count)))
+    speed = stop_gradient(_norm(_curve_derivative(coefficients, point_count, 1)))
+    has_speed = speed > 0.0
+    # The vector from the centroid has the error of the position and that of one
+    # difference. The tangent has that of the velocity over the speed and four units
+    # for the norm and the division.
+    of_from_centroid = (
+        _curve_derivative_rounding(coefficients, point_count, 0) + _ROUNDING_UNIT * from_centroid
+    )
+    of_tangent = (
+        _curve_derivative_rounding(coefficients, point_count, 1) / jnp.where(has_speed, speed, 1.0)
+        + 4.0 * _ROUNDING_UNIT
+    )
+    # Each of the two enters twice, and the scalar product, the product and the
+    # difference add six units.
+    bound = 2.0 * of_from_centroid + from_centroid * (2.0 * of_tangent + 6.0 * _ROUNDING_UNIT)
+    return jnp.where(has_speed, bound, jnp.inf)[:, None]
+
+
 def _frame_at_points(
-    from_centroid: Array, velocity: Array, rotation: Array
+    from_centroid: Array, velocity: Array, rotation: Array, across_rounding: Array
 ) -> tuple[Array, Array, Array]:
     """Tangent, normal and binormal of a winding pack at points of its centre line.
 
@@ -829,12 +911,16 @@ def _frame_at_points(
     rotation : Array
         Angle of the winding pack from the centroid frame, in rad, a scalar or of
         shape ``(N,)``.
+    across_rounding : Array
+        Bound of the rounding error of the part of ``from_centroid`` across the
+        tangent, in m, of shape ``(N, 1)``, as `_across_rounding` gives it.
 
     Returns
     -------
     tuple[Array, Array, Array]
         The tangent, the normal and the binormal, each dimensionless and of shape
-        ``(N, 3)``.
+        ``(N, 3)``. Where the part of ``from_centroid`` across the tangent is no longer
+        than ``across_rounding``, the normal and the binormal are ``nan``.
     """
     # Each step is guarded where the one before it is undefined, so that a point without
     # a frame gets nan with derivatives of zero, and passes none to the other points.
@@ -846,7 +932,9 @@ def _frame_at_points(
         tangent,
         otherwise=jnp.nan,
     )
-    centroid_normal = _unit_vectors(across)
+    # A vector that is no longer than its rounding error has no direction.
+    is_across = _norm(stop_gradient(across))[..., None] > across_rounding
+    centroid_normal = guarded(_unit_vectors, is_across, across, otherwise=jnp.nan)
 
     def _turned(along: Array, outward: Array, angle: Array) -> Array:
         """Turn the centroid frame into the normal and the binormal of the winding pack."""
@@ -952,7 +1040,8 @@ def _surface_places(
     Raises
     ------
     ValueError
-        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+        If ``curve_coefficients`` does not have shape ``(M, 3)``, or if the rotation of
+        ``winding_pack`` is neither a scalar nor of shape ``(N,)``.
     """
     width, ratio, rotation = winding_pack
     # A ratio of zero gives a side that is not finite, and no places. They are then
@@ -1149,7 +1238,8 @@ def _conductor_magnetic_field(
     Raises
     ------
     ValueError
-        If ``curve_coefficients`` does not have shape ``(M, 3)``.
+        If ``curve_coefficients`` does not have shape ``(M, 3)``, or if the rotation of
+        ``winding_pack`` is neither a scalar nor of shape ``(N,)``.
     """
     width, ratio, rotation = winding_pack
     # Sides that are not above zero give nan, through quotients and logarithms whose

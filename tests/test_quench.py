@@ -164,8 +164,9 @@ def limit_by_another_quadrature(
 ) -> float:
     """Limit on the current density in the superconductor by QUADPACK, in A/m^2.
 
-    Lion et al. (2021), Eq. (B.14), without the term of the superconductor: the current
-    density over the winding pack is
+    Lion et al. (2021), Eq. (B.13), without the term of the superconductor, as their
+    Eq. (B.14) rewrites it but for the factor eta that is printed there beside the time:
+    the current density over the winding pack is
     sqrt(f_cu (f_cu q_cu + f_he q_he) / (tau / 2 + t_d)), with q the integral of each heat
     capacity over the resistivity of copper, taken piece by piece.
     """

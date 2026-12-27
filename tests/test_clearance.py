@@ -1,7 +1,7 @@
 """Tests of the clearances between the coils of a set and from the coils to the plasma.
 
 Each result is the smooth minimum of G. A. Wrenn, NASA Contractor Report 4220 (1989),
-Eqs. (3), (4) and (6), over the gaps from sampled points to pieces with a straight
+Eqs. (3) and (6), over the gaps from sampled points to pieces with a straight
 axis, one for each cross-section of a coil, which turn about that axis with the winding
 pack, and for the winding packs of two coils also over the lowest gap of the straight
 line from each sampled place to the same place of the next cross-section. Section 12 of
@@ -1729,6 +1729,42 @@ def test_point_inside_a_winding_pack_has_its_depth_as_a_negative_gap() -> None:
         2.0 * (1.0 - math.cos(math.pi / 32)) - 1.0e-9 * math.log(2.0),
         rtol=1e-9,
     )
+
+
+def test_derivative_at_a_point_inside_a_winding_pack_jumps_where_two_sides_are_equally_near() -> (
+    None
+):
+    # The winding pack of the test above: 0.2 m along the normal, which on this circle
+    # is the radius, by 0.3 m along z. A point of the cross-section at (2 + a, 0, b) is
+    # 0.1 - |a| below the nearer of the two longer sides and 0.15 - |b| below the nearer
+    # of the two shorter ones, and its gap is minus the smaller depth. With respect to
+    # a, the gap has the slope of |a| where a longer side is the nearest, and none
+    # where a shorter one is. The nearest side changes on the line midway between the
+    # longer sides, a = 0 with |b| < 0.05, and on the diagonals from the corners,
+    # b = a + 0.05 for a and b above zero.
+    coil = circle(2.0)[None, :, :]
+
+    def slope_along_the_normal(normal_offset: float, height: float) -> float:
+        return float(
+            jax.grad(
+                lambda offset: winding_pack_set_plasma_clearance(
+                    coil,
+                    32,
+                    0.2,
+                    2.0 / 3.0,
+                    0.0,
+                    jnp.stack([2.0 + offset, 0.0, height])[None],
+                    1e-9,
+                )
+            )(jnp.asarray(normal_offset))
+        )
+
+    # Midway between the longer sides.
+    assert_allclose(slope_along_the_normal(-1.0e-3, 0.02), -1.0, rtol=1e-9)
+    assert_allclose(slope_along_the_normal(1.0e-3, 0.02), 1.0, rtol=1e-9)
+    # On the diagonal from the corner at (2.1, 0, 0.15) m, at a = 0.06 m and b = 0.11 m.
+    assert_allclose(slope_along_the_normal(0.059, 0.11), 0.0, atol=1e-9)
+    assert_allclose(slope_along_the_normal(0.061, 0.11), 1.0, rtol=1e-9)
 
 
 # The lines between cross-sections, the slope at a gap of zero, a flat coil and a

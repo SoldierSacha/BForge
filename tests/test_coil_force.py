@@ -684,6 +684,25 @@ def test_wrong_shapes_raise(wrong_shape: tuple[int, ...]) -> None:
         curve_force_per_length(GENERAL_CURVE, 4, 1.0, wrong)
 
 
+@pytest.mark.parametrize(("point_count", "wrong_shape"), [(8, (5, 3)), (1, (5, 3)), (8, (8, 2))])
+def test_field_that_is_not_one_for_each_point_raises(
+    point_count: int, wrong_shape: tuple[int, ...]
+) -> None:
+    # Item 7 of issue 118: five fields for eight points raised a TypeError of JAX, and
+    # five fields for one point gave five forces.
+    with pytest.raises(ValueError, match="magnetic_field must have shape"):
+        curve_force_per_length(GENERAL_CURVE, point_count, 1.0, np.ones(wrong_shape))
+
+
+def test_uniform_field_is_the_same_field_at_each_point() -> None:
+    uniform = np.array([[0.3, -0.2, 0.5]])
+    assert_allclose(
+        curve_force_per_length(GENERAL_CURVE, 8, 1.0e5, uniform),
+        curve_force_per_length(GENERAL_CURVE, 8, 1.0e5, np.tile(uniform, (8, 1))),
+        rtol=1e-15,
+    )
+
+
 # Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of
 # validation/simsopt_coil_force.py, the script of section 4 of docs/validation.md, where
 # the tolerances were fixed before the script was run. They are at points 0, 8, ..., 56

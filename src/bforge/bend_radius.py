@@ -14,7 +14,12 @@ from bforge._smooth import smooth_minimum
 from bforge._validation import as_vectors
 from bforge.curve import _curve_derivative
 from bforge.tape import _periodic_derivative, _rotation_and_rate
-from bforge.winding_pack import _frame_at_points, _from_centroid, _is_finite_vector
+from bforge.winding_pack import (
+    _across_rounding,
+    _frame_at_points,
+    _from_centroid,
+    _is_finite_vector,
+)
 
 # The four corners of a cross-section, as the signs of their offsets along the normal
 # and the binormal of the winding pack. The axes are the corner, the point and the
@@ -335,6 +340,7 @@ def _smallest_turn_radius(
     # these and of their rates. Differentiating that function along the curve once
     # more gives the second rate of the frame.
     from_centroid = _from_centroid(coefficients, point_count)
+    across_rounding = _across_rounding(coefficients, point_count)
     (_, normal_rate, binormal_rate), (_, normal_second_rate, binormal_second_rate) = jax.jvp(
         _frame_rate,
         (
@@ -343,6 +349,7 @@ def _smallest_turn_radius(
             acceleration,
             rotation,
             rotation_rate,
+            across_rounding,
         ),
         (
             velocity,
@@ -350,6 +357,7 @@ def _smallest_turn_radius(
             _curve_derivative(coefficients, point_count, 3),
             rotation_rate,
             _periodic_derivative(rotation_rate),
+            jnp.zeros_like(across_rounding),
         ),
     )
     half_width = 0.5 * winding_pack_width
@@ -364,7 +372,7 @@ def _smallest_turn_radius(
     )
     # The rates of a frame that is nan are zero, because a point without a frame passes
     # no derivative on: the cross-section is given its nan here.
-    _, normal, _ = _frame_at_points(from_centroid, velocity, rotation)
+    _, normal, _ = _frame_at_points(from_centroid, velocity, rotation, across_rounding)
     radius = jnp.where(_is_finite_vector(normal)[:, 0], radius, jnp.nan)
     return smooth_minimum(radius, smoothing_length)
 
@@ -375,6 +383,7 @@ def _frame_rate(
     acceleration: Array,
     rotation: Array,
     rotation_rate: Array,
+    across_rounding: Array,
 ) -> tuple[Array, Array, Array]:
     """Differentiate the frame of a winding pack with respect to the curve parameter.
 
@@ -393,6 +402,10 @@ def _frame_rate(
     rotation_rate : Array
         Derivative of the rotation with respect to the curve parameter, in rad per
         rad, of shape ``(N,)``.
+    across_rounding : Array
+        Bound of the rounding error of the part of ``from_centroid`` across the
+        tangent, in m, of shape ``(N, 1)``, as `_across_rounding` gives it. It is
+        taken as constant along the curve.
 
     Returns
     -------
@@ -402,8 +415,8 @@ def _frame_rate(
     """
     rate: tuple[Array, Array, Array] = jax.jvp(
         _frame_at_points,
-        (from_centroid, velocity, rotation),
-        (velocity, acceleration, rotation_rate),
+        (from_centroid, velocity, rotation, across_rounding),
+        (velocity, acceleration, rotation_rate, jnp.zeros_like(across_rounding)),
     )[1]
     return rate
 

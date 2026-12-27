@@ -24,6 +24,7 @@ conductor and on its surface.
 """
 
 from collections.abc import Callable
+from fractions import Fraction
 
 import jax
 import jax.numpy as jnp
@@ -41,6 +42,8 @@ from bforge import (
     curve_tangent,
     filament_magnetic_field,
     loop_magnetic_field,
+    tape_bending_strain,
+    winding_pack_bend_radius,
     winding_pack_binormal,
     winding_pack_magnetic_field,
     winding_pack_normal,
@@ -48,7 +51,8 @@ from bforge import (
     winding_pack_self_force_per_length,
     winding_pack_self_magnetic_field,
 )
-from bforge.winding_pack import _surface_fractions
+from bforge.curve import _curve_derivative, _norm, _unit_vectors
+from bforge.winding_pack import _across_rounding, _from_centroid, _surface_fractions
 
 FloatArray = NDArray[np.float64]
 
@@ -423,6 +427,190 @@ def test_frame_is_nan_where_the_curve_passes_through_its_centroid() -> None:
         frame_vector = np.asarray(function(figure_of_eight, 4, 0.0))
         assert np.all(np.isnan(frame_vector[1]))
         assert np.all(np.isfinite(frame_vector[[0, 2]]))
+
+
+# A vector that is made of rounding has no direction: item 6 of issue 118.
+
+
+def curves_along_their_centroid_line(count: int) -> list[FloatArray]:
+    """Curves whose tangent at the first point lies along the line from the centroid.
+
+    The rows are the constant, then the sine and the cosine of the orders 1 and 2. At the
+    first point the vector from the centroid is the sum of the two cosine rows, and the
+    velocity is the first sine row and twice the second. The rows are whole numbers
+    chosen so that the velocity is a whole multiple of that vector: the two are parallel
+    exactly, and the centre is up to 3000 m from the origin.
+    """
+    rng = np.random.default_rng(0)
+    curves: list[FloatArray] = []
+    while len(curves) < count:
+        outward = rng.integers(-5, 6, 3)
+        if not outward.any():
+            continue
+        factor = int(rng.integers(1, 4) * rng.choice([-1, 1]))
+        sine_2, cosine_2 = rng.integers(-3, 4, 3), rng.integers(-3, 4, 3)
+        centre = rng.integers(-3, 4, 3) * int(rng.choice([1, 10, 1000]))
+        rows = [centre, factor * outward - 2 * sine_2, outward - cosine_2, sine_2, cosine_2]
+        curves.append(np.array(rows, dtype=np.float64))
+    return curves
+
+
+def exact_across(curve: FloatArray) -> tuple[FloatArray, float]:
+    """Direction and length of the part of the centroid line across the tangent.
+
+    At the first point of a curve of five rows, in exact arithmetic on the coefficients
+    as they are stored: the numerator of the normal of the centroid frame.
+    """
+    exact = [[Fraction(float(entry)) for entry in row] for row in curve]
+    from_centroid = [exact[2][i] + exact[4][i] for i in range(3)]
+    velocity = [exact[1][i] + 2 * exact[3][i] for i in range(3)]
+    zero = Fraction(0)
+    along = sum((from_centroid[i] * velocity[i] for i in range(3)), zero) / sum(
+        (rate * rate for rate in velocity), zero
+    )
+    across = [from_centroid[i] - along * velocity[i] for i in range(3)]
+    largest = max(abs(part) for part in across)
+    if largest == zero:
+        return np.zeros(3), 0.0
+    direction = np.array([float(part / largest) for part in across])
+    length = float(largest) * float(np.linalg.norm(direction))
+    return direction / np.linalg.norm(direction), length
+
+
+def terms_of_the_position_and_the_velocity(
+    row_count: int, point_count: int
+) -> tuple[FloatArray, FloatArray]:
+    """What multiplies each row of a curve in its position and in its velocity, at each point."""
+    order = ((np.arange(row_count) + 1) // 2).astype(np.float64)
+    phase = np.outer(2.0 * np.pi * np.arange(point_count) / point_count, order)
+    is_sine = np.arange(row_count) % 2 == 1
+    terms: FloatArray = np.where(is_sine, np.sin(phase), np.cos(phase))
+    rates: FloatArray = order * np.where(is_sine, np.cos(phase), -np.sin(phase))
+    return terms, rates
+
+
+def documented_rounding_of_the_frame(curve: FloatArray, point_count: int) -> FloatArray:
+    """The bound of the Notes of `winding_pack_normal`, written out term by term."""
+    terms, rates = terms_of_the_position_and_the_velocity(curve.shape[0], point_count)
+    position_sum = np.linalg.norm(np.abs(terms) @ np.abs(curve), axis=1)
+    velocity_sum = np.linalg.norm(np.abs(rates) @ np.abs(curve), axis=1)
+    from_centroid = np.linalg.norm(terms[:, 1:] @ curve[1:], axis=1)
+    speed = np.linalg.norm(rates @ curve, axis=1)
+    epsilon = float(np.finfo(np.float64).eps)
+    bound: FloatArray = (curve.shape[0] + 6) * epsilon * (
+        position_sum + from_centroid * velocity_sum / speed
+    ) + 8.0 * epsilon * from_centroid
+    return bound
+
+
+def test_rounding_bound_of_the_frame_is_that_of_the_docstring() -> None:
+    # GENERAL_CURVE, and the same 1000 m from the origin, where the position has fewer
+    # digits and the bound is larger.
+    far_curve = GENERAL_CURVE + 1000.0 * np.eye(GENERAL_CURVE.shape[0], 3)
+    near_bound = np.asarray(_across_rounding(jnp.asarray(GENERAL_CURVE), 16))[:, 0]
+    far_bound = np.asarray(_across_rounding(jnp.asarray(far_curve), 16))[:, 0]
+
+    assert_allclose(near_bound, documented_rounding_of_the_frame(GENERAL_CURVE, 16), rtol=1e-9)
+    assert_allclose(far_bound, documented_rounding_of_the_frame(far_curve, 16), rtol=1e-9)
+    assert np.all(far_bound > 10.0 * near_bound)
+
+
+def test_rounding_bound_of_the_frame_is_infinite_where_the_curve_has_no_speed() -> None:
+    # A curve of one term is a point: the derivative of its position is zero, it has no
+    # tangent, and no vector across one can be told from rounding.
+    point = np.zeros((3, 3))
+    point[0] = [1.0, 2.0, 3.0]
+
+    bound = np.asarray(_across_rounding(jnp.asarray(point), 8))
+
+    assert bound.shape == (8, 1)
+    assert np.all(np.isposinf(bound))
+    assert np.all(np.isnan(np.asarray(winding_pack_normal(point, 8, 0.0))))
+
+
+def test_frame_has_no_direction_where_the_tangent_lies_along_the_line_from_the_centroid() -> None:
+    # In exact arithmetic the numerator of the normal is zero at the first point of each
+    # of these curves. Rounding leaves a vector of about 1e-16 times the coefficients,
+    # whose direction means nothing: issue 118 found it returned for 374 of 399 curves.
+    for curve in curves_along_their_centroid_line(200):
+        assert exact_across(curve)[1] == 0.0
+        assert np.all(np.isnan(np.asarray(winding_pack_normal(curve, 8, 0.0))[0]))
+        assert np.all(np.isnan(np.asarray(winding_pack_binormal(curve, 8, PACK_ROTATION))[0]))
+        assert np.all(np.isfinite(np.asarray(winding_pack_normal(curve, 8, 0.0))[1]))
+
+
+@pytest.mark.parametrize("exponent", [-13.0, -12.0, -10.0, -8.0, -4.0])
+def test_normal_near_the_line_from_the_centroid_is_right_to_the_rounding_of_its_terms(
+    exponent: float,
+) -> None:
+    # The first sine row is moved across the line from the centroid by 10^exponent, so
+    # that the exact numerator has that size. Where it is longer than twice the bound,
+    # the computed one is longer than the bound and has a direction, which is off by
+    # the bound over what is left of the length at the most.
+    rng = np.random.default_rng(3)
+    returned = 0
+    for curve in curves_along_their_centroid_line(60):
+        shift = np.cross(curve[2] + curve[4], rng.integers(-3, 4, 3))
+        curve[1] += 10.0**exponent * shift
+        expected, length = exact_across(curve)
+        bound = float(_across_rounding(jnp.asarray(curve), 8)[0, 0])
+        if length <= 2.0 * bound:
+            continue
+        normal = np.asarray(winding_pack_normal(curve, 8, 0.0))[0]
+        assert_allclose(normal, expected, rtol=0.0, atol=bound / (length - bound))
+        returned += 1
+    # Every exponent has curves beyond the bound, so the comparison is made.
+    assert returned >= 10
+
+
+def test_frame_is_nan_where_its_numerator_is_within_the_bound_of_the_docstring() -> None:
+    # Each curve has one point, which is not the first, at which its velocity lies along
+    # the line from the centroid: one row is solved for that, and is then moved by 3e-16
+    # to 1e-11 of the largest coordinate of the centre, and of 1 m at the least, so that
+    # the numerator of the normal there is of the size of its bound, within it for some
+    # curves and beyond it for others. The right-hand side is that of the Notes, written
+    # out term by term. The left-hand side is the numerator, formed as the frame forms it.
+    # Where the frame is nan, so are the strain of a tape and the bend radius of a winding
+    # pack, which take the frame with its bound.
+    rng = np.random.default_rng(118)
+    just_within = just_beyond = 0
+    for _ in range(300):
+        row_count, point_count = int(rng.choice([5, 7, 9])), int(rng.choice([5, 7, 8, 12, 16]))
+        curve = rng.normal(size=(row_count, 3))
+        curve[0] = rng.normal(size=3) * 10.0 ** rng.uniform(0.0, 3.0)
+        place = int(rng.integers(1, point_count))
+        distance_over_speed = float(rng.choice([-1.0, 1.0]) * 10.0 ** rng.uniform(-1.0, 1.0))
+        terms, rates = terms_of_the_position_and_the_velocity(row_count, point_count)
+        weights = (terms - distance_over_speed * rates)[place]
+        row = 1 + int(np.argmax(np.abs(weights[1:])))
+        others = np.delete(np.arange(1, row_count), row - 1)
+        curve[row] = -(weights[others] @ curve[others]) / weights[row]
+        step = 10.0 ** rng.uniform(-15.5, -11.0) * max(1.0, float(np.abs(curve[0]).max()))
+        curve[row] += step * rng.normal(size=3)
+
+        coefficients = jnp.asarray(curve)
+        outward = _from_centroid(coefficients, point_count)
+        along = _unit_vectors(_curve_derivative(coefficients, point_count, 1))
+        across = outward - jnp.sum(outward * along, axis=-1, keepdims=True) * along
+        length = float(_norm(across)[place])
+        bound = documented_rounding_of_the_frame(curve, point_count)[place]
+        # A numerator within 1e-6 of its bound may round to either side of it.
+        if abs(length / bound - 1.0) < 1.0e-6:
+            continue
+        is_within = length <= bound
+        for direction in (winding_pack_normal, winding_pack_binormal):
+            is_nan = np.isnan(np.asarray(direction(curve, point_count, 0.3))[place])
+            assert np.all(is_nan == is_within)
+        if 0.5 < length / bound < 2.0:
+            strain = tape_bending_strain(curve, point_count, 0.3, 0.004)
+            assert bool(np.isnan(np.asarray(strain)[place])) == is_within
+            radius = winding_pack_bend_radius(curve, point_count, 0.01, 1.5, 0.3, 1.0e-3)
+            assert bool(np.isnan(np.asarray(radius))) == is_within
+            just_within += int(is_within)
+            just_beyond += int(not is_within)
+    # The comparison is made on both sides of the bound, within a factor of two of it.
+    assert just_within >= 8
+    assert just_beyond >= 8
 
 
 # The straight bar: a circle so large that its curvature does not matter.
@@ -1661,6 +1849,58 @@ def test_wrong_shapes_raise(wrong_shape: tuple[int, ...]) -> None:
         winding_pack_peak_field(wrong, 4, 1.0, 0.1, 1.0, 0.0, 3)
     with pytest.raises(ValueError, match="magnetic_field must have shape"):
         winding_pack_peak_field(GENERAL_CURVE, 4, 1.0, 0.1, 1.0, 0.0, 3, wrong)
+
+
+@pytest.mark.parametrize(
+    ("point_count", "wrong_shape"), [(8, (5,)), (8, (5, 8)), (8, (1,)), (1, (5,)), (0, (1,))]
+)
+def test_rotation_that_is_not_one_for_each_point_raises(
+    point_count: int, wrong_shape: tuple[int, ...]
+) -> None:
+    # Item 7 of issue 118: some of these raised an error of JAX that did not name the
+    # argument, and some returned as many results as the rotation had entries.
+    wrong = np.full(wrong_shape, 0.1)
+    message = "winding_pack_rotation must have shape"
+    with pytest.raises(ValueError, match=message):
+        winding_pack_normal(GENERAL_CURVE, point_count, wrong)
+    with pytest.raises(ValueError, match=message):
+        winding_pack_binormal(GENERAL_CURVE, point_count, wrong)
+    with pytest.raises(ValueError, match=message):
+        winding_pack_magnetic_field(GENERAL_CURVE, point_count, 1.0, 0.1, 1.0, wrong, 0.0, 0.0)
+    with pytest.raises(ValueError, match=message):
+        winding_pack_peak_field(GENERAL_CURVE, point_count, 1.0, 0.1, 1.0, wrong, 3)
+
+
+@pytest.mark.parametrize(("point_count", "wrong_shape"), [(8, (5, 3)), (1, (5, 3)), (8, (8, 2))])
+def test_field_that_is_not_one_for_each_point_raises(
+    point_count: int, wrong_shape: tuple[int, ...]
+) -> None:
+    with pytest.raises(ValueError, match="magnetic_field must have shape"):
+        winding_pack_peak_field(
+            GENERAL_CURVE, point_count, 1.0, 0.1, 1.0, 0.0, 3, np.ones(wrong_shape)
+        )
+
+
+def test_rotation_at_each_point_and_one_rotation_give_the_same_frame() -> None:
+    # A scalar stands for every point: both are accepted, and agree.
+    at_each_point = np.full(8, PACK_ROTATION)
+    for function in (winding_pack_normal, winding_pack_binormal):
+        assert_allclose(
+            function(GENERAL_CURVE, 8, at_each_point),
+            function(GENERAL_CURVE, 8, PACK_ROTATION),
+            rtol=1e-15,
+        )
+
+
+def test_uniform_field_is_the_same_field_at_each_point() -> None:
+    uniform = np.array([[0.3, -0.2, 0.5]])
+    assert_allclose(
+        winding_pack_peak_field(GENERAL_CURVE, 8, 1.0e5, 0.1, 1.0, 0.0, 3, uniform),
+        winding_pack_peak_field(
+            GENERAL_CURVE, 8, 1.0e5, 0.1, 1.0, 0.0, 3, np.tile(uniform, (8, 1))
+        ),
+        rtol=1e-15,
+    )
 
 
 # Comparison with SIMSOPT 1.11.1. The expected values are copied from the output of

@@ -5,7 +5,9 @@ import pytest
 from numpy.testing import assert_array_equal
 
 from bforge._validation import (
+    as_counted_or_uniform_vectors,
     as_counted_vectors,
+    as_scalar_or_scalar_set,
     as_scalar_set,
     as_scalars,
     as_square_matrix,
@@ -159,3 +161,53 @@ def test_wrong_shape_of_surface_coefficients_raises_value_error_naming_the_argum
         ValueError, match=r"plasma_surface_coefficients must have shape \(M \+ 1, 2N \+ 1, 2\)"
     ):
         as_surface_coefficients(np.zeros(shape), "plasma_surface_coefficients")
+
+
+def test_scalar_stands_for_every_item_of_a_set() -> None:
+    scalars = as_scalar_or_scalar_set(2, 3, "winding_pack_rotation")
+
+    assert isinstance(scalars, jax.Array)
+    assert scalars.dtype == jnp.float64
+    assert_array_equal(scalars, [2.0, 2.0, 2.0])
+
+
+def test_one_scalar_for_each_item_is_kept() -> None:
+    assert_array_equal(
+        as_scalar_or_scalar_set([1, 2, 3], 3, "winding_pack_rotation"), [1.0, 2.0, 3.0]
+    )
+    assert as_scalar_or_scalar_set(np.empty(0), 0, "winding_pack_rotation").shape == (0,)
+    assert as_scalar_or_scalar_set(0.5, 0, "winding_pack_rotation").shape == (0,)
+
+
+@pytest.mark.parametrize("shape", [(2,), (4,), (1,), (3, 1), (1, 3), (2, 3)])
+def test_scalars_of_another_count_raise_value_error_naming_the_argument(
+    shape: tuple[int, ...],
+) -> None:
+    message = r"winding_pack_rotation must have shape \(3,\) or be a scalar"
+    with pytest.raises(ValueError, match=message):
+        as_scalar_or_scalar_set(np.zeros(shape), 3, "winding_pack_rotation")
+
+
+def test_one_vector_for_each_item_or_one_for_all_is_kept_as_given() -> None:
+    for_each = as_counted_or_uniform_vectors([[1, 2, 3], [4, 5, 6]], 2, "magnetic_field")
+    for_all = as_counted_or_uniform_vectors([[1, 2, 3]], 2, "magnetic_field")
+
+    assert isinstance(for_each, jax.Array)
+    assert for_each.dtype == jnp.float64
+    assert_array_equal(for_each, [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    assert_array_equal(for_all, [[1.0, 2.0, 3.0]])
+    assert as_counted_or_uniform_vectors(np.empty((0, 3)), 0, "magnetic_field").shape == (0, 3)
+
+
+@pytest.mark.parametrize("shape", [(3, 3), (3,), (2, 2), (1, 2, 3), (2, 1, 3), ()])
+def test_vectors_of_another_count_raise_value_error_naming_the_argument(
+    shape: tuple[int, ...],
+) -> None:
+    message = r"magnetic_field must have shape \(2, 3\) or \(1, 3\)"
+    with pytest.raises(ValueError, match=message):
+        as_counted_or_uniform_vectors(np.zeros(shape), 2, "magnetic_field")
+
+
+def test_vectors_for_one_item_have_one_shape() -> None:
+    with pytest.raises(ValueError, match=r"magnetic_field must have shape \(1, 3\), got \(5, 3\)"):
+        as_counted_or_uniform_vectors(np.zeros((5, 3)), 1, "magnetic_field")
