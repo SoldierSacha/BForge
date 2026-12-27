@@ -12,12 +12,18 @@ gives the times.
 ## 1. The basis of a curve is built once
 
 `_harmonic_basis` gives the terms of a Fourier series on the uniform grid of a curve. It
-depends on three whole numbers alone, and it was built again at every use, inside every
-program that JAX traced. It is now built outside the traced program, under
-`jax.ensure_compile_time_eval`, and `functools.lru_cache` keeps the 32 results that were
-used last, so that a traced program takes the basis as a constant. A number that is
-given as an array of one element, which cannot be looked up as it stands, names the same
-result as before.
+depends on three numbers and on the precision that JAX computes in, and it was built
+again at every use, inside every program that JAX traced. It is now built outside the
+traced program, under `jax.ensure_compile_time_eval`, and `functools.lru_cache` keeps the
+32 results that were used last, so that a traced program takes the basis as a constant.
+
+A result is looked up by the three numbers, each with its type, and by the precision. So
+a number that is given as an array without dimensions names the result of the number in
+it, `True` is not taken for 1, and a basis that is built while a caller has the 64 bits
+turned off is not the one that later calls are given. The review found the last: the
+first form of the change looked a result up by the three numbers alone, and after one
+call with 32 bits the position of a curve of five terms of up to 15 m at seven points
+was right to 5.5e-7 m only, where it is right to 7.1e-15 m on `main` and now.
 
 The traced program of `stellarator_coils` on the eight coils of `tests/test_coils.py`
 has 15,158 steps in place of 31,072, and that of the gradient of a weighted sum of its
@@ -25,6 +31,19 @@ results 30,695 in place of 46,609. On those coils every value, compiled or not, 
 compiled gradient are the same bit for bit. On a set of fifty coils, five of 64 points
 in half of each of five field periods, the values are the same bit for bit too, and the
 compiled gradient differs by rounding, by 2.1e-15 of its largest entry.
+
+Both sets have 64 points a coil. Where the number of points is not a power of two, a
+compiled result can change by rounding. On `main` a compiled program built the basis
+for itself, and for some numbers of points it built another one than a call without
+compilation does, different in the last bit of some entries: for 11, 13, 48, 96, 100,
+160, 192 and 300 of the eighteen numbers from 5 to 300 that were tried, with 13 terms,
+and in 112 of the 1,248 entries at 96 points. Now a compiled program takes the basis of
+the call without compilation. With 96 points in place of 64, 12 of 58 arrays differ from
+`main`, by up to 1.4e-15 of their largest entry. The 58 are the position, the curvature
+and the torsion of one curve and the 26 results of the eight coils, each with and
+without compilation. Those that differ are compiled, but for `closed_line_residue` and
+`magnetic_field_strength`, which differ without compilation too: `stellarator_coils`
+compiles its search for the magnetic axis in every case.
 
 ## 2. A run of the tests keeps the programs that JAX compiles
 

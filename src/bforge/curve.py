@@ -712,9 +712,9 @@ def _cross_product_rounding(
 def _harmonic_basis(row_count: int, point_count: int, derivative_order: int) -> Array:
     """Evaluate a derivative of each term of a Fourier series on the uniform grid.
 
-    The result depends on three whole numbers alone. It is computed once for each
-    three, outside any program that JAX traces, and kept: a traced program takes it as
-    a constant, and does not hold the steps that make it.
+    The result depends on three numbers and on the precision that JAX computes in. It
+    is computed once for each of these, outside any program that JAX traces, and kept: a
+    traced program takes it as a constant, and does not hold the steps that make it.
 
     Parameters
     ----------
@@ -731,13 +731,38 @@ def _harmonic_basis(row_count: int, point_count: int, derivative_order: int) -> 
     Array
         The derivative of each term at each point, dimensionless, of shape ``(N, M)``.
     """
-    # A number that is given as an array of one element names the same result.
-    return _kept_harmonic_basis(int(row_count), int(point_count), int(derivative_order))
+    # `bforge` turns 64 bits on, and a caller can turn them off again for a while. A
+    # result that was built then must not be the one that is kept for 64 bits.
+    return _kept_harmonic_basis(
+        _plain_number(row_count),
+        _plain_number(point_count),
+        _plain_number(derivative_order),
+        jax.dtypes.canonicalize_dtype(jnp.float64),
+    )
 
 
-@functools.lru_cache(maxsize=_KEPT_BASIS_COUNT)
-def _kept_harmonic_basis(row_count: int, point_count: int, derivative_order: int) -> Array:
-    """Build the result of `_harmonic_basis`, once for each three numbers.
+def _plain_number(number: int) -> int:
+    """Take a number out of an array without dimensions, which cannot be looked up.
+
+    Parameters
+    ----------
+    number : int
+        A number, as it stands or as an array without dimensions of NumPy or of JAX.
+
+    Returns
+    -------
+    int
+        The number as Python has it. Anything else is returned as it is.
+    """
+    return np.asarray(number).item() if np.ndim(number) == 0 else number
+
+
+# A number is looked up with its type, so that `True` is not taken for 1.
+@functools.lru_cache(maxsize=_KEPT_BASIS_COUNT, typed=True)
+def _kept_harmonic_basis(
+    row_count: int, point_count: int, derivative_order: int, float_type: np.dtype[np.floating]
+) -> Array:
+    """Build the result of `_harmonic_basis`, once for each of its arguments.
 
     Parameters
     ----------
@@ -747,6 +772,8 @@ def _kept_harmonic_basis(row_count: int, point_count: int, derivative_order: int
         Number ``N`` of points on the uniform grid of the curve parameter.
     derivative_order : int
         How many times each term is differentiated.
+    float_type : numpy.dtype
+        The type of the result: that of 64 bits, or of 32 where JAX computes in those.
 
     Returns
     -------
@@ -777,7 +804,7 @@ def _kept_harmonic_basis(row_count: int, point_count: int, derivative_order: int
         shifted_cosine = jnp.where(
             (quarter_turns == 1) | (quarter_turns == 2), -magnitude, magnitude
         )
-        amplitude = jnp.asarray(harmonic, dtype=jnp.float64) ** derivative_order
+        amplitude = jnp.asarray(harmonic, dtype=float_type) ** derivative_order
         return amplitude[None, :] * shifted_cosine
 
 
