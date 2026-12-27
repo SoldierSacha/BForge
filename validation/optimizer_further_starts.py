@@ -60,6 +60,7 @@ Run it from the root of the repository, with a mode::
 import json
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -77,6 +78,8 @@ from scipy.optimize import NonlinearConstraint, least_squares, minimize
 
 import bforge
 from bforge import _active_set, optimization
+
+type VectorFunction = Callable[[NDArray[np.float64]], NDArray[np.float64]]
 
 # A result is at the right optimum if no scaled variable is further from it than this.
 SAME_POINT = 1.0e-6
@@ -96,6 +99,21 @@ RAISED_STARTS = [
     (7002108, 5),
 ]
 STEP_LIMIT = 40
+# The columns of the table of ``bar`` after the job.
+PAIRS = "Pairs"
+MESSAGE_BEFORE = "With the message before"
+MESSAGE_AFTER = "With the message after"
+SAME = "The same in every number"
+DIFFER_WITH_MESSAGE = "Differ, with the message before"
+DIFFER_WITHOUT_MESSAGE = "Differ, without it"
+BAR_COLUMNS = (
+    PAIRS,
+    MESSAGE_BEFORE,
+    MESSAGE_AFTER,
+    SAME,
+    DIFFER_WITH_MESSAGE,
+    DIFFER_WITHOUT_MESSAGE,
+)
 MARKED_POLYNOMIAL = [
     1003,
     1026,
@@ -242,17 +260,10 @@ def edge_result(problem: EdgeProblem) -> tuple[bforge.OptimizationResult, NDArra
     return result, (values - problem.lower) / problem.span
 
 
-def given_for(
-    replacement: float,
-) -> Callable[
-    [Callable[[NDArray[np.float64]], NDArray[np.float64]]],
-    Callable[[NDArray[np.float64]], NDArray[np.float64]],
-]:
+def given_for(replacement: float) -> Callable[[VectorFunction], VectorFunction]:
     """Return a wrapper of the margins that gives a number for each that is not finite."""
 
-    def wrapped(
-        margins: Callable[[NDArray[np.float64]], NDArray[np.float64]],
-    ) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+    def wrapped(margins: VectorFunction) -> VectorFunction:
         def for_the_optimizer(scaled_variables: NDArray[np.float64]) -> NDArray[np.float64]:
             values = margins(scaled_variables)
             return np.asarray(np.where(np.isfinite(values), values, replacement), dtype=np.float64)
@@ -305,7 +316,6 @@ def raised() -> None:
         _, start, scale = starts[number]
         with mock.patch.object(_active_set, "least_squares", watched):
             end = _active_set.refine(scaled, start, scale, STEP_LIMIT)
-        said = list(errors)
         cost = problem.cost(end.point)
         others = [
             _active_set.refine(scaled, other_start, other_scale, STEP_LIMIT)
@@ -315,7 +325,7 @@ def raised() -> None:
         costs = [problem.cost(other.point) for other in others if other.converged]
         nearest = min(abs(other - cost) for other in costs)
         sys.stdout.write(
-            f"seed {seed}, start {number}: SciPy raised {said or 'nothing'}; converged "
+            f"seed {seed}, start {number}: SciPy raised {errors or 'nothing'}; converged "
             f"{end.converged} after {end.step_count} steps, cost {cost!r}; the nearest cost of "
             f"another start that converges is {nearest:.1e} away, of {costs}\n"
         )
@@ -337,7 +347,7 @@ def marked() -> None:
         runs.append(f"{ended[1]} iterations, {ended[2].message}")
         return ended
 
-    kinds: dict[str, int] = {}
+    kinds: Counter[str] = Counter()
     families = (
         ("polynomial", MARKED_POLYNOMIAL, optimizer_assemblies.polynomial_statement),
         ("smooth", MARKED_SMOOTH, optimizer_assemblies.statement),
@@ -354,7 +364,7 @@ def marked() -> None:
                 kind, _ = optimizer_assemblies.judged(draw(generator), generator)
             is_unresolved = family == "polynomial" and seed in UNRESOLVED
             group = "a variable that doubles cannot resolve" if is_unresolved else "the others"
-            kinds[f"{group}: {kind}"] = kinds.get(f"{group}: {kind}", 0) + 1
+            kinds[f"{group}: {kind}"] += 1
             sys.stdout.write(
                 f"{family} {seed} ({group}): {kind}; {len(searches)} searches for a feasible "
                 f"point, {sum(searches)} of them found one; runs: {'; '.join(runs)}\n"
@@ -448,14 +458,16 @@ def infeasible() -> None:
         )
 
 
+def bar_row(name: str, counts: Counter[str]) -> str:
+    """Return the row of the table of ``bar`` for a job, or for all of them."""
+    return f"| {name} | " + " | ".join(str(counts[column]) for column in BAR_COLUMNS) + " |\n"
+
+
 def bar(comparison: str) -> None:
     """Check that only results which had the message of issue 53 changed in a comparison."""
     folder = optimizer_before_after.output_folder(comparison)
-    sys.stdout.write(
-        "| Job | Pairs | With the message before | With the message after | The same in every "
-        "number | Differ, with the message before | Differ, without it |\n"
-    )
-    totals = [0] * 6
+    sys.stdout.write("| Job | " + " | ".join(BAR_COLUMNS) + " |\n")
+    totals: Counter[str] = Counter()
     listed, unfinished = [], []
     for job in optimizer_before_after.jobs_of(comparison):
         calls = folder / f"{job}.calls.jsonl"
@@ -463,17 +475,17 @@ def bar(comparison: str) -> None:
         if not lines or json.loads(lines[-1]) != optimizer_before_after.FINISHED:
             unfinished.append(job)
             continue
-        counts = [len(lines) - 1, 0, 0, 0, 0, 0]
+        counts = Counter({PAIRS: len(lines) - 1})
         for line in lines[:-1]:
             record = json.loads(line)
             before, after = record["before"], record["after"]
             had_the_message = before["message"] == _active_set.MESSAGE_INFEASIBLE
-            counts[1] += had_the_message
-            counts[2] += after.get("message") == _active_set.MESSAGE_INFEASIBLE
+            counts[MESSAGE_BEFORE] += had_the_message
+            counts[MESSAGE_AFTER] += after.get("message") == _active_set.MESSAGE_INFEASIBLE
             if json.dumps(before) == json.dumps(after):
-                counts[3] += 1
+                counts[SAME] += 1
                 continue
-            counts[4 if had_the_message else 5] += 1
+            counts[DIFFER_WITH_MESSAGE if had_the_message else DIFFER_WITHOUT_MESSAGE] += 1
             listed.append(
                 f"{job} call {record['call']}"
                 f"{'' if had_the_message else ' FAILS'}: converged {before['converged']} -> "
@@ -481,16 +493,19 @@ def bar(comparison: str) -> None:
                 f"{after.get('iterations')}; {before['message']} -> "
                 f"{after.get('message', after.get('raised'))}\n"
             )
-        totals = [total + count for total, count in zip(totals, counts, strict=True)]
-        sys.stdout.write(f"| {job} | " + " | ".join(str(count) for count in counts) + " |\n")
-    sys.stdout.write("| all | " + " | ".join(str(total) for total in totals) + " |\n")
+        totals.update(counts)
+        sys.stdout.write(bar_row(job, counts))
+    sys.stdout.write(bar_row("all", totals))
     sys.stdout.write("".join(listed))
     if unfinished:
         raise SystemExit(
             "not counted, they did not finish or did not start: " + ", ".join(unfinished)
         )
-    if totals[5]:
-        raise SystemExit(f"{totals[5]} pairs differ whose first result does not have the message")
+    if totals[DIFFER_WITHOUT_MESSAGE]:
+        raise SystemExit(
+            f"{totals[DIFFER_WITHOUT_MESSAGE]} pairs differ whose first result does not have "
+            "the message"
+        )
 
 
 def main() -> None:
