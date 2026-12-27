@@ -37,19 +37,6 @@ Added 2026-12-26, with the pull request of issue 138:
 - **With 2 steps a turn the conditions hold nothing:** a third of the lines that turn back
   pass all three. The record says it, the docstring gives 3 steps as the fewest, and no
   test holds it, since it is no behaviour to keep.
-- **The three conditions still miss lines.** The physics reviewer found it in the first
-  round, on the case with a closed form. The numbers are for one sign of the current,
-  and for the other they are alike. Of some 14,900 lines that turn back and start within
-  5 cm of the point without field, off the x axis, 345 have a finite point with 16 steps
-  a turn, 56 with 64 and none with 1024. With a uniform part along the wire added to the
-  field, of the strength of the field across, 2,115 of them have one with 64 steps and
-  346 with 1024, and of the 540 lines of the x axis as many pass with 16, 32 and 64
-  steps as with the sign alone: 257, 188 and 82. `main` returns a finite point for every
-  one of these lines, so the fix ends most of them and makes none worse, and the
-  docstring and the record say what is missed. The reviewer tried the 45 degrees in the
-  plane of R and phi and in that of Z and phi separately, in NumPy and not on coils, and
-  reports fewer lines missed with the part along the wire. That would be another rule
-  than the one of the maintainer's trial, and it is left to the maintainer.
 - **How it is built.** The step of the method hands what it knows of its four places to
   a function that says whether a line goes on. `trace_field_line` asks, as before, that
   the slope be finite at each. `poincare_section` asks for the three conditions. The
@@ -67,3 +54,23 @@ Added 2026-12-26, with the pull request of issue 138:
   followed alone in place of together with the other lines of its section, up to 62 of
   120 numbers differ, by up to 3.4e-14 of the largest coordinate. The question is before
   the maintainer.
+
+Added 2026-12-27, with the first and the second review round of that pull request:
+
+- **The three conditions still miss lines.** The physics reviewer found it in the first
+  round, on the case with a closed form. The numbers are for one sign of the current,
+  and for the other they are alike. Of 11,065 lines that turn back and start within 5 cm
+  of the point without field, off the x axis, 345 have a finite point with 16 steps a
+  turn, 56 with 64 and none with 1024. With a uniform part along the wire added to the
+  field, of the strength of the field across, 2,115 of them have one with 64 steps and
+  346 with 1024, and of the 540 lines of the x axis as many pass with 16, 32 and 64
+  steps as with the sign alone: 257, 188 and 82. `main` returns a finite point for every
+  one of these lines, so the fix ends most of them and makes none worse, and the
+  docstring and the record say what is missed. The reviewer tried the 45 degrees in the
+  plane of R and phi and in that of Z and phi separately, in NumPy and not on coils, and
+  reports fewer lines missed with the part along the wire. That would be another rule
+  than the one of the maintainer's trial, and it is left to the maintainer.
+- **Not every start with S above the limit turns back.** The second round found that
+  the first count of those lines took in 3,813 that run to infinity without turning,
+  since their starts are beyond the point without field. The script now tells the three
+  kinds of line apart, and `poincare_section` ends every one that runs to infinity.

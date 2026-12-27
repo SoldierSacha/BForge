@@ -15,8 +15,8 @@ along R, phi and z. A line in a plane of constant z obeys
 
 Frerichs, arXiv:2402.05225, Eq. (13), and ln(R) - (R / a) sin(phi) is constant along it.
 With S its radius at phi = 0, a line with S < |a| / e comes round to S after every turn,
-and one with S > |a| / e turns back at R = e S and has no next point in the half-plane of
-its start.
+and one with S > |a| / e turns back at R = e S: followed from the angle zero, it has no
+next point in the half-plane of its start.
 
 The script follows lines of that field, for a of 1 m and of -1 m, with
 `bforge.poincare_section` and with the classical Runge-Kutta method written out here in
@@ -45,12 +45,19 @@ many lines do, and how many lines that come round the third condition ends. Six 
 lines that pass the first two are then followed with `poincare_section` as well.
 
 ``around`` takes lines that do not start on the x axis: 30,000 starts in a disc of 5 cm
-about the point (0, a, 0), where the field is zero, of which those turn back whose
-invariant gives S > |a| / e. It prints how many of them have a finite point after a turn
-from `poincare_section`, with 16 to 1024 steps a turn, in the field above and with a
+about the point (0, a, 0), where the field is zero. Followed in the increasing angle, a
+line through such a start turns back, runs to infinity without turning, or comes round.
+With S > |a| / e it runs to infinity where the start is beyond the point without field,
+y / a > 1, on the side x a < 0, and turns back elsewhere. With S < |a| / e it runs to
+infinity where the start is beyond that point, and comes round elsewhere. The script
+follows the first 3,000 starts along the arc length with `bforge.trace_field_line` and
+prints of how many that trace tells the same. It then
+prints how many lines of each kind have a finite point after a turn from
+`poincare_section`, with 16 to 1024 steps a turn, and how many of those that come round
+are then more than 1 mm from the radius of their start: in the field above, and with a
 uniform part along z of the strength B added, which leaves the lines as they are in their
-radius and their angle. It then prints the same count for the 540 lines of ``scan`` that
-turn back, with a part along z of 0.3, 1 and 10 times B.
+radius and their angle. It then prints how many of the 540 lines of ``scan`` that turn
+back have a point, with a part along z of 0.3, 1 and 10 times B.
 
 ``bits`` writes the sections of five cases to a file with every bit: lines of three
 fields of `tests/test_field_line.py`, which it loads by its path, and lines of the field
@@ -301,8 +308,48 @@ def coarse() -> None:
         )
 
 
+def kinds_by_a_trace(start_position: FloatArray, scale: float) -> NDArray[np.str_]:
+    """Tell what each line does by following it along its arc length.
+
+    Each line is followed with `bforge.trace_field_line` in the direction in which its
+    toroidal angle grows, for 60 m in steps of 2 mm. It turns back if the toroidal field
+    changes its sign before the angle has grown by a full turn, comes round if the angle
+    grows by a full turn first, and runs to infinity if neither happens and it ends more
+    than 20 m from the wire.
+    """
+    field_function = field_across(scale)
+    radius = np.hypot(start_position[:, 0], start_position[:, 1])
+    field = np.asarray(field_function(jnp.asarray(start_position)))
+    toroidal = (field[:, 1] * start_position[:, 0] - field[:, 0] * start_position[:, 1]) / radius
+    kinds = np.full(radius.shape, "undecided", dtype="U12")
+    for sense in (1.0, -1.0):
+        chosen = np.sign(toroidal) == sense
+        line = np.asarray(
+            bforge.trace_field_line(field_function, start_position[chosen], sense * 2.0e-3, 30000)
+        )
+        along = np.asarray(jax.vmap(field_function)(jnp.asarray(line)))
+        line_radius = np.hypot(line[..., 0], line[..., 1])
+        line_toroidal = (along[..., 1] * line[..., 0] - along[..., 0] * line[..., 1]) / line_radius
+        turned = np.sign(line_toroidal) != sense
+        angle = np.unwrap(np.arctan2(line[..., 1], line[..., 0]), axis=0)
+        came_round = np.abs(angle - angle[0]) >= 2.0 * np.pi
+        count = line.shape[0]
+        first_turn = np.where(turned.any(axis=0), turned.argmax(axis=0), count)
+        first_round = np.where(came_round.any(axis=0), came_round.argmax(axis=0), count)
+        kinds[chosen] = np.where(
+            first_turn < first_round,
+            "turns back",
+            np.where(
+                first_round < count,
+                "comes round",
+                np.where(line_radius[-1] > 20.0, "runs away", "undecided"),
+            ),
+        )
+    return kinds
+
+
 def around() -> None:
-    """Print how many turning lines keep a point off the x axis and with a part along z."""
+    """Print how many lines keep a point off the x axis and with a part along z."""
     rng = np.random.default_rng(138)
     distance = 0.05 * np.sqrt(rng.uniform(size=30000))
     direction = rng.uniform(0.0, 2.0 * np.pi, size=30000)
@@ -317,30 +364,51 @@ def around() -> None:
             axis=1,
         )
         radius = np.hypot(start_position[:, 0], start_position[:, 1])
-        sine = start_position[:, 1] / radius
-        back = radius * np.exp(-radius * sine / scale) > abs(scale) / np.e
+        is_outside = radius * np.exp(-start_position[:, 1] / scale) > abs(scale) / np.e
+        is_beyond = start_position[:, 1] / scale > 1.0
+        runs_away = is_beyond & (~is_outside | (start_position[:, 0] * scale < 0.0))
+        turns_back = is_outside & ~runs_away
+        comes_round = ~is_outside & ~is_beyond
+        write(
+            f"a = {scale:+.0f} m, {radius.size} starts within 5 cm of the point without field: "
+            f"{int(np.sum(turns_back))} turn back, {int(np.sum(runs_away))} run to infinity "
+            f"without turning, {int(np.sum(comes_round))} come round; steps {step_counts}"
+        )
+        by_the_invariant = np.where(
+            turns_back, "turns back", np.where(runs_away, "runs away", "comes round")
+        )
+        traced = kinds_by_a_trace(start_position[:3000], scale)
+        write(
+            f"  a trace along the arc length tells the same of "
+            f"{int(np.sum(traced == by_the_invariant[:3000]))} of the first 3000 starts"
+        )
         for along in (0.0, 1.0):
-            counts = []
+            with_point: dict[str, list[int]] = {"back": [], "away": [], "round": [], "off": []}
             for steps_per_turn in step_counts:
                 section = np.asarray(
                     bforge.poincare_section(
                         field_across(scale, along), start_position, 1, steps_per_turn
                     )
                 )
-                counts.append(int(np.sum(np.isfinite(section[1, back, 0]))))
+                found = np.hypot(section[1, :, 0], section[1, :, 1])
+                goes_on = np.isfinite(found)
+                with_point["back"].append(int(np.sum(goes_on & turns_back)))
+                with_point["away"].append(int(np.sum(goes_on & runs_away)))
+                with_point["round"].append(int(np.sum(goes_on & comes_round)))
+                is_off = np.abs(found - radius) > 1.0e-3
+                with_point["off"].append(int(np.sum(goes_on & comes_round & is_off)))
             write(
-                f"a = {scale:+.0f} m, part along z {along}: of {int(np.sum(back))} turning lines "
-                f"within 5 cm of the point without field, with a point at {step_counts} steps: "
-                f"{counts}"
+                f"  part along z {along}: with a point, of those that turn back "
+                f"{with_point['back']}, of those that run to infinity {with_point['away']}, "
+                f"of those that come round {with_point['round']}, of which more than 1 mm "
+                f"from the radius of their start {with_point['off']}"
             )
     back = np.e * STARTS > 1.0
+    start_position = np.stack([STARTS, np.zeros_like(STARTS), np.zeros_like(STARTS)], axis=1)
     for along in (0.3, 1.0, 10.0):
         for scale in (1.0, -1.0):
             counts = []
             for steps_per_turn in (16, 32, 64, 96):
-                start_position = np.stack(
-                    [STARTS, np.zeros_like(STARTS), np.zeros_like(STARTS)], axis=1
-                )
                 section = np.asarray(
                     bforge.poincare_section(
                         field_across(scale, along), start_position, 1, steps_per_turn

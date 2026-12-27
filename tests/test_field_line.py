@@ -23,6 +23,7 @@ from bforge import (
     poincare_section,
     trace_field_line,
 )
+from bforge.field_line import _turns_little
 
 
 def uniform_field(position: jax.Array, field_vector: tuple[float, float, float]) -> jax.Array:
@@ -90,8 +91,8 @@ def wire_and_field_across(position: jax.Array, scale: float | jax.Array) -> jax.
       phi is -a W(-S sin(phi) / a) / sin(phi) with the principal branch W of the Lambert
       function, which `radius_of_the_line_that_comes_round` gives.
     - A line with S > |a| / e turns back in its toroidal angle where B_phi is zero, at
-      R sin(phi) = a, where the invariant gives R = e S. It has no next point in the
-      half-plane of its start.
+      R sin(phi) = a, where the invariant gives R = e S. Followed from the angle zero,
+      it has no next point in the half-plane of its start.
     """
     squared_radius = position[:, 0] ** 2 + position[:, 1] ** 2
     return jnp.stack(
@@ -135,14 +136,14 @@ def turning_field(position: jax.Array, largest_angle: float, swing_count: int) -
     return jnp.stack([-toroidal * sine, toroidal * cosine, jnp.sin(swing)], axis=-1)
 
 
-def tilted_turning_field(position: jax.Array, largest_angle: float) -> jax.Array:
+def tilted_turning_field(position: jax.Array, largest_angle: float, sine_sign: float) -> jax.Array:
     """A field whose direction swings about a tilt from the toroidal direction.
 
     Its parts along R, phi and z are (0, cos(theta), sin(theta)) with
-    theta = A (0.75 - 0.25 cos(4 phi) - 0.75 sin(4 phi)), where A is `largest_angle`
-    in rad. The angle theta is between -0.05 A and 1.55 A, so that with A below 58
-    degrees the toroidal part stays positive. A line keeps its radius, and
-    dz / dphi = R tan(theta), Frerichs, arXiv:2402.05225, Eq. (13).
+    theta = A (0.75 - 0.25 cos(4 phi) + 0.75 s sin(4 phi)), where A is `largest_angle`
+    in rad and s is `sine_sign`, 1 or -1. The angle theta is between -0.05 A and 1.55 A,
+    so that with A below 58 degrees the toroidal part stays positive. A line keeps its
+    radius, and dz / dphi = R tan(theta), Frerichs, arXiv:2402.05225, Eq. (13).
     """
     radius = jnp.hypot(position[:, 0], position[:, 1])
     cosine, sine = position[:, 0] / radius, position[:, 1] / radius
@@ -151,9 +152,28 @@ def tilted_turning_field(position: jax.Array, largest_angle: float) -> jax.Array
     cosine_of_twice = cosine**2 - sine**2
     cosine_of_four = cosine_of_twice**2 - sine_of_twice**2
     sine_of_four = 2.0 * sine_of_twice * cosine_of_twice
-    tilt = largest_angle * (0.75 - 0.25 * cosine_of_four - 0.75 * sine_of_four)
+    tilt = largest_angle * (0.75 - 0.25 * cosine_of_four + 0.75 * sine_sign * sine_of_four)
     toroidal = jnp.cos(tilt)
     return jnp.stack([-toroidal * sine, toroidal * cosine, jnp.sin(tilt)], axis=-1)
+
+
+def swaying_field(position: jax.Array, half_angle: float, height: float) -> jax.Array:
+    """A field whose direction depends on the height as well as on the toroidal angle.
+
+    Its parts along R, phi and z are (0, cos(theta), sin(theta)) with
+    theta = a sin(4 phi) cos(pi (z - z_0) / D), where a is `half_angle` in rad, z_0 is
+    `height` in m and D = (pi / 8) R tan(a). The toroidal part is positive for a below
+    90 degrees. A line keeps its radius, and dz / dphi = R tan(theta), Frerichs,
+    arXiv:2402.05225, Eq. (13).
+    """
+    radius = jnp.hypot(position[:, 0], position[:, 1])
+    cosine, sine = position[:, 0] / radius, position[:, 1] / radius
+    # sin(4 phi) from the cosine and the sine of phi, by the double angle.
+    sine_of_four = 4.0 * sine * cosine * (cosine**2 - sine**2)
+    spacing = (np.pi / 8.0) * radius * np.tan(half_angle)
+    sway = half_angle * sine_of_four * jnp.cos(np.pi * (position[:, 2] - height) / spacing)
+    toroidal = jnp.cos(sway)
+    return jnp.stack([-toroidal * sine, toroidal * cosine, jnp.sin(sway)], axis=-1)
 
 
 def spiral_field(position: jax.Array, pitch_angle: float) -> jax.Array:
@@ -713,26 +733,34 @@ def test_line_ends_where_the_field_turns_by_more_than_45_degrees_in_a_step(
         assert np.all(np.isnan(section[1:]))
 
 
+@pytest.mark.parametrize("sine_sign", [-1.0, 1.0])
 @pytest.mark.parametrize(("largest_angle_in_degrees", "goes_on"), [(44.0, True), (46.0, False)])
-def test_line_ends_where_the_field_turns_by_more_than_45_degrees_after_the_first_place(
-    largest_angle_in_degrees: float, goes_on: bool
+def test_line_ends_where_the_field_turns_by_more_than_45_degrees_from_the_middle_to_an_end(
+    largest_angle_in_degrees: float, goes_on: bool, sine_sign: float
 ) -> None:
     # The line starts at the toroidal angle zero, and there are 8 steps a turn. At the
-    # four places of a step the direction of `tilted_turning_field` is at 0.5 A, 0, 0 and
-    # A from the toroidal direction, and in the next step at A, 1.5 A, 1.5 A and 0.5 A,
-    # and so on in turn. The first place of a step is then 0.5 A from each of the others,
-    # and the two in the middle are A from the last: the largest angle is between two
-    # places of which neither is the first, on either side of 45 degrees here.
+    # four places of a step the direction of `tilted_turning_field` is at these angles
+    # from the toroidal direction, in two steps that follow each other in turn:
+    #
+    # - with the sine taken off, at 0.5 A, 0, 0 and A, and then at A, 1.5 A, 1.5 A and
+    #   0.5 A: the first place is 0.5 A from each of the others, and the two in the
+    #   middle are A from the last;
+    # - with the sine added, at 0.5 A, 1.5 A, 1.5 A and A, and then at A, 0, 0 and 0.5 A:
+    #   the last place is 0.5 A from each of the others, and the two in the middle are A
+    #   from the first.
+    #
+    # So the largest angle, A, is between the two places in the middle and one end, with
+    # the other end no more than 0.5 A from any place, on either side of 45 degrees here.
     #
     # The slope of the height depends on the toroidal angle alone, so that the method is
     # Simpson's rule: with the step h = pi / 4 a step adds
     # h R (tan(theta_1) + 4 tan(theta_2) + tan(theta_4)) / 6 to the height. Four steps of
     # a turn add h R (tan(0.5 A) + tan(A)) / 6 each and the other four
     # h R (tan(A) + 4 tan(1.5 A) + tan(0.5 A)) / 6, which is
-    # R (pi / 12) (4 tan(0.5 A) + 4 tan(A) + 8 tan(1.5 A)) in a turn.
+    # R (pi / 12) (4 tan(0.5 A) + 4 tan(A) + 8 tan(1.5 A)) in a turn, for either sign.
     largest_angle = float(np.deg2rad(largest_angle_in_degrees))
     start_position = np.array([[0.9, 0.0, 0.2]])
-    field_function = partial(tilted_turning_field, largest_angle=largest_angle)
+    field_function = partial(tilted_turning_field, largest_angle=largest_angle, sine_sign=sine_sign)
 
     section = np.asarray(poincare_section(field_function, start_position, 2, 8))
 
@@ -751,6 +779,61 @@ def test_line_ends_where_the_field_turns_by_more_than_45_degrees_after_the_first
         assert_allclose(section, expected, rtol=1e-12, atol=1e-14)
     else:
         assert np.all(np.isnan(section[1:]))
+
+
+@pytest.mark.parametrize(("half_angle_in_degrees", "goes_on"), [(22.0, True), (23.0, False)])
+def test_line_ends_where_the_field_turns_by_more_than_45_degrees_between_the_middle_places(
+    half_angle_in_degrees: float, goes_on: bool
+) -> None:
+    # The line starts at the toroidal angle zero and at the height z_0 of `swaying_field`,
+    # and there are 8 steps a turn, of h = pi / 4. The two places in the middle of a step
+    # are at the same toroidal angle, so in a field whose lines keep their radius, as
+    # this one, only a dependence on the height gives them other directions. Here the
+    # first place has the direction along phi
+    # and the slope zero, so that the second is at z_0 too, with the direction at a from
+    # it and the slope R tan(a), up or down. The third is then (h / 2) R tan(a) from
+    # z_0, which is the D of the field: the direction there is at a on the other side,
+    # and the slope the opposite. The fourth has the direction along phi again, and the
+    # step ends at z_0. So the two places in the middle are 2 a apart, and every other
+    # two are a apart or less: with a of 22 and of 23 degrees the largest angle is on
+    # either side of 45 degrees, and it is between the two places that no end is one of.
+    half_angle = float(np.deg2rad(half_angle_in_degrees))
+    start_position = np.array([[0.9, 0.0, 0.2]])
+    field_function = partial(swaying_field, half_angle=half_angle, height=0.2)
+
+    section = np.asarray(poincare_section(field_function, start_position, 2, 8))
+
+    if goes_on:
+        assert_allclose(section, np.tile(start_position, (3, 1, 1)), rtol=0.0, atol=1e-14)
+    else:
+        assert np.all(np.isnan(section[1:]))
+
+
+@pytest.mark.parametrize(
+    ("first_place", "second_place"), [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]
+)
+@pytest.mark.parametrize(("angle_in_degrees", "expected"), [(44.0, True), (46.0, False)])
+def test_directions_are_compared_at_each_two_of_the_four_places(
+    first_place: int, second_place: int, angle_in_degrees: float, expected: bool
+) -> None:
+    # `poincare_section` asks with `_turns_little` whether the directions at every two
+    # of the four places of a step are no more than 45 degrees apart. The directions of
+    # the first line here are in the plane of phi and z: along phi at one place of the
+    # pair, at the angle A from phi at the other, and at A / 2 at the two places that
+    # are left. So the two places of the pair are A apart, each of them is A / 2 from
+    # each of the other two, and those two have one direction: with A of 46 degrees the
+    # pair alone is more than 45 degrees apart, and with 44 degrees no two places are.
+    # The second line has the direction along phi at the four places.
+    angle = np.deg2rad(angle_in_degrees)
+    tilt = np.full(4, 0.5 * angle)
+    tilt[first_place] = 0.0
+    tilt[second_place] = angle
+    turning = np.stack([np.zeros(4), np.cos(tilt), np.sin(tilt)], axis=-1)
+    steady = np.tile([0.0, 1.0, 0.0], (4, 1))
+
+    goes_on = np.asarray(_turns_little(jnp.asarray(np.stack([turning, steady], axis=1))))
+
+    assert goes_on.tolist() == [[expected], [True]]
 
 
 @pytest.mark.parametrize("pitch_tangent", [0.05, float(np.tan(np.deg2rad(40.0)))])

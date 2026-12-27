@@ -11533,8 +11533,8 @@ is constant along it, with $S$ its radius at $\varphi = 0$: the derivative of th
 $R'(a - R\sin\varphi)/(aR) - (R/a)\cos\varphi$, which is zero. The toroidal field is zero where
 $R\sin\varphi = a$, and there the invariant gives $R = eS$, which needs $S \ge |a|/e$. So a line
 with $S < |a|/e$ comes round to $S$ after every turn, and a line with $S > |a|/e$ turns back at
-$R = eS$ and has no next point. The field is zero at $(0, a, z)$, which the lines with $S$ near
-$|a|/e$ pass closely.
+$R = eS$: followed from the angle zero, it has no next point in the half-plane of its start.
+The field is zero at $(0, a, z)$, which the lines with $S$ near $|a|/e$ pass closely.
 
 **Starts on the x axis out to 30 m, and 16 to 1024 steps a turn.**
 `validation/field_line_turning.py scan` takes $a$ of 1 m and of -1 m and 600 lines in the plane
@@ -11596,30 +11596,49 @@ current: the conditions are no proof, and the docstring gives 3 steps as the few
 **Starts off the x axis, and a part of the field along the wire.** The three conditions do not
 end every line that turns back. The physics reviewer of the pull request found two kinds that
 they miss, and `validation/field_line_turning.py around` counts them with `poincare_section`.
-It takes 30,000 starts in a disc of 5 cm about the point without field, $(0, a, 0)$, of which
-those turn back whose invariant gives $S > |a|/e$, and follows them for one turn: in the field
-above, and with a uniform part along z of the strength $B$ added, which leaves the radius and
-the angle of every line as they are. The table gives how many of those that turn back have a
-finite point after the turn.
+It takes 30,000 starts in a disc of 5 cm about the point without field, $(0, a, 0)$, and follows
+each for one turn: in the field above, and with a uniform part along z of the strength $B$
+added, which leaves the radius and the angle of every line as they are. Followed in the
+increasing angle, a line through such a start does one of three things, which the invariant
+tells. With $S > |a|/e$ it runs to infinity without turning where the start is beyond the point
+without field, $y/a > 1$, on the side $x a < 0$, and turns back elsewhere. With $S < |a|/e$ it
+runs to infinity where the start is beyond that point, and comes round elsewhere. For $a$ of
+1 m, 11,065 of the lines turn back, 11,462 run to infinity and 7,473 come round, and for -1 m
+11,193, 11,294 and 7,513. The script follows the first 3,000 starts for each sign along the arc
+length, with `trace_field_line`, and that trace tells the same of every one. The table gives how
+many of the lines that turn back have a finite point after the turn.
 
 | $a$ | Part along z | Lines that turn back | 16 steps | 64 | 128 | 256 | 512 | 1024 |
 |---|---|---|---|---|---|---|---|---|
-| 1 m | none | 14,878 | 345 | 56 | 24 | 11 | 2 | 0 |
-| -1 m | none | 14,869 | 321 | 52 | 49 | 13 | 6 | 1 |
-| 1 m | $B$ | 14,878 | 234 | 2,115 | 1,644 | 1,065 | 621 | 346 |
-| -1 m | $B$ | 14,869 | 206 | 2,117 | 1,695 | 1,072 | 592 | 320 |
+| 1 m | none | 11,065 | 345 | 56 | 24 | 11 | 2 | 0 |
+| -1 m | none | 11,193 | 321 | 52 | 49 | 13 | 6 | 1 |
+| 1 m | $B$ | 11,065 | 234 | 2,115 | 1,644 | 1,065 | 621 | 346 |
+| -1 m | $B$ | 11,193 | 206 | 2,117 | 1,695 | 1,072 | 592 | 320 |
+
+Of the lines that run to infinity, which have no next point either, none has a finite point,
+at any of the six numbers of steps, with the part along z or without. Of the lines that come
+round, many are ended beside this point while the steps are coarse, and those that go on are
+not all right: for $a$ of 1 m without the part along z, 1,038, 372, 1,266, 4,500, 6,351 and
+7,086 of the 7,473 go on with 16, 64, 128, 256, 512 and 1024 steps, and 1,038, 372, 329, 44, 2
+and 0 of them are more than 1 mm from the radius of their start. With the part along z, 5,656
+go on with 64 steps and 5,603 of them are that far off, and 7,451 with 1024 steps, of which 29
+are. The conditions also end lines here that `main` followed well. Run on `main` at `97a5a03`,
+the script gives 54, 3,539, 6,373, 7,243 and 7,425 of the 7,473 within 1 mm of the radius of
+their start with 64, 128, 256, 512 and 1024 steps, without the part along z, and the conditions
+end 54, 2,602, 1,917, 894 and 339 of those.
 
 With the part along z the 540 lines of `scan` that turn back are no longer all ended either:
 with 0.3 $B$ along z, 188 and 82 of them have a point with 32 and 64 steps for $a$ of 1 m, and
 189 and 86 for -1 m, and with $B$ or 10 $B$ along z also 257 and 258 with 16 steps. Those are
 the counts of the column "With the sign alone" above. With 96 steps none has a point at any of
-the three strengths. On `main` at `97a5a03` every one of the lines of this paragraph has a
-finite point, at every number of steps, so that the conditions end most of them and make none
-worse. The reviewer also tried the 45 degrees in the plane of $R$ and $\varphi$ and in that of
-$Z$ and $\varphi$ separately, in NumPy and not on coils, and reports for it that none of the
-540 lines has a point with the part along z, and that beside the point without field the counts
-with 64, 128 and 256 steps are those without that part. The rule is as the maintainer's trial
-had it, and that variant is the maintainer's to take.
+the three strengths. On `main` at `97a5a03` every one of the 30,000 lines of the disc and of
+the 540 has a finite point, at every number of steps of this paragraph, so that the conditions
+end most of the lines without a next point and make none worse. The reviewer also tried the 45
+degrees in the plane of $R$ and $\varphi$ and in that of $Z$ and $\varphi$ separately, in NumPy
+and not on coils, and reports for it that none of the 540 lines has a point with the part along
+z, and that beside the point without field the counts with 64, 128 and 256 steps are those
+without that part. The rule is as the maintainer's trial had it, and that variant is the
+maintainer's to take.
 
 **The lines that come round.** Of the 60 lines of `scan`, one is ended with 16 to 128 steps a
 turn: the one with $S = 0.3678$ m, which passes the point without field at 2 cm. With 256 and

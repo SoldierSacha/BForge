@@ -198,8 +198,8 @@ def poincare_section(
     the three together end many such lines and not all:
     :ref:`the validation record <validation-field-lines-that-turn-back>` counts what
     they end and what they miss in a field whose lines have a closed form. There they
-    end every line that was tried with its start on one half-axis and 3 steps in a
-    turn or more. They miss some of the lines that start beside the point without
+    end every line that was tried, turns back and starts on one half-axis, with 3
+    steps in a turn or more. They miss some of the lines that start beside the point without
     field of that case, and lines of both kinds where a part along z is added to the
     field. The condition on the directions also ends a line that passes close to a
     point without field while the steps are too coarse for it, although that line
