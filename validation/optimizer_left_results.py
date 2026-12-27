@@ -36,7 +36,11 @@ of ``optimizer_turned_results.py``):
 The old result is judged on the problem. Where it violates a constraint, within the
 tolerance, and the judge fails or finds a lower point without a feasible point at hand
 beside the result, it is judged on the problem with every constraint that it violates moved
-to it, as in section 13.7, and both ends are then measured on that problem. Where the new
+to it, as in section 13.7. The two ends are then compared on the problem as it is posed,
+where the judge finds an exactly feasible point of it beside each, and on the moved problem
+where it does not (`compared`): the moved problem credits the old result with what its
+violation bought, and asks the new end to meet constraints that are not those of the
+problem. Where the new
 end violates a constraint by no more than rounding, and the judge finds no exactly feasible
 point beside it, the constraints that it violates are moved to it for the comparison of the
 two ends (`measured_on`). Rounding is there what the judge takes for it or what the
@@ -51,7 +55,15 @@ a new one: each is the reading that a result can fail by.
 What the judge finds within any of its radii beside one end of a result counts beside the
 other end as well, where it is within 1e-4 of the point that the other is measured from and
 exactly feasible on its problem (`with_the_points_of`): a lower point that lies beside both
-ends says the same of both.
+ends says the same of both. One that is within 1e-7 of the point that an end is measured
+from is the point that the end is measured from, so that two ends of one neighbourhood are
+measured from one point.
+
+The noise of the judge has the rounding of each margin times the most that its multiplier
+can be, which has no bound. A new end that is above the old one by more than the rounding
+of the cost explains, and passes because that of the margins counts too, has a kind of its
+own and is listed (`read_with`), and the falls beside an end that count as none for the same
+reason are counted (`hidden_by_margins`).
 
 In the four families of issue 101 a start that is a saddle by the numbers drawn must not be
 verified at the start. Where it is left it is counted, and nothing more is asked of it.
@@ -66,9 +78,9 @@ thousand times smaller and more.
 A start from which ``refine`` raises an error with both modules is listed and left out: that
 is issue 109, an error of SciPy's ``least_squares`` where a start violates a constraint, which
 ``refine`` raised up to the change of validation-further-starts-and-undefined-constraints, so
-that both modules are then from before it. One from which it raises with one module alone
-fails, as a start of that issue does where the revision is from before that change and the
-module that is checked out is not.
+that both modules are then from before it. One from which the module of the revision alone
+raised had no result to compare with: it is listed with what it gives now, and no line of
+the bar is asked of it. One from which the module that is checked out alone raises fails.
 
 Reported besides, and no condition: every new end that is converged is judged with the
 constraints moved to it, and so is every result that stays converged on the first
@@ -77,11 +89,27 @@ gives the largest fall of each count. It also gives the most that the new end of
 that left is above the old one, by the feasible points beside them: where the noise of the
 judge is large, that shows whether a rise was counted as none.
 
+The result of the revision for every start, what the judge found beside a result that
+stays, and how a result that left was judged are kept below ``output/optimizer_kept/``
+(``optimizer_kept.py``). A second run against a revision with the same module reads them, and
+asks the judge only of what has changed since: a result of the module that is checked out
+which is another than it was, or everything where a script of the judge has changed. The
+output says how much was read, and what the time of the processor went to. A run of the
+script against the revision that is checked out
+keeps the results of that state, with what is beside those that the bar reports on, before
+a change is made.
+
 ``examples`` in the place of a revision runs the examples of
 validation-saddles-verified-as-minima, whose least values are known in closed form, with the
-module that is checked out::
+module that is checked out, and says which of its two minima the last one ends at::
 
     uv run python -W ignore validation/optimizer_left_results.py examples
+
+``refused`` adds up the results of kind C of line 3 over the outputs of the cases of a bar,
+each kept in a file, the table of ``optimizer_before_after.py`` among them, and fails if they
+are more than the bar allows::
+
+    uv run python validation/optimizer_left_results.py refused box.log tangled.log table.log
 
 `judged_call` judges one call of ``refine`` on any problem by the same lines, each end on
 the quadratic model of the problem there. ``optimizer_before_after.py`` asks it of every call
@@ -92,9 +120,15 @@ how many of them are of kind C, which the bar counts over all its cases.
 """
 
 import collections
+import dataclasses
+import json
+import re
 import sys
+import time
 from dataclasses import replace
+from itertools import batched
 from multiprocessing import Pool
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import jax.numpy as jnp
@@ -102,6 +136,7 @@ import numpy as np
 from numpy.typing import NDArray
 from optimizer_before_after import EARLIER_VERIFIED
 from optimizer_differential import PROCESS_COUNT, STEP_LIMIT, load
+from optimizer_kept import SEEDS_IN_A_FILE, Store, fingerprint, folder_of, judge_state, shown
 from optimizer_oracle import (
     EPSILON,
     TOLERANCE_ON_A_STEP,
@@ -149,7 +184,8 @@ FAILS = "FAILS"
 UNCHANGED = "the same in every number, converged or not"
 CHANGED = "FAILS: was not converged, and is not the same in every number"
 RAISED = "raised an error with both modules, which is issue 109"
-RAISED_ONCE = "FAILS: raised an error with one of the two modules"
+RAISED_BEFORE = "raised an error with the module of the revision alone, and has a result now"
+RAISED_ONCE = "FAILS: raises an error with the module that is checked out alone"
 SADDLE_KEPT = "FAILS: a saddle by the numbers drawn, verified at the start"
 SADDLE_COUNTED = "a saddle by the numbers drawn, verified at the start, which is only counted"
 SADDLE_LEFT = "left a start that is a saddle by the numbers drawn"
@@ -166,8 +202,17 @@ UNMEASURED = "FAILS: left, and the judge has no feasible point to measure from"
 MOVED_TO_IT = ", with the constraints moved to the old result"
 MOVED_TO_END = ", with the constraints moved to the new end"
 MOVED_TO_BOTH = ", with the constraints moved to the old result and to the new end"
+AS_POSED = ", and the two ends compared on the problem as posed"
+BY_THE_MARGINS = ", with a rise that counts as none by the rounding of the margins alone"
 # Kind C of line 3 of the bar: this many results at the most in the whole bar, and one more fails.
 REFUSED_LIMIT = 3
+# What a run gives the time of the processor for, in the words of its output.
+TIMED = (
+    "refining with the module of the revision",
+    "refining with the module that is checked out",
+    "sorting and judging the results that stay",
+    "sorting and judging the others",
+)
 
 
 class Ground(NamedTuple):
@@ -185,6 +230,10 @@ class Ground(NamedTuple):
     """The exactly feasible point that the falls are measured from, if the judge gave it."""
     found: tuple[NDArray[np.float64], ...] = ()
     """The lowest exactly feasible points that the judge found within its radii."""
+    counted_by_cost: float = 0.0
+    """Eight times the noise of the cost alone, with nothing for the margins, or zero if unknown."""
+    hidden: float = 0.0
+    """The largest fall that counted as none and is more than `counted_by_cost`, or zero."""
 
 
 class End(NamedTuple):
@@ -194,6 +243,20 @@ class End(NamedTuple):
     point: NDArray[np.float64]
     level: float = 0.0
     """What is added to a cost of the problem for the cost that the two ends are compared by."""
+
+
+class Result(NamedTuple):
+    """A result of ``refine`` as it is kept between two runs: what the bar compares."""
+
+    point: NDArray[np.float64]
+    multipliers: NDArray[np.float64]
+    multiplier_ranges: NDArray[np.float64]
+    converged: bool
+    step_count: int
+    message: str
+
+
+Refined = _active_set.Refinement | Result
 
 
 class Finding(NamedTuple):
@@ -246,7 +309,7 @@ def posed_for_leaving(family: str, seed: int) -> Posed:
     return Posed(case.problem, case.starts, False)
 
 
-def is_the_same(before: _active_set.Refinement, after: _active_set.Refinement) -> bool:
+def is_the_same(before: Refined, after: Refined) -> bool:
     """Tell whether two results are the same in every number, ``nan`` for ``nan``.
 
     The message that a revision before issue 101 gives a verified result is read as the one
@@ -281,35 +344,77 @@ def ground_of(
         return Ground(NO_POINT, float("nan"), 0.0, 0.0)
     counted_as_none = 8.0 * verdict.noise
     found = tuple(place for place in verdict.found if place is not None)
+    origin = verdict.measured_from
+    by_cost = 0.0 if origin is None else 8.0 * cost_noise(problem, origin)
     if first_fall(verdict) is not None:
         fall = max(verdict.falls)
-        return Ground(LOWER, verdict.cost, fall, counted_as_none, verdict.measured_from, found)
+        return Ground(LOWER, verdict.cost, fall, counted_as_none, origin, found, by_cost)
     kind = NOTHING if has_searched(verdict) else UNDECIDED
-    return Ground(kind, verdict.cost, 0.0, counted_as_none, verdict.measured_from, found)
+    hidden = hidden_by_margins(max(verdict.falls, default=0.0), by_cost, counted_as_none)
+    return Ground(kind, verdict.cost, 0.0, counted_as_none, origin, found, by_cost, hidden)
+
+
+def hidden_by_margins(fall: float, by_cost: float, counts: float) -> float:
+    """Return a fall if it counts as none by the rounding of the margins alone, and zero if not.
+
+    ``counts`` is the fall that counts as one: eight times the noise of the judge, which is that
+    of the cost and that of each margin times the most that its multiplier can be. That most has
+    no bound (`largest_multipliers`), so that a fall which is real can count as none (issue 137,
+    part 3). ``by_cost`` is what would count with the noise of the cost alone. A fall between the
+    two is one that the rounding of the cost does not explain: it is given, to be listed and
+    read. Where ``by_cost`` is zero it is not known, and nothing is given.
+    """
+    return fall if 0.0 < by_cost < fall <= counts else 0.0
 
 
 def with_the_points_of(ground: Ground, problem: QuadraticProblem, other: Ground | None) -> Ground:
     """Count beside one end of a result the points that the judge found beside the other.
 
     ``ground`` is what the judge found beside the one end, on ``problem``, and ``other`` what
-    it found beside the other end. A point that it found there within any of its radii is a
-    point beside this end too where it is within 1e-4, in every variable, of the point that
-    this end is measured from, and exactly feasible on its problem. Where such a point is
-    lower than that one by more than counts as none here, this end has a lower point within
-    1e-4, by the largest such fall or its own. Two ends in one neighbourhood then have the
-    same said of them, whichever of the two searches came upon the point.
+    it found beside the other end. A point that it found there within any of its radii, or
+    measured from there, is a point beside this end too where it is within 1e-4, in every
+    variable, of the point that this end is measured from, and exactly feasible on its problem.
+
+    Where such a point is within 1e-7 of the point that this end is measured from, and lower,
+    it is the point that this end is measured from: the search within 1e-7 was for it, and the
+    two ends of one neighbourhood are then measured from one point and not from two (issue 137,
+    part 2). A fall that this end had is counted from there, and is none if it no longer counts.
+
+    Where a point within 1e-4 is lower than the point measured from by more than counts as
+    none here, this end has a lower point within 1e-4, by the largest such fall or its own. Two
+    ends in one neighbourhood then have the same said of them, whichever of the two searches
+    came upon the point. A fall that counts as none by the rounding of the margins alone is
+    kept with the ground (`hidden_by_margins`).
     """
-    if other is None or ground.measured_from is None:
+    origin = ground.measured_from
+    if other is None or origin is None:
         return ground
-    falls = [
-        ground.cost - problem.cost(place)
-        for place in other.found
-        if float(np.max(np.abs(place - ground.measured_from))) <= JUDGED_REACH
+    at_hand = [*other.found, *([] if other.measured_from is None else [other.measured_from])]
+    beside = [
+        place
+        for place in at_hand
+        if float(np.max(np.abs(place - origin))) <= JUDGED_REACH
         and is_exactly_feasible(problem, place)
     ]
-    fall = max(falls, default=0.0)
+    near = [
+        place for place in beside if float(np.max(np.abs(place - origin))) <= TOLERANCE_ON_A_STEP
+    ]
+    lowest = min(near, key=problem.cost, default=origin)
+    lowered = ground.cost - problem.cost(lowest)
+    if lowered > 0.0:
+        own = max(ground.fall - lowered, 0.0)
+        is_still_lower = ground.kind == LOWER and own > ground.counted_as_none
+        kind = NOTHING if ground.kind == LOWER and not is_still_lower else ground.kind
+        ground = ground._replace(
+            kind=kind,
+            cost=problem.cost(lowest),
+            fall=own if is_still_lower else 0.0,
+            measured_from=lowest,
+        )
+    fall = max((ground.cost - problem.cost(place) for place in beside), default=0.0)
     if fall <= max(ground.counted_as_none, ground.fall):
-        return ground
+        hidden = hidden_by_margins(fall, ground.counted_by_cost, ground.counted_as_none)
+        return ground._replace(hidden=max(hidden, ground.hidden)) if hidden else ground
     return ground._replace(kind=LOWER, fall=fall)
 
 
@@ -412,9 +517,69 @@ def counted_between(
     return what_counts(largest, [(problem, old_point), (problem, new_point)])
 
 
+def fall_as_posed(old_end: End, new_end: End, seed: int) -> float:
+    """Return how much lower the feasible point beside a new end is than that beside the old result.
+
+    Each end is given with the problem as it is posed, with no constraint moved. The old result
+    is measured from the lowest exactly feasible point within 1e-7 of where the judge brings it
+    onto the constraints, which is within 1e-6 of it, and the new end from the lowest within
+    1e-7 of it, where the point that was found beside the old result counts too if it is that
+    near. It is ``nan`` if the judge finds no exactly feasible point beside one of the two.
+    """
+    old_cost, found = lowest_beside(old_end.problem, old_end.point, seed)
+    new_cost, _ = lowest_beside(new_end.problem, new_end.point, seed, found)
+    return float((old_end.level + old_cost) - (new_end.level + new_cost))
+
+
+def compared(
+    posed: tuple[End, End],
+    moved_ends: tuple[End, End],
+    old: Ground,
+    seed: int,
+    moved: str,
+) -> tuple[float, tuple[End, End], str]:
+    """Return the fall between the two ends of a result, the ends that it is of, and how measured.
+
+    ``posed`` has the two ends on the problem as it is posed, ``moved_ends`` on the problem that
+    the old result was judged on, ``old`` is what the judge found beside the old result there,
+    and ``moved`` says how the constraints were moved for that. The ends that are returned are
+    those of the two pairs that the fall was measured on, and what is added to ``moved`` says
+    so where they are the posed ones.
+
+    Where they were moved to the old result alone, the two ends are compared on the problem as
+    posed if the judge finds an exactly feasible point of it beside each. The moved problem is
+    for what lies beside the old result. For the comparison it credits the old result with what
+    its violation bought, and asks the new end to meet constraints that are not those of the
+    problem: an end that meets the posed ones in a corner of the limits may not be able to
+    without leaving the corner, and then counts as higher although no step raised the cost
+    (issue 137, with ``shared`` 15554, start 3). On the problem as posed neither end is credited
+    with a violation. Otherwise, and where an end has no exactly feasible point as posed, the
+    two are compared on the problem that the old result was judged on.
+    """
+    if moved == MOVED_TO_IT:
+        fall = fall_as_posed(*posed, seed)
+        if np.isfinite(fall):
+            return fall, posed, moved + AS_POSED
+    return fall_between(old, *moved_ends, seed), moved_ends, moved
+
+
 def rise_of(fall: float) -> float:
     """Return how far a new end is above the old one, from the fall between them, or zero."""
     return -fall if fall < 0.0 else 0.0
+
+
+def read_with(kind: str, moved: str, fall: float, counts: float, ends: tuple[End, End]) -> str:
+    """Return the kind of a result that left with how it was measured, as it is listed.
+
+    To a kind that passes is added how the constraints were moved, and whether the new end is
+    above the old one by more than the rounding of the cost at the two ends explains, and
+    passes because the rounding of the margins counts too (`hidden_by_margins`). Such a result
+    is then listed, and its kind is counted apart.
+    """
+    if kind.startswith(FAILS):
+        return kind
+    by_cost = what_counts(np.zeros(0), [(end.problem, end.point) for end in ends])
+    return kind + moved + (BY_THE_MARGINS if hidden_by_margins(-fall, by_cost, counts) else "")
 
 
 def refined_allowances(
@@ -508,7 +673,7 @@ def measured_on(
     return old, judged_on, beside_new, MOVED_TO_BOTH if moved else MOVED_TO_END
 
 
-def ends_refused(result: _active_set.Refinement) -> bool:
+def ends_refused(result: Refined) -> bool:
     """Tell whether a result is not converged because the moves were refused at its end.
 
     That is the end of ``refine`` with the message that no step which the derivatives point
@@ -544,8 +709,8 @@ def kind_of_leaving(
 
 def judged_leaving(
     problem: QuadraticProblem,
-    before: _active_set.Refinement,
-    after: _active_set.Refinement,
+    before: Refined,
+    after: Refined,
     objective_scale: float,
     seed: int,
     scaled: Any = None,
@@ -556,7 +721,9 @@ def judged_leaving(
     end is above the old one. The old result is first judged once. Where the new end is
     lower by as much as counts, that is all: the result passes whatever more searches would
     find. Otherwise the judge is asked as often as `searched` asks it. What it finds beside
-    either end counts beside the other as well (`with_the_points_of`).
+    either end counts beside the other as well (`with_the_points_of`). Where the old result
+    is judged with its constraints moved to it, its two ends are compared on the problem as
+    posed if each has an exactly feasible point there (`compared`).
 
     ``scaled`` is the problem as the refinement was given it. With it, the new end counts as
     off by rounding up to what the refinement allows there (`refined_allowances`).
@@ -565,30 +732,32 @@ def judged_leaving(
     ends = (old_point, new_point)
     proof = proof_of(problem, np.asarray(before.multipliers) * objective_scale, old_point)
     allowed = None if scaled is None else refined_allowances(scaled, new_point, objective_scale)
-    old, judged_on, _, moved = measured_on(problem, ends, proof, seed, EFFORTS[:1], None, allowed)
-    fall = fall_between(old, End(judged_on, old_point), End(judged_on, new_point), seed)
-    counts = counted_between(judged_on, proof, old_point, new_point)
-    if not fall > counts:
-        old, judged_on, _, moved = measured_on(problem, ends, proof, seed, EFFORTS, None, allowed)
-        fall = fall_between(old, End(judged_on, old_point), End(judged_on, new_point), seed)
-        counts = counted_between(judged_on, proof, old_point, new_point)
+    posed = (End(problem, old_point), End(problem, new_point))
+    for efforts in (EFFORTS[:1], EFFORTS):
+        old, judged_on, _, moved = measured_on(problem, ends, proof, seed, efforts, None, allowed)
+        moved_ends = (End(judged_on, old_point), End(judged_on, new_point))
+        fall, measured, moved = compared(posed, moved_ends, old, seed, moved)
+        counts = counted_between(measured[0].problem, proof, old_point, new_point)
+        if fall > counts:
+            break
     new = new_ground(problem, after, objective_scale, seed) if after.converged else None
     old = with_the_points_of(old, judged_on, new)
     if new is not None:
         new = with_the_points_of(new, moved_to(problem, new_point), old)
-    kind = kind_of_leaving(old, fall, counts, new, ends_refused(after))
-    moved = "" if kind.startswith(FAILS) else moved
+    kind = read_with(
+        kind_of_leaving(old, fall, counts, new, ends_refused(after)), moved, fall, counts, measured
+    )
     beside = "not converged" if new is None else f"converged, with {new.kind}"
     detail = (
         f"the old result has {old.kind}, and the new end is lower by "
         f"{fall:.1e}, where {counts:.0e} counts; it is {beside}, "
         f"{float(np.max(np.abs(new_point - old_point))):.1e} away"
     )
-    return kind + moved, detail, new, counts, rise_of(fall)
+    return kind, detail, new, counts, rise_of(fall)
 
 
 def new_ground(
-    problem: QuadraticProblem, result: _active_set.Refinement, objective_scale: float, seed: int
+    problem: QuadraticProblem, result: Refined, objective_scale: float, seed: int
 ) -> Ground:
     """Return what the judge finds beside a converged result, with the constraints moved to it."""
     point = np.asarray(result.point)
@@ -596,68 +765,236 @@ def new_ground(
     return ground_of(moved_to(problem, point), point, proof, seed)
 
 
-def refined_twice(
-    earlier: Any, scaled: Any, start: NDArray[np.float64], objective_scale: float
-) -> tuple[list[_active_set.Refinement], list[str]]:
-    """Refine a start with the module of the revision and with the one that is checked out.
+def refined(
+    module: Any, scaled: Any, start: NDArray[np.float64], objective_scale: float
+) -> _active_set.Refinement | str:
+    """Refine a start with a module, and return its result or the error that it raised."""
+    try:
+        result: _active_set.Refinement = module.refine(
+            scaled, start.copy(), objective_scale, STEP_LIMIT
+        )
+    except ValueError as error:
+        return str(error)
+    return result
 
-    Returned are the results of those that returned one, the revision's first, and the
-    errors of those that raised.
+
+def result_as_kept(result: Refined | str) -> dict[str, Any]:
+    """Return a result of ``refine``, or the error that it raised, as a record keeps it."""
+    if isinstance(result, str):
+        return {"raised": result}
+    return {
+        "point": np.asarray(result.point, dtype=np.float64).tolist(),
+        "multipliers": np.asarray(result.multipliers, dtype=np.float64).tolist(),
+        "ranges": np.asarray(result.multiplier_ranges, dtype=np.float64).tolist(),
+        "converged": bool(result.converged),
+        "steps": int(result.step_count),
+        "message": result.message,
+    }
+
+
+def result_from_kept(kept: dict[str, Any]) -> Result | str:
+    """Return the result that a record keeps, or the error."""
+    if "raised" in kept:
+        return str(kept["raised"])
+    count = len(kept["multipliers"])
+    return Result(
+        np.array(kept["point"], dtype=np.float64),
+        np.array(kept["multipliers"], dtype=np.float64),
+        np.array(kept["ranges"], dtype=np.float64).reshape(count, 2),
+        kept["converged"],
+        kept["steps"],
+        kept["message"],
+    )
+
+
+def ground_as_kept(ground: Ground | None) -> dict[str, Any] | None:
+    """Return what the judge found beside a point as a record keeps it."""
+    if ground is None:
+        return None
+    origin = ground.measured_from
+    return ground._asdict() | {
+        "measured_from": None if origin is None else origin.tolist(),
+        "found": [place.tolist() for place in ground.found],
+    }
+
+
+def ground_from_kept(kept: dict[str, Any] | None) -> Ground | None:
+    """Return what a record keeps of what the judge found beside a point."""
+    if kept is None:
+        return None
+    origin = kept["measured_from"]
+    return Ground(
+        **kept
+        | {
+            "measured_from": None if origin is None else np.array(origin, dtype=np.float64),
+            "found": tuple(np.array(place, dtype=np.float64) for place in kept["found"]),
+        }
+    )
+
+
+def posed_mark(case: Posed, index: int) -> str:
+    """Return the fingerprint of a problem and of one of its starts.
+
+    That is every array of the problem, the start with the scale of its cost, the limit on
+    the steps, and whether the start is a saddle that is only counted. A record with another
+    mark is of another problem, and is not read. The mark does not cover the code that makes
+    a problem of ``refine`` from the arrays, nor what the module of a revision imports of the
+    library: where those change, the folder of what is kept is to be deleted.
     """
-    results, errors = [], []
-    for module in (earlier, _active_set):
-        try:
-            results.append(module.refine(scaled, start.copy(), objective_scale, STEP_LIMIT))
-        except ValueError as error:
-            errors.append(str(error))
-    return results, errors
+    arrays = [getattr(case.problem, field.name) for field in dataclasses.fields(case.problem)]
+    parts = [value if value is None else np.asarray(value) for value in arrays]
+    start, objective_scale = case.starts[index]
+    marks = [float(objective_scale), STEP_LIMIT, bool(case.is_saddle), bool(case.is_only_counted)]
+    return fingerprint(*parts, np.asarray(start), marks)
+
+
+def judged_once(
+    record: dict[str, Any], name: str, marks: dict[str, str], judging: Any
+) -> dict[str, Any]:
+    """Return what a record keeps under a name if its marks are these, or make and keep it.
+
+    ``judging`` makes what is kept, a dictionary. It is kept in the record with the marks,
+    and a later run with the same marks reads it and does not call the judge.
+    """
+    kept: dict[str, Any] | None = record.get(name)
+    if kept is not None and all(kept.get(mark) == value for mark, value in marks.items()):
+        return kept
+    made: dict[str, Any] = {**marks, **judging()}
+    record[name] = made
+    return made
 
 
 def finding_of(
     case: Posed,
     name: str,
     start: tuple[NDArray[np.float64], float],
-    before: _active_set.Refinement,
-    after: _active_set.Refinement,
+    before: Refined,
+    after: Refined,
     seed: int,
     is_staying_judged: bool,
+    record: dict[str, Any] | None = None,
 ) -> Finding:
-    """Return what became of the result of one start, which is given with the scale of its cost."""
+    """Return what became of the result of one start, which is given with the scale of its cost.
+
+    ``record`` is what is kept of the start between two runs (``optimizer_kept.py``). What
+    the judge found beside a result that stays, and how a result that left was judged, are
+    read from it where it has them for this state of the judge, and for this new result. They
+    are written into it where it has not.
+    """
     point, objective_scale = start
+    record = {} if record is None else record
     is_at_start = bool(after.converged and np.array_equal(after.point, point))
     if case.is_saddle and is_at_start:
         kind = SADDLE_COUNTED if case.is_only_counted else SADDLE_KEPT
         return Finding(kind, name, after.message)
     if is_the_same(before, after):
-        ground = None
-        if is_staying_judged and after.converged:
-            ground = new_ground(case.problem, after, objective_scale, seed)
-        return Finding(UNCHANGED, name, "", stayed_ground=ground)
+        if not (is_staying_judged and after.converged):
+            return Finding(UNCHANGED, name, "")
+        stays = judged_once(
+            record,
+            "stays",
+            {"judge": judge_state()},
+            lambda: {
+                "ground": ground_as_kept(new_ground(case.problem, after, objective_scale, seed))
+            },
+        )
+        return Finding(UNCHANGED, name, "", stayed_ground=ground_from_kept(stays["ground"]))
     if not before.converged:
         return Finding(CHANGED, name, f"{before.message} -> {after.message}")
+    marks = {"judge": judge_state(), "after": fingerprint(result_as_kept(after))}
+    left = judged_once(
+        record, "left", marks, lambda: left_as_kept(case, start, before, after, seed)
+    )
+    return Finding(
+        left["kind"],
+        name,
+        left["detail"],
+        ground_from_kept(left["ground"]),
+        counted_as_none=left["counts"],
+        higher=left["higher"],
+    )
+
+
+def left_as_kept(
+    case: Posed,
+    start: tuple[NDArray[np.float64], float],
+    before: Refined,
+    after: Refined,
+    seed: int,
+) -> dict[str, Any]:
+    """Judge a result that was converged and is no more the same, as a record keeps it."""
+    point, objective_scale = start
     if case.is_saddle and np.array_equal(before.point, point):
         new = new_ground(case.problem, after, objective_scale, seed) if after.converged else None
-        return Finding(SADDLE_LEFT, name, "", new)
-    kind, detail, new, counts, higher = judged_leaving(
-        case.problem, before, after, objective_scale, seed, case.scaled()
-    )
-    return Finding(kind, name, detail, new, counted_as_none=counts, higher=higher)
+        kind, detail, counts, higher = SADDLE_LEFT, "", 0.0, 0.0
+    else:
+        kind, detail, new, counts, higher = judged_leaving(
+            case.problem, before, after, objective_scale, seed, case.scaled()
+        )
+    return {
+        "kind": kind,
+        "detail": detail,
+        "ground": ground_as_kept(new),
+        "counts": counts,
+        "higher": higher,
+    }
+
+
+def sorted_seed(
+    arguments: tuple[str, str, int, bool, list[dict[str, Any]]],
+) -> tuple[list[Finding], list[dict[str, Any]], dict[str, float]]:
+    """Return what each start of one seed gave, the record to keep of each, and the time taken.
+
+    The time is that of the processor, in seconds, for each of four things: refining with the
+    module of the revision, refining with the module that is checked out, sorting the results
+    that stay, which is the time of the judge where they are judged, and sorting the others.
+
+    The last argument has the records that are kept of the starts, in their order, or fewer.
+    The result of the revision is read from the record of a start that has the mark of its
+    problem (`posed_mark`), and the start is refined with the module of the revision where
+    there is none. A start from which that module raised an error, and from which the module
+    that is checked out returns a result, had no result to compare with: it is listed with
+    what it gives now, and no line of the bar is asked of it.
+    """
+    revision, family, seed, is_staying_judged, kept = arguments
+    case = posed_for_leaving(family, seed)
+    found, records = [], []
+    seconds = dict.fromkeys(TIMED, 0.0)
+    refining_before, refining_after, sorting_stays, sorting_others = TIMED
+    for index, start in enumerate(case.starts):
+        name = f"{family} {seed}/{index}"
+        mark = posed_mark(case, index)
+        record = kept[index] if index < len(kept) and kept[index].get("posed") == mark else {}
+        record = {**record, "posed": mark}
+        begun = time.process_time()
+        if "before" not in record:
+            earlier = refined(load(f"git:{revision}"), case.scaled(), *start)
+            record["before"] = result_as_kept(earlier)
+        before = result_from_kept(record["before"])
+        refined_before = time.process_time()
+        after = refined(_active_set, case.scaled(), *start)
+        refined_after = time.process_time()
+        if isinstance(before, str) and isinstance(after, str):
+            found.append(Finding(RAISED, name, before))
+        elif isinstance(after, str):
+            found.append(Finding(RAISED_ONCE, name, after))
+        elif isinstance(before, str):
+            found.append(Finding(RAISED_BEFORE, name, f"{before} -> {after.message}"))
+        else:
+            found.append(
+                finding_of(case, name, start, before, after, seed, is_staying_judged, record)
+            )
+        sorting = sorting_stays if found[-1].kind == UNCHANGED else sorting_others
+        seconds[refining_before] += refined_before - begun
+        seconds[refining_after] += refined_after - refined_before
+        seconds[sorting] += time.process_time() - refined_after
+        records.append(record)
+    return found, records, seconds
 
 
 def findings(arguments: tuple[str, str, int, bool]) -> list[Finding]:
-    """Return what each start of one seed gave."""
-    revision, family, seed, is_staying_judged = arguments
-    case = posed_for_leaving(family, seed)
-    earlier = load(f"git:{revision}")
-    found = []
-    for index, start in enumerate(case.starts):
-        name = f"{family} {seed}/{index}"
-        results, errors = refined_twice(earlier, case.scaled(), *start)
-        if errors:
-            found.append(Finding(RAISED if len(errors) == 2 else RAISED_ONCE, name, errors[0]))
-        else:
-            found.append(finding_of(case, name, start, *results, seed, is_staying_judged))
-    return found
+    """Return what each start of one seed gave, with nothing kept of an earlier run."""
+    return sorted_seed((*arguments, []))[0]
 
 
 def counted(grounds: list[Ground]) -> str:
@@ -666,10 +1003,14 @@ def counted(grounds: list[Ground]) -> str:
     unsure = sum(ground.kind in (UNDECIDED, NO_POINT) for ground in grounds)
     largest = f", by {max(lower):.1e} at the most" if lower else ""
     as_none = max((ground.counted_as_none for ground in grounds), default=0.0)
+    hidden = [ground.hidden for ground in grounds if ground.hidden > 0.0]
+    most_hidden = f", by {max(hidden):.1e} at the most" if hidden else ""
     return (
         f"{len(lower)} of {len(grounds)} have a lower point within 1e-4{largest}; "
         f"{unsure} more have a search that failed or no feasible point; "
-        f"the largest fall that counted as none is {as_none:.1e}"
+        f"the largest fall that would have counted as none is {as_none:.1e}; "
+        f"{len(hidden)} have a fall that counted as none by the rounding of the margins "
+        f"alone{most_hidden}"
     )
 
 
@@ -730,7 +1071,9 @@ def judged_call(
     1e-4 is then not judged, and the detail says that the problem is not quadratic. The
     constraints are moved to an end that violates them as `measured_on` has it, in either
     case, with what the refinement allows for the rounding of a margin of the problem at the
-    new end (`refined_allowances`), and the kind says so. For a quadratic problem what the
+    new end (`refined_allowances`), and the kind says so. Where they are moved to the old
+    result alone, the two ends are compared on the models as posed if each has an exactly
+    feasible point (`compared`). For a quadratic problem what the
     judge finds beside either
     end counts beside the other as well (`with_the_points_of`). For any other the two ends
     are judged on two models, and a point of the one is none of the other.
@@ -750,16 +1093,22 @@ def judged_call(
     if not is_quadratic:
         level = cost_of(problem, new_point) - beside_new.cost(new_point)
         new_end = End(beside_new, new_point, level)
-    fall = fall_between(old, old_end, new_end, seed)
+    posed_new = model if is_quadratic else at_the_end
+    posed = (
+        End(model, old_point, cost_of(problem, old_point) - model.cost(old_point)),
+        End(posed_new, new_point, cost_of(problem, new_point) - posed_new.cost(new_point)),
+    )
+    fall, measured, moved = compared(posed, (old_end, new_end), old, seed, moved)
     largest = largest_multipliers(judged_on, proof)
-    counts = what_counts(largest, [(judged_on, old_point), (new_end.problem, new_point)])
+    counts = what_counts(largest, [(end.problem, end.point) for end in measured])
     new = new_ground(at_the_end, after, objective_scale, seed) if after.converged else None
     if is_quadratic:
         old = with_the_points_of(old, judged_on, new)
         if new is not None:
             new = with_the_points_of(new, moved_to(at_the_end, new_point), old)
-    kind = kind_of_leaving(old, fall, counts, new, ends_refused(after))
-    kind += "" if kind.startswith(FAILS) else moved
+    kind = read_with(
+        kind_of_leaving(old, fall, counts, new, ends_refused(after)), moved, fall, counts, measured
+    )
     detail = (
         f"the old result has {old.kind}, and the new end is lower by {fall:.1e}, where "
         f"{counts:.0e} counts; the problem is {'quadratic' if is_quadratic else 'not quadratic'}"
@@ -775,60 +1124,169 @@ def cost_of(problem: Any, point: NDArray[np.float64]) -> float:
 def is_the_model(
     problem: Any, model: QuadraticProblem, point: NDArray[np.float64], objective_scale: float
 ) -> bool:
-    """Tell whether a problem has the second derivatives of its model at another point too."""
-    other = model_at(problem, point, objective_scale)
+    """Tell whether a problem has the second derivatives of its model at other points too.
+
+    The model is that of the problem at a point, its centre. The other points are the one
+    given, which is the other end of a call, and the point that has every variable a judged
+    reach, 1e-4, from the centre toward the middle of its range. The problem is taken for
+    quadratic where its second derivatives at each of them are those of the model to 1e-9 of
+    their size. Two ends that are a rounding error apart would tell nothing of a problem with
+    third derivatives, and the judge looks within 1e-4 of each: the second point is as far as
+    it looks (issue 137, part 6).
+    """
+    centre = np.asarray(model.centre, dtype=np.float64)
+    inward = centre + np.where(centre < 0.5, JUDGED_REACH, -JUDGED_REACH)
     scale = float(np.max(np.abs(model.curvature), initial=0.0)) + float(
         np.max(np.abs(model.bends), initial=0.0)
     )
-    difference = float(np.max(np.abs(other.curvature - model.curvature), initial=0.0)) + float(
-        np.max(np.abs(other.bends - model.bends), initial=0.0)
+    for place in (point, inward):
+        other = model_at(problem, place, objective_scale)
+        difference = float(np.max(np.abs(other.curvature - model.curvature), initial=0.0)) + float(
+            np.max(np.abs(other.bends - model.bends), initial=0.0)
+        )
+        if difference > 1.0e-9 * scale:
+            return False
+    return True
+
+
+def kept_before(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> collections.Counter[str]:
+    """Count what the records of one seed had before a run, of what the run needed.
+
+    ``old`` has the records as they were read and ``new`` as the run leaves them. Counted are
+    the starts, those whose result of the revision was read, and the judgements of a result
+    that stays and of one that left which were read and not made.
+    """
+    counts: collections.Counter[str] = collections.Counter()
+    for index, record in enumerate(new):
+        earlier = old[index] if index < len(old) else {}
+        is_read = earlier.get("posed") == record["posed"]
+        counts["starts"] += 1
+        counts["results read"] += is_read and "before" in earlier
+        for name in ("stays", "left"):
+            # As text, since a cost that is nan is not equal to itself.
+            is_as_read = json.dumps(earlier.get(name)) == json.dumps(record.get(name))
+            counts[f"{name} judged"] += name in record
+            counts[f"{name} read"] += is_read and name in record and is_as_read
+    return counts
+
+
+def refused_in(paths: list[str]) -> None:
+    """Add up the results of kind C of line 3 that the outputs of the cases of a bar give.
+
+    Each path is the output of a run of this script for a family, or of the table of
+    ``optimizer_before_after.py``, kept in a file. Each gives its number in a line of its
+    own, and a file without such a line fails: the bar allows `REFUSED_LIMIT` in all.
+    """
+    line = re.compile(r"^(\d+) (?:results|calls that left) are of kind C of line 3", re.MULTILINE)
+    total = 0
+    for name in paths:
+        numbers = line.findall(Path(name).read_text())
+        if len(numbers) != 1:
+            raise SystemExit(f"{name}: {len(numbers)} lines give a number of results of kind C")
+        total += int(numbers[0])
+    sys.stdout.write(
+        f"{total} results are of kind C of line 3 in {len(paths)} outputs, of which the whole "
+        f"bar allows {REFUSED_LIMIT}\n"
     )
-    return difference <= 1.0e-9 * scale
+    if total > REFUSED_LIMIT:
+        raise SystemExit(1)
+
+
+@dataclasses.dataclass
+class Tally:
+    """What the findings of a run add up to."""
+
+    counts: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    """How many results are of each kind."""
+    kept: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    """What was read of an earlier run, as `kept_before` counts it."""
+    new_grounds: list[Ground] = dataclasses.field(default_factory=list)
+    stayed_grounds: list[Ground] = dataclasses.field(default_factory=list)
+    as_none: float = 0.0
+    higher: float = 0.0
+    seconds: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    """The time of the processor, in seconds, for each of `TIMED`, over the processes of the run."""
+
+    def take(self, finding: Finding) -> None:
+        """Count one finding."""
+        self.counts[finding.kind] += 1
+        self.as_none = max(self.as_none, finding.counted_as_none)
+        self.higher = max(self.higher, finding.higher)
+        if finding.new_ground is not None:
+            self.new_grounds.append(finding.new_ground)
+        if finding.stayed_ground is not None:
+            self.stayed_grounds.append(finding.stayed_ground)
+
+    def of_kinds(self, is_counted: Any) -> int:
+        """Return how many results are of the kinds that a test takes."""
+        return sum(number for kind, number in self.counts.items() if is_counted(kind))
+
+
+def judged_family(revision: str, family: str, first: int, last: int) -> tuple[Tally, Path]:
+    """Sort every start of the seeds of a family, list what is listed, and return the counts.
+
+    With them comes the folder that the records of the starts are kept in. They are read and
+    written a file at a time, so that a long run holds the records of a hundred seeds.
+    """
+    tally = Tally()
+    store = Store(folder_of(revision, family))
+    with Pool(PROCESS_COUNT) as pool:
+        for block in batched(range(first, last), SEEDS_IN_A_FILE):
+            read = [store.of(seed) for seed in block]
+            jobs = [
+                (revision, family, seed, seed < first + STAYING_SEEDS, records)
+                for seed, records in zip(block, read, strict=True)
+            ]
+            sorted_seeds = pool.imap(sorted_seed, jobs)
+            for seed, old, (found, records, seconds) in zip(block, read, sorted_seeds, strict=True):
+                tally.kept.update(kept_before(old, records))
+                tally.seconds.update(seconds)
+                store.keep(seed, records)
+                for finding in found:
+                    tally.take(finding)
+                    sys.stdout.write(listed(finding))
+    store.write()
+    return tally, store.folder
 
 
 def main() -> None:
-    """Run a family of the command line and say whether the bar is met, or run the examples."""
+    """Run a family of the command line and say whether the bar is met, or run another mode."""
     if sys.argv[1] == "examples":
         examples()
+        return
+    if sys.argv[1] == "refused":
+        refused_in(sys.argv[2:])
         return
     revision, family, first, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
     families = (*FAMILIES, *SMALL_MULTIPLIER_FAMILIES, BENT_WAY_FAMILY)
     if family not in families:
         raise SystemExit(f"no family {family!r}: one of {', '.join(families)}")
     load(f"git:{revision}")
-    counts: collections.Counter[str] = collections.Counter()
-    new_grounds: list[Ground] = []
-    stayed_grounds: list[Ground] = []
-    as_none, higher = 0.0, 0.0
-    with Pool(PROCESS_COUNT) as pool:
-        jobs = [
-            (revision, family, seed, seed < first + STAYING_SEEDS) for seed in range(first, last)
-        ]
-        for found in pool.imap(findings, jobs):
-            for finding in found:
-                counts[finding.kind] += 1
-                as_none = max(as_none, finding.counted_as_none)
-                higher = max(higher, finding.higher)
-                if finding.new_ground is not None:
-                    new_grounds.append(finding.new_ground)
-                if finding.stayed_ground is not None:
-                    stayed_grounds.append(finding.stayed_ground)
-                sys.stdout.write(listed(finding))
+    tally, folder = judged_family(revision, family, first, last)
+    kept = tally.kept
     sys.stdout.write(f"{family}, seeds {first} to {last - 1}, against {revision}:\n")
-    for kind, number in counts.most_common():
+    sys.stdout.write(
+        f"read from {shown(folder)}: the result of the revision for "
+        f"{kept['results read']} of {kept['starts']} starts, {kept['stays read']} of "
+        f"{kept['stays judged']} judgements of a result that stays and {kept['left read']} of "
+        f"{kept['left judged']} of a result that changed\n"
+    )
+    spent = ", ".join(f"{tally.seconds[name]:.0f} {name}" for name in TIMED)
+    sys.stdout.write(f"seconds of the processor, over the processes of the run: {spent}\n")
+    for kind, number in tally.counts.most_common():
         sys.stdout.write(f"{number:7d}  {kind}\n")
-    stayed = (UNCHANGED, CHANGED, RAISED, RAISED_ONCE, SADDLE_COUNTED)
-    left = sum(number for kind, number in counts.items() if kind not in stayed)
-    failed = sum(number for kind, number in counts.items() if kind.startswith(FAILS))
-    refused = sum(number for kind, number in counts.items() if kind.startswith(REFUSED))
-    sys.stdout.write(f"new ends that are converged: {counted(new_grounds)}\n")
+    stayed = (UNCHANGED, CHANGED, RAISED, RAISED_BEFORE, RAISED_ONCE, SADDLE_COUNTED)
+    left = tally.of_kinds(lambda kind: kind not in stayed)
+    failed = tally.of_kinds(lambda kind: kind.startswith(FAILS))
+    refused = tally.of_kinds(lambda kind: kind.startswith(REFUSED))
+    sys.stdout.write(f"new ends that are converged: {counted(tally.new_grounds)}\n")
     sys.stdout.write(
         f"results that stay converged, on the first {min(STAYING_SEEDS, last - first)} seeds: "
-        f"{counted(stayed_grounds)}\n"
+        f"{counted(tally.stayed_grounds)}\n"
     )
     sys.stdout.write(
-        f"between the two ends of a result that left, {as_none:.1e} counted as none, and the most "
-        f"that a new end is above the old one is {higher:.1e}\n"
+        f"between the two ends of a result that left, {tally.as_none:.1e} counted as none, and "
+        f"the most that a new end is above the old one is {tally.higher:.1e}\n"
     )
     sys.stdout.write(
         f"{refused} results are of kind C of line 3, of which the whole bar allows "
@@ -861,12 +1319,38 @@ class Example(NamedTuple):
     """The sets of multipliers that the result may have, or none where they are not known."""
     start: float = 0.0
     """The value of every variable at the start."""
+    places: tuple[tuple[str, tuple[float, ...]], ...] = ()
+    """Each minimum that the result may be, by its name and its variables, where two are known."""
 
 
 SMALL, LACKING, COUPLING = 4.2e-7, 1.0e-2, 1.0e-4
 BEND = 0.95 * LACKING / SMALL
 WIDE = (-0.5, 0.5)
 UNIT = (0.0, 1.0)
+# A result is at a minimum that is known by its variables where each is this near.
+SAME_PLACE = 1.0e-5
+
+
+def second_minimum() -> tuple[float, float]:
+    """Return the second minimum of the last example: its ``u`` and its ``v``, from 1/2.
+
+    With ``w`` on its lower limit and the bound holding, ``V = BEND U**2 / 2`` and the cost is
+    a function of ``t = V - 1/2`` alone::
+
+        SMALL V + t**2 / 2 - LACKING U**2 / 2 + COUPLING U t,    U = sqrt((1 + 2 t) / BEND)
+
+    Its derivative by ``t`` is ``SMALL + t - LACKING / BEND + COUPLING (U + t / (BEND U))``,
+    whose zero Newton's method gives from ``t = 0``, where the second derivative is 1 to 1e-6.
+    """
+    shift = 0.0
+    for _ in range(20):
+        across = float(np.sqrt((1.0 + 2.0 * shift) / BEND))
+        slope = SMALL + shift - LACKING / BEND + COUPLING * (across + shift / (BEND * across))
+        curve = 1.0 + COUPLING * (2.0 / (BEND * across) - shift / (BEND**2 * across**3))
+        shift -= slope / curve
+    return float(np.sqrt((1.0 + 2.0 * shift) / BEND)), 0.5 + shift
+
+
 EXAMPLES = [
     Example(
         "a curvature that a small coupling hides",
@@ -934,7 +1418,8 @@ EXAMPLES = [
     # The second with every variable from 0 to 1 and 1/2 at the saddle. The least is where v
     # meets its limit, with u**2 = 1 / BEND and w = -v - COUPLING u. For u above zero w is
     # stopped by its limit and v ends 6.4e-7 short of its own: that minimum is 1.4e-14 higher
-    # and its multiplier 3.3e-8 of itself lower, which the tolerances of `examples` take.
+    # and its multiplier 3.3e-8 of itself lower, which the tolerances of `examples` take. The
+    # two are told apart by their variables, and `examples` says which one a result is.
     Example(
         "a bound with a small multiplier, with every variable from 0 to 1",
         {
@@ -952,14 +1437,38 @@ EXAMPLES = [
         -1.09e-8,
         (((LACKING + COUPLING**2) / BEND,),),
         0.5,
+        (
+            ("the least", (0.5 - BEND**-0.5, 1.0, COUPLING * BEND**-0.5)),
+            (
+                "the second minimum, 1.4e-14 higher",
+                (0.5 + second_minimum()[0], 0.5 + second_minimum()[1], 0.0),
+            ),
+        ),
     ),
 ]
+
+
+def place_of(example: Example, values: dict[str, Any]) -> str | None:
+    """Return the name of the minimum that a result is at, or None if it is at none.
+
+    A result of an example that names no minimum by its variables is at one that is not told
+    apart, which has no name.
+    """
+    if not example.places:
+        return ""
+    found = np.array([float(values[name]) for name in example.limits])
+    for name, place in example.places:
+        if np.max(np.abs(found - np.array(place))) <= SAME_PLACE:
+            return name
+    return None
 
 
 def examples() -> None:
     """Run the examples of the bar through ``optimize`` and compare each with what is known.
 
     They are the examples of validation-saddles-verified-as-minima in ``docs/validation.md``.
+    The last has two minima that the tolerances on the cost and on the multiplier do not tell
+    apart. A result of it must be at one of the two by its variables, and the line says which.
     """
     failed = 0
     for example in EXAMPLES:
@@ -979,10 +1488,13 @@ def examples() -> None:
                 np.allclose(result.multipliers, known, rtol=1e-6, atol=1e-9)
                 for known in example.multipliers
             )
+        place = place_of(example, result.values)
+        is_met = is_met and place is not None
         failed += not is_met
+        at = f", at {place}" if place else ""
         sys.stdout.write(
             f"{'met  ' if is_met else 'FAILS'} {example.name}: converged {result.converged}, cost "
-            f"{cost:.9e}, multipliers {tuple(float(value) for value in result.multipliers)}\n"
+            f"{cost:.9e}, multipliers {tuple(float(value) for value in result.multipliers)}{at}\n"
         )
     sys.stdout.write(f"{failed} of {len(EXAMPLES)} examples fail the bar\n")
     if failed:

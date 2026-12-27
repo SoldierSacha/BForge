@@ -193,7 +193,12 @@ def output_folder(comparison: str) -> Path:
 def _optimize_summary(
     result: bforge.OptimizationResult, minimize: str, names: list[str]
 ) -> dict[str, Any]:
-    """Return what the table needs of a result of ``optimize``."""
+    """Return what the table needs of a result of ``optimize``.
+
+    The ranges of the multipliers are kept with it, so that two results which are the same
+    in every number here have the same ranges too. A revision whose results have no ranges
+    gives none.
+    """
     return {
         "converged": bool(result.converged),
         "message": result.message,
@@ -201,17 +206,24 @@ def _optimize_summary(
         "cost": float(result.values[minimize]),
         "values": [float(result.values[name]) for name in names],
         "multipliers": [float(multiplier) for multiplier in result.multipliers],
+        "ranges": _ranges(getattr(result, "multiplier_ranges", ())),
     }
 
 
+def _ranges(ranges: Any) -> list[list[float]]:
+    """Return the two ends of the range of every multiplier, as numbers."""
+    return [[float(end) for end in ends] for ends in np.asarray(ranges, dtype=np.float64)]
+
+
 def _refinement_summary(result: _active_set.Refinement) -> dict[str, Any]:
-    """Return what the table needs of a result of ``refine``."""
+    """Return what the table needs of a result of ``refine``, the ranges with it."""
     return {
         "converged": bool(result.converged),
         "message": result.message,
         "iterations": int(result.step_count),
         "values": [float(value) for value in np.asarray(result.point)],
         "multipliers": [float(value) for value in np.asarray(result.multipliers)],
+        "ranges": _ranges(getattr(result, "multiplier_ranges", ())),
     }
 
 
@@ -438,7 +450,7 @@ def _decided(optimize: Any, kept: dict[str, Any], arguments: Any, options: Any) 
         steps = int(refinement.step_count)
         point = [float(value) for value in refinement.point]
         multipliers = [float(value) for value in refinement.multipliers]
-        ranges = [[float(end) for end in ends] for ends in refinement.multiplier_ranges]
+        ranges = _ranges(refinement.multiplier_ranges)
     summary = {
         "converged": bool(result.converged),
         "message": result.message,
@@ -678,7 +690,9 @@ def table(comparison: str, jobs: list[str]) -> None:
     Without jobs named, the jobs are those that ``all`` runs. A job whose battery did
     not finish, or did not start, is left out, and the table then fails naming it. A call
     of ``refine`` that left its point comes last, with how it was judged as it was made,
-    and the table fails if one of them fails that.
+    and the table fails if one of them fails that. The last line says how many of them are of
+    kind C of line 3 of the bar of validation-saddles-verified-as-minima, which that bar counts
+    over all its cases: ``optimizer_left_results.py refused`` adds them up.
     """
     folder = output_folder(comparison)
     jobs = jobs or jobs_of(comparison)
@@ -717,6 +731,7 @@ def table(comparison: str, jobs: list[str]) -> None:
     sys.stdout.write(_table_row("all", total))
     sys.stdout.write("".join(changes))
     sys.stdout.write("".join(left))
+    sys.stdout.write(f"{_refused(left)} calls that left are of kind C of line 3\n")
     if unfinished:
         raise SystemExit(
             "not counted, they did not finish or did not start: " + ", ".join(unfinished)
@@ -724,6 +739,15 @@ def table(comparison: str, jobs: list[str]) -> None:
     failed = sum(": FAILS" in line for line in left)
     if failed:
         raise SystemExit(f"{failed} calls that left their point fail the bar")
+
+
+def _refused(left: list[str]) -> int:
+    """Return how many lines of calls that left are of kind C of line 3 of the bar."""
+    sys.path.insert(0, str(ROOT / "validation"))
+    # Imported once validation/ is on the path, as the batteries are.
+    from optimizer_left_results import REFUSED
+
+    return sum(f": {REFUSED}" in line for line in left)
 
 
 def _as_text(result: dict[str, Any]) -> str:
