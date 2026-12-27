@@ -33,17 +33,22 @@ in half of each of five field periods, the values are the same bit for bit too, 
 compiled gradient differs by rounding, by 2.1e-15 of its largest entry.
 
 Both sets have 64 points a coil. Where the number of points is not a power of two, a
-compiled result can change by rounding. On `main` a compiled program built the basis
-for itself, and for some numbers of points it built another one than a call without
-compilation does, different in the last bit of some entries: for 11, 13, 48, 96, 100,
-160, 192 and 300 of the eighteen numbers from 5 to 300 that were tried, with 13 terms,
-and in 112 of the 1,248 entries at 96 points. Now a compiled program takes the basis of
+compiled result can change by rounding. On `main` a compiled program built the basis for
+itself, and for some numbers of points it built another one than a call without
+compilation does. On the Mac of section 4, with 13 terms, that is so for 11, 13, 48, 96,
+100, 160, 192 and 300 of the eighteen numbers from 5 to 300 that were tried, and in 112
+of the 1,248 entries of the terms themselves at 96 points. An entry of the terms that
+differs is the next 64-bit number, and for 16 of the 2,080 entries at 160 points the next
+but one: the difference is 1.1e-16 at the most. Now a compiled program takes the basis of
 the call without compilation. With 96 points in place of 64, 12 of 58 arrays differ from
 `main`, by up to 1.4e-15 of their largest entry. The 58 are the position, the curvature
-and the torsion of one curve and the 26 results of the eight coils, each with and
-without compilation. Those that differ are compiled, but for `closed_line_residue` and
+and the torsion of one curve and the 26 results of the eight coils, each with and without
+compilation. Those that differ are compiled, but for `closed_line_residue` and
 `magnetic_field_strength`, which differ without compilation too: `stellarator_coils`
-compiles its search for the magnetic axis in every case.
+compiles its search for the magnetic axis in every case. `coil_set_reference` compiles
+its evaluation of the coils in every case, and `optimize` the objective, the margins and
+their derivatives by which it finds its optimum, so that what they return can change in
+the same way. That was not measured.
 
 ## 2. A run of the tests keeps the programs that JAX compiles
 
@@ -114,4 +119,12 @@ read 743 of them back, and took 40.6 s in place of 57.1 s without the store.
 
 On GitHub the store is off, so that a run there gains from sections 1 and 3 alone. The
 jobs of one commit differ by more than that there: on `e405e13`, whose tree is that of
-`main` before these changes, the five test jobs took 67, 68, 82, 106 and 116 minutes.
+`main` before these changes, the five test jobs took 67, 68, 82, 106 and 116 minutes, and
+on `97a5a03`, which has the same tree, 89, 94, 103, 104 and 108.
+
+## 5. What the maintainer asked to be told
+
+With the request the maintainer said to come back only if a value changes by more than
+rounding, or if a check cannot pass without being silenced. Neither is so. Values change by
+rounding alone, as section 1 says, and no check is silenced. The times of section 4 are the
+runs of the session that made the change, and no reviewer repeated them.
