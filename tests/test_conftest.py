@@ -89,7 +89,8 @@ def test_run_folder_links_to_every_program_of_its_shelf(tmp_path: Path) -> None:
     assert first_run.parent == shelf / "runs"
     assert list(first_run.iterdir()) == []
     kept = write_program(shelf / "programs", "one")
-    write_program(programs.open_run(other_shelf, time.time()).parent.parent / "programs", "two")
+    programs.open_run(other_shelf, time.time())
+    write_program(other_shelf / "programs", "two")
     second_run = programs.open_run(shelf, time.time())
     assert second_run != first_run
     # A link, and not a copy: the program is on the disk once. A program of another
@@ -100,7 +101,8 @@ def test_run_folder_links_to_every_program_of_its_shelf(tmp_path: Path) -> None:
 
 def test_closing_a_run_moves_its_new_programs_onto_the_shelf(tmp_path: Path) -> None:
     shelf = tmp_path / "shelf"
-    kept = write_program(programs.open_run(shelf, time.time()).parent.parent / "programs", "old")
+    programs.open_run(shelf, time.time())
+    kept = write_program(shelf / "programs", "old")
     run = programs.open_run(shelf, time.time())
     write_program(run, "new", b"compiled in this run")
     programs.close_run(run, keep=True)

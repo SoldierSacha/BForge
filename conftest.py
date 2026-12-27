@@ -107,14 +107,14 @@ def shelf_name(processor: str) -> str:
     str
         The name, which differs where one of these differs.
     """
-    described = hashlib.sha256(processor.encode()).hexdigest()[:12]
+    processor_digest = hashlib.sha256(processor.encode()).hexdigest()[:12]
     return "-".join(
         [
             f"jax-{importlib.metadata.version('jax')}",
             f"jaxlib-{importlib.metadata.version('jaxlib')}",
             f"python-{sys.version_info.major}.{sys.version_info.minor}",
             platform.machine(),
-            described,
+            processor_digest,
         ]
     )
 
