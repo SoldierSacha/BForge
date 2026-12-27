@@ -31,17 +31,20 @@ has the record of every entry below.
     counts as none unless its point is taken. A second run is made only if the first left an
     iteration, and it has what the first left, SLSQP again with half of that. Its minimized
     quantity has the scale of its own start, and the multipliers are converted with that.
-  - A further start that is the same point as an earlier one is not tried again: the middle
-    of the limits where no start was given, and the first point of the sequence, 1/2, with one
-    variable.
+  - A further start that is the same point as an earlier one, bit for bit, is not tried
+    again: the first point of the sequence, 1/2, with one variable, and the middle of the
+    limits where the start is exactly that. Without a start the scaled start is the middle but
+    for the rounding of the limits. It is 0.4999999999999999 for the limits 0.1 and 0.7, and
+    the search is then made from both. The code review of the pull request found it.
   - The sequence is the plain one of Halton (1960), from its first point and not from the
     origin. With many variables its first eight points do not fill the limits: in a variable
     whose prime is above eight, the `k`-th point is `k / p` of the way from the lower limit,
     which is less than 0.12 from the twentieth variable on. What ten more searches cost on a
-    problem of hundreds of variables was not measured. The body of the paper could not be
-    opened from the session, Springer answering with an error: its title, journal, volume,
-    pages and year were read from the record of its DOI at Crossref, and the definition of the
-    sequence is the textbook one, which the test derives digit by digit.
+    problem of hundreds of variables was not measured. The paper was not open at its
+    publisher's. The physics review of the pull request found its scan at the library of
+    Göttingen, and its page 85 was read then: equation (9) is the fraction with the digits
+    reversed, and equation (11) the sequence from the number 1 on. `validation/papers.md`
+    has the copy.
   - Where the second run ends off the constraints as the first did, its result is the result.
     No further start is tried then, and the refinement is not started from the feasible point
     itself. Of the 850 results of the batteries of section 13.2 that happens in three, each

@@ -7575,8 +7575,9 @@ raise. A second test replaces SciPy's search by one that always raises.
 local, and the refinement ended with "the constraints cannot all be met near the final point"
 where it found no feasible point from where SLSQP left it. `optimize` now makes the same search
 from further starts: the start that was given, the middle of the limits, and the first eight
-points of the Halton sequence, each once. From the first feasible point that one of them
-reaches, both stages are run again with the iterations that are left.
+points of the Halton sequence, and from none of them twice where two are the same point bit
+for bit. From the first feasible point that one of them reaches, both stages are run again
+with the iterations that are left.
 
 The 22 results that issue 53 lists, which the battery of `optimizer_assemblies.py` marks as
 reported infeasible where a feasible point exists, by the mode `marked`:
@@ -7662,6 +7663,13 @@ where a lower point is near or with a violation.
 batteries with the module as at `97a5a03` and with that of the change, on the same input. All
 16,848 pairs are the same in every number: the 2,430 calls of the first runs, the 18 of the
 second runs, and the 14,400 starts of `curved` and `mixed`.
+
+The pairs of both comparisons hold the point, the multipliers, the number of iterations and the
+message of a result, which is what `optimizer_before_after.py` calls the same in every number,
+and not the ranges of the multipliers. The physics review of the change ran the 850 results of
+the two families again, with the package as at `97a5a03` and with the change, and kept every
+value, multiplier and range: 832 are the same in all of them, and the 18 that differ had the
+message. That count is the review's, and its script is not in the repository.
 
 **What the change does not do.**
 

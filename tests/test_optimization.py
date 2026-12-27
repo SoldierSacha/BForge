@@ -1391,9 +1391,9 @@ def test_a_feasible_point_is_looked_for_from_further_starts(
     #
     # The multipliers of the two bounds are 5 and -5 times the derivative of the cost
     # with respect to x there, as the test above derives for the cost x. For x**2 that
-    # derivative is 1/2. Its gradient in the scaled variables is 1.8 at the first start
-    # and 0.5 at the feasible point, so that multipliers converted with the scale of
-    # the first run would be 3.6 times too large.
+    # derivative is 1/2. Its gradient in the scaled variables is 1.8 at the start
+    # (0.9, 0.9), 1.2 at (0.6, 0.1) and 0.5 at the feasible point, so that multipliers
+    # converted with the scale of the first run would be 3.6 or 2.4 times too large.
     crossing = crossing_of_a_curve_and_a_line(lambda x: x**exponent)
 
     result = optimize(
@@ -1513,8 +1513,9 @@ def test_a_problem_without_a_feasible_point_is_searched_from_every_further_start
     # x + y >= 1 and x + y <= 0 cannot both hold. A feasible point is looked for from the
     # start that was given, from the middle of the limits and from eight points of the
     # Halton sequence, which is ten searches, or nine where no start was given, since the
-    # start is then the middle. None finds a point, and the result is that of the first
-    # run: not converged, with the message that the constraints cannot all be met.
+    # start is then the middle, exactly so between these limits of -5 and 5. None finds a
+    # point, and the result is that of the first run: not converged, with the message
+    # that the constraints cannot all be met.
     searched: list[NDArray[np.float64]] = []
 
     def recording(problem: ScaledProblem, point: NDArray[np.float64]) -> Any:
@@ -1539,7 +1540,8 @@ def test_a_problem_without_a_feasible_point_is_searched_from_every_further_start
 
 def test_the_first_points_of_the_halton_sequence() -> None:
     # The radical inverse of a whole number in a base has its digits in reverse order
-    # behind the point (Halton 1960, DOI 10.1007/BF01386213). In base 2 the numbers 1 to
+    # behind the point (Halton 1960, equation (9), DOI 10.1007/BF01386213), and the
+    # sequence begins with the number 1 (equation (11)). In base 2 the numbers 1 to
     # 8 are 1, 10, 11, 100, 101, 110, 111 and 1000, which give 0.1, 0.01, 0.11, 0.001,
     # 0.101, 0.011, 0.111 and 0.0001: 1/2, 1/4, 3/4, 1/8, 5/8, 3/8, 7/8 and 1/16. In
     # base 3 they are 1, 2, 10, 11, 12, 20, 21 and 22, which give 1/3, 2/3, 1/9, 4/9,

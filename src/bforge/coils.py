@@ -304,7 +304,8 @@ def stellarator_coils(
     to follow the boundary, and the strength can be asked for from there (section 20.7 of
     ``docs/validation.md``). From coils with an axis, the search of `optimize` counts a
     strength of ``nan`` as a constraint that is violated without bound, whatever the relation
-    of the constraint, and shortens a step that ends on coils without an axis.
+    of the constraint, and shortens a step that ends on coils without an axis, to 1e-10 of
+    the step at the least. Where it still ends on such coils, the result is not converged.
 
     A design can also ask for an axis with two constraints on ``closed_line_residue``, whose
     ``nan`` counts in the same way: `at_least` a number above 0 and `at_most` one below 1.

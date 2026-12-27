@@ -505,7 +505,7 @@ def optimize(
        SIAM Journal on Scientific Computing 21, 1 (1999). DOI 10.1137/S1064827595289108
     .. [5] J. H. Halton, "On the efficiency of certain quasi-random sequences of
        points in evaluating multi-dimensional integrals", Numerische Mathematik 2,
-       84 (1960). DOI 10.1007/BF01386213
+       84 (1960), equation (11). DOI 10.1007/BF01386213
 
     Examples
     --------
@@ -779,8 +779,10 @@ def _further_starts(start: NDArray[np.float64]) -> list[NDArray[np.float64]]:
     list of NDArray[np.float64]
         The start that was given, the middle of the limits and the first
         `_HALTON_START_COUNT` points of the Halton sequence, in that order and in
-        scaled variables, each of them once: a point that is the same as an earlier
-        one is left out, as the middle is where it is the start.
+        scaled variables. A point that is the same as an earlier one in every bit is
+        left out, as the middle is where the start is exactly that. A start that was
+        not given is the middle but for the rounding of the limits, and where that
+        rounding shows, both are listed.
     """
     candidates = [
         np.asarray(start, dtype=np.float64),
@@ -823,7 +825,8 @@ def _halton_points(point_count: int, dimension_count: int) -> NDArray[np.float64
     ----------
     .. [1] J. H. Halton, "On the efficiency of certain quasi-random sequences of
        points in evaluating multi-dimensional integrals", Numerische Mathematik 2,
-       84 (1960). DOI 10.1007/BF01386213
+       84 (1960), equation (9) for the radical inverse and equation (11) for the
+       sequence. DOI 10.1007/BF01386213
     """
     points = np.zeros((point_count, dimension_count))
     for column, base in enumerate(_first_primes(dimension_count)):

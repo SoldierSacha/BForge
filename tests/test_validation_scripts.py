@@ -3841,10 +3841,11 @@ def test_a_start_from_which_the_refinement_raises_is_left_out_only_if_both_modul
     raising: tuple[bool, bool],
     kind: str,
 ) -> None:
-    # The error of issue 109 comes from the search of SciPy that brings a start back to its
-    # constraints, before any step, and is the same for the module of the revision and for
-    # the one that is checked out. A start that raises it with both is listed and not
-    # judged. One that raises with one of them alone fails: the two are to be the same.
+    # The error of issue 109 came from the search of SciPy that brings a start back to its
+    # constraints, before any step, and was the same for every module with that search, up
+    # to the change that goes on from the start where SciPy raises. A start that raises with
+    # both modules is listed and not judged. One that raises with one of them alone fails:
+    # the two are to be the same.
     result = refinement([0.5], message=_active_set.MESSAGE_VERIFIED)
 
     def refining(is_raising: bool) -> Any:
