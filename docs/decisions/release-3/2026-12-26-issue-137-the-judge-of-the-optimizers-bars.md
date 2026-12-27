@@ -69,8 +69,8 @@ has the record of every entry below.
     minutes: seven cases took 31 minutes together the first time and 59 seconds the second.
     It does not shorten what a first run has to judge of the results that changed. By the
     times measured for each kind of result, a first run of the cases of the last bar, with
-    the 2,877 results that left or were saddles then, is estimated at 2 h 35 min to
-    3 h 06 min against the four and a half hours that it took, and a second run at one
+    the 2,877 results that left or were saddles then, is estimated at 2 h 36 min to
+    3 h 07 min against the four and a half hours that it took, and a second run at one
     hour. Neither was run. Of each, 38 minutes are the batteries, the recoveries and the runs
     of the coil cases, as that bar took them.
   - The results of the state before are kept by the first run against a revision. For the
