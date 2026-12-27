@@ -186,25 +186,27 @@ def poincare_section(
     is against the direction of increasing angle, the line is followed against the
     field.
 
-    A line that turns back in its toroidal angle has no next point in the half-plane
-    of its start. Where it turns, the toroidal field is zero and the slope of the
-    radius or of the height is infinite, and a fixed step can jump over that place and
-    go on with finite positions that are not on the line. Three conditions on the four
+    A line that turns back in its toroidal angle cannot be followed in that angle past
+    the place where it turns: there the toroidal field is zero and the slope of the
+    radius or of the height is infinite. A fixed step can jump over the place and go
+    on with finite positions that are not on the line. Three conditions on the four
     places at which a step takes the field are there to end such a line. The toroidal
     field has the sign there that it has at the start of the line. The directions of
     the field at any two of the places, in its parts along :math:`R`,
     :math:`\varphi` and :math:`Z`, are no more than 45 degrees apart. And the radius
     :math:`R` of the line is positive at each. No one of them is enough alone, and
-    the three together are no proof. In the case with a closed form of
-    :ref:`the validation record <validation-field-lines-that-turn-back>` they end
-    every line that was tried and turns back, at every number of steps in a turn
-    that was tried from 3 on. With 2 steps in a turn many of those lines pass all
-    three. The condition on the
-    directions also ends a line that passes close to a point without field while the
-    steps are too coarse for it, although that line returns: with enough steps in a
-    turn it goes on. The 45 degrees are this package's choice and come from no
-    source: the record has the trial that they come from. A line that goes on is not
-    shown to be right by the conditions: its error is that of the method at its step.
+    the three together end many such lines and not all:
+    :ref:`the validation record <validation-field-lines-that-turn-back>` counts what
+    they end and what they miss in a field whose lines have a closed form. There they
+    end every line that was tried with its start on one half-axis and 3 steps in a
+    turn or more. They miss some of the lines that start beside the point without
+    field of that case, and lines of both kinds where a part along z is added to the
+    field. The condition on the directions also ends a line that passes close to a
+    point without field while the steps are too coarse for it, although that line
+    returns: with enough steps in a turn it goes on. The 45 degrees are this
+    package's choice and come from no source: the record has the trial that they
+    come from. A line that goes on is not shown to be right by the conditions: its
+    error is that of the method at its step.
 
     References
     ----------

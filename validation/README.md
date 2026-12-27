@@ -132,7 +132,8 @@ the conditions that end a line and without them. Its `bits` and
 `compare` set the sections of two revisions of the package side by side, each given with
 `PYTHONPATH`, and its `alone` those of lines that are followed together and one by one. It takes
 the fields of `tests/test_field_line.py`, which it loads by its path. Its `coarse` follows
-6,600 lines at 402 numbers of steps and takes four minutes.
+6,600 lines at 402 numbers of steps and takes four minutes, and its `around` follows lines that
+start beside the point without field, with and without a part of the field along the wire.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|

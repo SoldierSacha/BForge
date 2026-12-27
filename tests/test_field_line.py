@@ -135,6 +135,27 @@ def turning_field(position: jax.Array, largest_angle: float, swing_count: int) -
     return jnp.stack([-toroidal * sine, toroidal * cosine, jnp.sin(swing)], axis=-1)
 
 
+def tilted_turning_field(position: jax.Array, largest_angle: float) -> jax.Array:
+    """A field whose direction swings about a tilt from the toroidal direction.
+
+    Its parts along R, phi and z are (0, cos(theta), sin(theta)) with
+    theta = A (0.75 - 0.25 cos(4 phi) - 0.75 sin(4 phi)), where A is `largest_angle`
+    in rad. The angle theta is between -0.05 A and 1.55 A, so that with A below 58
+    degrees the toroidal part stays positive. A line keeps its radius, and
+    dz / dphi = R tan(theta), Frerichs, arXiv:2402.05225, Eq. (13).
+    """
+    radius = jnp.hypot(position[:, 0], position[:, 1])
+    cosine, sine = position[:, 0] / radius, position[:, 1] / radius
+    # cos(4 phi) and sin(4 phi) from the cosine and the sine of phi, by the double angle.
+    sine_of_twice = 2.0 * sine * cosine
+    cosine_of_twice = cosine**2 - sine**2
+    cosine_of_four = cosine_of_twice**2 - sine_of_twice**2
+    sine_of_four = 2.0 * sine_of_twice * cosine_of_twice
+    tilt = largest_angle * (0.75 - 0.25 * cosine_of_four - 0.75 * sine_of_four)
+    toroidal = jnp.cos(tilt)
+    return jnp.stack([-toroidal * sine, toroidal * cosine, jnp.sin(tilt)], axis=-1)
+
+
 def spiral_field(position: jax.Array, pitch_angle: float) -> jax.Array:
     """A field in the planes of constant z at a fixed angle to the toroidal direction.
 
@@ -544,7 +565,7 @@ def test_section_of_a_line_that_comes_round_returns_to_its_start(scale: float) -
     # 0.1, 0.25 and 0.33 m, at the toroidal angles 0, 2 and -1 rad, where the closed form
     # gives their radii. The method is of fourth order, and with 256 steps a turn the
     # largest error of these lines over the three turns, that of the one nearest to
-    # |a| / e, is 6e-10 m. The test holds that these lines go on and close. It does not
+    # |a| / e, is 7e-10 m. The test holds that these lines go on and close. It does not
     # hold the sign or a factor of the slope: this field is the same on both sides of the
     # angles pi / 2 and -pi / 2, so that a line closes with either wrong. The test of the
     # spiral holds those.
@@ -688,6 +709,46 @@ def test_line_ends_where_the_field_turns_by_more_than_45_degrees_in_a_step(
 
     if goes_on:
         assert_allclose(section, np.tile(start_position, (3, 1, 1)), rtol=0.0, atol=1e-14)
+    else:
+        assert np.all(np.isnan(section[1:]))
+
+
+@pytest.mark.parametrize(("largest_angle_in_degrees", "goes_on"), [(44.0, True), (46.0, False)])
+def test_line_ends_where_the_field_turns_by_more_than_45_degrees_after_the_first_place(
+    largest_angle_in_degrees: float, goes_on: bool
+) -> None:
+    # The line starts at the toroidal angle zero, and there are 8 steps a turn. At the
+    # four places of a step the direction of `tilted_turning_field` is at 0.5 A, 0, 0 and
+    # A from the toroidal direction, and in the next step at A, 1.5 A, 1.5 A and 0.5 A,
+    # and so on in turn. The first place of a step is then 0.5 A from each of the others,
+    # and the two in the middle are A from the last: the largest angle is between two
+    # places of which neither is the first, on either side of 45 degrees here.
+    #
+    # The slope of the height depends on the toroidal angle alone, so that the method is
+    # Simpson's rule: with the step h = pi / 4 a step adds
+    # h R (tan(theta_1) + 4 tan(theta_2) + tan(theta_4)) / 6 to the height. Four steps of
+    # a turn add h R (tan(0.5 A) + tan(A)) / 6 each and the other four
+    # h R (tan(A) + 4 tan(1.5 A) + tan(0.5 A)) / 6, which is
+    # R (pi / 12) (4 tan(0.5 A) + 4 tan(A) + 8 tan(1.5 A)) in a turn.
+    largest_angle = float(np.deg2rad(largest_angle_in_degrees))
+    start_position = np.array([[0.9, 0.0, 0.2]])
+    field_function = partial(tilted_turning_field, largest_angle=largest_angle)
+
+    section = np.asarray(poincare_section(field_function, start_position, 2, 8))
+
+    if goes_on:
+        rise = (
+            0.9
+            * (np.pi / 12.0)
+            * (
+                4.0 * np.tan(0.5 * largest_angle)
+                + 4.0 * np.tan(largest_angle)
+                + 8.0 * np.tan(1.5 * largest_angle)
+            )
+        )
+        expected = np.tile(start_position, (3, 1, 1))
+        expected[:, 0, 2] += rise * np.arange(3)
+        assert_allclose(section, expected, rtol=1e-12, atol=1e-14)
     else:
         assert np.all(np.isnan(section[1:]))
 

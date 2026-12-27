@@ -25,9 +25,9 @@ that are not on the line, where its docstring promised `nan` or `inf`.
 Added 2026-12-26, with the pull request of issue 138:
 
 - **A third condition: the radius of the line is positive at the four places.** On the
-  case with a closed form the two conditions of the maintainer end every line that turns
-  back with a start out to 30 times the scale of the field and 16 to 1024 steps a turn,
-  for both signs of the current. They do not on others. For one sign of the current, 141
+  case with a closed form the two conditions of the maintainer end every line that was
+  tried and turns back with a start on the x axis out to 30 times the scale of the field
+  and 16 to 1024 steps a turn, for both signs of the current. They do not on others. For one sign of the current, 141
   of 6,000 lines that turn back pass both at some number of steps above 2, up to 248,
   with starts from 13 to 185,000 times that scale. The method takes each of them to a
   radius that is not positive at a place of a step. The third condition ends every one
@@ -35,8 +35,21 @@ Added 2026-12-26, with the pull request of issue 138:
   maintainer left open, and the maintainer's trial on coils was made without it. The
   fix-checker found the lines before the first commit, in a reading of the staged text.
 - **With 2 steps a turn the conditions hold nothing:** a third of the lines that turn back
-  pass all three. The docstring and the record say it, and no test holds it, since it is
-  no behaviour to keep.
+  pass all three. The record says it, the docstring gives 3 steps as the fewest, and no
+  test holds it, since it is no behaviour to keep.
+- **The three conditions still miss lines.** The physics reviewer found it in the first
+  round, on the case with a closed form. The numbers are for one sign of the current,
+  and for the other they are alike. Of some 14,900 lines that turn back and start within
+  5 cm of the point without field, off the x axis, 345 have a finite point with 16 steps
+  a turn, 56 with 64 and none with 1024. With a uniform part along the wire added to the
+  field, of the strength of the field across, 2,115 of them have one with 64 steps and
+  346 with 1024, and of the 540 lines of the x axis as many pass with 16, 32 and 64
+  steps as with the sign alone: 257, 188 and 82. `main` returns a finite point for every
+  one of these lines, so the fix ends most of them and makes none worse, and the
+  docstring and the record say what is missed. The reviewer tried the 45 degrees in the
+  plane of R and phi and in that of Z and phi separately, in NumPy and not on coils, and
+  reports fewer lines missed with the part along the wire. That would be another rule
+  than the one of the maintainer's trial, and it is left to the maintainer.
 - **How it is built.** The step of the method hands what it knows of its four places to
   a function that says whether a line goes on. `trace_field_line` asks, as before, that
   the slope be finite at each. `poincare_section` asks for the three conditions. The

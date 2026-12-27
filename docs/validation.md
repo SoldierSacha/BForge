@@ -11498,8 +11498,8 @@ section, and `validation/papers.md` lists each source.
 ## 23. Field lines that turn back in their toroidal angle: a wire and a field across it, and a trial on coils
 
 `poincare_section` follows a field line in steps of its toroidal angle. A line that turns back
-in that angle has no next point in the half-plane of its start. Where it turns, the toroidal
-field is zero and the slope in the angle is infinite, and a fixed step can jump over the place.
+in that angle cannot be followed in it past the place where it turns: there the toroidal field
+is zero and the slope in the angle is infinite, and a fixed step can jump over the place.
 Before the pull request of issue 138 the function then went on and returned finite positions
 that are not on the line, where its docstring promised `nan` or `inf`. It now ends a line, with
 `nan` from there on, in a step in which one of three conditions fails at the four places at
@@ -11536,8 +11536,9 @@ with $S < |a|/e$ comes round to $S$ after every turn, and a line with $S > |a|/e
 $R = eS$ and has no next point. The field is zero at $(0, a, z)$, which the lines with $S$ near
 $|a|/e$ pass closely.
 
-**Starts out to 30 m, and 16 to 1024 steps a turn.** `validation/field_line_turning.py scan`
-takes $a$ of 1 m and of -1 m and 600 lines in the plane $z = 0$: 60 that come round, with $S$
+**Starts on the x axis out to 30 m, and 16 to 1024 steps a turn.**
+`validation/field_line_turning.py scan` takes $a$ of 1 m and of -1 m and 600 lines in the plane
+$z = 0$ that start on the positive x axis: 60 that come round, with $S$
 from 0.05 to 0.3678 m, and 540 that turn back, 400 of them within a tenth of $|a|/e$ above it,
 from $10^{-9}$ of it on, and 140 out to 30 m. It follows them for two turns with 16, 32, 64, 96,
 128, 256 and 1024 steps a turn, twice: with `poincare_section`, and with the same method written
@@ -11570,8 +11571,8 @@ The directions miss lines further out, at every number of steps. In all fourteen
 `poincare_section` ends, in each of the two turns, the lines that the three conditions end in
 the NumPy method, and no other.
 
-**Starts out to a million times $|a|$, and other numbers of steps.** On those 540 lines, with
-16 to 1024 steps a turn, the first two conditions are enough. They are not on others. `validation/field_line_turning.py
+**Starts on the x axis out to a million times $|a|$, and other numbers of steps.** On those 540
+lines, with 16 to 1024 steps a turn, the first two conditions are enough. They are not on others. `validation/field_line_turning.py
 coarse` takes 600 lines that come round and 6,000 that turn back, 2,000 within a tenth of
 $|a|/e$ above it, 2,000 from 0.41 to 30 m and 2,000 from 30 m to $10^6$ m, for one turn with
 every number of steps from 2 to 299 and every seventh from 300 to 1024, with the NumPy method.
@@ -11590,7 +11591,35 @@ method without the conditions returns to 0.31, 0.043, 0.15, 0.056, 0.22 and 0.02
 axis, and `poincare_section` gives `nan` for each. Of the 600 lines that come round, the third
 condition ends none that the first two leave, at any of the 402 numbers of steps. With 2 steps
 a turn 2,005 of the 6,000 lines that turn back pass all three conditions, for both signs of the
-current: the conditions are no proof, and the docstring names the 2 steps.
+current: the conditions are no proof, and the docstring gives 3 steps as the fewest.
+
+**Starts off the x axis, and a part of the field along the wire.** The three conditions do not
+end every line that turns back. The physics reviewer of the pull request found two kinds that
+they miss, and `validation/field_line_turning.py around` counts them with `poincare_section`.
+It takes 30,000 starts in a disc of 5 cm about the point without field, $(0, a, 0)$, of which
+those turn back whose invariant gives $S > |a|/e$, and follows them for one turn: in the field
+above, and with a uniform part along z of the strength $B$ added, which leaves the radius and
+the angle of every line as they are. The table gives how many of those that turn back have a
+finite point after the turn.
+
+| $a$ | Part along z | Lines that turn back | 16 steps | 64 | 128 | 256 | 512 | 1024 |
+|---|---|---|---|---|---|---|---|---|
+| 1 m | none | 14,878 | 345 | 56 | 24 | 11 | 2 | 0 |
+| -1 m | none | 14,869 | 321 | 52 | 49 | 13 | 6 | 1 |
+| 1 m | $B$ | 14,878 | 234 | 2,115 | 1,644 | 1,065 | 621 | 346 |
+| -1 m | $B$ | 14,869 | 206 | 2,117 | 1,695 | 1,072 | 592 | 320 |
+
+With the part along z the 540 lines of `scan` that turn back are no longer all ended either:
+with 0.3 $B$ along z, 188 and 82 of them have a point with 32 and 64 steps for $a$ of 1 m, and
+189 and 86 for -1 m, and with $B$ or 10 $B$ along z also 257 and 258 with 16 steps. Those are
+the counts of the column "With the sign alone" above. With 96 steps none has a point at any of
+the three strengths. On `main` at `97a5a03` every one of the lines of this paragraph has a
+finite point, at every number of steps, so that the conditions end most of them and make none
+worse. The reviewer also tried the 45 degrees in the plane of $R$ and $\varphi$ and in that of
+$Z$ and $\varphi$ separately, in NumPy and not on coils, and reports for it that none of the
+540 lines has a point with the part along z, and that beside the point without field the counts
+with 64, 128 and 256 steps are those without that part. The rule is as the maintainer's trial
+had it, and that variant is the maintainer's to take.
 
 **The lines that come round.** Of the 60 lines of `scan`, one is ended with 16 to 128 steps a
 turn: the one with $S = 0.3678$ m, which passes the point without field at 2 cm. With 256 and

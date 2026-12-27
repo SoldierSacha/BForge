@@ -2,6 +2,7 @@
 
     uv run python validation/field_line_turning.py scan
     uv run python validation/field_line_turning.py coarse
+    uv run python validation/field_line_turning.py around
     uv run python validation/field_line_turning.py bits FILE
     uv run python validation/field_line_turning.py compare FILE FILE
     uv run python validation/field_line_turning.py alone
@@ -42,6 +43,14 @@ and for those with more than 2 steps how many lines they are and where these sta
 prints the numbers of steps at which a line that turns back passes all three, with how
 many lines do, and how many lines that come round the third condition ends. Six further
 lines that pass the first two are then followed with `poincare_section` as well.
+
+``around`` takes lines that do not start on the x axis: 30,000 starts in a disc of 5 cm
+about the point (0, a, 0), where the field is zero, of which those turn back whose
+invariant gives S > |a| / e. It prints how many of them have a finite point after a turn
+from `poincare_section`, with 16 to 1024 steps a turn, in the field above and with a
+uniform part along z of the strength B added, which leaves the lines as they are in their
+radius and their angle. It then prints the same count for the 540 lines of ``scan`` that
+turn back, with a part along z of 0.3, 1 and 10 times B.
 
 ``bits`` writes the sections of five cases to a file with every bit: lines of three
 fields of `tests/test_field_line.py`, which it loads by its path, and lines of the field
@@ -170,8 +179,11 @@ def followed_in_numpy(
     )
 
 
-def field_across(scale: float) -> Callable[[jax.Array], jax.Array]:
-    """Return the field of the wire and the uniform field, over the uniform field."""
+def field_across(scale: float, along: float = 0.0) -> Callable[[jax.Array], jax.Array]:
+    """Return the field of the wire and the uniform field, over the uniform field.
+
+    `along` is a uniform part along z, over the uniform field along x.
+    """
 
     def field_function(position: jax.Array) -> jax.Array:
         squared_radius = position[:, 0] ** 2 + position[:, 1] ** 2
@@ -179,7 +191,7 @@ def field_across(scale: float) -> Callable[[jax.Array], jax.Array]:
             [
                 1.0 - scale * position[:, 1] / squared_radius,
                 scale * position[:, 0] / squared_radius,
-                jnp.zeros_like(squared_radius),
+                along * jnp.ones_like(squared_radius),
             ],
             axis=-1,
         )
@@ -287,6 +299,58 @@ def coarse() -> None:
             f"directions {bool((keeps_sign & turns_little)[0, 0])}, radius after a turn without "
             f"the conditions {free[0, 0]:.4f} m, from bforge {found[0, 0]}"
         )
+
+
+def around() -> None:
+    """Print how many turning lines keep a point off the x axis and with a part along z."""
+    rng = np.random.default_rng(138)
+    distance = 0.05 * np.sqrt(rng.uniform(size=30000))
+    direction = rng.uniform(0.0, 2.0 * np.pi, size=30000)
+    step_counts = (16, 64, 128, 256, 512, 1024)
+    for scale in (1.0, -1.0):
+        start_position = np.stack(
+            [
+                distance * np.cos(direction),
+                scale + distance * np.sin(direction),
+                np.zeros_like(distance),
+            ],
+            axis=1,
+        )
+        radius = np.hypot(start_position[:, 0], start_position[:, 1])
+        sine = start_position[:, 1] / radius
+        back = radius * np.exp(-radius * sine / scale) > abs(scale) / np.e
+        for along in (0.0, 1.0):
+            counts = []
+            for steps_per_turn in step_counts:
+                section = np.asarray(
+                    bforge.poincare_section(
+                        field_across(scale, along), start_position, 1, steps_per_turn
+                    )
+                )
+                counts.append(int(np.sum(np.isfinite(section[1, back, 0]))))
+            write(
+                f"a = {scale:+.0f} m, part along z {along}: of {int(np.sum(back))} turning lines "
+                f"within 5 cm of the point without field, with a point at {step_counts} steps: "
+                f"{counts}"
+            )
+    back = np.e * STARTS > 1.0
+    for along in (0.3, 1.0, 10.0):
+        for scale in (1.0, -1.0):
+            counts = []
+            for steps_per_turn in (16, 32, 64, 96):
+                start_position = np.stack(
+                    [STARTS, np.zeros_like(STARTS), np.zeros_like(STARTS)], axis=1
+                )
+                section = np.asarray(
+                    bforge.poincare_section(
+                        field_across(scale, along), start_position, 1, steps_per_turn
+                    )
+                )
+                counts.append(int(np.sum(np.isfinite(section[1, back, 0]))))
+            write(
+                f"a = {scale:+.0f} m, part along z {along}: of the {int(np.sum(back))} turning "
+                f"lines of scan, with a point at 16, 32, 64 and 96 steps: {counts}"
+            )
 
 
 def fields_of_the_tests() -> ModuleType:
@@ -406,6 +470,7 @@ if __name__ == "__main__":
     MODES: dict[str, Callable[..., None]] = {
         "scan": scan,
         "coarse": coarse,
+        "around": around,
         "bits": write_bits,
         "compare": compare,
         "alone": alone,
