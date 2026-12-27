@@ -139,16 +139,16 @@ def followed_in_numpy(
     keeps_sign = np.ones(radius.shape, dtype=bool)
     turns_little = np.ones(radius.shape, dtype=bool)
     is_off_axis = np.ones(radius.shape, dtype=bool)
-    radii, signs, turns, radii_signs = [], [], [], []
+    radii, keeps_sign_by_turn, turns_little_by_turn, is_off_axis_by_turn = [], [], [], []
     with np.errstate(all="ignore"):
         for _ in range(turn_count):
             for index in range(steps_per_turn):
                 angle = index * step
                 state, slopes, directions = radius, [], []
-                for offset, weight in ((0.0, 0.0), (0.5, 0.5), (0.5, 0.5), (1.0, 1.0)):
+                for fraction in (0.0, 0.5, 0.5, 1.0):
                     if slopes:
-                        state = radius + weight * step * slopes[-1]
-                    parts = field_parts(state, angle + offset * step, scale)
+                        state = radius + fraction * step * slopes[-1]
+                    parts = field_parts(state, angle + fraction * step, scale)
                     slopes.append(state * parts[:, 0] / parts[:, 1])
                     directions.append(parts / np.linalg.norm(parts, axis=-1, keepdims=True))
                     keeps_sign &= np.isfinite(slopes[-1]) & (np.sign(parts[:, 1]) == start_sign)
@@ -159,10 +159,15 @@ def followed_in_numpy(
                     slopes[0] + 2.0 * slopes[1] + 2.0 * slopes[2] + slopes[3]
                 )
             radii.append(radius)
-            signs.append(keeps_sign.copy())
-            turns.append(turns_little.copy())
-            radii_signs.append(is_off_axis.copy())
-    return np.stack(radii), np.stack(signs), np.stack(turns), np.stack(radii_signs)
+            keeps_sign_by_turn.append(keeps_sign.copy())
+            turns_little_by_turn.append(turns_little.copy())
+            is_off_axis_by_turn.append(is_off_axis.copy())
+    return (
+        np.stack(radii),
+        np.stack(keeps_sign_by_turn),
+        np.stack(turns_little_by_turn),
+        np.stack(is_off_axis_by_turn),
+    )
 
 
 def field_across(scale: float) -> Callable[[jax.Array], jax.Array]:
