@@ -24,6 +24,7 @@ one test that involves a field checks the orientation of the curve through
 
 from collections.abc import Callable
 from fractions import Fraction
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -45,7 +46,14 @@ from bforge import (
     filament_curve_coefficients,
     filament_magnetic_field,
 )
-from bforge.curve import _cross_product_rounding, _curve_derivative, _curve_derivative_rounding
+from bforge.curve import (
+    _KEPT_BASIS_COUNT,
+    _cross_product_rounding,
+    _curve_derivative,
+    _curve_derivative_rounding,
+    _harmonic_basis,
+    _kept_harmonic_basis,
+)
 
 FloatArray = NDArray[np.float64]
 CurveFunction = Callable[[ArrayLike, int], jax.Array]
@@ -1046,3 +1054,50 @@ def test_wrong_shape_raises_value_error(
 ) -> None:
     with pytest.raises(ValueError, match="curve_coefficients must have shape"):
         curve_function(coefficients, 8)
+
+
+def test_harmonic_basis_is_built_once_and_is_a_constant_of_a_traced_program() -> None:
+    # The basis depends on three whole numbers alone, so it is built once for each three
+    # and kept. A program that JAX traces takes it as a constant, and so holds no cosine
+    # and no sine. A basis that is first asked for while a program is traced must be a
+    # plain array all the same: kept as a value of that trace, it could not be used again.
+    _kept_harmonic_basis.cache_clear()
+    assert _harmonic_basis(5, 8, 1) is _harmonic_basis(5, 8, 1)
+    # A number of points that is given as an array of one whole number, which cannot be
+    # looked up as it stands, names the same result.
+    as_arrays: list[Any] = [np.asarray(8), jnp.asarray(8)]
+    for point_count in as_arrays:
+        assert _harmonic_basis(5, point_count, 1) is _harmonic_basis(5, 8, 1)
+    assert _kept_harmonic_basis.cache_info().currsize == 1
+    traced = jax.make_jaxpr(lambda rows: _curve_derivative(rows, 8, 1))(np.zeros((5, 3)))
+    assert not {"cos", "sin"} & {equation.primitive.name for equation in traced.eqns}
+    coefficients = np.arange(21.0).reshape(7, 3)
+    compiled = jax.jit(lambda rows: _harmonic_basis(7, 9, 2) @ rows)(coefficients)
+    kept = _harmonic_basis(7, 9, 2)
+    assert not isinstance(kept, jax.core.Tracer)
+    # Second derivatives of the constant, sin t, cos t, sin 2t, cos 2t, sin 3t and cos 3t.
+    angle = 2.0 * np.pi * np.arange(9) / 9
+    expected = np.stack(
+        [np.zeros(9)]
+        + [-(order**2) * wave(order * angle) for order in (1, 2, 3) for wave in (np.sin, np.cos)],
+        axis=1,
+    )
+    assert_allclose(np.asarray(kept), expected, rtol=1e-13, atol=1e-13)
+    assert_allclose(np.asarray(compiled), expected @ coefficients, rtol=1e-13)
+
+
+def test_harmonic_basis_keeps_a_bounded_number_of_results() -> None:
+    # A sweep over the number of points must not fill the memory: beyond
+    # `_KEPT_BASIS_COUNT` results, the one that was used longest ago is dropped, and is
+    # built again when it is next asked for. The threes differ in the order of the
+    # derivative alone, which costs no new shape to compile.
+    _kept_harmonic_basis.cache_clear()
+    kept = [_harmonic_basis(1, 1, order) for order in range(_KEPT_BASIS_COUNT)]
+    for order, basis in enumerate(kept):
+        assert _harmonic_basis(1, 1, order) is basis
+    _harmonic_basis(1, 1, _KEPT_BASIS_COUNT)
+    assert _harmonic_basis(1, 1, 1) is kept[1]
+    rebuilt = _harmonic_basis(1, 1, 0)
+    assert rebuilt is not kept[0]
+    # The constant term, which is 1 at the one point.
+    assert_allclose(np.asarray(rebuilt), [[1.0]], rtol=0.0)

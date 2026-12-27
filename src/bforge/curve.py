@@ -1,5 +1,8 @@
 """Closed curves given by Fourier coefficients, such as the centre line of a coil."""
 
+import functools
+
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
@@ -19,6 +22,9 @@ _BASIS_ROUNDING = 6
 # to two units of the sum of their magnitudes, and the vector of those sums is no longer
 # than sqrt(2) times the product of the lengths: 3 is above 2 sqrt(2).
 _CROSS_PRODUCT_ROUNDING = 3.0
+# How many results `_harmonic_basis` keeps. Beyond that the one that was used longest
+# ago is dropped, and is computed again when it is next asked for.
+_KEPT_BASIS_COUNT = 32
 
 
 def curve_position(curve_coefficients: ArrayLike, point_count: int) -> Array:
@@ -706,6 +712,10 @@ def _cross_product_rounding(
 def _harmonic_basis(row_count: int, point_count: int, derivative_order: int) -> Array:
     """Evaluate a derivative of each term of a Fourier series on the uniform grid.
 
+    The result depends on three whole numbers alone. It is computed once for each
+    three, outside any program that JAX traces, and kept: a traced program takes it as
+    a constant, and does not hold the steps that make it.
+
     Parameters
     ----------
     row_count : int
@@ -721,27 +731,54 @@ def _harmonic_basis(row_count: int, point_count: int, derivative_order: int) -> 
     Array
         The derivative of each term at each point, dimensionless, of shape ``(N, M)``.
     """
-    row = jnp.arange(row_count)
-    harmonic = (row + 1) // 2
-    grid_size = max(point_count, 1)
-    point = jnp.arange(max(point_count, 0))
-    # The phase of each harmonic at each point is counted in whole numbers, as
-    # `phase_count` quarter turns over `grid_size`, and split into the nearest whole
-    # quarter turn and a remainder of at most an eighth of a turn. Only the remainder
-    # becomes an angle, so a high order loses no accuracy and a harmonic is exactly
-    # zero where it should be.
-    phase_count = (4 * harmonic[None, :] * point[:, None]) % (4 * grid_size)
-    nearest_quarter_turn = (2 * phase_count + grid_size) // (2 * grid_size)
-    remainder_angle = 0.5 * jnp.pi * (phase_count - nearest_quarter_turn * grid_size) / grid_size
-    # A sine is a cosine a quarter turn behind, and each differentiation multiplies a
-    # harmonic by its order and advances it by a quarter turn.
-    quarter_turns = (nearest_quarter_turn + derivative_order - row[None, :] % 2) % 4
-    magnitude = jnp.where(
-        quarter_turns % 2 == 0, jnp.cos(remainder_angle), jnp.sin(remainder_angle)
-    )
-    shifted_cosine = jnp.where((quarter_turns == 1) | (quarter_turns == 2), -magnitude, magnitude)
-    amplitude = jnp.asarray(harmonic, dtype=jnp.float64) ** derivative_order
-    return amplitude[None, :] * shifted_cosine
+    # A number that is given as an array of one element names the same result.
+    return _kept_harmonic_basis(int(row_count), int(point_count), int(derivative_order))
+
+
+@functools.lru_cache(maxsize=_KEPT_BASIS_COUNT)
+def _kept_harmonic_basis(row_count: int, point_count: int, derivative_order: int) -> Array:
+    """Build the result of `_harmonic_basis`, once for each three numbers.
+
+    Parameters
+    ----------
+    row_count : int
+        Number ``M`` of terms of the series.
+    point_count : int
+        Number ``N`` of points on the uniform grid of the curve parameter.
+    derivative_order : int
+        How many times each term is differentiated.
+
+    Returns
+    -------
+    Array
+        The derivative of each term at each point, dimensionless, of shape ``(N, M)``.
+    """
+    with jax.ensure_compile_time_eval():
+        row = jnp.arange(row_count)
+        harmonic = (row + 1) // 2
+        grid_size = max(point_count, 1)
+        point = jnp.arange(max(point_count, 0))
+        # The phase of each harmonic at each point is counted in whole numbers, as
+        # `phase_count` quarter turns over `grid_size`, and split into the nearest
+        # whole quarter turn and a remainder of at most an eighth of a turn. Only the
+        # remainder becomes an angle, so a high order loses no accuracy and a harmonic
+        # is exactly zero where it should be.
+        phase_count = (4 * harmonic[None, :] * point[:, None]) % (4 * grid_size)
+        nearest_quarter_turn = (2 * phase_count + grid_size) // (2 * grid_size)
+        remainder_angle = (
+            0.5 * jnp.pi * (phase_count - nearest_quarter_turn * grid_size) / grid_size
+        )
+        # A sine is a cosine a quarter turn behind, and each differentiation multiplies
+        # a harmonic by its order and advances it by a quarter turn.
+        quarter_turns = (nearest_quarter_turn + derivative_order - row[None, :] % 2) % 4
+        magnitude = jnp.where(
+            quarter_turns % 2 == 0, jnp.cos(remainder_angle), jnp.sin(remainder_angle)
+        )
+        shifted_cosine = jnp.where(
+            (quarter_turns == 1) | (quarter_turns == 2), -magnitude, magnitude
+        )
+        amplitude = jnp.asarray(harmonic, dtype=jnp.float64) ** derivative_order
+        return amplitude[None, :] * shifted_cosine
 
 
 def _norm(vectors: Array) -> Array:
