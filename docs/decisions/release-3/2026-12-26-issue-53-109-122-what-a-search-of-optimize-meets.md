@@ -83,3 +83,17 @@ has the record of every entry below.
   resolve: seven of the 22 marks are left, all of that kind. And why the search of the
   refinement stops where it does in `smooth` 2093 was not looked into: a further start
   reaches a feasible point there, as in `polynomial` 5006.
+- Answered 2026-12-26, in the maintainer's place, on the maintainer's word of that day that
+  this pull request merges when its checks have passed, without waiting for the maintainer.
+  The report of the pull request named four choices that the maintainer's message did not
+  make. Each stands as it is built, until the maintainer confirms or changes it.
+  - SLSQP is not run from a start at which a constraint has no value, and the start is returned
+    as it is. The message asked for minus infinity where a margin is not finite. With that
+    alone a start beyond the domain of a quantity whose derivative is finite there cost every
+    iteration of SLSQP, which is a result that gets worse.
+  - Where the second run ends without a feasible point, as the first did, its result is the
+    result. That is "run both stages again" to the letter. It is why `polynomial` 2127 and 5135
+    keep the message here, where the maintainer's run had them converge.
+  - A search for a feasible point counts as no iteration, and a second run is made only if the
+    first left one.
+  - A further start is left out only where it is an earlier one bit for bit.
