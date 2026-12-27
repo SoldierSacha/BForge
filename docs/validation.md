@@ -7533,9 +7533,10 @@ one that -1e100 fails: an inequality that is level at the start, so that it has 
 in the first step.
 
 A start at which a constraint has no value is returned as it is, not converged, and SLSQP is
-not run from it. With minus infinity for the margin and a derivative that is finite, SLSQP
-would use its iterations there: for `log(1.5 - x)` held at 1/2 by `equal_to`, from `x = 1.6`,
-it used all 250 and moved the start by 1.1e-7, where `97a5a03` returned `nan` for `x` after two
+not run from it. Given minus infinity for the margin of an equality whose derivative is
+finite, SLSQP was seen to use its iterations there: for `log(1.5 - x)` held at 1/2 by
+`equal_to`, from `x = 1.6`, it used all 250 and moved the start by 1.1e-7, where `97a5a03`
+returned `nan` for `x` after two
 (`test_a_start_where_a_constraint_has_no_value_is_returned_as_it_is`). The strength of the field
 of coils without a magnetic axis is such a quantity: `nan`, with derivatives of zero. With the
 change `validation/axis_from_circles.py` prints the results of the table of section 20.7 as
