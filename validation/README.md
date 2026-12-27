@@ -75,7 +75,7 @@ of the sources included, goes to `output/audits/`, which git ignores.
 
 ## Scripts that evaluate published numbers or `bforge`
 
-Eleven scripts run with the project's interpreter, from the root of the repository, and
+Twelve scripts run with the project's interpreter, from the root of the repository, and
 run no reference code. `stellaris_sudo_ratios.py` evaluates the limit of Sudo
 et al. with the numbers of a published table, and takes from `bforge` only the
 reactivity, for the profile of the helium ash, and does not evaluate the plant.
@@ -125,6 +125,14 @@ are from, and `finer` on two finer ones. Both print each pass with the plant aga
 themselves, and `notebook` also prints that plant from other starts and for other net powers.
 Both run the code cells of the notebook, from which they take the plant and its problem.
 `notebook` takes 8 to 13 minutes and up to 3.0 GB, and `finer` 28 minutes and 5.4 GB.
+`field_line_turning.py` follows the field lines of a wire and a uniform field across it, which
+have a closed form, with `poincare_section` and with the same method written out in NumPy, and
+counts the lines that turn back in their toroidal angle and still have a point, with each of
+the conditions that end a line and without them. Its `bits` and
+`compare` set the sections of two revisions of the package side by side, each given with
+`PYTHONPATH`, and its `alone` those of lines that are followed together and one by one. It takes
+the fields of `tests/test_field_line.py`, which it loads by its path. Its `coarse` follows
+6,600 lines at 402 numbers of steps and takes four minutes.
 
 | Script | What it evaluates | Section of `docs/validation.md` |
 |---|---|---|
@@ -139,6 +147,7 @@ Both run the code cells of the notebook, from which they take the plant and its 
 | `axis_from_circles.py` | `optimize` from circles to coils with a magnetic axis and a given field strength | 20.7 |
 | `axis_scan.py` | The magnetic axis and the field strength along it on 800 coil sets drawn at random, against closed field lines of SciPy | 20.8 |
 | `clearance_lines.py` | The time and the memory of a clearance between winding packs and of its gradient, the largest change of its derivative as one coil passes another, two quantities of the coils of section 19.2 bit for bit, the overlaps like a plus sign that have a positive clearance, the gap between the eighteen coils with more points, the gaps from the corners of twisting winding packs to their pieces, the gaps beside those winding packs against the distance to them, the clearances of the coils of NCSX, HSX and W7-X against the swept winding packs of `simsopt_swept_packs.py`, and how far the place that the search of a line finds is above its lowest place | 12.5, 12.8, 20.5 |
+| `field_line_turning.py` | `poincare_section` on the lines of a wire and a uniform field across it, against their closed form and against the same method in NumPy with and without the conditions that end a line; and the sections of two revisions bit for bit | [`validation-field-lines-that-turn-back`](#validation-field-lines-that-turn-back) |
 
 ## Batteries of the optimizer
 

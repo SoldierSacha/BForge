@@ -1,0 +1,56 @@
+# Field lines that turn back in their toroidal angle: issue 138
+
+Decided 2026-12-26, by the maintainer, with issue 138. `poincare_section` went on past a
+place where a field line turns back in its toroidal angle, and returned finite positions
+that are not on the line, where its docstring promised `nan` or `inf`.
+
+1. **A line that turns back ends.** A line ends, with `nan` from there on, in a step in
+   which one of two conditions fails at the four places at which the step takes the field.
+   The toroidal field has the sign there that it has at the start of the line. And the
+   directions of the field at any two of the places, in its parts along R, phi and z, are
+   no more than 45 degrees apart. The maintainer found the two in a trial on coils, which
+   the issue reports, and left another rule open if it does better on the cases of the
+   issue.
+2. **A line that has ended is `nan` alone.** The second pass, in which the lines were
+   followed again without being held so that a line that had ended gave what the method
+   gives at a place that is not finite, is gone. This settles item 7 of issue 134.
+3. **The docstring says what else the conditions end.** A line that passes close to a
+   point without field is ended too while the steps are too coarse for it, although it
+   returns. In the case with a closed form the line that passes the point at 2 cm ends
+   with 16 to 128 steps a turn and goes on with 256.
+4. **The 45 degrees come from the trial** and from no source, and the docstring says so.
+   [`validation-field-lines-that-turn-back`](#validation-field-lines-that-turn-back)
+   records the trial as the issue gives it, and the case with a closed form.
+
+Added 2026-12-26, with the pull request of issue 138:
+
+- **A third condition: the radius of the line is positive at the four places.** On the
+  case with a closed form the two conditions of the maintainer end every line that turns
+  back with a start out to 30 times the scale of the field and 16 to 1024 steps a turn,
+  for both signs of the current. They do not on others. For one sign of the current, 141
+  of 6,000 lines that turn back pass both at some number of steps above 2, up to 248,
+  with starts from 13 to 185,000 times that scale. The method takes each of them to a
+  radius that is not positive at a place of a step. The third condition ends every one
+  of them, and no line that comes round. It is the other rule that the
+  maintainer left open, and the maintainer's trial on coils was made without it. The
+  fix-checker found the lines before the first commit, in a reading of the staged text.
+- **With 2 steps a turn the conditions hold nothing:** a third of the lines that turn back
+  pass all three. The docstring and the record say it, and no test holds it, since it is
+  no behaviour to keep.
+- **How it is built.** The step of the method hands what it knows of its four places to
+  a function that says whether a line goes on. `trace_field_line` asks, as before, that
+  the slope be finite at each. `poincare_section` asks for the three conditions. The
+  conditions take no further value of the field in a step. The sign of the toroidal field
+  at the start of each line takes one, once for each call.
+- **A slope that is not finite still ends a line**, as before: at a place where the
+  toroidal field is zero, where the field is not finite, and in the first step of a line
+  that starts where the toroidal field is zero.
+- **The lines that go on are the same to rounding, and not bit for bit.** The maintainer
+  had asked to be told if a position of a line that goes on changes. Of 1,968 numbers,
+  those of five sections each without and with compilation, 137 differ from `main` at
+  `97a5a03`, by up to 2.9e-15 of the largest coordinate of their case. The session that
+  made the change tried nine other ways of forming the first two conditions, and none
+  left every number as it was. On `main` itself a position has no fixed last bits:
+  followed alone in place of together with the other lines of its section, up to 62 of
+  120 numbers differ, by up to 3.4e-14 of the largest coordinate. The question is before
+  the maintainer.

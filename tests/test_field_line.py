@@ -6,6 +6,7 @@ zero divergence and the far-field limit. Linearity in ``coil_current`` becomes t
 statement that a path does not depend on the size of the current, only on its sign.
 """
 
+from collections.abc import Callable
 from functools import partial
 
 import jax
@@ -13,6 +14,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.special import lambertw
 
 from bforge import (
     MU_0,
@@ -69,6 +71,88 @@ def helix_rise_per_turn(radius: float, coil_current: float, vertical_field: floa
     2 pi R B_z / B_phi = 4 pi**2 R**2 B_z / (MU_0 I).
     """
     return 4.0 * np.pi**2 * radius**2 * vertical_field / (MU_0 * coil_current)
+
+
+def wire_and_field_across(position: jax.Array, scale: float | jax.Array) -> jax.Array:
+    """A wire on the z axis and a uniform field along x, in units of the uniform field.
+
+    With the current I of the wire and the strength B of the uniform field, `scale` is
+    a = MU_0 I / (2 pi B) in m, which has the sign of the current: the field of the wire,
+    Griffiths Eq. 5.38, is then a (-y, x, 0) / rho**2 in units of B.
+
+    In cylindrical coordinates B_R = B cos(phi) and B_phi = B (a / R - sin(phi)), so a
+    line in a plane of constant z obeys dR / dphi = R**2 cos(phi) / (a - R sin(phi)),
+    Frerichs, arXiv:2402.05225, Eq. (13). Then ln(R) - (R / a) sin(phi) is constant along
+    it: its derivative is R' (a - R sin(phi)) / (a R) - (R / a) cos(phi), which is zero.
+    With S the radius of the line at phi = 0:
+
+    - A line with S < |a| / e comes round to S after every turn. Its radius at the angle
+      phi is -a W(-S sin(phi) / a) / sin(phi) with the principal branch W of the Lambert
+      function, which `radius_of_the_line_that_comes_round` gives.
+    - A line with S > |a| / e turns back in its toroidal angle where B_phi is zero, at
+      R sin(phi) = a, where the invariant gives R = e S. It has no next point in the
+      half-plane of its start.
+    """
+    squared_radius = position[:, 0] ** 2 + position[:, 1] ** 2
+    return jnp.stack(
+        [
+            1.0 - scale * position[:, 1] / squared_radius,
+            scale * position[:, 0] / squared_radius,
+            jnp.zeros_like(squared_radius),
+        ],
+        axis=-1,
+    )
+
+
+def radius_of_the_line_that_comes_round(
+    radius_at_angle_zero: float, toroidal_angle: float, scale: float
+) -> float:
+    """Radius at an angle of the line of `wire_and_field_across` that is S at angle zero."""
+    sine = np.sin(toroidal_angle)
+    if sine == 0.0:
+        return radius_at_angle_zero
+    return float(-scale * np.real(lambertw(-radius_at_angle_zero * sine / scale)) / sine)
+
+
+def turning_field(position: jax.Array, largest_angle: float, swing_count: int) -> jax.Array:
+    """A field whose direction swings in the plane of the toroidal and the z direction.
+
+    Its parts along R, phi and z are (0, cos(theta), sin(theta)) with
+    theta = A sin(m phi), where A is `largest_angle` in rad and m is `swing_count`, 2 or
+    4. Below 90 degrees the toroidal part stays positive. A line keeps its radius, and
+    dz / dphi = R tan(A sin(m phi)), Frerichs, arXiv:2402.05225, Eq. (13), is odd about
+    every multiple of pi / m, so the line is back at its start after a turn.
+    """
+    radius = jnp.hypot(position[:, 0], position[:, 1])
+    cosine, sine = position[:, 0] / radius, position[:, 1] / radius
+    # sin(2 phi) and sin(4 phi) from the cosine and the sine of phi, by the double angle.
+    sine_of_twice = 2.0 * sine * cosine
+    cosine_of_twice = cosine**2 - sine**2
+    swing = largest_angle * (
+        sine_of_twice if swing_count == 2 else 2.0 * sine_of_twice * cosine_of_twice
+    )
+    toroidal = jnp.cos(swing)
+    return jnp.stack([-toroidal * sine, toroidal * cosine, jnp.sin(swing)], axis=-1)
+
+
+def spiral_field(position: jax.Array, pitch_angle: float) -> jax.Array:
+    """A field in the planes of constant z at a fixed angle to the toroidal direction.
+
+    Its parts along R, phi and z are (sin(alpha), cos(alpha), 0) with `pitch_angle`
+    alpha in rad. Frerichs, arXiv:2402.05225, Eq. (13), gives dR / dphi = R tan(alpha),
+    so a line is the logarithmic spiral R = R_0 exp(phi tan(alpha)).
+    """
+    radius = jnp.hypot(position[:, 0], position[:, 1])
+    cosine, sine = position[:, 0] / radius, position[:, 1] / radius
+    radial, toroidal = np.sin(pitch_angle), np.cos(pitch_angle)
+    return jnp.stack(
+        [
+            radial * cosine - toroidal * sine,
+            radial * sine + toroidal * cosine,
+            jnp.zeros_like(radius),
+        ],
+        axis=-1,
+    )
 
 
 def poloidal_flux(position: jax.Array, coil_radius: float, coil_current: float) -> jax.Array:
@@ -415,7 +499,7 @@ def test_section_of_a_line_that_ends_leaves_the_derivatives_of_the_other_lines()
 
     assert np.all(np.isfinite(points[:, 0]))
     assert np.all(np.isfinite(points[0, 1]))
-    assert not np.any(np.isfinite(points[1:, 1, [0, 2]]))
+    assert np.all(np.isnan(points[1:, 1]))
     assert np.all(np.isnan(points[:, 2]))
     turns_along_z = 2.0 * np.pi * np.arange(4)[:, None] * np.array([0.0, 0.0, 1.0])
     assert_allclose(by_pitch[:, 0], turns_along_z, rtol=1e-12, atol=1e-12)
@@ -423,6 +507,264 @@ def test_section_of_a_line_that_ends_leaves_the_derivatives_of_the_other_lines()
     assert_allclose(by_start[:, 0, :, 1:, :], np.zeros((4, 3, 2, 3)), atol=0.0)
     # The start of the second line is a point of its section too.
     assert_allclose(by_start[0, 1, :, 1, :], np.eye(3), rtol=0.0, atol=1e-13)
+
+
+@pytest.mark.parametrize("scale", [1.0, -1.0])
+def test_invariant_of_the_wire_and_the_field_across_holds_along_a_traced_line(scale: float) -> None:
+    # The closed form that the next tests take their expected values from, held against
+    # the other tracer: along a line that is followed by its arc length,
+    # ln(R) - (R / a) sin(phi) keeps the value ln(S) that it has at the start, for a line
+    # that comes round and for one that turns back.
+    start_position = np.array([[0.25, 0.0, 0.1], [1.0, 0.0, -0.2]])
+
+    traced = np.asarray(
+        trace_field_line(partial(wire_and_field_across, scale=scale), start_position, 2.0e-3, 2000)
+    )
+
+    radius = np.hypot(traced[:, :, 0], traced[:, :, 1])
+    invariant = np.log(radius) - traced[:, :, 1] / scale
+    expected = np.broadcast_to(np.log([0.25, 1.0]), invariant.shape)
+    assert_allclose(invariant, expected, rtol=0.0, atol=1e-9)
+    assert_allclose(traced[:, :, 2], np.broadcast_to([0.1, -0.2], invariant.shape), rtol=0.0)
+    # The second line does turn back, and where the closed form says: its toroidal angle
+    # grows to asin(|a| / (e S)), on the side that the toroidal field at its start points
+    # to, at the radius e S, and falls from there. The angle is flat where it turns, so
+    # the point of the largest angle is the place to some steps, of 2 mm each.
+    angle = np.arctan2(traced[:, 1, 1], traced[:, 1, 0])
+    turning = int(np.argmax(np.abs(angle)))
+    assert 0 < turning < traced.shape[0] - 1
+    assert_allclose(angle[turning], np.sign(scale) * np.arcsin(1.0 / np.e), rtol=1e-8)
+    assert_allclose(radius[turning, 1], np.e, rtol=2e-3)
+
+
+@pytest.mark.parametrize("scale", [1.0, -1.0])
+def test_section_of_a_line_that_comes_round_returns_to_its_start(scale: float) -> None:
+    # With S below |a| / e, which is 0.3679 m here, the line of `wire_and_field_across`
+    # is closed: every return is at the start. The starts are on the lines with S of
+    # 0.1, 0.25 and 0.33 m, at the toroidal angles 0, 2 and -1 rad, where the closed form
+    # gives their radii. The method is of fourth order, and with 256 steps a turn the
+    # largest error of these lines over the three turns, that of the one nearest to
+    # |a| / e, is 6e-10 m. The test holds that these lines go on and close. It does not
+    # hold the sign or a factor of the slope: this field is the same on both sides of the
+    # angles pi / 2 and -pi / 2, so that a line closes with either wrong. The test of the
+    # spiral holds those.
+    toroidal_angle = np.array([0.0, 2.0, -1.0])
+    radius = np.array(
+        [
+            radius_of_the_line_that_comes_round(start, angle, scale)
+            for start, angle in zip((0.1, 0.25, 0.33), toroidal_angle, strict=True)
+        ]
+    )
+    start_position = np.column_stack(
+        [radius * np.cos(toroidal_angle), radius * np.sin(toroidal_angle), [0.4, 0.0, -0.3]]
+    )
+
+    section = poincare_section(partial(wire_and_field_across, scale=scale), start_position, 3, 256)
+
+    assert_allclose(section, np.tile(start_position, (4, 1, 1)), rtol=0.0, atol=5e-9)
+
+
+@pytest.mark.parametrize("scale", [1.0, -1.0])
+@pytest.mark.parametrize("steps_per_turn", [16, 32, 64, 256])
+def test_section_of_a_line_that_turns_back_ends(scale: float, steps_per_turn: int) -> None:
+    # With S above |a| / e the line of `wire_and_field_across` turns back at R = e S and
+    # never returns to the half-plane of its start: every point after the start is nan,
+    # at each of these numbers of steps. Without the conditions of the Notes the step
+    # jumps over the place and every one of these lines returns a finite point.
+    #
+    # The first start is 1e-6 of |a| / e above it: with 16 and with 32 steps that line
+    # passes the place where it turns between two of the four places of a step, the
+    # toroidal field has its sign at all four, and the directions of the field end it.
+    # The two tests below hold lines that the sign of the toroidal field alone ends, and
+    # lines that the radius alone ends.
+    starts = np.array([(1.0 + 1.0e-6) / np.e, 0.4, 1.0, 3.0])
+    start_position = np.column_stack([starts, np.zeros(4), [0.0, 0.1, -0.2, 0.3]])
+
+    section = np.asarray(
+        poincare_section(
+            partial(wire_and_field_across, scale=scale), start_position, 2, steps_per_turn
+        )
+    )
+
+    assert_allclose(section[0], start_position, rtol=0.0)
+    assert np.all(np.isnan(section[1:]))
+
+
+@pytest.mark.parametrize("scale", [1.0, -1.0])
+@pytest.mark.parametrize(("start_radius", "steps_per_turn"), [(1.25, 16), (0.54, 32), (0.3763, 64)])
+def test_section_of_a_line_that_the_sign_of_the_toroidal_field_alone_ends(
+    scale: float, start_radius: float, steps_per_turn: int
+) -> None:
+    # These lines of `wire_and_field_across` turn back, since S is above |a| / e. Along
+    # each, at its number of steps, the directions of the field at the four places of
+    # every step are within 45 degrees and the radius stays positive: with those two
+    # conditions of the Notes alone the line returns a finite point, between 0.02 and
+    # 0.35 m from the axis. At one place the toroidal field has the other sign than at
+    # the start, and that ends the line.
+    start_position = np.array([[start_radius, 0.0, 0.0]])
+
+    section = np.asarray(
+        poincare_section(
+            partial(wire_and_field_across, scale=scale), start_position, 2, steps_per_turn
+        )
+    )
+
+    assert_allclose(section[0], start_position, rtol=0.0)
+    assert np.all(np.isnan(section[1:]))
+
+
+@pytest.mark.parametrize(
+    ("start_radius", "steps_per_turn"),
+    [(34.0, 12), (69.797706615, 16), (1592.439708346, 50), (33424.55197295, 140)],
+)
+def test_section_of_a_line_from_far_out_ends_where_its_radius_is_not_positive(
+    start_radius: float, steps_per_turn: int
+) -> None:
+    # With a of -1 m these lines of `wire_and_field_across` turn back, since S is far above
+    # |a| / e. The steps are much too coarse for them: a step takes the line across the z
+    # axis, to a radius that is not positive, and from there the method goes on along
+    # lines near the wire, where the toroidal field has the sign of the start and the
+    # field turns little in a step. With the first two conditions of the Notes alone each
+    # of these lines returns a finite point, 0.31, 0.15, 0.22 and 0.022 m from the axis.
+    # The condition on the radius ends them.
+    start_position = np.array([[start_radius, 0.0, 0.0]])
+
+    section = np.asarray(
+        poincare_section(
+            partial(wire_and_field_across, scale=-1.0), start_position, 2, steps_per_turn
+        )
+    )
+
+    assert_allclose(section[0], start_position, rtol=0.0)
+    assert np.all(np.isnan(section[1:]))
+
+
+def test_line_near_a_point_without_field_ends_while_the_steps_are_too_coarse() -> None:
+    # The field of `wire_and_field_across` is zero at (0, a, z). The line with S of
+    # 0.3678 m, below a / e, passes it at 2 cm, where the invariant gives R = 0.9794 m at
+    # the angle pi / 2, and comes round. With 96 steps a turn the field turns by more
+    # than 45 degrees within one step there and the line is ended. With 256 steps it goes
+    # on and returns to its start after a turn, to the 2.1e-6 m that the method leaves at
+    # that step so close to the point.
+    start_position = np.array([[0.3678, 0.0, 0.0]])
+    field_function = partial(wire_and_field_across, scale=1.0)
+
+    coarse = np.asarray(poincare_section(field_function, start_position, 1, 96))
+    fine = np.asarray(poincare_section(field_function, start_position, 1, 256))
+
+    assert np.all(np.isnan(coarse[1]))
+    assert_allclose(fine[1], start_position, rtol=0.0, atol=1e-5)
+
+
+@pytest.mark.parametrize("swing_count", [4, 2])
+@pytest.mark.parametrize(("largest_angle_in_degrees", "goes_on"), [(44.0, True), (46.0, False)])
+def test_line_ends_where_the_field_turns_by_more_than_45_degrees_in_a_step(
+    largest_angle_in_degrees: float, goes_on: bool, swing_count: int
+) -> None:
+    # The line starts at the toroidal angle zero, and there are 8 steps a turn. A step
+    # takes the field at phi = k pi / 4, twice at the angle pi / 8 further and at
+    # (k + 1) pi / 4. In the parts along R, phi and z the direction of `turning_field` is
+    # there at these angles from the toroidal direction, on one side of it or on the
+    # other:
+    #
+    # - with four swings a turn at 0, A, A and 0, or backwards, so that the two places in
+    #   the middle are A from the two at the ends;
+    # - with two swings a turn at 0, A / sqrt(2), A / sqrt(2) and A, or backwards, so
+    #   that the first and the last place alone are A apart, and no two neighbours are.
+    #
+    # The largest angle between two of the four is A either way, on either side of 45
+    # degrees here. In Cartesian parts the directions would be further apart, by the
+    # toroidal angle between the places: pi / 8 from an end to the middle and pi / 4 from
+    # end to end. The line that goes on is back at its start: the slopes of the steps of
+    # a turn cancel.
+    start_position = np.array([[0.9, 0.0, 0.2]])
+    field_function = partial(
+        turning_field,
+        largest_angle=np.deg2rad(largest_angle_in_degrees),
+        swing_count=swing_count,
+    )
+
+    section = np.asarray(poincare_section(field_function, start_position, 2, 8))
+
+    if goes_on:
+        assert_allclose(section, np.tile(start_position, (3, 1, 1)), rtol=0.0, atol=1e-14)
+    else:
+        assert np.all(np.isnan(section[1:]))
+
+
+@pytest.mark.parametrize("pitch_tangent", [0.05, float(np.tan(np.deg2rad(40.0)))])
+def test_section_of_a_spiral_matches_closed_form_whatever_its_direction_in_space(
+    pitch_tangent: float,
+) -> None:
+    # The direction of `spiral_field` turns once in space with every turn of the line,
+    # and with 8 steps a turn by pi / 4 from the first to the last place of a step. In
+    # its parts along R, phi and z it does not turn at all, so the line goes on, at a
+    # pitch of 3 degrees and at one of 40 degrees, where a radial part with a wrong sign
+    # would turn by more than 45 degrees within a step.
+    #
+    # The slope is R tan(alpha), which is linear in R. One step of the method then
+    # multiplies the radius by the first five terms of the series of exp(x), with
+    # x = tan(alpha) pi / 4, Press et al., Eq. (17.1.3). At the pitch of 3 degrees that
+    # is the logarithmic spiral itself to x**5 / 120 a step, 1.8e-8 of the radius after
+    # the 24 steps of three turns. The expected radii hold the sign and the factor of the
+    # slope.
+    turn_count, steps_per_turn = 3, 8
+    start_position = np.array([[0.6 * np.cos(0.7), 0.6 * np.sin(0.7), -0.1]])
+    field_function = partial(spiral_field, pitch_angle=float(np.arctan(pitch_tangent)))
+
+    section = np.asarray(
+        poincare_section(field_function, start_position, turn_count, steps_per_turn)
+    )
+
+    step = pitch_tangent * 2.0 * np.pi / steps_per_turn
+    growth_in_a_step = 1.0 + step + step**2 / 2.0 + step**3 / 6.0 + step**4 / 24.0
+    growth = growth_in_a_step ** (steps_per_turn * np.arange(turn_count + 1))
+    expected = start_position * np.column_stack([growth, growth, np.ones(turn_count + 1)])[:, None]
+    assert_allclose(section, expected, rtol=1e-12)
+    if pitch_tangent == 0.05:
+        spiral = np.exp(2.0 * np.pi * pitch_tangent * np.arange(turn_count + 1))
+        assert_allclose(growth, spiral, rtol=1e-7)
+
+
+def test_section_of_a_line_that_starts_where_the_toroidal_field_is_zero_ends_at_once() -> None:
+    # In a uniform field along z the two slopes are not finite anywhere: the line has no
+    # next point in its half-plane, whatever sign its toroidal field has at the start,
+    # which here is none. The start itself is returned.
+    start_position = np.array([[0.8, 0.3, 0.1]])
+    along_z = partial(uniform_field, field_vector=(0.0, 0.0, 1.0))
+
+    section = np.asarray(poincare_section(along_z, start_position, 2, 8))
+
+    assert_allclose(section[0], start_position, rtol=1e-15)
+    assert np.all(np.isnan(section[1:]))
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_line_that_turns_back_leaves_the_line_beside_it_and_its_derivatives(
+    differentiate: Callable[..., Callable[..., tuple[jax.Array, ...]]],
+) -> None:
+    # The first line of `wire_and_field_across` comes round and the second turns back.
+    # The first is at its start after every turn whatever a is, so its points change with
+    # its own start by one in x and in z and not at all with a, and they are those of the
+    # line followed alone. The second passes a zero back.
+    def section(start_position: jax.Array, scale: jax.Array) -> jax.Array:
+        return poincare_section(partial(wire_and_field_across, scale=scale), start_position, 2, 256)
+
+    arguments = (jnp.asarray([[0.25, 0.0, 0.1], [1.0, 0.0, -0.2]]), jnp.asarray(1.0))
+    points = np.asarray(section(*arguments))
+    alone = np.asarray(section(arguments[0][:1], arguments[1]))
+    by_start, by_scale = (
+        np.asarray(part) for part in differentiate(section, argnums=(0, 1))(*arguments)
+    )
+
+    assert_allclose(points[:, 0], alone[:, 0], rtol=1e-12, atol=1e-12)
+    assert np.all(np.isnan(points[1:, 1]))
+    assert_allclose(by_scale[:, 0], np.zeros((3, 3)), atol=1e-7)
+    by_own_start = by_start[:, 0, [0, 2], 0, :][:, :, [0, 2]]
+    assert_allclose(by_own_start, np.tile(np.eye(2), (3, 1, 1)), rtol=0.0, atol=1e-6)
+    assert_allclose(by_start[:, 0, :, 1, :], np.zeros((3, 3, 3)), atol=0.0)
+    assert_allclose(by_start[1:, 1], np.zeros((2, 3, 2, 3)), atol=0.0)
+    assert_allclose(by_scale[1:, 1], np.zeros((2, 3)), atol=0.0)
 
 
 def test_start_that_is_not_finite_leaves_the_derivatives_of_the_other_lines() -> None:
