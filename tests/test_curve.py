@@ -1070,7 +1070,7 @@ def test_harmonic_basis_is_built_once_and_is_a_constant_of_a_traced_program() ->
     for point_count in as_arrays:
         assert _harmonic_basis(5, point_count, 1) is _harmonic_basis(5, 8, 1)
     assert _kept_harmonic_basis.cache_info().currsize == 1
-    # An array with a dimension is no number, and is refused as before.
+    # An array with a dimension is no number, and is refused.
     with_a_dimension: Any = np.array([8])
     with pytest.raises(TypeError):
         _harmonic_basis(5, with_a_dimension, 1)
