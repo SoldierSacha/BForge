@@ -3349,6 +3349,7 @@ request for issue 51.
 | `validation/optimizer_before_after.py` | Every battery with each call of `optimize` or of `refine` made two ways, and the table of the pairs |
 | `validation/optimizer_turned_results.py` | `refine` against the module of a revision on seven families of problems, with every result that turns from not converged to converged judged (section 13.7) |
 | `validation/optimizer_left_results.py` | `refine` against the module of a revision on those families and on the four of issue 101, with every result that leaves a point at which it was converged judged, on the family `bent` for the record, and the examples of that issue ([`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima)) |
+| `validation/optimizer_further_starts.py` | `optimize` on problems whose constraint has no value past an edge, the six starts of issue 109, the marked results of issue 53, and the bar of the change for those three issues ([`validation-further-starts-and-undefined-constraints`](#validation-further-starts-and-undefined-constraints)) |
 | `validation/optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, with the coefficients of the coils as one array of variables (section 13.6) |
 | `validation/optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers on random linear programs whose function is a sum of their conditions, against exact rational arithmetic (section 13.6) |
 | `validation/optimizer_range_units.py` | The ranges of the multipliers at points where every number is exact, with units far apart and with pulls on the limits that change by sums that cancel, against exact rational arithmetic (section 13.6) |
@@ -3422,7 +3423,9 @@ apart at -1e6, where neighbouring doubles are 1.2e-10 apart, so that it can take
 values. The batteries already had that message for problems of which SLSQP finds a
 feasible point: 21 of the 850 results of the two families on commit `887ab08`. The
 refinement brings a point back from where SLSQP left it, and does not find every
-feasible point. Issue 53 tracks it.
+feasible point. Issue 53 tracked it, and
+[`validation-further-starts-and-undefined-constraints`](#validation-further-starts-and-undefined-constraints)
+has what was changed for it.
 
 The `polynomial` family marks six results of commit `887ab08` as converged where a
 lower point is near or with a violation: seeds 1023, 1042, 2100, 2117, 5063 and 5145.
@@ -7480,6 +7483,200 @@ those that the test tries, to which the moves of this section now belong. The te
 prove the conditions of a minimum, and a converged result still says nothing of how near a
 lower point can be. The message of such a result said that the second-order conditions hold. It
 now says that the test of those conditions passed, by the maintainer's decision of 2026-12-24.
+
+(validation-further-starts-and-undefined-constraints)=
+### 13.9 Issues 53, 109 and 122: a constraint without a value, an error of SciPy's search, and further starts for a feasible point
+
+Three things that a caller of `optimize` could meet were changed together, by the maintainer's
+decisions of 2026-12-26
+(`docs/decisions/release-3/2026-12-26-issue-53-109-122-what-a-search-of-optimize-meets.md`).
+Nothing here is a validation, as section 13 says of itself: no reference code is run, and the
+counts are those of batteries. `validation/optimizer_further_starts.py` prints the tables
+below, but for the one of the batteries' own counts. They were produced on 2026-12-26 on macOS
+on arm64, with SciPy 1.18.1, on the code of the pull request that added this section.
+
+**A constraint without a value (issue 122).** `optimize` handed SLSQP the margin of a constraint
+as it was. Where the constrained quantity is `nan`, SLSQP adds `fmax(-margin, 0)` to the
+violation of an inequality, which C gives as 0: the constraint counted as met, and a search
+could walk out of the domain of the quantity and end there. SLSQP is now given minus infinity
+for a margin that is not finite. A large finite number does not do, and the lines of `slsqp.c`
+of SciPy 1.18.1 say why. The line search multiplies the violation of each constraint by a
+weight (line 238). The weights start at zero (line 89), and in each step a weight becomes the
+size of the multiplier that its constraint has there, or the mean of that and of the weight
+before if that is more (line 187). A constraint that no step has needed yet has the weight
+zero: -1e100 times zero is zero, and the violation counts for nothing.
+Infinity times zero is `nan`. A trial of a step is kept only where the weighted sum has fallen
+by enough (line 242), which neither `nan` nor an infinite sum has, and the step is then
+shortened to a tenth (line 244). The eleventh trial is kept whatever it meets, at 1e-10 of the
+step.
+
+The battery `edge` draws problems whose constraint has no value past an edge: one to four
+variables with the limits of `optimizer_assemblies.py`, a convex quadratic cost whose least is
+outside a ball, and the constraint that the point stays in the ball. The constrained quantity
+is the room left in the ball, `nan` beyond a larger ball, or the square root or the logarithm
+of the room left in the larger ball, which have no value beyond it by themselves. The start is
+within the larger ball. The right optimum is that of the same problem with the room left in the
+smaller ball as its constraint, which has a value everywhere: SciPy's SLSQP finds it from three
+starts without `bforge`, and the problem is convex, so that it has one. A result is right if it
+is converged within 1e-6 of that point in the scaled variables. On seeds 0 to 149:
+
+| What SLSQP is given for a margin that is not finite | Results at the right optimum, of 150 |
+|---|---|
+| The margin as it is, as before the change | 31 |
+| -1e100 | 65 |
+| Minus infinity | 150 |
+
+The maintainer's own runs, on problems of another make that are not in the repository, had 150
+of 150 with minus infinity, 73 of 150 with -1e100, and 15 of 60 before the change.
+`test_a_search_steps_back_from_where_a_constraint_has_no_value` holds the case of the issue and
+one that -1e100 fails: an inequality that is level at the start, so that it has no multiplier
+in the first step.
+
+A start at which a constraint has no value is returned as it is, not converged, and SLSQP is
+not run from it. With minus infinity for the margin and a derivative that is finite, SLSQP
+would use its iterations there: for `log(1.5 - x)` held at 1/2 by `equal_to`, from `x = 1.6`,
+it used all 250 and moved the start by 1.1e-7, where `97a5a03` returned `nan` for `x` after two
+(`test_a_start_where_a_constraint_has_no_value_is_returned_as_it_is`). The strength of the field
+of coils without a magnetic axis is such a quantity: `nan`, with derivatives of zero. With the
+change `validation/axis_from_circles.py` prints the results of the table of section 20.7 as
+they stand there: the first call returns the circles after no iteration, and the third, with
+`equal_to` on the strength, converges after 97 iterations.
+
+What it does not do. A search can still end where a constraint has no value, since the
+eleventh trial of a step is taken whatever it meets. Minimizing `(x - 5)**2` with
+`0.02 - (x - 1.6)**2 >= 0`, a quantity that is given no value from `x = 1.5` on, has no minimum
+where the quantity has a value: the cost falls all the way to that edge. The result is not
+converged, on whichever side of the edge the search ends
+(`test_a_search_can_still_end_past_an_edge_that_the_cost_falls_all_the_way_to`).
+
+**An error of SciPy's search (issue 109).** The refinement brings a point that violates a
+constraint back by SciPy's `least_squares` and then by Newton steps. From six of 1,200,000
+starts of the family `shared` `least_squares` raises `ValueError`, "`x` is not within the
+trust region", and `refine` raised it too. The six are those of section 13.7, by its count,
+which was not made again. The Newton steps now start from the point that was given where SciPy
+raises. The mode `raised` runs the six:
+
+| Seed, start | SciPy's search | `refine` | Cost | Nearest cost of another start of the problem that converges |
+|---|---|---|---|---|
+| 3002787, 5 | raises | converged after 2 steps | -2.00000030000009 | the same |
+| 5012781, 5 | raises | converged after 1 step | 0 | the same |
+| 6013035, 4 | raises | converged after 4 steps | 0 | the same |
+| 6014534, 3 | raises | converged after 2 steps | -1.125 | 2.2e-16 away |
+| 6021825, 5 | raises | converged after 2 steps | -0.5 | the same |
+| 7002108, 5 | raises | converged after 2 steps | -0.6249999999999996 | 3.3e-16 away |
+
+The starts of seed 6021825 end at two costs, which the mode prints: start 4 ends at -0.5 too,
+and the other four at -1.5. The error depends on the rounding of the margin.
+`test_a_start_from_which_the_search_of_scipy_raises_is_brought_back` holds the first of the
+six with its minimum derived by hand, and says which way of writing its margin makes SciPy
+raise. A second test replaces SciPy's search by one that always raises.
+
+**Further starts for a feasible point (issue 53).** The search that brings a point back is
+local, and the refinement ended with "the constraints cannot all be met near the final point"
+where it found no feasible point from where SLSQP left it. `optimize` now makes the same search
+from further starts: the start that was given, the middle of the limits, and the first eight
+points of the Halton sequence, each once. From the first feasible point that one of them
+reaches, both stages are run again with the iterations that are left.
+
+The 22 results that issue 53 lists, which the battery of `optimizer_assemblies.py` marks as
+reported infeasible where a feasible point exists, by the mode `marked`:
+
+| Of the 22 | Converged | Still marked |
+|---|---|---|
+| The 14 without a variable that doubles cannot resolve | 14 | 0 |
+| The 8 with a variable whose limits are 1e-9 apart at -1e6 | 1 (`polynomial` 5089) | 7 |
+
+The 15 that converge are those that end as the closed-form case of the issue does, by the
+count of the issue, and that case converges from both of its starts
+(`test_a_feasible_point_is_looked_for_from_further_starts`). A feasible point was reached at the
+first search in 2 of the 15, at the second in 8, at the third in 2, at the fourth in 2 and at
+the fifth in 1. Of the 7 that are still marked, no search of ten reaches a feasible point in 4
+(`polynomial` 1036, 2051, 5011 and 5053). In 3 a search reaches one, and the second run ends
+with the message again (`polynomial` 2127, 5030 and 5135): SLSQP leaves the feasible point, and
+the refinement cannot bring its end back.
+
+*`polynomial` 2127 and 5135.* In the maintainer's runs, on Linux, these two converged where
+the battery finds a lower point. Here they keep the message. The mode `unresolved` starts the
+refinement at the feasible point that the further starts reach, without SLSQP:
+
+| | 2127 | 5135 |
+|---|---|---|
+| Doubles between the limits of the variable that is at -1e6 | 8.6 | 8.6 |
+| Size of that variable over the distance between its limits | 9.5e14 | 9.5e14 |
+| The refinement from the feasible point | converged, with no step | converged, with no step |
+| Largest slope left of the Lagrangian there, over the scale of the gradient | 0.99 | 0.81 |
+| Change of the cost that the refinement takes for rounding, over its scale | 1.6e15 | 1.1e15 |
+| The refinement told that every variable is of the size of its limits | not converged after 250 steps | not converged after 110 steps, "no step that the derivatives point to lowers the minimized quantity" |
+
+So the point is verified although it is no minimum, because the refinement takes the rounding
+of the minimized quantity from the sizes of the variables, and one variable is 9.5e14 times the
+distance between its limits: every slope is below that rounding. The models see that variable
+through about nine values. It is the kind of result that section 13.2 sets aside, on a problem that
+doubles cannot pose, and nothing was changed for it. Why the second run ends otherwise on the
+two machines was not looked into.
+
+*What a problem without a feasible point costs.* The mode `infeasible` times two small
+ones, `x + y >= 1` with `x + y <= 0` and `x >= 5` with `x` between 0 and 1. The first is
+searched from nine further starts, since its start is the middle of its limits, and the second
+from eight, since with one variable the first point of the sequence is the middle too.
+
+After its first call, which compiles, a call takes 0.086 s and 0.042 s. With `PYTHONPATH` set
+to `src` of an export of `97a5a03`, the same mode gave 0.071 s and 0.035 s, on one machine and
+one after the other.
+
+**The bar**, which the maintainer set on 2026-12-26 before any run of this change: every
+result that did not have the message is the same in every number. Every call of `optimize` of
+the twelve batteries of section 13.2 was made with the package as at `97a5a03` and with the
+change (`optimizer_before_after.py all package:97a5a03`), and the mode `bar` counts the pairs:
+
+| Job | Pairs | With the message before | With the message after | The same in every number | Differ, with the message before | Differ, without it |
+|---|---|---|---|---|---|---|
+| `smooth`, seeds 100 to 349 | 250 | 24 | 21 | 247 | 3 | 0 |
+| `smooth`, seeds 2000 to 2149 | 150 | 18 | 15 | 147 | 3 | 0 |
+| `polynomial`, seeds 1000 to 1149 | 150 | 30 | 27 | 147 | 3 | 0 |
+| `polynomial`, seeds 2050 to 2199 | 150 | 28 | 27 | 148 | 2 | 0 |
+| `polynomial`, seeds 5000 to 5149 | 150 | 34 | 29 | 143 | 7 | 0 |
+| The seven other batteries | 1,580 | 0 | 0 | 1,580 | 0 | 0 |
+| All | 2,430 | 134 | 119 | 2,412 | 18 | 0 |
+
+The bar is met. Of the 18 pairs that differ, 15 are the results that now converge and 3 are
+those whose second run ends with the message again, after more iterations. The other 116
+results with the message are the same in every number: no further start reaches a feasible
+point, and the iterations are those of the first run.
+
+The battery itself counts, of the 850 results of its five commands (section 13.2), in the
+logs of that comparison, where it is handed the results of `97a5a03`, and run on the change:
+
+| Kind, as `optimizer_assemblies.py` prints it | At `97a5a03` | With the change |
+|---|---|---|
+| Converged | 703 | 718 |
+| Not converged, the constraints cannot all be met, and the battery finds no feasible point either | 112 | 112 |
+| Reported as infeasible where a feasible point exists | 22 | 7 |
+| Converged where a lower point is near, or with a violation | 7 | 7 |
+| Not converged, for another reason | 6 | 6 |
+
+None of the 15 results that now converge is among those that the battery marks as converged
+where a lower point is near or with a violation.
+
+`optimizer_before_after.py all refinement:97a5a03` makes every call of `refine` of the fourteen
+batteries with the module as at `97a5a03` and with that of the change, on the same input. All
+16,848 pairs are the same in every number: the 2,430 calls of the first runs, the 18 of the
+second runs, and the 14,400 starts of `curved` and `mixed`.
+
+**What the change does not do.**
+
+- *The message is still no proof.* 119 results of the 850 keep it. The battery's own search,
+  SLSQP from 40 starts, finds a feasible point for seven of them and for none of the other
+  112, which does not show that those have none.
+- *A second run that ends off the constraints is the result.* The feasible point that led to
+  it is not returned, and no further start is tried. In the 850 results that happens in the
+  three named above.
+- *With many variables the eight points of the sequence do not fill the limits.* In a variable
+  whose prime is above eight, the `k`-th point is `k / p` of the way from the lower limit: less
+  than 0.12 from the twentieth variable on. The batteries have at most 12 variables. What ten
+  more searches cost on a problem of hundreds of variables was not measured.
+- *The battery still marks a problem that doubles cannot pose.* That question of issue 53 is
+  left as it was.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 

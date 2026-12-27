@@ -85,6 +85,7 @@ from bforge._active_set import (
     _ways_down,
     _within_limits,
     _working_set,
+    feasible_point,
     refine,
 )
 
@@ -243,6 +244,81 @@ def test_constraints_that_no_point_satisfies_are_reported() -> None:
     assert not result.converged
     assert result.message == MESSAGE_INFEASIBLE
     assert_allclose(result.point, [0.9], rtol=1e-15)
+
+
+def test_a_feasible_point_is_looked_for_from_a_point_within_the_limits() -> None:
+    # u0 + u1 >= 3/2 from the middle of the limits, where it is 1/2 short: the nearest
+    # point that meets it is (3/4, 3/4). With u0 + u1 <= 1/2 beside it there is none.
+    def total(point: jax.Array) -> jax.Array:
+        return point[0] + point[1]
+
+    reachable = scaled_problem(2, total, [lambda point: total(point) - 1.5], [False])
+    contradictory = scaled_problem(
+        2, total, [lambda point: total(point) - 1.5, lambda point: 0.5 - total(point)], [False] * 2
+    )
+    middle = np.array([0.5, 0.5])
+
+    reached = feasible_point(reachable, middle)
+
+    assert reached is not None
+    assert_allclose(reached, [0.75, 0.75], rtol=1e-7)
+    assert feasible_point(contradictory, middle) is None
+
+
+def test_a_start_from_which_the_search_of_scipy_raises_is_brought_back() -> None:
+    # Issue 109: minimize -2 u0 - u1 - u1**2 subject to u0 + u1 <= c = 1.0000003, from
+    # (1, 4.133e-7), which is on the upper limit of u0 and violates the constraint by
+    # 1.1e-7. From there SciPy's least_squares, in its version 1.18.1, raises ValueError,
+    # "`x` is not within the trust region", and the refinement raised it too. The error
+    # depends on the rounding of the margin: it is c - (u0 + u1) here, as in the battery
+    # that found it, and with c - u0 - u1, which is 4e-17 more at the start, SciPy raises
+    # nothing.
+    #
+    # On the constraint the cost is -2 c + u1 - u1**2, which rises with u1 below 1/2, and
+    # u0 = c - u1 is within its limit from u1 = c - 1 on. So the corner (1, c - 1) is a
+    # minimum: the constraint has the gradient -(1, 1), and its multiplier balances the
+    # derivative of the cost along u1, -1 - 2 (c - 1), which makes it 1 + 2 (c - 1).
+    ceiling = 1.0000003
+    problem = scaled_problem(
+        2,
+        lambda point: -2.0 * point[0] - point[1] - point[1] ** 2,
+        [lambda point: ceiling - (point[0] + point[1])],
+        [False],
+    )
+
+    result = refine(problem, np.array([1.0, 4.133105495225391e-07]), 1.0, 40)
+
+    assert result.converged
+    assert result.point[0] == 1.0
+    assert_allclose(result.point[1], ceiling - 1.0, rtol=1e-6)
+    assert_allclose(result.multipliers, [1.0 + 2.0 * (ceiling - 1.0)], rtol=1e-9)
+
+
+def test_newton_steps_start_from_the_point_given_where_the_search_of_scipy_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Whatever SciPy's search does at the start of issue 109 in another version: with a
+    # search that always raises, the point is brought back by Newton steps from where
+    # it is. For u0 + u1 >= 3/2 from (0.9, 0.2) the constraint is 0.4 short, and the
+    # shortest step that meets it would raise both variables by 0.2, which takes the
+    # first beyond its limit. Within the limits the shortest raises the first by 0.1 and
+    # the second by 0.3, and ends at (1, 1/2). From the origin it would end at
+    # (3/4, 3/4).
+    def raising(*_: Any, **__: Any) -> Any:
+        raise ValueError("`x` is not within the trust region.")
+
+    monkeypatch.setattr(active_set, "least_squares", raising)
+    problem = scaled_problem(
+        2,
+        lambda point: point[0],
+        [lambda point: point[0] + point[1] - 1.5],
+        [False],
+    )
+
+    reached = feasible_point(problem, np.array([0.9, 0.2]))
+
+    assert reached is not None
+    assert_allclose(reached, [1.0, 0.5], rtol=1e-12)
 
 
 def test_a_point_within_tolerance_of_a_constraint_that_holds_it_is_put_on_it() -> None:

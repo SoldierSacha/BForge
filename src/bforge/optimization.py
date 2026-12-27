@@ -12,7 +12,14 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import NonlinearConstraint, OptimizeResult
 from scipy.optimize import minimize as scipy_minimize
 
-from bforge._active_set import ACTIVE_TOLERANCE, ScaledProblem, refine
+from bforge._active_set import (
+    ACTIVE_TOLERANCE,
+    MESSAGE_INFEASIBLE,
+    Refinement,
+    ScaledProblem,
+    feasible_point,
+    refine,
+)
 from bforge.assembly import Assembly
 
 # The optimizer works on scaled quantities of order one. It stops a run when the
@@ -28,6 +35,10 @@ _FORWARD_VARIABLE_LIMIT = 32
 # time: those of the minimized quantity, and those of the constraints one constraint at
 # a time.
 _DIRECTION_BATCH = 8
+# Where the refinement cannot bring its point to the constraints, a feasible point is
+# looked for from the start given, from the middle of the limits and from this many
+# points of the Halton sequence.
+_HALTON_START_COUNT = 8
 _MESSAGE_NO_ITERATION = "no iteration was allowed"
 _RELATIONS = ("at_least", "at_most", "equal_to")
 
@@ -181,11 +192,15 @@ class OptimizationResult:
         ``converged`` is true.
     iteration_count : int
         Number of iterations of the optimizer plus the number of steps of the
-        refinement that follows it.
+        refinement that follows it, for the two runs together where a second one was
+        made from a feasible point.
     message : str
         Why the optimization stopped. Where ``converged`` is true it says that the
         test of the second-order conditions for a local minimum passed: that is the
-        verdict of the test, with the limits of the test. See the notes of `optimize`.
+        verdict of the test, with the limits of the test. Where it says that the
+        constraints cannot all be met near the final point, that is no proof that
+        the problem has no feasible point: the searches for one are local. See the
+        notes of `optimize`.
     """
 
     values: dict[str, Array]
@@ -254,10 +269,12 @@ def optimize(
         Largest number of iterations of the optimizer and steps of the refinement
         that follows it, together. The optimizer may use half of them, rounded down
         but at least one, and the refinement the rest. A value below 1 returns the
-        starting point as not converged. Whatever the value, the refinement leaves a
-        point that passed its test for a lower one beside it 30 times at the most (see
-        the notes): where it would do so once more, the result is not converged and
-        says that the iteration limit was reached.
+        starting point as not converged. Where a second run is made from a feasible
+        point (see the notes), the limit is for the two runs together. Whatever the
+        value, the refinement leaves a point that passed its test for a lower one
+        beside it 30 times at the most (see the notes): where it would do so once
+        more, the result is not converged and says that the iteration limit was
+        reached.
 
     Returns
     -------
@@ -320,6 +337,32 @@ def optimize(
     make no progress, and it then uses every iteration it is given: the refinement
     needs the others to bring the point to the constraints (section 13.2 of
     ``docs/validation.md``).
+
+    Where the quantity of a constraint is not finite, or the quantity that it is
+    compared with, SLSQP is told that the constraint is violated without bound,
+    whatever its relation. It then shortens a step that ends at such a point, to
+    1e-10 of the step at the least. A violation that is a large number would not do:
+    SLSQP weighs it by the multipliers that the constraint has had so far, and with
+    none it counts for nothing. A search can still end where a constraint has no
+    value: where it comes within that fraction of a step of the edge, as it does
+    where the minimized quantity falls all the way to the edge. And a start at such
+    a point is returned as it is, with no iteration. Neither result is converged.
+
+    The search that brings a point back to the constraints is local. Where the
+    refinement ends because that search reaches no feasible point, the same search
+    is made from further points, in this order: the start, the middle of the limits,
+    and the first eight points of the Halton sequence [5]_ between the limits. From
+    the first feasible point that one of them reaches, SLSQP and the refinement are
+    run again, with the iterations that the first run left and SLSQP with half of
+    those, and the result is that of the second run. The searches themselves count as
+    no iteration. With many variables the eight points do not fill the limits: the
+    ``j``-th variable has the ``j``-th prime ``p`` for its base, and where ``p`` is
+    above eight the ``k``-th point is ``k / p`` of the way from its lower limit, less
+    than 0.12 from the twentieth variable on. A result that says that the constraints
+    cannot all be met near the final point is therefore no proof that no point meets
+    them: none of these searches reached one, or no iteration was left to look for
+    one, or the second run ended so as well
+    (:ref:`the validation record <validation-further-starts-and-undefined-constraints>`).
 
     With more than 32 variables the first derivatives of the constraints are taken in
     reverse mode, one pass for each constraint, and every second derivative forward
@@ -460,6 +503,9 @@ def optimize(
     .. [4] M. A. Branch, T. F. Coleman and Y. Li, "A subspace, interior, and conjugate
        gradient method for large-scale bound-constrained minimization problems",
        SIAM Journal on Scientific Computing 21, 1 (1999). DOI 10.1137/S1064827595289108
+    .. [5] J. H. Halton, "On the efficiency of certain quasi-random sequences of
+       points in evaluating multi-dimensional integrals", Numerische Mathematik 2,
+       84 (1960). DOI 10.1007/BF01386213
 
     Examples
     --------
@@ -575,15 +621,7 @@ def optimize(
             message=_MESSAGE_NO_ITERATION,
         )
 
-    objective_scale = _free_gradient_scale(problem, point)
-    solution = _run(problem, point, objective_scale, max(1, iteration_limit // 2))
-    solver_iterations = int(solution.nit)
-    refinement = refine(
-        problem,
-        np.clip(np.asarray(solution.x, dtype=np.float64), 0.0, 1.0),
-        objective_scale,
-        iteration_limit - max(solver_iterations, 1),
-    )
+    objective_scale, iteration_count, refinement = _two_runs(problem, point, iteration_limit)
 
     bound_signs = np.array(
         [-1.0 if constraint.relation == "at_most" else 1.0 for constraint in constraints]
@@ -605,9 +643,220 @@ def optimize(
         converged=refinement.converged,
         multipliers=tuple(float(multiplier) for multiplier in multipliers),
         multiplier_ranges=tuple((float(lowest), float(highest)) for lowest, highest in ends),
-        iteration_count=solver_iterations + refinement.step_count,
+        iteration_count=iteration_count,
         message=refinement.message,
     )
+
+
+def _two_runs(
+    problem: ScaledProblem, start: NDArray[np.float64], iteration_limit: int
+) -> tuple[float, int, Refinement]:
+    """Run both stages from the start, and again where the first run reaches no feasible point.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    start : NDArray[np.float64]
+        The scaled variables at the start that was given, dimensionless.
+    iteration_limit : int
+        Largest number of iterations of SLSQP and steps of the refinement, in both
+        runs together, at least 1.
+
+    Returns
+    -------
+    objective_scale : float
+        The scale of the minimized quantity for the last run, in its units.
+    iteration_count : int
+        The number of iterations of SLSQP plus the number of steps of the refinement,
+        in both runs together.
+    refinement : Refinement
+        What the refinement of the last run found.
+
+    Notes
+    -----
+    The second run is made where the refinement of the first ends with
+    `MESSAGE_INFEASIBLE`, it left at least one iteration, and `_feasible_start` finds
+    a feasible point: it starts from that point with the iterations that are left.
+    """
+    objective_scale, iteration_count, refinement = _two_stages(problem, start, iteration_limit)
+    if refinement.message != MESSAGE_INFEASIBLE or iteration_count >= iteration_limit:
+        return objective_scale, iteration_count, refinement
+    feasible = _feasible_start(problem, start)
+    if feasible is None:
+        return objective_scale, iteration_count, refinement
+    objective_scale, further_count, refinement = _two_stages(
+        problem, feasible, iteration_limit - iteration_count
+    )
+    return objective_scale, iteration_count + further_count, refinement
+
+
+def _two_stages(
+    problem: ScaledProblem, point: NDArray[np.float64], iteration_limit: int
+) -> tuple[float, int, Refinement]:
+    """Run SLSQP from a point, and the refinement from where it ends.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    point : NDArray[np.float64]
+        The scaled variables to start from, dimensionless.
+    iteration_limit : int
+        Largest number of iterations of SLSQP and steps of the refinement, together,
+        at least 1. SLSQP may use half of them, rounded down but at least one, and the
+        refinement the rest.
+
+    Returns
+    -------
+    objective_scale : float
+        The scale of the minimized quantity for this run, in its units: that of
+        `_free_gradient_scale` at the start. The multipliers of the refinement are
+        for the minimized quantity over this scale.
+    iteration_count : int
+        The number of iterations of SLSQP plus the number of steps of the refinement.
+    refinement : Refinement
+        What the refinement found.
+
+    Notes
+    -----
+    Where the margin of a constraint is not finite at the point, SLSQP is not run: it
+    has nothing to go by there, and with a derivative that is finite it would use its
+    iterations. The refinement is then asked to test the point, with no step, and
+    returns it as it is, with `MESSAGE_NOT_FINITE`.
+    """
+    objective_scale = _free_gradient_scale(problem, point)
+    margins = np.asarray(problem.margins(jnp.asarray(point)), dtype=np.float64)
+    if not bool(np.all(np.isfinite(margins))):
+        return objective_scale, 0, refine(problem, point, objective_scale, 0)
+    solution = _run(problem, point, objective_scale, max(1, iteration_limit // 2))
+    solver_iterations = int(solution.nit)
+    refinement = refine(
+        problem,
+        np.clip(np.asarray(solution.x, dtype=np.float64), 0.0, 1.0),
+        objective_scale,
+        iteration_limit - max(solver_iterations, 1),
+    )
+    return objective_scale, solver_iterations + refinement.step_count, refinement
+
+
+def _feasible_start(
+    problem: ScaledProblem, start: NDArray[np.float64]
+) -> NDArray[np.float64] | None:
+    """Look for a feasible point from the start that was given and from further points.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    start : NDArray[np.float64]
+        The scaled variables at the start that was given, dimensionless.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        The first feasible point that `feasible_point` reaches from the points of
+        `_further_starts`, in their order, in scaled variables. None if it reaches
+        none from any of them.
+    """
+    for further_start in _further_starts(start):
+        feasible = feasible_point(problem, further_start)
+        if feasible is not None:
+            return feasible
+    return None
+
+
+def _further_starts(start: NDArray[np.float64]) -> list[NDArray[np.float64]]:
+    """List the points from which a feasible point is looked for.
+
+    Parameters
+    ----------
+    start : NDArray[np.float64]
+        The scaled variables at the start that was given, dimensionless.
+
+    Returns
+    -------
+    list of NDArray[np.float64]
+        The start that was given, the middle of the limits and the first
+        `_HALTON_START_COUNT` points of the Halton sequence, in that order and in
+        scaled variables, each of them once: a point that is the same as an earlier
+        one is left out, as the middle is where it is the start.
+    """
+    candidates = [
+        np.asarray(start, dtype=np.float64),
+        np.full(start.size, 0.5),
+        *_halton_points(_HALTON_START_COUNT, start.size),
+    ]
+    return [
+        candidate
+        for index, candidate in enumerate(candidates)
+        if not any(np.array_equal(candidate, earlier) for earlier in candidates[:index])
+    ]
+
+
+def _halton_points(point_count: int, dimension_count: int) -> NDArray[np.float64]:
+    """Compute the first points of the Halton sequence, without the origin.
+
+    Parameters
+    ----------
+    point_count : int
+        The number of points.
+    dimension_count : int
+        The number of coordinates of each point.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The points, one per row, dimensionless. Coordinate ``j`` of point ``k``,
+        counted from 1, is the radical inverse of ``k`` in the base of the ``j``-th
+        prime [1]_: the digits of ``k`` in that base, in reverse order behind the
+        point, so that 6, which is 20 in base 3, gives 0.02 in base 3, or 2/9. Every
+        coordinate is above 0 and below 1.
+
+    Notes
+    -----
+    The points fill the unit cube evenly as their number grows. The first few do so
+    only in the coordinates whose base is no more than their number: in a coordinate
+    of a larger base ``p`` point ``k`` is at ``k / p``.
+
+    References
+    ----------
+    .. [1] J. H. Halton, "On the efficiency of certain quasi-random sequences of
+       points in evaluating multi-dimensional integrals", Numerische Mathematik 2,
+       84 (1960). DOI 10.1007/BF01386213
+    """
+    points = np.zeros((point_count, dimension_count))
+    for column, base in enumerate(_first_primes(dimension_count)):
+        indices = np.arange(1, point_count + 1)
+        weight = 1.0 / base
+        while np.any(indices):
+            indices, digits = np.divmod(indices, base)
+            points[:, column] += digits * weight
+            weight /= base
+    return points
+
+
+def _first_primes(count: int) -> list[int]:
+    """List the first primes.
+
+    Parameters
+    ----------
+    count : int
+        How many primes to list.
+
+    Returns
+    -------
+    list of int
+        The primes from 2 on, in order, found by dividing each whole number by the
+        primes before it.
+    """
+    primes: list[int] = []
+    candidate = 2
+    while len(primes) < count:
+        if all(candidate % prime for prime in primes):
+            primes.append(candidate)
+        candidate += 1
+    return primes
 
 
 def _free_gradient_scale(problem: ScaledProblem, point: NDArray[np.float64]) -> float:
@@ -702,7 +951,7 @@ def _run(
         )
 
     # SLSQP asks for each constraint in turn at the same point.
-    margins = _remember_last(problem.margins)
+    margins = _violated_where_undefined(_remember_last(problem.margins))
     margins_jacobian = _remember_last(problem.margins_jacobian)
     solver_constraints = [
         NonlinearConstraint(
@@ -1273,6 +1522,32 @@ def _remember_last(
         return last[key]
 
     return _remembered
+
+
+def _violated_where_undefined(
+    margins: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+    """Wrap the margins so that one that is not finite counts as violated without bound.
+
+    Parameters
+    ----------
+    margins : Callable[[NDArray[np.float64]], NDArray[np.float64]]
+        A function of the scaled variables that returns the margin of every
+        constraint, dimensionless.
+
+    Returns
+    -------
+    Callable[[NDArray[np.float64]], NDArray[np.float64]]
+        A function of the scaled variables that returns the same margins, with minus
+        infinity for each that is not finite.
+    """
+
+    def _margins_for_solver(scaled_variables: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the margins at a point, with minus infinity for each that is not finite."""
+        values = margins(scaled_variables)
+        return np.asarray(np.where(np.isfinite(values), values, -np.inf), dtype=np.float64)
+
+    return _margins_for_solver
 
 
 def _component(

@@ -162,6 +162,9 @@ times the same two ways. Its `split` comparison does the last without the coils,
 with the numbers of variables that the two packages take at once replaced by an eighth
 of them: it is written for the change of issue 82, and stops for a revision or a
 working tree whose texts are others.
+`optimizer_further_starts.py` has a battery of its own, `edge`, for which it replaces what
+`optimize` gives SLSQP where the margin of a constraint is not finite, and its `bar` reads
+the pairs that `optimizer_before_after.py all` kept for a comparison: run that first.
 `optimizer_turned_results.py` compares the refinement with itself at a revision on seven
 families of problems, four of them drawn around points that a constraint holds weakly. It
 judges every result that turns from not converged to converged, and fails if one of them
@@ -215,6 +218,7 @@ functions of `src/bforge/_active_set.py`. A run takes about half a minute.
 | `optimizer_end_to_end.py` | `optimize` on convex problems in physical units, against an enumeration of the conditions for a minimum | 13.2 |
 | `optimizer_stress.py` | `optimize` on convex, nonconvex, degenerate and larger nonlinear problems | 13.2 |
 | `optimizer_before_after.py` | The batteries with every call made two ways, and the table of the pairs | 13.2, 13.5, 13.6 |
+| `optimizer_further_starts.py` | `optimize` where a constraint has no value past an edge, the starts from which SciPy's search raises, the results reported infeasible where a feasible point exists, and the bar of the change for issues 53, 109 and 122 | [`validation-further-starts-and-undefined-constraints`](#validation-further-starts-and-undefined-constraints) |
 | `optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, at the size of a coil set | 13.6 |
 | `stage_two_optimization.py` | `optimize` on the published stage-two case of Wechsung et al., with the time and the memory of its two stages | 19.2 |
 | `stage_two_coils.py` | `bforge` on the published coils of that case and on the coils that the script above keeps, against the published log and what `simsopt_published_coils.py` printed, the rotational transform on the axis of the published coils, and the field of bundles of filaments on the coils found | 19.1 to 19.4, 20.1 |

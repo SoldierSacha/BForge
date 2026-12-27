@@ -302,10 +302,9 @@ def stellarator_coils(
     ``z`` axis with their centres at the height zero have none. Minimizing
     ``relative_squared_flux`` alone for some iterations gives coils an axis, if they are free
     to follow the boundary, and the strength can be asked for from there (section 20.7 of
-    ``docs/validation.md``). With `equal_to` on the strength, a
-    search steps back from coils without an axis. With `at_least` or `at_most` it counts a
-    strength of ``nan`` as meeting the constraint and can end on coils without an axis. The
-    result is then not converged.
+    ``docs/validation.md``). From coils with an axis, the search of `optimize` counts a
+    strength of ``nan`` as a constraint that is violated without bound, whatever the relation
+    of the constraint, and shortens a step that ends on coils without an axis.
 
     A design can also ask for an axis with two constraints on ``closed_line_residue``, whose
     ``nan`` counts in the same way: `at_least` a number above 0 and `at_most` one below 1.
