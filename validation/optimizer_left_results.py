@@ -64,8 +64,11 @@ from terms of that size, where the judge takes it from the terms of the problem,
 thousand times smaller and more.
 
 A start from which ``refine`` raises an error with both modules is listed and left out: that
-is issue 109, an error of SciPy's ``least_squares`` where a start violates a constraint. One
-from which it raises with one module alone fails.
+is issue 109, an error of SciPy's ``least_squares`` where a start violates a constraint, which
+``refine`` raised up to the change of validation-further-starts-and-undefined-constraints, so
+that both modules are then from before it. One from which it raises with one module alone
+fails, as a start of that issue does where the revision is from before that change and the
+module that is checked out is not.
 
 Reported besides, and no condition: every new end that is converged is judged with the
 constraints moved to it, and so is every result that stays converged on the first

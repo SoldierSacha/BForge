@@ -43,15 +43,20 @@ from bforge import (
     thermal_energy,
     torus_volume,
 )
-from bforge._active_set import ScaledProblem
+from bforge._active_set import Refinement, ScaledProblem
 from bforge.optimization import (
     _constraint_scale,
     _first_derivatives,
+    _first_primes,
+    _further_starts,
+    _halton_points,
     _margin_sizes,
     _remember_last,
     _run,
     _second_derivatives,
     _second_derivatives_of_each,
+    _two_runs,
+    _violated_where_undefined,
 )
 
 
@@ -1353,6 +1358,313 @@ def test_the_refinement_is_left_iterations_where_the_optimizer_makes_no_progress
         assert_allclose(result.values["x"], 0.25, rtol=1e-9)
         assert_allclose(result.values["y"], 0.2, rtol=1e-9)
         assert_allclose(result.multipliers, [5.0, -5.0], rtol=1e-6)
+
+
+def crossing_of_a_curve_and_a_line(cost: Callable[[jax.Array], jax.Array]) -> Assembly:
+    """Assemble a cost of ``x`` with a curve and a line that meet at (1/4, 1/5) alone."""
+    return assemble(
+        {
+            "cost": cost,
+            "curve": lambda x, y: y - 3.0 * (x - 0.25) - 0.5 * (x - 0.25) ** 2,
+            "line": lambda x, y: y - 3.2 * (x - 0.25),
+        }
+    )
+
+
+CROSSING_VARIABLES = {"x": (0.0, 1.0), "y": (0.0, 1.0)}
+CROSSING_CONSTRAINTS = [equal_to("curve", 0.2), equal_to("line", 0.2)]
+
+
+@pytest.mark.parametrize("start", [{"x": 0.9, "y": 0.9}, {"x": 0.6, "y": 0.1}])
+@pytest.mark.parametrize(("exponent", "multiplier"), [(1, 5.0), (2, 2.5)])
+def test_a_feasible_point_is_looked_for_from_further_starts(
+    start: dict[str, float], exponent: int, multiplier: float
+) -> None:
+    # The curve and the line of the test above, whose only feasible point is (1/4, 1/5),
+    # from two other starts: the case of issue 53. From each, SLSQP ends on the limit
+    # y = 1 near x = 0.656, and the search that brings a point back to the constraints
+    # ends near (0.503, 1). That is a minimum of the sum of the squared violations on
+    # the limit: on y = 1 the sum is (0.8 - 3 d - d**2 / 2)**2 + (0.8 - 3.2 d)**2, lowest
+    # at d = 0.2529, where the two violations are 0.0092 and -0.0094 and add up to less
+    # than zero, so that a larger y would lower the sum. The same search from other
+    # starts reaches (1/4, 1/5), and both stages run again from there.
+    #
+    # The multipliers of the two bounds are 5 and -5 times the derivative of the cost
+    # with respect to x there, as the test above derives for the cost x. For x**2 that
+    # derivative is 1/2. Its gradient in the scaled variables is 1.8 at the start
+    # (0.9, 0.9), 1.2 at (0.6, 0.1) and 0.5 at the feasible point, so that multipliers
+    # converted with the scale of the first run would be 3.6 or 2.4 times too large.
+    crossing = crossing_of_a_curve_and_a_line(lambda x: x**exponent)
+
+    result = optimize(
+        crossing, "cost", CROSSING_VARIABLES, constraints=CROSSING_CONSTRAINTS, start=start
+    )
+
+    assert result.converged
+    assert_allclose(result.values["x"], 0.25, rtol=1e-9)
+    assert_allclose(result.values["y"], 0.2, rtol=1e-9)
+    assert_allclose(result.multipliers, [multiplier, -multiplier], rtol=1e-6)
+    assert result.iteration_count <= 500
+
+
+@pytest.mark.parametrize("iteration_limit", [1, 2, 3, 5, 20, 500])
+def test_the_iteration_limit_holds_for_every_search_together(iteration_limit: int) -> None:
+    # The case above from (0.9, 0.9). SLSQP uses every iteration that it is given there
+    # and the refinement none, since it cannot bring the point back. The second run has
+    # what is left of the limit, half of that again for SLSQP: the iterations of the two
+    # runs together stay within the limit. With a limit of 1 the first run uses it, no
+    # feasible point is looked for, and the message stays. With 2 the second run has one
+    # iteration, which SLSQP uses at the feasible point without leaving it, and the
+    # refinement, with no step, verifies the point.
+    crossing = crossing_of_a_curve_and_a_line(lambda x: x)
+
+    result = optimize(
+        crossing,
+        "cost",
+        CROSSING_VARIABLES,
+        constraints=CROSSING_CONSTRAINTS,
+        start={"x": 0.9, "y": 0.9},
+        iteration_limit=iteration_limit,
+    )
+
+    assert result.iteration_count <= iteration_limit
+    assert result.converged == (iteration_limit > 1)
+    if iteration_limit == 1:
+        assert result.message == active_set.MESSAGE_INFEASIBLE
+        assert result.values["y"] == 1.0
+
+
+@pytest.mark.parametrize(
+    ("first_count", "is_found", "run_count"),
+    [(7, True, 2), (7, False, 1), (19, True, 2), (20, True, 1)],
+)
+def test_the_second_run_has_the_iterations_that_the_first_left(
+    monkeypatch: pytest.MonkeyPatch, first_count: int, is_found: bool, run_count: int
+) -> None:
+    # The two stages are replaced by a record of what they are asked. The first run
+    # uses 7, 19 or 20 of 20 iterations and ends without a feasible point. The second
+    # is made if a feasible point is found and an iteration is left: it starts from
+    # that point with the 13 iterations, or the one, that are left, and uses 1. The
+    # result is then its refinement, with its scale, and the iterations of both runs.
+    def ended(message: str) -> Refinement:
+        return Refinement(np.zeros(2), np.zeros(0), np.zeros((0, 2)), False, 0, message)
+
+    outcomes = [
+        (3.0, first_count, ended(active_set.MESSAGE_INFEASIBLE)),
+        (0.5, 1, ended(active_set.MESSAGE_LIMIT)),
+    ]
+    asked: list[tuple[list[float], int]] = []
+
+    def two_stages(_: Any, point: NDArray[np.float64], limit: int) -> Any:
+        asked.append((point.tolist(), limit))
+        return outcomes[len(asked) - 1]
+
+    def cost(point: jax.Array) -> jax.Array:
+        return point[0]
+
+    def no_margins(_: jax.Array) -> jax.Array:
+        return jnp.zeros((0,))
+
+    # The problem is handed on to the stages, which are replaced: nothing evaluates it.
+    problem = ScaledProblem(
+        objective_and_gradient=jax.value_and_grad(cost),
+        objective_hessian=jax.hessian(cost),
+        margins=no_margins,
+        margins_jacobian=jax.jacfwd(no_margins),
+        margins_hessian=jax.jacfwd(jax.jacfwd(no_margins)),
+        is_equality=np.zeros(0, dtype=bool),
+        offsets=np.zeros(2),
+    )
+    feasible = np.array([0.25, 0.2]) if is_found else None
+    monkeypatch.setattr(optimization, "_two_stages", two_stages)
+    monkeypatch.setattr(optimization, "_feasible_start", lambda *_: feasible)
+
+    scale, iteration_count, refinement = _two_runs(problem, np.array([0.9, 0.9]), 20)
+
+    assert asked[0] == ([0.9, 0.9], 20)
+    assert asked[1:] == [([0.25, 0.2], 20 - first_count)][: run_count - 1]
+    assert (scale, iteration_count) == [(3.0, first_count), (0.5, first_count + 1)][run_count - 1]
+    assert refinement is outcomes[run_count - 1][2]
+
+
+def test_a_run_that_does_not_end_off_the_constraints_is_not_made_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A first run that ends for another reason is the result, and no feasible point is
+    # looked for: the search for one is replaced by one that fails the test.
+    def unexpected(*_: Any) -> None:
+        raise AssertionError("a feasible point was looked for")
+
+    monkeypatch.setattr(optimization, "_feasible_start", unexpected)
+
+    result = optimize(
+        PLANE, "squared_distance", PLANE_VARIABLES, constraints=[at_least("total", 1.0)]
+    )
+
+    assert result.converged
+
+
+@pytest.mark.parametrize(
+    ("start", "search_count"), [(None, 9), ({"first": 4.0, "second": -3.0}, 10)]
+)
+def test_a_problem_without_a_feasible_point_is_searched_from_every_further_start(
+    monkeypatch: pytest.MonkeyPatch, start: dict[str, float] | None, search_count: int
+) -> None:
+    # x + y >= 1 and x + y <= 0 cannot both hold. A feasible point is looked for from the
+    # start that was given, from the middle of the limits and from eight points of the
+    # Halton sequence, which is ten searches, or nine where no start was given, since the
+    # start is then the middle, exactly so between these limits of -5 and 5. None finds a
+    # point, and the result is that of the first run: not converged, with the message
+    # that the constraints cannot all be met.
+    searched: list[NDArray[np.float64]] = []
+
+    def recording(problem: ScaledProblem, point: NDArray[np.float64]) -> Any:
+        searched.append(np.array(point))
+        return active_set.feasible_point(problem, point)
+
+    monkeypatch.setattr(optimization, "feasible_point", recording)
+    constraints = [at_least("total", 1.0), at_most("total", 0.0)]
+    first_start = np.array([0.5, 0.5] if start is None else [0.9, 0.2])
+
+    result = optimize(
+        PLANE, "squared_distance", PLANE_VARIABLES, constraints=constraints, start=start
+    )
+
+    assert not result.converged
+    assert result.message == active_set.MESSAGE_INFEASIBLE
+    assert len(searched) == search_count
+    assert_allclose(searched[0], first_start, rtol=1e-15)
+    assert_allclose(searched[search_count - 9], [0.5, 0.5], rtol=1e-15)
+    assert_allclose(searched[-8:], _halton_points(8, 2), rtol=1e-15)
+
+
+def test_the_first_points_of_the_halton_sequence() -> None:
+    # The radical inverse of a whole number in a base has its digits in reverse order
+    # behind the point (Halton 1960, equation (9), DOI 10.1007/BF01386213), and the
+    # sequence begins with the number 1 (equation (11)). In base 2 the numbers 1 to
+    # 8 are 1, 10, 11, 100, 101, 110, 111 and 1000, which give 0.1, 0.01, 0.11, 0.001,
+    # 0.101, 0.011, 0.111 and 0.0001: 1/2, 1/4, 3/4, 1/8, 5/8, 3/8, 7/8 and 1/16. In
+    # base 3 they are 1, 2, 10, 11, 12, 20, 21 and 22, which give 1/3, 2/3, 1/9, 4/9,
+    # 7/9, 2/9, 5/9 and 8/9. In base 5 they are 1, 2, 3, 4, 10, 11, 12 and 13, which
+    # give 1/5, 2/5, 3/5, 4/5, 1/25, 6/25, 11/25 and 16/25.
+    halves = [1 / 2, 1 / 4, 3 / 4, 1 / 8, 5 / 8, 3 / 8, 7 / 8, 1 / 16]
+    thirds = [1 / 3, 2 / 3, 1 / 9, 4 / 9, 7 / 9, 2 / 9, 5 / 9, 8 / 9]
+    fifths = [1 / 5, 2 / 5, 3 / 5, 4 / 5, 1 / 25, 6 / 25, 11 / 25, 16 / 25]
+
+    points = _halton_points(8, 3)
+
+    assert_allclose(points, np.array([halves, thirds, fifths]).T, rtol=1e-15)
+
+
+def test_the_first_primes() -> None:
+    assert _first_primes(0) == []
+    assert _first_primes(10) == [2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+
+
+def test_a_further_start_is_tried_once() -> None:
+    # With one variable the first point of the Halton sequence is 1/2, the middle of the
+    # limits. A start in the middle is that point a third time. Each is listed once: the
+    # start, and the seven other points of the sequence.
+    in_the_middle = _further_starts(np.array([0.5]))
+    elsewhere = _further_starts(np.array([0.9]))
+
+    assert_allclose(
+        np.concatenate(in_the_middle),
+        [1 / 2, 1 / 4, 3 / 4, 1 / 8, 5 / 8, 3 / 8, 7 / 8, 1 / 16],
+        rtol=1e-15,
+    )
+    assert_allclose(np.concatenate(elsewhere[:3]), [0.9, 0.5, 0.25], rtol=1e-15)
+    assert len(elsewhere) == 9
+
+
+def test_a_margin_that_is_not_finite_is_minus_infinity_for_the_optimizer() -> None:
+    margins = _violated_where_undefined(
+        lambda _: np.array([1.5, np.nan, np.inf, -np.inf, -2.0, 0.0])
+    )
+
+    for_the_optimizer = margins(np.zeros(1))
+
+    assert for_the_optimizer.tolist() == [1.5, -np.inf, -np.inf, -np.inf, -2.0, 0.0]
+
+
+@pytest.mark.parametrize("relation", [at_least, equal_to])
+@pytest.mark.parametrize("level_place", [0.0, 0.1])
+def test_a_search_steps_back_from_where_a_constraint_has_no_value(
+    relation: Callable[[str, float], Constraint], level_place: float
+) -> None:
+    # Minimize (x - 5)**2 with x between 0 and 6 and room = 1 - (x - c)**2 at least 0, or
+    # equal to 0, where the room has no value from x = 1.5 on: the case of issue 122, for
+    # c = 0. The cost falls towards 5 and the room ends at x = c + 1, which is the
+    # minimum, inside the domain of the room. A bound raised by e moves it to
+    # c + sqrt(1 - e), which changes the cost by -e (c + 1 - 5) to first order: the
+    # multiplier is 4 - c.
+    #
+    # From x = 0.1 the first step of SLSQP leads beyond x = 1.5. For c = 0.1 the room is
+    # level at the start, so that as an inequality its constraint has no multiplier in
+    # that step. SLSQP weighs a violation by the multipliers that the constraint has
+    # had: a violation that is a large number then counts for nothing, and one that is
+    # infinite does not. That case, of the four, is the one that -1e100 in the place of
+    # minus infinity fails: the search then ends at x = 5.
+    def room(x: jax.Array) -> jax.Array:
+        return jnp.where(x < 1.5, 1.0 - (x - level_place) ** 2, jnp.nan)
+
+    assembly = assemble({"room": room, "cost": lambda x: (x - 5.0) ** 2})
+
+    result = optimize(
+        assembly, "cost", {"x": (0.0, 6.0)}, constraints=[relation("room", 0.0)], start={"x": 0.1}
+    )
+
+    assert result.converged
+    assert_allclose(result.values["x"], level_place + 1.0, rtol=1e-9)
+    assert_allclose(result.multipliers, [4.0 - level_place], rtol=1e-6)
+
+
+@pytest.mark.parametrize("relation", [at_least, at_most, equal_to])
+@pytest.mark.parametrize("start", [1.5, 1.6, 3.0])
+def test_a_start_where_a_constraint_has_no_value_is_returned_as_it_is(
+    monkeypatch: pytest.MonkeyPatch, relation: Callable[[str, float], Constraint], start: float
+) -> None:
+    # log(1.5 - x) is minus infinity at x = 1.5 and has no value beyond, where its
+    # derivative, -1 / (1.5 - x), is finite. From a start beyond, SLSQP would have a
+    # violation without bound and a finite slope to go by: with an equality it was seen
+    # to use every iteration that it was given and to move the start by 1e-7. It is not
+    # run: the result is the start, with no iteration, and says that a quantity is not
+    # finite.
+    def unexpected(*_: Any) -> None:
+        raise AssertionError("SLSQP was run")
+
+    monkeypatch.setattr(optimization, "_run", unexpected)
+    assembly = assemble({"room": lambda x: jnp.log(1.5 - x), "cost": lambda x: (x - 5.0) ** 2})
+
+    result = optimize(
+        assembly, "cost", {"x": (0.0, 6.0)}, constraints=[relation("room", 0.5)], start={"x": start}
+    )
+
+    assert not result.converged
+    assert float(result.values["x"]) == start
+    assert result.iteration_count == 0
+    assert result.message == active_set.MESSAGE_NOT_FINITE
+
+
+def test_a_search_can_still_end_past_an_edge_that_the_cost_falls_all_the_way_to() -> None:
+    # Minimize (x - 5)**2 with room = 0.02 - (x - 1.6)**2 at least 0, where the room has
+    # no value from x = 1.5 on. The room is positive from x = 1.459 to 1.741, so the cost
+    # falls all the way to the edge, and the problem has no minimum where the room has a
+    # value. SLSQP shortens a step that ends beyond the edge to a tenth, ten times, and
+    # then takes it as it is: the search can end beyond the edge by 1e-10 of a step, and
+    # a step is no longer than the limits of x are apart, which is 6. Wherever it ends, on
+    # that side or on this one, the result is not converged.
+    def room(x: jax.Array) -> jax.Array:
+        return jnp.where(x < 1.5, 0.02 - (x - 1.6) ** 2, jnp.nan)
+
+    assembly = assemble({"room": room, "cost": lambda x: (x - 5.0) ** 2})
+
+    result = optimize(
+        assembly, "cost", {"x": (0.0, 6.0)}, constraints=[at_least("room", 0.0)], start={"x": 1.499}
+    )
+
+    assert not result.converged
+    assert 1.499 <= float(result.values["x"]) <= 1.5 + 6.0e-10
 
 
 def test_the_message_says_why_the_optimization_stopped() -> None:

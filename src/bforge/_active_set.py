@@ -479,7 +479,9 @@ def refine(
     Notes
     -----
     A point that violates a constraint by more than `FEASIBILITY_TOLERANCE` is first
-    brought back to the constraints (see `_restoration`).
+    brought back to the constraints (see `_restoration`). Where that search reaches no
+    feasible point the refinement ends with `MESSAGE_INFEASIBLE`: the search is local,
+    and the message is no proof that there is no feasible point.
 
     At a feasible point the limits the variables are on, the equalities and the
     inequalities that a move of `POINT_TOLERANCE` would reach form the working set.
@@ -808,9 +810,32 @@ def _restoration(problem: ScaledProblem, expansion: _Expansion) -> _Assessment:
     Returns
     -------
     _Assessment
-        A point where every equality holds and no inequality is violated, reached by
-        moving any variable within its limits. If none is found, no point and
-        `MESSAGE_INFEASIBLE`.
+        The point that `feasible_point` reaches from the point. If it reaches none,
+        no point and `MESSAGE_INFEASIBLE`.
+    """
+    restored = feasible_point(problem, expansion.point)
+    return _Assessment(restored, np.zeros(expansion.margins.size), MESSAGE_INFEASIBLE)
+
+
+def feasible_point(
+    problem: ScaledProblem, point: NDArray[np.float64]
+) -> NDArray[np.float64] | None:
+    """Look for a point that meets the constraints, from a point within the limits.
+
+    Parameters
+    ----------
+    problem : ScaledProblem
+        The problem.
+    point : NDArray[np.float64]
+        The scaled variables to start from, dimensionless, each between 0 and 1.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        A point where every equality holds and no inequality is violated, each to
+        within `_RESTORED_TOLERANCE`, reached by moving any variable within its
+        limits. None if the search from that point reaches none: the search is
+        local, and another start may reach one.
 
     Notes
     -----
@@ -819,15 +844,21 @@ def _restoration(problem: ScaledProblem, expansion: _Expansion) -> _Assessment:
     SciPy, which does not need the constraints to be nearly linear. The point it
     finds is then brought onto the constraints by Newton steps.
 
+    From some starts SciPy's search raises ``ValueError`` and gives no point: its
+    version 1.18.1 does so, saying that ``x`` is not within the trust region, from a
+    start on a limit that is 1.1e-7 beyond a constraint. The Newton steps then start
+    from the point that was given
+    (:ref:`the validation record <validation-further-starts-and-undefined-constraints>`).
+
     References
     ----------
     .. [1] M. A. Branch, T. F. Coleman and Y. Li, "A subspace, interior, and conjugate
        gradient method for large-scale bound-constrained minimization problems",
        SIAM Journal on Scientific Computing 21, 1 (1999). DOI 10.1137/S1064827595289108
     """
-    count = expansion.margins.size
+    count = problem.is_equality.size
     lowest = np.zeros(count)
-    highest = np.where(expansion.is_equality, 0.0, np.inf)
+    highest = np.where(problem.is_equality, 0.0, np.inf)
 
     def _violations(point: NDArray[np.float64]) -> NDArray[np.float64]:
         """Return how far the margin of each constraint is outside its range."""
@@ -858,26 +889,28 @@ def _restoration(problem: ScaledProblem, expansion: _Expansion) -> _Assessment:
             dtype=np.float64,
         )
 
-    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-        nearest = least_squares(
-            _violations,
-            expansion.point,
-            jac=_violation_rates,
-            bounds=(0.0, 1.0),
-            xtol=_SEARCH_TOLERANCE,
-            ftol=_SEARCH_TOLERANCE,
-            gtol=_SEARCH_TOLERANCE,
-        )
-    restored = _restore(
+    try:
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            nearest = least_squares(
+                _violations,
+                point,
+                jac=_violation_rates,
+                bounds=(0.0, 1.0),
+                xtol=_SEARCH_TOLERANCE,
+                ftol=_SEARCH_TOLERANCE,
+                gtol=_SEARCH_TOLERANCE,
+            ).x
+    except ValueError:
+        nearest = point
+    return _restore(
         problem,
-        np.asarray(nearest.x, dtype=np.float64),
-        np.ones(expansion.point.size, dtype=bool),
+        np.asarray(nearest, dtype=np.float64),
+        np.ones(point.size, dtype=bool),
         lowest,
         highest,
         np.full(count, _RESTORED_TOLERANCE),
         _RESTORATION_LIMIT,
     )
-    return _Assessment(restored, np.zeros(count), MESSAGE_INFEASIBLE)
 
 
 def _restore(
