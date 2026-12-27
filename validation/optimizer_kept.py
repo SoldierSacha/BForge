@@ -28,10 +28,14 @@ OUTPUT = ROOT / "output" / "optimizer_kept"
 # The records of this many seeds are in one file.
 SEEDS_IN_A_FILE = 100
 MODULE = "src/bforge/_active_set.py"
-# The scripts that decide what the judge finds beside a point.
+# The scripts that decide what the judge finds beside a point: the two of the bars and
+# every script that they take a function from, but for this one and the one that loads the
+# module of a revision, which decide nothing of a judgement.
 JUDGE_FILES = (
     "optimizer_oracle.py",
     "optimizer_problems.py",
+    "optimizer_exact_bound.py",
+    "optimizer_degenerate_starts.py",
     "optimizer_turned_results.py",
     "optimizer_left_results.py",
 )

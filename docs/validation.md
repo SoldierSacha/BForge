@@ -7784,8 +7784,8 @@ judge:
   the box: every variable from 0 to 1 across it, and the cost and each margin over the most
   that they change within it (`scaled_within`).
 - The lowest candidate of that search, which `onto_constraints` puts eight rounding errors
-  inside an inequality, is drawn back toward where its search ended, to the first float that
-  is exactly feasible (`drawn_back`).
+  inside an inequality, is drawn back toward where its search ended, as far as halving the
+  line between the two finds it exactly feasible (`drawn_back`).
 - A point that the search of a radius finds within 1e-7 of the point brought onto the
   constraints, lower than what the search within 1e-7 found, is the point that the falls are
   measured from (`lowest_within_tolerance`), and what the search of one radius finds counts
@@ -7821,8 +7821,8 @@ count and every largest fall is as it was.
 - *`is_the_model`.* A call of the batteries is judged as a quadratic problem where the second
   derivatives of its cost and of its margins at the new end are those at the old result to
   1e-9 of their size. Two ends that all but coincide would pass that for any smooth problem.
-  The same is now asked at a second point, 1e-4 from the old result in every variable, toward
-  the middle of its range, which is as far as the judge looks
+  The same is now asked at a second point, 1e-4 from the old result in every variable, on the
+  side of the middle of its range, which is as far as the judge looks
   (`test_a_problem_is_not_taken_for_its_model_on_two_ends_that_all_but_coincide`). Section
   13.8 does not say how a call is taken for quadratic: this is where it is said.
 - *Kind C.* The table of `validation/optimizer_before_after.py` ends with the number of its
@@ -7859,16 +7859,19 @@ each of a function that is given a point which is not put on its limits first:
 The two lines that still pass cannot be told from the module: each asks its question of a
 point that `_on_limits` has just put on its limits, `reached` in the line above the first and
 `trial` as `_restore` returns it, and such a point is within 1e-9 of a limit only where it is
-on it. A copy counts as failing where pytest ran and a test failed. The copies are not in the
-repository.
+on it. The same holds of one half of the line of `_restored`, which asks of `reached` as its
+two callers hand it over, from `_on_limits`: the line fails a test by its other half, which
+asks of the origin. A copy counts as failing where pytest ran and a test failed. The copies
+are not in the repository.
 
 **What a bar keeps between its runs.** The bar of section 13.8 took 4 h 32 min on the machine
 of the maintainer. `optimizer_left_results.py` now keeps, below `output/optimizer_kept/`, the
 result of the revision for every start, what the judge found beside a result that stays, and
 how a result that left was judged (`validation/optimizer_kept.py`). A record is read only
 where it has the fingerprint of the problem, the start and the limit on the steps, and a
-judgement only for the same state of the four scripts of the judge and, for a result that
-left, the same new result. A second run therefore refines with the module that is checked out
+judgement only for the same state of the scripts of the judge (`JUDGE_FILES`) and, for a
+result that left, the same new result and the same allowance of the refinement for the
+margins at its new end. A second run therefore refines with the module that is checked out
 and asks the judge of what has changed. A run against the revision that is checked out keeps
 the results of that state before a change is made.
 
@@ -7880,17 +7883,17 @@ over the processes of a run, in seconds.
 
 | Case | Starts | Results that stay and are judged | Results that changed | Refining, with the revision and with the module | Judging what stays | Judging what changed | First run | Second run |
 |---|---|---|---|---|---|---|---|---|
-| `plain 0 100` | 100 | 66 | 3 | 3 and 3 | 727 | 9 | 121 s | 5 s |
-| `box 0 100` | 100 | 50 | 6 | 4 and 3 | 864 | 399 | 375 s | 6 s |
-| `saddle 0 100` | 100 | 44 | 5 | 4 and 4 | 988 | 116 | 182 s | 6 s |
-| `two 0 100` | 100 | 71 | 0 | 1 and 1 | 289 | 0 | 53 s | 5 s |
-| `tangled 0 60` | 360 | 233 | 30 | 47 and 56 | 4,573 | 564 | 896 s | 18 s |
-| `shared 8000 9600` | 9,600 | 584 | 47 | 79 and 105 | 1,475 | 205 | 429 s | 22 s |
-| `sloped 0 30` | 180 | 90 | 0 | 7 and 7 | 506 | 0 | 91 s | 6 s |
+| `plain 0 100` | 100 | 66 | 3 | 2 and 2 | 629 | 8 | 96 s | 4 s |
+| `box 0 100` | 100 | 50 | 6 | 3 and 3 | 784 | 363 | 332 s | 5 s |
+| `saddle 0 100` | 100 | 44 | 5 | 4 and 4 | 954 | 112 | 175 s | 5 s |
+| `two 0 100` | 100 | 71 | 0 | 1 and 1 | 267 | 0 | 48 s | 5 s |
+| `tangled 0 60` | 360 | 233 | 30 | 42 and 49 | 4,077 | 515 | 740 s | 16 s |
+| `shared 8000 9600` | 9,600 | 584 | 47 | 71 and 93 | 1,354 | 193 | 393 s | 19 s |
+| `sloped 0 30` | 180 | 90 | 0 | 6 and 6 | 468 | 0 | 81 s | 5 s |
 
 Each second run read the result of the revision for every start and every judgement, spent its
 time refining with the module that is checked out, and printed what the first printed but
-for those two lines. The seven first runs took 36 minutes together, and the second runs 68
+for those two lines. The seven first runs took 31 minutes together, and the second runs 59
 seconds.
 
 Nearly all the time of a first run is the judge's. What is kept takes the judgements of the
@@ -7905,15 +7908,34 @@ of the arrays of a problem at every point. It makes the first once a step and th
 a problem, which are the same operations on the same numbers.
 
 *The aim of two hours.* The bar of section 13.8 took 4 h 32 min and had 2,877 results that
-left or were saddles. What a run of its cases would take now was estimated and not run: with
-the time of the processor for each kind of result from the table, a case that the table does
-not have taken as the one most like it, the numbers of results of that bar, and the eight
-processes of a run counted as 5.8 times one processor, which is what the longest run of the
-table reached. That gives two and a half to three hours for a first run with the results of
-the state before kept, by which family the cases that were not sampled are taken as, and
-about one hour for a second run after a correction that changes few results. In each, 38
-minutes are the batteries, the recoveries and the runs of the coil cases, that of section 19.2
-among them, as that bar took them. The first misses the aim.
+left or were saddles. What a run of its cases would take now is estimated here, and was not
+run. Each case is given the time of the processor of the table above, by start for the
+refining with the module and by result for the judging of what changed, with a case that the
+table does not have taken as the family named:
+
+| Case | Starts | Results that left | Refining as | A result that left as | Refining | Judging |
+|---|---|---|---|---|---|---|
+| `sloped 0 300` | 1,800 | 0 | `sloped` | | 60 | 0 |
+| `two 0 3000` | 3,000 | 1 | `two` | `plain` | 30 | 3 |
+| `plain 0 3000` | 3,000 | 83 | `plain` | `plain` | 60 | 221 |
+| `box 0 3000` | 3,000 | 101 | `box` | `box` | 90 | 6,110 |
+| `saddle 0 3000` | 3,000 | 154 | `saddle` | `saddle` | 120 | 3,450 |
+| `tangled 0 1500` | 9,000 | 606 | `tangled` | `tangled` | 1,225 | 10,403 |
+| `coupled 2000 4000` | 12,000 | 104 | `tangled` | `tangled` | 1,633 | 1,785 |
+| `curved 0 3000` | 18,000 | 11 | `shared` | `shared` | 174 | 45 |
+| `mixed 0 3000` | 18,000 | 1 | `shared` | `shared` | 174 | 4 |
+| `weak 12000 24000` | 72,000 | 66 | `sloped` | `tangled` | 2,400 | 1,133 |
+| `shared 0 8000` | 48,000 | 257 | `shared` | `shared` | 465 | 1,055 |
+| `shared 8000 40000` | 192,000 | 1,182 | `shared` | `shared` | 1,860 | 4,854 |
+| `bent 0 3000` | 3,000 | 311 | `saddle`, or `box` | the same | 120, or 90 | 6,966, or 18,816 |
+
+That is 44,442 seconds of the processor with `bent` taken as `saddle` and 56,261 with it taken
+as `box`. The eight processes of a run are counted as 6.3 times one processor, which is what
+the longest run of the table reached, and 38 minutes are added for the batteries, the
+recoveries and the runs of the coil cases, that of section 19.2 among them, as that bar took
+them. A first run with the results of the state before kept then takes 2 h 35 min to
+3 h 06 min, and a second run after a correction that changes few results, which refines with
+the module and judges next to nothing, one hour. The first misses the aim.
 
 **What this does not do.**
 
@@ -7923,6 +7945,12 @@ among them, as that bar took them. The first misses the aim.
   they were beyond.
 - *The first run of a bar still judges every result that left.* What is kept saves the
   results of the revision and the results that stay, and everything in a second run.
+- *"Within 1e-7" is taken from three points.* A point that is found beside one end counts
+  beside the other within 1e-7 of that end (`counts_beside`). A point that a wider search finds
+  is the one measured from within 1e-7 of where the judge brought the point onto its
+  constraints (`lowest_within_tolerance`). And a point found beside the other end is the one
+  measured from within 1e-7 of the point that this end was measured from
+  (`with_the_points_of`). The three are not one point.
 - *`shared` 23693, start 4, still fails line 2*, as part 1 says.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT

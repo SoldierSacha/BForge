@@ -3828,7 +3828,8 @@ def findings_of(
         "judged_leaving",
         lambda *_: ("judged", "why", beside_it(left_results), 2.0e-9, 3.0e-9),
     )
-    (finding,) = left_results.findings(("revision", "box", 3, is_staying_judged))
+    monkeypatch.setattr(left_results, "refined_allowances", lambda *_: np.zeros(1))
+    (finding,), _, _ = left_results.sorted_seed(("revision", "box", 3, is_staying_judged, []))
     assert finding.case == "box 3/0"
     return finding
 
@@ -3937,7 +3938,7 @@ def test_a_start_from_which_the_refinement_raises_fails_only_if_it_did_not_raise
     )
     monkeypatch.setattr(left_results, "_active_set", module)
 
-    (finding,) = left_results.findings(("revision", "shared", 3, True))
+    (finding,), _, _ = left_results.sorted_seed(("revision", "shared", 3, True, []))
 
     error = "`x` is not within the trust region."
     now = f" -> {_active_set.MESSAGE_VERIFIED}" if kind == "RAISED_BEFORE" else ""
@@ -4805,6 +4806,14 @@ def test_two_ends_of_one_neighbourhood_are_measured_from_one_point(
     assert hidden.kind == left_results.NOTHING
     assert_allclose(hidden.hidden, 1.0e-13, rtol=1e-2)
     assert unknown.hidden == 0.0
+    # A point that the other end is measured from 2e-7 away, and 2e-7 lower, is beyond the
+    # 1e-7: it is a lower point beside this end, which is still measured from where it was.
+    beyond = other._replace(cost=0.75 - 2.0e-7, measured_from=base - np.array([2.0e-7, 0.0]))
+    nothing = left_results.Ground(left_results.NOTHING, 0.75, 0.0, 1.0e-12, base)
+    beside = left_results.with_the_points_of(nothing, problem, beyond)
+    assert beside.kind == left_results.LOWER
+    assert beside.measured_from is base
+    assert_allclose(beside.fall, 2.0e-7, rtol=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -5028,6 +5037,26 @@ def test_the_floats_beside_a_point_are_tried_where_a_step_onto_a_constraint_chan
     assert found is not None
     assert_allclose(found, [0.5 - 2.0 * spacing, 0.5 + spacing], rtol=0.0, atol=0.0)
     assert oracle.is_exactly_feasible(problem, found)
+    # With a cost that falls as x0 rises, the lowest has x0 two spacings above 1/2: it is
+    # not the first of the feasible points in the order in which they are tried.
+    falling = replace(problem, slope=np.array([-1.0, 1.0]))
+    lowest_of_all = oracle.neighbouring_feasible(falling, point, lowest, highest)
+    assert_allclose(lowest_of_all, [0.5 + 2.0 * spacing, 0.5 + spacing], rtol=0.0, atol=0.0)
+
+
+def test_the_judge_tries_the_floats_beside_the_point_that_it_judges(oracle: ModuleType) -> None:
+    # Issue 137, part 4, at the judge itself. The point of the test above, (1/2, 1/2), which no
+    # step brings onto x1 - 1/2 >= 1e-20, has an exactly feasible float beside it, and the
+    # judge measures from there: two spacings of 1/2 from the point. Without the floats it
+    # would have no feasible point, and no verdict.
+    problem = over_a_bound(oracle, 1.0e-20, 0.5)
+    point = np.full(2, 0.5)
+
+    verdict = oracle.judge(problem, point, np.random.default_rng(0), 2, 5, radii=())
+
+    assert verdict.is_feasible
+    assert_allclose(verdict.moved, 2.0 * np.spacing(0.5), rtol=1e-12)
+    assert oracle.is_exactly_feasible(problem, verdict.measured_from)
 
 
 def test_the_floats_beside_a_point_are_tried_one_variable_at_a_time_for_many_variables(
@@ -5115,6 +5144,29 @@ def test_the_precise_search_ends_at_the_lowest_corner_of_a_cost_that_changes_by_
     assert_allclose(cost, -8.0e-16, rtol=1e-6)
     assert plain_cost > cost
     assert np.max(np.abs(plain_place - (middle - 1.0e-7))) > 1.0e-8
+
+
+@pytest.mark.parametrize("is_precise", [True, False])
+def test_the_precise_search_draws_its_lowest_candidate_back_onto_the_bound(
+    oracle: ModuleType, monkeypatch: pytest.MonkeyPatch, is_precise: bool
+) -> None:
+    # x0 + x1 over x1 >= 1/2, searched within 1e-7 of (1/2, 1/2), with the one candidate made
+    # by hand: the lowest x0 of the box, and x1 1e-13 below the bound. Brought onto the bound
+    # it is eight rounding errors of the terms of the margin inside, which are 1/2 + 1/2:
+    # 1.8e-15 above the bound. The precise search draws it back to the bound itself, which is
+    # that much lower, and the search of a wider radius leaves it where it was brought.
+    problem = over_a_bound(oracle, 0.5)
+    point = np.array([0.5, 0.5])
+    candidate = np.array([0.5 - 1.0e-7, 0.5 - 1.0e-13])
+    monkeypatch.setattr(oracle, "_descents", lambda *_, **__: [candidate])
+    inside = 8.0 * np.finfo(np.float64).eps
+
+    cost, place = oracle.lowest_exactly_feasible(
+        problem, point, 1.0e-7, np.random.default_rng(0), 1, 0, is_precise
+    )
+
+    assert_allclose(place, [candidate[0], 0.5 if is_precise else 0.5 + inside], rtol=0.0, atol=0.0)
+    assert cost == problem.cost(place)
 
 
 def test_the_change_of_a_cost_and_of_a_margin_within_a_box(oracle: ModuleType) -> None:
@@ -5222,6 +5274,16 @@ def test_the_judge_measures_from_what_a_wider_search_finds_within_the_tolerance(
     # The search within 1e-7 is the precise one, and those of the radii are as they were.
     assert precise == [(oracle.TOLERANCE_ON_A_STEP, True), (3.0e-7, False), (1.0e-6, False)]
     assert verdict.measured_from is found[3.0e-7]
+    # The 1e-7 is taken from the point itself, which meets the constraints, and not from the
+    # point that the search within 1e-7 found. Where that search finds a point 9e-8 lower
+    # along x0, and the wider one a point 1.5e-7 lower, which is 6e-8 from the first and
+    # more than 1e-7 from the point, the second is a lower point within 3e-7 and the falls
+    # are measured from the first.
+    found[oracle.TOLERANCE_ON_A_STEP] = point - np.array([9.0e-8, 0.0])
+    found[3.0e-7] = point - np.array([1.5e-7, 0.0])
+    further = oracle.judge(problem, point, np.random.default_rng(0), radii=(3.0e-7, 1.0e-6))
+    assert further.measured_from is found[oracle.TOLERANCE_ON_A_STEP]
+    assert_allclose(further.falls[0], 6.0e-8, rtol=1e-6)
     assert_allclose(verdict.cost, 1.0 - 5.0e-8, rtol=1e-15)
     assert_allclose(verdict.polish, 5.0e-8, rtol=1e-8)
     assert_allclose(verdict.falls, [0.0, 1.0e-6 - 5.0e-8], rtol=1e-8, atol=0.0)
@@ -5295,6 +5357,70 @@ def test_two_ends_are_compared_as_posed_only_where_both_have_a_feasible_point(
     assert measured == posed
     assert how == left_results.MOVED_TO_IT + left_results.AS_POSED
     assert without == (2.0e-6, moved_ends, left_results.MOVED_TO_IT)
+
+
+@pytest.mark.parametrize(
+    ("old_found", "new_found", "fall"),
+    [
+        # Each search ends at its own end, 1.5e-7 apart: the new end is that much lower.
+        ([0.0, 0.0], [-1.5e-7, 0.0], 1.5e-7),
+        # The search beside the new end ends 6e-8 short of it, at a point 9e-8 from the old
+        # result, which is within 1e-7 of both: it is the lowest point beside the old result
+        # too, and the fall is none.
+        ([0.0, 0.0], [-9.0e-8, 0.0], 0.0),
+        # The search beside the old result ends at that point, and the search beside the new
+        # end is handed it and ends no lower: none either.
+        ([-9.0e-8, 0.0], None, 0.0),
+    ],
+)
+def test_the_fall_as_posed_counts_a_point_found_beside_one_end_beside_the_other(
+    left_results: ModuleType,
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    old_found: list[float],
+    new_found: list[float] | None,
+    fall: float,
+) -> None:
+    # x0 + x1 over x1 >= 1/4, with the old result at (1/2, 1/4) and the new end 1.5e-7 lower
+    # along x0, both on the bound. The two searches are made by hand, each given as where it
+    # ends, from the old result. Two searches of one neighbourhood end at two points, and the
+    # difference of their costs is no fall: a point that either finds counts beside the other
+    # end where it is within 1e-7 of it.
+    problem = bound_on_one_variable(turned_results)
+    old_point = np.array([0.5, 0.25])
+    new_point = old_point - np.array([1.5e-7, 0.0])
+    handed: list[Any] = []
+
+    def lowest_beside(given: Any, point: Any, _: int, found: Any = None) -> Any:
+        handed.append(found)
+        if point is old_point:
+            place = old_point + np.array(old_found)
+        else:
+            place = found if new_found is None else old_point + np.array(new_found)
+        return given.cost(place), place
+
+    monkeypatch.setattr(left_results, "lowest_beside", lowest_beside)
+
+    found_fall = left_results.fall_as_posed(
+        left_results.End(problem, old_point), left_results.End(problem, new_point), 0
+    )
+
+    assert handed[0] is None
+    assert_allclose(handed[1], old_point + np.array(old_found), rtol=0.0, atol=0.0)
+    assert_allclose(found_fall, fall, rtol=1e-6, atol=1e-16)
+
+
+def test_the_second_point_of_the_model_test_is_a_reach_away_within_the_limits(
+    left_results: ModuleType,
+) -> None:
+    # A variable on its lower limit or below 1/2 is raised by 1e-4, and one at 1/2, above it
+    # or on its upper limit is lowered, so that the point is within the limits.
+    point = np.array([0.0, 0.3, 0.5, 0.7, 1.0])
+
+    inward = left_results.a_reach_inward(point)
+
+    assert_allclose(inward, [1.0e-4, 0.3001, 0.4999, 0.6999, 0.9999], rtol=1e-15)
+    assert np.all((inward >= 0.0) & (inward <= 1.0))
 
 
 @pytest.mark.parametrize(
@@ -5399,6 +5525,7 @@ def test_what_is_kept_is_in_a_folder_named_after_the_module_of_the_revision(
         text=True,
     ).stdout.strip()
     whole = kept_script.judge_state()
+    assert "optimizer_exact_bound.py" in kept_script.JUDGE_FILES
     monkeypatch.setattr(kept_script, "JUDGE_FILES", kept_script.JUDGE_FILES[:-1])
 
     assert folder == REPOSITORY / "output" / "optimizer_kept" / name[:16] / "box"
@@ -5541,12 +5668,14 @@ def kept_run(
     results: tuple[Any, Any],
     kept: list[dict[str, Any]],
     state: str = "a state of the judge",
+    allowed: float = 0.0,
 ) -> tuple[Any, dict[str, Any], dict[str, int]]:
     """Sort one start at 1/2 of a seed whose staying results are judged, with records given.
 
-    ``results`` has what the module of the revision and the one that is checked out give. With
-    the finding and the record come how often each module refined and how often the judge was
-    asked beside a result that stays and of one that left.
+    ``results`` has what the module of the revision and the one that is checked out give,
+    ``state`` is the state of the judge, and ``allowed`` what the refinement allows the margin
+    to be off at a new end. With the finding and the record come how often each module refined
+    and how often the judge was asked beside a result that stays and of one that left.
     """
     calls = {"before": 0, "after": 0, "stays": 0, "left": 0}
 
@@ -5576,7 +5705,8 @@ def kept_run(
     monkeypatch.setattr(left_results, "_active_set", module)
     monkeypatch.setattr(left_results, "new_ground", new_ground)
     monkeypatch.setattr(left_results, "judged_leaving", judged_leaving)
-    monkeypatch.setattr(left_results, "judge_state", lambda: state)
+    monkeypatch.setattr(left_results, "JUDGE_STATE", state)
+    monkeypatch.setattr(left_results, "refined_allowances", lambda *_: np.array([allowed]))
 
     (finding,), (record,), seconds = left_results.sorted_seed(("revision", "box", 3, True, kept))
     assert set(seconds) == set(left_results.TIMED)
@@ -5592,14 +5722,18 @@ def test_a_second_run_judges_only_what_has_changed_since_the_first(
     # the record of the first refines with the module that is checked out alone and asks the
     # judge nothing. Then the module gives another result: the judge is asked of the result
     # that left, once, and not again while that result is the same. It is asked again for
-    # another new result, for another state of the judge, and where the record is of another
-    # problem, which the module of the revision then refines again.
+    # another new result, for another state of the judge, for another allowance of the
+    # refinement at the new end, and where the record is of another problem, which the module
+    # of the revision then refines again. A record holds the judgements that its run needed:
+    # once the result has left, what was beside it while it stayed is kept no longer.
     verified = _active_set.MESSAGE_VERIFIED
     stays = refinement([0.5], message=verified)
     moved, moved_on = refinement([0.25], message=verified), refinement([0.125], message=verified)
 
-    def run(after: Any, kept: list[dict[str, Any]], state: str = "a state") -> Any:
-        return kept_run(left_results, monkeypatch, (stays, after), kept, state)
+    def run(
+        after: Any, kept: list[dict[str, Any]], state: str = "a state", allowed: float = 0.0
+    ) -> Any:
+        return kept_run(left_results, monkeypatch, (stays, after), kept, state, allowed)
 
     first, record, first_calls = run(stays, [])
     second, same_record, second_calls = run(stays, [record])
@@ -5607,6 +5741,8 @@ def test_a_second_run_judges_only_what_has_changed_since_the_first(
     left_again, _, again_calls = run(moved, [left_record])
     _, _, further_calls = run(moved_on, [left_record])
     _, _, other_judge_calls = run(moved, [left_record], "another state")
+    _, _, other_allowance_calls = run(moved, [left_record], "a state", 1.0e-14)
+    back, back_record, back_calls = run(stays, [left_record])
     _, _, stays_other_judge = run(stays, [record], "another state")
     _, _, other_problem = run(stays, [{**record, "posed": "another mark"}])
 
@@ -5620,9 +5756,14 @@ def test_a_second_run_judges_only_what_has_changed_since_the_first(
     assert left_again[:3] == left[:3] == ("judged", "box 3/0", "why")
     assert left_again[4:] == left[4:] == (None, 2.0e-9, 3.0e-9)
     assert left_again.new_ground.kind == left_results.NOTHING
-    assert set(left_record) == {"posed", "before", "stays", "left"}
+    assert set(left_record) == {"posed", "before", "left"}
     assert further_calls == {"before": 0, "after": 1, "stays": 0, "left": 1}
     assert other_judge_calls == {"before": 0, "after": 1, "stays": 0, "left": 1}
+    assert other_allowance_calls == {"before": 0, "after": 1, "stays": 0, "left": 1}
+    # The result that stays again is judged again, and what was kept of its leaving is dropped.
+    assert back_calls == {"before": 0, "after": 1, "stays": 1, "left": 0}
+    assert back == first
+    assert set(back_record) == {"posed", "before", "stays"}
     assert stays_other_judge == {"before": 0, "after": 1, "stays": 1, "left": 0}
     assert other_problem == {"before": 1, "after": 1, "stays": 1, "left": 0}
     assert left_results.kept_before([], [record]) == {
@@ -5633,14 +5774,17 @@ def test_a_second_run_judges_only_what_has_changed_since_the_first(
         "left judged": 0,
         "left read": 0,
     }
+    # The run in which the result left needed no judgement of a result that stays, and read
+    # none, although the record of the run before it had one.
     assert left_results.kept_before([record], [left_record]) == {
         "starts": 1,
         "results read": 1,
-        "stays judged": 1,
-        "stays read": 1,
+        "stays judged": 0,
+        "stays read": 0,
         "left judged": 1,
         "left read": 0,
     }
+    assert left_results.kept_before([left_record], [left_record])["left read"] == 1
     assert (
         left_results.kept_before([{**record, "posed": "another mark"}], [record])["results read"]
         == 0
@@ -5758,3 +5902,57 @@ def test_a_second_run_of_the_script_is_given_what_the_first_kept(
     read = "read from output/optimizer_kept/a_revision/box: the result of the revision for "
     assert read + "0 of 3 starts, 0 of 3 judgements of a result that stays and 0 of 0" in first
     assert read + "3 of 3 starts, 3 of 3 judgements of a result that stays and 0 of 0" in second
+
+
+def test_the_state_of_the_judge_covers_every_script_that_its_functions_come_from(
+    left_results: ModuleType, turned_results: ModuleType, kept_script: ModuleType
+) -> None:
+    # A judgement that is kept is read again only for the same state of the scripts of the
+    # judge. Every function that the two scripts of the bars use, and that is defined in a
+    # script of validation/, is therefore of a script whose text is in that state, but for
+    # two scripts that decide nothing of a judgement: the one that keeps the records, and the
+    # one that loads the module of a revision, whose problems and limit on the steps are in
+    # the mark of a start. `feasible_beside`, which hands the judge its known point, takes
+    # `exact_margins` from the script of the exact bound.
+    apart = {"optimizer_kept", "optimizer_differential"}
+    used = {
+        value.__module__
+        for script in (left_results, turned_results)
+        for value in vars(script).values()
+        if callable(value) and str(getattr(value, "__module__", "")).startswith("optimizer_")
+    }
+
+    assert turned_results.exact_margins.__module__ == "optimizer_exact_bound"
+    assert {f"{name}.py" for name in used - apart} == set(kept_script.JUDGE_FILES)
+    assert kept_script.judge_state() == left_results.JUDGE_STATE
+
+
+def test_a_fall_that_the_margins_hide_is_counted_from_the_point_that_an_end_is_measured_from(
+    left_results: ModuleType, turned_results: ModuleType
+) -> None:
+    # x0 + x1 over x1 >= 1/4. An end is measured from (1/2, 1/4), a fall counts from 1e-9
+    # there, and the rounding of the cost explains 1e-15. The other end is measured from a
+    # point 5e-10 lower, 5e-10 away along x0, which becomes the point that this end is
+    # measured from. A fall of 5e-10 that the margins hid was counted from the old point: from
+    # the new one it is none, and is hidden no longer. One of 8e-10 is 3e-10 from there, and
+    # still hidden. And an end that had a lower point by 1.2e-9 has one by 7e-10 from the new
+    # point, which no longer counts as a fall and is hidden by the margins in its turn.
+    problem = bound_on_one_variable(turned_results)
+    base = np.array([0.5, 0.25])
+    lower = base - np.array([5.0e-10, 0.0])
+    other = left_results.Ground(left_results.NOTHING, 0.75 - 5.0e-10, 0.0, 1.0e-9, lower)
+
+    def ground(kind: str, fall: float, hidden: float) -> Any:
+        return left_results.Ground(
+            getattr(left_results, kind), 0.75, fall, 1.0e-9, base, (), 1.0e-15, hidden
+        )
+
+    gone = left_results.with_the_points_of(ground("NOTHING", 0.0, 5.0e-10), problem, other)
+    less = left_results.with_the_points_of(ground("NOTHING", 0.0, 8.0e-10), problem, other)
+    turned = left_results.with_the_points_of(ground("LOWER", 1.2e-9, 0.0), problem, other)
+
+    assert gone.measured_from is lower
+    assert_allclose(gone.hidden, 0.0, rtol=0.0, atol=1e-15)
+    assert_allclose(less.hidden, 3.0e-10, rtol=1e-6)
+    assert (turned.kind, turned.fall) == (left_results.NOTHING, 0.0)
+    assert_allclose(turned.hidden, 7.0e-10, rtol=1e-6)

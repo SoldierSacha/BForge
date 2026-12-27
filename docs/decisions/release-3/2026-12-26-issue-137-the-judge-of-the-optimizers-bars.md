@@ -28,8 +28,9 @@ has the record of every entry below.
     either way of each variable where no step moves the point. The two results of `bent`
     that had no feasible point to be measured from are measured.
   - Part 5. The search for the point that the falls are measured from, within 1e-7, gives
-    SLSQP the problem over its box as well, draws its lowest candidate back to the first
-    float that is feasible, and takes a lower point that a wider search finds within 1e-7.
+    SLSQP the problem over its box as well, draws its lowest candidate back toward where its
+    search ended as far as it is found feasible, and takes a lower point that a wider search
+    finds within 1e-7.
   - Part 6. The examples say which of the two minima of the last one a result is at, by its
     variables. `is_the_model` asks its question at a second point too, 1e-4 from the old
     result, and is recorded. The table of the batteries gives its number of calls of kind C,
@@ -55,17 +56,21 @@ has the record of every entry below.
     the point that the judge judges alone. Made for every search and every candidate, the
     judgement of seed 1 of `box` took three times the time of the processor, timed by hand
     with a script that is not in the repository.
-  - A judgement that is kept is read again only for the same state of the four scripts of
-    the judge, `optimizer_oracle.py`, `optimizer_problems.py`, `optimizer_turned_results.py`
-    and `optimizer_left_results.py`. A change of one of them makes every judgement again, and
-    keeps the results of the revision.
+  - A judgement that is kept is read again only for the same state of the scripts of the
+    judge: the two scripts of the bars and every script of `validation/` that they take a
+    function from, but two that decide nothing of a judgement (`JUDGE_FILES` of
+    `validation/optimizer_kept.py`). A change of one of them makes every judgement again, and
+    keeps the results of the revision. The judgement of a result that left is kept with what
+    the refinement allows the margins to be off at its new end as well, which the judging
+    takes from the module that is checked out. And a record keeps the judgements that its
+    run needed, and no other.
   - The aim of two hours is missed for a first run, and the pull request merges with it
     missed. What is kept makes a second run of a case take seconds where the first took
-    minutes: seven cases took 36 minutes together the first time and 68 seconds the second.
+    minutes: seven cases took 31 minutes together the first time and 59 seconds the second.
     It does not shorten what a first run has to judge of the results that changed. By the
     times measured for each kind of result, a first run of the cases of the last bar, with
-    the 2,877 results that left or were saddles then, is estimated at two and a half to
-    three hours against the four and a half that it took, and a second run at about one
+    the 2,877 results that left or were saddles then, is estimated at 2 h 35 min to
+    3 h 06 min against the four and a half hours that it took, and a second run at one
     hour. Neither was run. Of each, 38 minutes are the batteries, the recoveries and the runs
     of the coil cases, as that bar took them.
   - The results of the state before are kept by the first run against a revision. For the

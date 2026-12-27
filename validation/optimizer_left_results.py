@@ -206,6 +206,12 @@ AS_POSED = ", and the two ends compared on the problem as posed"
 BY_THE_MARGINS = ", with a rise that counts as none by the rounding of the margins alone"
 # Kind C of line 3 of the bar: this many results at the most in the whole bar, and one more fails.
 REFUSED_LIMIT = 3
+# What is kept of the judge for a start: what it found beside a result that stays, and how
+# it judged a result that left.
+JUDGED = ("stays", "left")
+# The state of the scripts of the judge as this process read them. A judgement is kept with
+# it, and read again only by a process that has the same.
+JUDGE_STATE = judge_state()
 # What a run gives the time of the processor for, in the words of its output.
 TIMED = (
     "refining with the module of the revision",
@@ -376,9 +382,11 @@ def with_the_points_of(ground: Ground, problem: QuadraticProblem, other: Ground 
     variable, of the point that this end is measured from, and exactly feasible on its problem.
 
     Where such a point is within 1e-7 of the point that this end is measured from, and lower,
-    it is the point that this end is measured from: the search within 1e-7 was for it, and the
-    two ends of one neighbourhood are then measured from one point and not from two (issue 137,
-    part 2). A fall that this end had is counted from there, and is none if it no longer counts.
+    it is the point that this end is measured from: the two ends of one neighbourhood are then
+    measured from one point and not from two (issue 137, part 2). The distance is taken from
+    the point measured from, and not from the end or from where the judge brought it onto its
+    constraints. A fall that this end had is counted from the new point, and is none if it no
+    longer counts.
 
     Where a point within 1e-4 is lower than the point measured from by more than counts as
     none here, this end has a lower point within 1e-4, by the largest such fall or its own. Two
@@ -402,14 +410,22 @@ def with_the_points_of(ground: Ground, problem: QuadraticProblem, other: Ground 
     lowest = min(near, key=problem.cost, default=origin)
     lowered = ground.cost - problem.cost(lowest)
     if lowered > 0.0:
+        # Every fall that this end had was counted from the point that it was measured from,
+        # and is that much less from the lower one: the fall that it has, and the one that
+        # counted as none by the rounding of the margins alone.
         own = max(ground.fall - lowered, 0.0)
         is_still_lower = ground.kind == LOWER and own > ground.counted_as_none
         kind = NOTHING if ground.kind == LOWER and not is_still_lower else ground.kind
+        uncounted = [ground.hidden - lowered, 0.0 if is_still_lower else own]
         ground = ground._replace(
             kind=kind,
             cost=problem.cost(lowest),
             fall=own if is_still_lower else 0.0,
             measured_from=lowest,
+            hidden=max(
+                hidden_by_margins(fall, ground.counted_by_cost, ground.counted_as_none)
+                for fall in uncounted
+            ),
         )
     fall = max((ground.cost - problem.cost(place) for place in beside), default=0.0)
     if fall <= max(ground.counted_as_none, ground.fall):
@@ -523,11 +539,15 @@ def fall_as_posed(old_end: End, new_end: End, seed: int) -> float:
     Each end is given with the problem as it is posed, with no constraint moved. The old result
     is measured from the lowest exactly feasible point within 1e-7 of where the judge brings it
     onto the constraints, which is within 1e-6 of it, and the new end from the lowest within
-    1e-7 of it, where the point that was found beside the old result counts too if it is that
-    near. It is ``nan`` if the judge finds no exactly feasible point beside one of the two.
+    1e-7 of it. A point that is found beside one end counts beside the other too, where it is
+    within 1e-7 of that end and exactly feasible, as in `fall_between`: two searches of one
+    neighbourhood end at two points, and the difference of their costs is no fall. It is
+    ``nan`` if the judge finds no exactly feasible point beside one of the two.
     """
     old_cost, found = lowest_beside(old_end.problem, old_end.point, seed)
-    new_cost, _ = lowest_beside(new_end.problem, new_end.point, seed, found)
+    new_cost, new_found = lowest_beside(new_end.problem, new_end.point, seed, found)
+    if counts_beside(old_end.problem, old_end.point, new_found):
+        old_cost = min(old_cost, float(old_end.problem.cost(new_found)))
     return float((old_end.level + old_cost) - (new_end.level + new_cost))
 
 
@@ -849,19 +869,25 @@ def posed_mark(case: Posed, index: int) -> str:
 
 
 def judged_once(
-    record: dict[str, Any], name: str, marks: dict[str, str], judging: Any
+    records: tuple[dict[str, Any], dict[str, Any]],
+    name: str,
+    marks: dict[str, str],
+    judging: Any,
 ) -> dict[str, Any]:
-    """Return what a record keeps under a name if its marks are these, or make and keep it.
+    """Return what an earlier run kept under a name if its marks are these, or make it.
 
-    ``judging`` makes what is kept, a dictionary. It is kept in the record with the marks,
-    and a later run with the same marks reads it and does not call the judge.
+    ``records`` has the record of an earlier run and the record that this run leaves.
+    ``judging`` makes what is kept, a dictionary, and is called only where the earlier record
+    has nothing under the name with these marks. What is returned is put into the record
+    that this run leaves, with the marks: a later run with the same marks reads it and does
+    not call the judge.
     """
-    kept: dict[str, Any] | None = record.get(name)
-    if kept is not None and all(kept.get(mark) == value for mark, value in marks.items()):
-        return kept
-    made: dict[str, Any] = {**marks, **judging()}
-    record[name] = made
-    return made
+    earlier, record = records
+    kept: dict[str, Any] | None = earlier.get(name)
+    is_read = kept is not None and all(kept.get(mark) == value for mark, value in marks.items())
+    record[name] = kept if kept is not None and is_read else {**marks, **judging()}
+    judged: dict[str, Any] = record[name]
+    return judged
 
 
 def finding_of(
@@ -872,17 +898,21 @@ def finding_of(
     after: Refined,
     seed: int,
     is_staying_judged: bool,
-    record: dict[str, Any] | None = None,
+    records: tuple[dict[str, Any], dict[str, Any]] | None = None,
 ) -> Finding:
     """Return what became of the result of one start, which is given with the scale of its cost.
 
-    ``record`` is what is kept of the start between two runs (``optimizer_kept.py``). What
-    the judge found beside a result that stays, and how a result that left was judged, are
-    read from it where it has them for this state of the judge, and for this new result. They
-    are written into it where it has not.
+    ``records`` has what an earlier run kept of the start and the record that this run
+    leaves (``optimizer_kept.py``). What the judge found beside a result that stays is read
+    from the first where it has it for this state of the judge. How a result that left was
+    judged is read from it where it has that for this state of the judge, for this new
+    result, and for what the refinement allows the margins to be off at the new end, which
+    the judging takes from the module that is checked out (`refined_allowances`). What is
+    read or made is written into the second, and nothing else of the judge is: a judgement
+    that this run did not need is not kept.
     """
     point, objective_scale = start
-    record = {} if record is None else record
+    records = ({}, {}) if records is None else records
     is_at_start = bool(after.converged and np.array_equal(after.point, point))
     if case.is_saddle and is_at_start:
         kind = SADDLE_COUNTED if case.is_only_counted else SADDLE_KEPT
@@ -891,9 +921,9 @@ def finding_of(
         if not (is_staying_judged and after.converged):
             return Finding(UNCHANGED, name, "")
         stays = judged_once(
-            record,
-            "stays",
-            {"judge": judge_state()},
+            records,
+            JUDGED[0],
+            {"judge": JUDGE_STATE},
             lambda: {
                 "ground": ground_as_kept(new_ground(case.problem, after, objective_scale, seed))
             },
@@ -901,9 +931,14 @@ def finding_of(
         return Finding(UNCHANGED, name, "", stayed_ground=ground_from_kept(stays["ground"]))
     if not before.converged:
         return Finding(CHANGED, name, f"{before.message} -> {after.message}")
-    marks = {"judge": judge_state(), "after": fingerprint(result_as_kept(after))}
+    allowed = refined_allowances(case.scaled(), np.asarray(after.point), objective_scale)
+    marks = {
+        "judge": JUDGE_STATE,
+        "after": fingerprint(result_as_kept(after)),
+        "allowed": fingerprint(allowed),
+    }
     left = judged_once(
-        record, "left", marks, lambda: left_as_kept(case, start, before, after, seed)
+        records, JUDGED[1], marks, lambda: left_as_kept(case, start, before, after, seed)
     )
     return Finding(
         left["kind"],
@@ -952,7 +987,9 @@ def sorted_seed(
     The last argument has the records that are kept of the starts, in their order, or fewer.
     The result of the revision is read from the record of a start that has the mark of its
     problem (`posed_mark`), and the start is refined with the module of the revision where
-    there is none. A start from which that module raised an error, and from which the module
+    there is none. The record that is returned for a start holds that result and the
+    judgements that this run read or made (`finding_of`), and no other.
+    A start from which that module raised an error, and from which the module
     that is checked out returns a result, had no result to compare with: it is listed with
     what it gives now, and no line of the bar is asked of it.
     """
@@ -964,12 +1001,14 @@ def sorted_seed(
     for index, start in enumerate(case.starts):
         name = f"{family} {seed}/{index}"
         mark = posed_mark(case, index)
-        record = kept[index] if index < len(kept) and kept[index].get("posed") == mark else {}
-        record = {**record, "posed": mark}
+        earlier = kept[index] if index < len(kept) and kept[index].get("posed") == mark else {}
+        record = {"posed": mark}
         begun = time.process_time()
-        if "before" not in record:
-            earlier = refined(load(f"git:{revision}"), case.scaled(), *start)
-            record["before"] = result_as_kept(earlier)
+        if "before" in earlier:
+            record["before"] = earlier["before"]
+        else:
+            at_the_revision = refined(load(f"git:{revision}"), case.scaled(), *start)
+            record["before"] = result_as_kept(at_the_revision)
         before = result_from_kept(record["before"])
         refined_before = time.process_time()
         after = refined(_active_set, case.scaled(), *start)
@@ -981,8 +1020,11 @@ def sorted_seed(
         elif isinstance(before, str):
             found.append(Finding(RAISED_BEFORE, name, f"{before} -> {after.message}"))
         else:
+            records_of_start = (earlier, record)
             found.append(
-                finding_of(case, name, start, before, after, seed, is_staying_judged, record)
+                finding_of(
+                    case, name, start, before, after, seed, is_staying_judged, records_of_start
+                )
             )
         sorting = sorting_stays if found[-1].kind == UNCHANGED else sorting_others
         seconds[refining_before] += refined_before - begun
@@ -990,11 +1032,6 @@ def sorted_seed(
         seconds[sorting] += time.process_time() - refined_after
         records.append(record)
     return found, records, seconds
-
-
-def findings(arguments: tuple[str, str, int, bool]) -> list[Finding]:
-    """Return what each start of one seed gave, with nothing kept of an earlier run."""
-    return sorted_seed((*arguments, []))[0]
 
 
 def counted(grounds: list[Ground]) -> str:
@@ -1128,14 +1165,14 @@ def is_the_model(
 
     The model is that of the problem at a point, its centre. The other points are the one
     given, which is the other end of a call, and the point that has every variable a judged
-    reach, 1e-4, from the centre toward the middle of its range. The problem is taken for
+    reach, 1e-4, from the centre, on the side of the middle of its range (`a_reach_inward`).
+    The problem is taken for
     quadratic where its second derivatives at each of them are those of the model to 1e-9 of
     their size. Two ends that are a rounding error apart would tell nothing of a problem with
     third derivatives, and the judge looks within 1e-4 of each: the second point is as far as
     it looks (issue 137, part 6).
     """
-    centre = np.asarray(model.centre, dtype=np.float64)
-    inward = centre + np.where(centre < 0.5, JUDGED_REACH, -JUDGED_REACH)
+    inward = a_reach_inward(np.asarray(model.centre, dtype=np.float64))
     scale = float(np.max(np.abs(model.curvature), initial=0.0)) + float(
         np.max(np.abs(model.bends), initial=0.0)
     )
@@ -1152,9 +1189,11 @@ def is_the_model(
 def kept_before(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> collections.Counter[str]:
     """Count what the records of one seed had before a run, of what the run needed.
 
-    ``old`` has the records as they were read and ``new`` as the run leaves them. Counted are
-    the starts, those whose result of the revision was read, and the judgements of a result
-    that stays and of one that left which were read and not made.
+    ``old`` has the records as they were read and ``new`` as the run leaves them, which hold
+    the judgements that the run needed and no other (`sorted_seed`). Counted are the starts,
+    those whose result of the revision was read, and the judgements of a result that stays
+    and of one that left: how many the run needed, and how many of them were read and not
+    made.
     """
     counts: collections.Counter[str] = collections.Counter()
     for index, record in enumerate(new):
@@ -1162,7 +1201,7 @@ def kept_before(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> collect
         is_read = earlier.get("posed") == record["posed"]
         counts["starts"] += 1
         counts["results read"] += is_read and "before" in earlier
-        for name in ("stays", "left"):
+        for name in JUDGED:
             # As text, since a cost that is nan is not equal to itself.
             is_as_read = json.dumps(earlier.get(name)) == json.dumps(record.get(name))
             counts[f"{name} judged"] += name in record
@@ -1247,6 +1286,16 @@ def judged_family(revision: str, family: str, first: int, last: int) -> tuple[Ta
                     sys.stdout.write(listed(finding))
     store.write()
     return tally, store.folder
+
+
+def a_reach_inward(point: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Return the point that has every variable a judged reach, 1e-4, from where it is.
+
+    A variable at 1/2 or above is lowered and one below is raised, so that the point is within
+    the limits wherever the given one is. A variable within 1e-4 of 1/2 ends on the other
+    side of it.
+    """
+    return np.asarray(point + np.where(point < 0.5, JUDGED_REACH, -JUDGED_REACH))
 
 
 def main() -> None:

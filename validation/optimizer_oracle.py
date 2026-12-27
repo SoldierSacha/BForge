@@ -397,13 +397,15 @@ def neighbouring_feasible(
 def drawn_back(
     problem: QuadraticProblem, wanted: NDArray[np.float64], exact: NDArray[np.float64]
 ) -> NDArray[np.float64]:
-    """Return the exactly feasible point nearest to a wanted one on the line from a feasible one.
+    """Return an exactly feasible point on the line from a feasible point toward a wanted one.
 
     `onto_constraints` puts a point eight rounding errors inside every inequality, which costs
     that much times the multiplier of the constraint. The line from ``exact``, which is exactly
     feasible, to ``wanted``, which need not be, is halved `DRAWING_BACK_HALVINGS` times, keeping
     the half whose near end is exactly feasible. The point returned is ``exact`` or lies between
-    the two, and is exactly feasible.
+    the two, and is exactly feasible. It is the feasible point of the line that is nearest to
+    ``wanted`` where the feasible part of the line is one stretch, and the end of one of its
+    stretches where a constraint that bends cuts the line more than once.
     """
     if is_exactly_feasible(problem, wanted):
         return wanted
