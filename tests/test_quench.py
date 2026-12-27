@@ -139,13 +139,19 @@ def quench_integral(
         if lower_temperature < temperature < upper_temperature
     ]
     edges = [lower_temperature, *interior, upper_temperature]
+    # QUADPACK asks for the integrand several hundred times for one integral, one
+    # temperature at a time, so it is compiled: called as it stands, each call would go
+    # through JAX step by step.
+    integrand = jax.jit(
+        lambda temperature: (
+            heat_capacity(temperature)
+            / copper_resistivity(temperature, residual_resistivity_ratio, peak_coil_field)
+        )
+    )
     return float(
         sum(
             quad(
-                lambda temperature: float(
-                    heat_capacity(temperature)
-                    / copper_resistivity(temperature, residual_resistivity_ratio, peak_coil_field)
-                ),
+                lambda temperature: float(integrand(temperature)),
                 lower_edge,
                 upper_edge,
                 epsabs=0.0,

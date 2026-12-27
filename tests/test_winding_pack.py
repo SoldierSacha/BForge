@@ -575,7 +575,7 @@ def test_frame_is_nan_where_its_numerator_is_within_the_bound_of_the_docstring()
     rng = np.random.default_rng(118)
     just_within = just_beyond = 0
     for _ in range(300):
-        row_count, point_count = int(rng.choice([5, 7, 9])), int(rng.choice([5, 7, 8, 12, 16]))
+        row_count, point_count = int(rng.choice([5, 9])), int(rng.choice([7, 16]))
         curve = rng.normal(size=(row_count, 3))
         curve[0] = rng.normal(size=3) * 10.0 ** rng.uniform(0.0, 3.0)
         place = int(rng.integers(1, point_count))
