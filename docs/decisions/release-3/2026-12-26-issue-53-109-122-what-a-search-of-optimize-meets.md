@@ -89,11 +89,13 @@ has the record of every entry below.
   make. Each stands as it is built, until the maintainer confirms or changes it.
   - SLSQP is not run from a start at which a constraint has no value, and the start is returned
     as it is. The message asked for minus infinity where a margin is not finite. With that
-    alone a start beyond the domain of a quantity whose derivative is finite there cost every
-    iteration of SLSQP, which is a result that gets worse.
+    alone, and `log(1.5 - x)` held by `equal_to` from the start 1.6, where the logarithm has
+    no value and its derivative is finite, SLSQP used all 250 of its iterations and moved the
+    start by 1.1e-7. `97a5a03` returned `nan` for the variable there, after two iterations.
   - Where the second run ends without a feasible point, as the first did, its result is the
-    result. That is "run both stages again" to the letter. It is why `polynomial` 2127 and 5135
-    keep the message here, where the maintainer's run had them converge.
+    result. That is "run both stages again" to the letter. With it `polynomial` 2127 and 5135
+    keep the message here. The maintainer's run had them converge, and why the two machines
+    differ was not looked into.
   - A search for a feasible point counts as no iteration, and a second run is made only if the
     first left one.
   - A further start is left out only where it is an earlier one bit for bit.

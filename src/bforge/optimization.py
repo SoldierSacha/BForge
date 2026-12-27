@@ -721,9 +721,10 @@ def _two_stages(
     Notes
     -----
     Where the margin of a constraint is not finite at the point, SLSQP is not run: it
-    has nothing to go by there, and with a derivative that is finite it would use its
-    iterations. The refinement is then asked to test the point, with no step, and
-    returns it as it is, with `MESSAGE_NOT_FINITE`.
+    has nothing to go by there, and given minus infinity for the margin of an equality
+    whose derivative is finite, it was seen to use every iteration that it had. The
+    refinement is then asked to test the point, with no step, and returns it as it
+    is, with `MESSAGE_NOT_FINITE`.
     """
     objective_scale = _free_gradient_scale(problem, point)
     margins = np.asarray(problem.margins(jnp.asarray(point)), dtype=np.float64)
