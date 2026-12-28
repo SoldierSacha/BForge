@@ -126,5 +126,20 @@ on `97a5a03`, which has the same tree, 89, 94, 103, 104 and 108.
 
 With the request the maintainer said to come back only if a value changes by more than
 rounding, or if a check cannot pass without being silenced. Neither is so. Values change by
-rounding alone, as section 1 says, and no check is silenced. The times of section 4 are the
-runs of the session that made the change, and no reviewer repeated them.
+rounding alone, as section 1 says, and no check is silenced. The times that section 4 gives
+for the Mac are the runs of the session that made the change, and no reviewer repeated them.
+
+Decided 2026-12-28, by the maintainer, on the report of pull request 139.
+
+- The last sentence of section 5 is corrected as the report proposed. It said of all the
+  times of section 4 what holds of those for the Mac: the minutes of the test jobs on
+  GitHub are GitHub's runs. The third round of the review, the last that was allowed, had
+  found it. The fix-checker alone reads the commit that corrects it, and that is no
+  further round.
+- The message of commit d1a3d15 stays as it is. The same round found it too wide: what it
+  says of an entry of the basis holds of the entries of the terms themselves, as section 1
+  says.
+- The changes by rounding are accepted, and so are the times that no reviewer repeated. The
+  optimization of section 19.2 of `docs/validation.md` runs again in any case, as step 0 of
+  the plan for issue 128.
+- The pull request merges when GitHub's checks have passed.
