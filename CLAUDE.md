@@ -12,7 +12,10 @@ delivers, and the decisions that hold for every release are in
 
 - Install: `uv sync`
 - Test: `uv run pytest`. Add `--no-cov` when running a subset, which cannot reach
-  the coverage threshold.
+  the coverage threshold. A run keeps the programs that JAX compiles in a store
+  outside the repository, `~/.cache/bforge/compiled-programs`, and a later run in any
+  checkout of the machine reads them from there: `conftest.py` says how. To time a
+  run as a first one, turn the store off with `BFORGE_COMPILED_PROGRAMS=`.
 - All checks (ruff format, ruff check, mypy, pylint duplicate-code and
   disallowed-name, silenced-check ban, pytest, numpydoc validation, gitleaks):
   `uv run pre-commit run --all-files --hook-stage manual`. The manual stage adds

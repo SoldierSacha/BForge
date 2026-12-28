@@ -24,6 +24,7 @@ one test that involves a field checks the orientation of the curve through
 
 from collections.abc import Callable
 from fractions import Fraction
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -45,7 +46,14 @@ from bforge import (
     filament_curve_coefficients,
     filament_magnetic_field,
 )
-from bforge.curve import _cross_product_rounding, _curve_derivative, _curve_derivative_rounding
+from bforge.curve import (
+    _KEPT_BASIS_COUNT,
+    _cross_product_rounding,
+    _curve_derivative,
+    _curve_derivative_rounding,
+    _harmonic_basis,
+    _kept_harmonic_basis,
+)
 
 FloatArray = NDArray[np.float64]
 CurveFunction = Callable[[ArrayLike, int], jax.Array]
@@ -1046,3 +1054,94 @@ def test_wrong_shape_raises_value_error(
 ) -> None:
     with pytest.raises(ValueError, match="curve_coefficients must have shape"):
         curve_function(coefficients, 8)
+
+
+def test_harmonic_basis_is_built_once_and_is_a_constant_of_a_traced_program() -> None:
+    # The basis depends on three numbers and on the precision of JAX, so it is built once
+    # for each of these and kept. A program that JAX traces takes it as a constant, and so
+    # holds no cosine and no sine. A basis that is first asked for while a program is
+    # traced must be a plain array all the same: kept as a value of that trace, it could
+    # not be used again.
+    _kept_harmonic_basis.cache_clear()
+    assert _harmonic_basis(5, 8, 1) is _harmonic_basis(5, 8, 1)
+    # A number of points that is given as an array without dimensions, which cannot be
+    # looked up as it stands, names the same result.
+    as_arrays: list[Any] = [np.asarray(8), jnp.asarray(8)]
+    for point_count in as_arrays:
+        assert _harmonic_basis(5, point_count, 1) is _harmonic_basis(5, 8, 1)
+    assert _kept_harmonic_basis.cache_info().currsize == 1
+    # An array with a dimension is no number, and is refused.
+    with_a_dimension: Any = np.array([8])
+    with pytest.raises(TypeError):
+        _harmonic_basis(5, with_a_dimension, 1)
+    traced = jax.make_jaxpr(lambda rows: _curve_derivative(rows, 8, 1))(np.zeros((5, 3)))
+    assert not {"cos", "sin"} & {equation.primitive.name for equation in traced.eqns}
+    coefficients = np.arange(21.0).reshape(7, 3)
+    compiled = jax.jit(lambda rows: _harmonic_basis(7, 9, 2) @ rows)(coefficients)
+    kept = _harmonic_basis(7, 9, 2)
+    assert not isinstance(kept, jax.core.Tracer)
+    # Second derivatives of the constant, sin t, cos t, sin 2t, cos 2t, sin 3t and cos 3t.
+    angle = 2.0 * np.pi * np.arange(9) / 9
+    expected = np.stack(
+        [np.zeros(9)]
+        + [-(order**2) * wave(order * angle) for order in (1, 2, 3) for wave in (np.sin, np.cos)],
+        axis=1,
+    )
+    assert_allclose(np.asarray(kept), expected, rtol=1e-13, atol=1e-13)
+    assert_allclose(np.asarray(compiled), expected @ coefficients, rtol=1e-13)
+
+
+def test_harmonic_basis_is_kept_for_the_precision_that_it_was_built_in() -> None:
+    # `bforge` turns 64 bits on, and a caller can turn them off for a while. A basis that
+    # is built then has 32 bits. Kept for the three numbers alone, it would be handed to
+    # every later call with 64 bits, whose result would be right to 1e-7 of itself only.
+    _kept_harmonic_basis.cache_clear()
+    with jax.enable_x64(False):
+        with_32_bits = _harmonic_basis(5, 7, 1)
+    with_64_bits = _harmonic_basis(5, 7, 1)
+
+    assert with_32_bits.dtype == np.float32
+    assert with_64_bits.dtype == np.float64
+    # First derivatives of the constant, sin t, cos t, sin 2t and cos 2t.
+    angle = 2.0 * np.pi * np.arange(7) / 7
+    expected = np.stack(
+        [
+            np.zeros(7),
+            np.cos(angle),
+            -np.sin(angle),
+            2.0 * np.cos(2.0 * angle),
+            -2.0 * np.sin(2.0 * angle),
+        ],
+        axis=1,
+    )
+    assert_allclose(np.asarray(with_64_bits), expected, rtol=1e-13, atol=1e-13)
+    assert_allclose(np.asarray(with_32_bits), expected, rtol=1e-5, atol=1e-5)
+
+
+def test_harmonic_basis_does_not_take_true_for_one() -> None:
+    # `True` equals 1 and is no number of points: asked for after the basis of one point
+    # has been kept, it must still be refused, as it is when nothing is kept.
+    _kept_harmonic_basis.cache_clear()
+    with_one_point = _harmonic_basis(3, 1, 0)
+    not_a_number: Any = True
+
+    with pytest.raises(TypeError):
+        _harmonic_basis(3, not_a_number, 0)
+    assert _harmonic_basis(3, 1, 0) is with_one_point
+
+
+def test_harmonic_basis_keeps_a_bounded_number_of_results() -> None:
+    # A sweep over the number of points must not fill the memory: beyond
+    # `_KEPT_BASIS_COUNT` results, the one that was used longest ago is dropped, and is
+    # built again when it is next asked for. The threes differ in the order of the
+    # derivative alone, which costs no new shape to compile.
+    _kept_harmonic_basis.cache_clear()
+    kept = [_harmonic_basis(1, 1, order) for order in range(_KEPT_BASIS_COUNT)]
+    for order, basis in enumerate(kept):
+        assert _harmonic_basis(1, 1, order) is basis
+    _harmonic_basis(1, 1, _KEPT_BASIS_COUNT)
+    assert _harmonic_basis(1, 1, 1) is kept[1]
+    rebuilt = _harmonic_basis(1, 1, 0)
+    assert rebuilt is not kept[0]
+    # The constant term, which is 1 at the one point.
+    assert_allclose(np.asarray(rebuilt), [[1.0]], rtol=0.0)
