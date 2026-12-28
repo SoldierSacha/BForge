@@ -170,6 +170,15 @@ families of problems, four of them drawn around points that a constraint holds w
 judges every result that turns from not converged to converged, and fails if one of them
 does not meet the bar of section 13.7 of `docs/validation.md` or if any other result
 changes.
+`optimizer_left_results.py` compares it so on those families and five more, judges every
+result that leaves a point at which it was converged, and fails if one of them does not meet
+the bar of [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima),
+but in the family `bent`, which it runs for the record.
+It keeps the result of the revision for every start, and what the judge found, in
+`output/optimizer_kept/`, in a folder named after the module at the revision
+(`optimizer_kept.py`): a second run reads them and asks the judge only of what has changed,
+and a run against the revision that is checked out keeps that state before a change is made.
+Deleting the folder makes the next run compute everything again.
 `optimizer_coil_size.py` is no battery: it runs `optimize` once on a set of coils, with
 their coefficients as one array of variables, and takes minutes.
 `optimizer_range_ends.py` runs no optimization: it calls the search for an end of the
@@ -225,6 +234,9 @@ functions of `src/bforge/_active_set.py`. A run takes about half a minute.
 | `optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers, on programs made the way those are, against exact rational arithmetic | 13.6 |
 | `optimizer_range_units.py` | The ranges of the multipliers at points whose units are far apart or whose pulls cancel, against exact rational arithmetic | 13.6 |
 | `optimizer_degenerate_starts.py` | The refinement from beside degenerate stationary points | 13.3 |
+| `optimizer_turned_results.py` | The refinement against itself at a revision, with every result that turns to converged judged | 13.7 |
+| `optimizer_left_results.py` | The refinement against itself at a revision, with every result that leaves its point judged, and the examples of issue 101 | [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima), [`validation-the-judge-after-issue-101`](#validation-the-judge-after-issue-101) |
+| `optimizer_kept.py` | What a bar keeps between its runs | [`validation-the-judge-after-issue-101`](#validation-the-judge-after-issue-101) |
 | `optimizer_differential.py` | The refinement against itself with one rule changed, or as at a revision | 13.4, 13.5 |
 | `optimizer_oracle.py` | The judges of a result, with and without feasibility slack | 13.1 |
 | `optimizer_exact_bound.py` | The proof in rational arithmetic that nothing feasible near a point is much lower than it | 13.7 |

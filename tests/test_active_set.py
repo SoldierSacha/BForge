@@ -50,6 +50,7 @@ from bforge._active_set import (
     _has_slope,
     _has_valid_signs,
     _held_point,
+    _inward,
     _kept_ranges,
     _largest_fall,
     _leaves_a_limit,
@@ -70,6 +71,7 @@ from bforge._active_set import (
     _release,
     _rescue,
     _restore,
+    _restored,
     _second_order_reach,
     _settling_step,
     _SharedWork,
@@ -7878,6 +7880,120 @@ def test_a_variable_that_leaves_its_limit_is_told() -> None:
     assert _leaves_a_limit(point, np.array([0.0, 1.0 - 5.0e-8, 0.5]))
     assert not _leaves_a_limit(point, np.array([0.0, 1.0, 0.6]))
     assert not _leaves_a_limit(point, point)
+
+
+# A variable is on a limit where it is 0 or 1, and nowhere else. `refine` puts a variable
+# that is within `ACTIVE_TOLERANCE` of a limit on it, at its start and after every step, but
+# the point of a proof, from which a search starts, is taken as it is. The five tests below
+# give a function a variable that is half that tolerance from a limit and not on it. Two
+# comparisons of `_try_move` are held by none of them, and can be by none: the point that a
+# part of a move reaches and the point where the constraints are restored both come out
+# of `_on_limits`, so that neither has a variable beside a limit that is not on it.
+BESIDE = 0.5 * ACTIVE_TOLERANCE
+
+
+@pytest.mark.parametrize("coordinate", [BESIDE, 1.0 - BESIDE])
+def test_a_variable_beside_a_limit_is_free_and_on_no_limit(coordinate: float) -> None:
+    # The working set of a point holds the variables that are on a limit. One that is
+    # 5e-10 from a limit is free, and counts as on no lower limit: the sign of its limit is
+    # -1, as for every variable that is not on its lower limit.
+    problem = scaled_problem(2, lambda point: point[0] + point[1])
+
+    working = _working_set(_expand(problem, np.array([coordinate, 0.5]), 1.0))
+    on_the_limit = _working_set(_expand(problem, np.array([round(coordinate), 0.5]), 1.0))
+
+    assert working.is_free.tolist() == [True, True]
+    assert working.limit_sign.tolist() == [-1.0, -1.0]
+    assert on_the_limit.is_free.tolist() == [False, True]
+    assert on_the_limit.limit_sign.tolist() == [1.0 if coordinate < 0.5 else -1.0, -1.0]
+
+
+def test_a_direction_past_a_limit_is_kept_for_a_variable_beside_that_limit() -> None:
+    # Only a variable that is on a limit loses the component that would take it past. One
+    # that is 5e-10 inside keeps it: its move is cut where it meets the limit, and is not
+    # taken from the direction.
+    point = np.array([BESIDE, 1.0 - BESIDE, 0.0, 1.0])
+    direction = np.array([-1.0, 1.0, -1.0, 1.0])
+
+    assert _inward(point, direction).tolist() == [-1.0, 1.0, 0.0, 0.0]
+    assert_allclose(_within_limits(point, direction, None), [-BESIDE, BESIDE, 0.0, 0.0], rtol=1e-12)
+
+
+def test_a_variable_beside_a_limit_leaves_no_limit() -> None:
+    # A variable leaves a limit only if it was on it. From 5e-10 inside either limit, a
+    # move further inside leaves nothing, where the same move from the limit itself does.
+    beside = np.array([BESIDE, 1.0 - BESIDE, 0.5])
+    on_the_limits = np.array([0.0, 1.0, 0.5])
+    further_inside = np.array([0.1, 0.9, 0.5])
+
+    assert not _leaves_a_limit(beside, further_inside)
+    assert _leaves_a_limit(on_the_limits, further_inside)
+
+
+@pytest.mark.parametrize("is_upper", [False, True])
+def test_a_trial_keeps_on_its_limit_a_variable_that_the_origin_has_beside_it(
+    is_upper: bool,
+) -> None:
+    # The constraint p0 + p1 = 1/2, kept to by a search whose origin has p0 at 5e-10 and p1
+    # at 1/2. A part of a move reaches (0, 0.3), where the constraint is 0.2 short. The
+    # variable p0 was put on its limit by that part, since the origin has it off the limit,
+    # and it stays there while the constraint is restored: p1 makes up for all of it, and
+    # the point is (0, 1/2). Were p0 taken to be on its limit at the origin already, it
+    # would be free to leave it again, and the shortest step back would raise both by 0.1.
+    # At the upper limit the same with 1 - p0 and 1 - p1.
+    def mirrored(point: jax.Array) -> jax.Array:
+        return 1.0 - point if is_upper else point
+
+    def total(point: jax.Array) -> jax.Array:
+        return jnp.sum(mirrored(point))
+
+    problem = scaled_problem(2, total, [lambda point: total(point) - 0.5], [True])
+    origin = np.array([BESIDE, 0.5])
+    reached = np.array([0.0, 0.3])
+    if is_upper:
+        origin, reached = 1.0 - origin, 1.0 - reached
+    expansion, descent = descent_of(problem, origin)
+    descent = keeping_to_the_constraint(expansion, descent)
+
+    trial = _restored(problem, expansion, 1.0, descent, reached, np.abs(reached - origin))
+
+    assert trial is not None
+    assert_allclose(trial.point, [1.0, 0.5] if is_upper else [0.0, 0.5], rtol=1e-12, atol=0.0)
+
+
+@pytest.mark.parametrize("is_upper", [False, True])
+def test_a_step_that_puts_on_its_limit_a_variable_beside_it_reaches_the_limit(
+    is_upper: bool,
+) -> None:
+    # The cost u, or 1 - u at the upper limit, from 5e-10 inside the limit, with a step
+    # of 5e-10 onto it. The step is shorter than the tolerance on a step, so it gets
+    # nowhere, and no such step is allowed here unless it puts a variable on a limit. It
+    # does: the variable was inside its limits, by however little, and is on a limit after
+    # it. Were it taken to be on the limit before, the step would put nothing there and
+    # would not be taken.
+    problem = scaled_problem(1, lambda point: 1.0 - point[0] if is_upper else point[0])
+    start = 1.0 - BESIDE if is_upper else BESIDE
+    limit = 1.0 if is_upper else 0.0
+    expansion = _expand(problem, np.array([start]), 1.0)
+    is_free = np.array([True])
+    is_held = np.zeros(0, dtype=bool)
+
+    trial = _try_move(
+        problem,
+        expansion,
+        1.0,
+        _Leeway(*_kept_ranges(expansion, None), False),
+        np.array([limit - start]),
+        1.0,
+        _solve(expansion, is_free, is_held),
+        is_free,
+        is_held,
+        False,
+    )
+
+    assert abs(limit - start) < POINT_TOLERANCE
+    assert trial is not None
+    assert trial[0].tolist() == [limit]
 
 
 def test_a_step_that_gets_nowhere_and_takes_a_variable_off_its_limit_is_passed_over(

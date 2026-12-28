@@ -15,6 +15,7 @@ each family: a seed gives the same problem only as long as it is kept.
 import inspect
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from functools import cached_property
 
 import jax
 import jax.numpy as jnp
@@ -70,6 +71,16 @@ class QuadraticProblem:
     def variable_count(self) -> int:
         """Return the number of variables."""
         return int(self.slope.size)
+
+    @cached_property
+    def magnitudes(
+        self,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+        """Return the magnitudes of the rates, of the bounds and of the bends, made once.
+
+        The judge sums the terms of every margin at every point that it tries.
+        """
+        return np.abs(self.rates), np.abs(self.bounds), np.abs(self.bends)
 
     def displaced(self, point: NDArray[np.float64]) -> NDArray[np.float64]:
         """Return a point as the arrays count it: from the centre."""

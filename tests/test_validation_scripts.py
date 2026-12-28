@@ -3224,9 +3224,20 @@ def test_what_is_beside_a_point_is_read_from_the_searches_together(
 ) -> None:
     # Four verdicts with a noise of 1e-15, so that a fall counts from 8e-15: no exactly
     # feasible point, a fall of 3e-12 within the last radius, nothing beyond the noise, and a
-    # search that ends 1e-13 above where it started and finds nothing lower.
+    # search that ends 1e-13 above where it started and finds nothing lower. The cost is
+    # x / 64 in one variable, whose one term at x = n has eight rounding errors of n / 64:
+    # with the noise of the cost alone a fall would count from one rounding error times n.
+    # The third verdict has falls of 8e-15, which count as none and are more than that.
     verdicts = [None, (0.0, 0.0, 9e-15, 1e-13, 2e-12, 3e-12), CLEAR, (0.0, 0.0, -1e-13, 0, 0, 0)]
     asked: list[tuple[int, ...]] = []
+    problem = turned_results.QuadraticProblem(
+        curvature=np.zeros((1, 1)),
+        slope=np.array([1.0 / 64.0]),
+        rates=np.zeros((0, 1)),
+        bounds=np.zeros(0),
+        bends=np.zeros((0, 1, 1)),
+        is_equality=np.zeros(0, dtype=bool),
+    )
 
     def searched(*request: Any) -> Any:
         asked.append(request[4])
@@ -3236,7 +3247,7 @@ def test_what_is_beside_a_point_is_read_from_the_searches_together(
 
     monkeypatch.setattr(left_results, "searched", searched)
 
-    grounds = [left_results.ground_of(None, None, None, 0, (1,)) for _ in verdicts]
+    grounds = [left_results.ground_of(problem, None, None, 0, (1,)) for _ in verdicts]
 
     assert [ground.kind for ground in grounds] == [
         left_results.NO_POINT,
@@ -3248,6 +3259,14 @@ def test_what_is_beside_a_point_is_read_from_the_searches_together(
     assert np.isnan(grounds[0].cost)
     assert [ground.cost for ground in grounds[1:]] == [0.25, 0.25, 0.25]
     assert [ground.counted_as_none for ground in grounds[1:]] == [8e-15, 8e-15, 8e-15]
+    rounding = np.finfo(np.float64).eps
+    assert_allclose(
+        [ground.counted_by_cost for ground in grounds[1:]],
+        [2.0 * rounding, 3.0 * rounding, 4.0 * rounding],
+        rtol=1e-12,
+    )
+    assert grounds[0].counted_by_cost == 0.0
+    assert [ground.hidden for ground in grounds] == [0.0, 0.0, 8e-15, 0.0]
     # The point that the falls are measured from comes with each, but with the first, which
     # has none.
     assert grounds[0].measured_from is None
@@ -3744,22 +3763,49 @@ def test_a_problem_of_issue_101_is_posed_with_its_one_start_and_whether_that_is_
 
 
 def test_the_counts_of_the_judged_points_give_the_largest_fall(left_results: ModuleType) -> None:
+    # Five points. Beside the third and the fourth the judge found a fall that counted as none
+    # and is more than the rounding of the cost explains, 5e-13 and 2e-12: issue 137, part 3.
     grounds = [
         left_results.Ground(left_results.LOWER, 0.0, 2.0e-10, 8.0e-15),
         left_results.Ground(left_results.LOWER, 0.0, 3.0e-10, 4.0e-12),
-        left_results.Ground(left_results.NOTHING, 0.0, 0.0, 8.0e-16),
-        left_results.Ground(left_results.UNDECIDED, 0.0, 0.0, 8.0e-16),
+        left_results.Ground(left_results.NOTHING, 0.0, 0.0, 8.0e-13, hidden=5.0e-13),
+        left_results.Ground(left_results.UNDECIDED, 0.0, 0.0, 3.0e-12, hidden=2.0e-12),
         left_results.Ground(left_results.NO_POINT, float("nan"), 0.0, 0.0),
     ]
 
     assert left_results.counted(grounds) == (
         "2 of 5 have a lower point within 1e-4, by 3.0e-10 at the most; 2 more have a search "
-        "that failed or no feasible point; the largest fall that counted as none is 4.0e-12"
+        "that failed or no feasible point; the largest fall that would have counted as none is "
+        "4.0e-12; 2 have a fall that counted as none by the rounding of the margins alone, by "
+        "2.0e-12 at the most"
     )
     assert left_results.counted([]) == (
         "0 of 0 have a lower point within 1e-4; 0 more have a search that failed or no feasible "
-        "point; the largest fall that counted as none is 0.0e+00"
+        "point; the largest fall that would have counted as none is 0.0e+00; 0 have a fall that "
+        "counted as none by the rounding of the margins alone"
     )
+
+
+@pytest.mark.parametrize(
+    ("fall", "by_cost", "hidden"),
+    [
+        # More than the rounding of the cost explains, and no more than counts: hidden.
+        (5.0e-13, 1.0e-15, 5.0e-13),
+        (1.0e-12, 1.0e-15, 1.0e-12),
+        # Within the rounding of the cost, or a fall that counts, or no fall.
+        (1.0e-15, 1.0e-15, 0.0),
+        (2.0e-12, 1.0e-15, 0.0),
+        (0.0, 1.0e-15, 0.0),
+        # What the cost alone counts is not known.
+        (5.0e-13, 0.0, 0.0),
+    ],
+)
+def test_a_fall_that_only_the_rounding_of_the_margins_counts_as_none_is_told(
+    left_results: ModuleType, fall: float, by_cost: float, hidden: float
+) -> None:
+    # Issue 137, part 3: a fall counts from 1e-12 here, with the margins and the most that
+    # their multipliers can be, which has no bound.
+    assert left_results.hidden_by_margins(fall, by_cost, 1.0e-12) == hidden
 
 
 def findings_of(
@@ -3771,19 +3817,43 @@ def findings_of(
     is_staying_judged: bool = False,
 ) -> Any:
     """Return what the script finds of one start at 1/2 whose two results are given."""
-    problem = SimpleNamespace(scaled=lambda: None)
-    case = left_results.Posed(problem, [(np.array([0.5]), 1.0)], is_saddle)
+    case = left_results.Posed(one_variable(left_results), [(np.array([0.5]), 1.0)], is_saddle)
     module = SimpleNamespace(refine=lambda *_: after, MESSAGE_VERIFIED=_active_set.MESSAGE_VERIFIED)
     monkeypatch.setattr(left_results, "posed_for_leaving", lambda *_: case)
     monkeypatch.setattr(left_results, "load", lambda _: SimpleNamespace(refine=lambda *_: before))
     monkeypatch.setattr(left_results, "_active_set", module)
-    monkeypatch.setattr(left_results, "new_ground", lambda *_: "beside the new end")
+    monkeypatch.setattr(left_results, "new_ground", lambda *_: beside_the_new_end(left_results))
     monkeypatch.setattr(
-        left_results, "judged_leaving", lambda *_: ("judged", "why", "beside it", 2.0e-9, 3.0e-9)
+        left_results,
+        "judged_leaving",
+        lambda *_: ("judged", "why", beside_it(left_results), 2.0e-9, 3.0e-9),
     )
-    (finding,) = left_results.findings(("revision", "box", 3, is_staying_judged))
+    monkeypatch.setattr(left_results, "refined_allowances", lambda *_: np.zeros(1))
+    (finding,), _, _ = left_results.sorted_seed(("revision", "box", 3, is_staying_judged, []))
     assert finding.case == "box 3/0"
     return finding
+
+
+def one_variable(left_results: ModuleType) -> Any:
+    """Return the cost x over x >= 1/4, in one variable, which the tests of the starts pose."""
+    return left_results.QuadraticProblem(
+        curvature=np.zeros((1, 1)),
+        slope=np.ones(1),
+        rates=np.ones((1, 1)),
+        bounds=np.array([0.25]),
+        bends=np.zeros((1, 1, 1)),
+        is_equality=np.array([False]),
+    )
+
+
+def beside_the_new_end(left_results: ModuleType) -> Any:
+    """Return what a judge made by hand finds beside a new end or a result that stays."""
+    return left_results.Ground(left_results.LOWER, 0.25, 1.0e-9, 8.0e-15)
+
+
+def beside_it(left_results: ModuleType) -> Any:
+    """Return what a judge made by hand gives with a result that left."""
+    return left_results.Ground(left_results.NOTHING, 0.25, 0.0, 8.0e-15, np.array([0.25]))
 
 
 def test_every_start_is_sorted_by_what_became_of_its_result(
@@ -3815,27 +3885,28 @@ def test_every_start_is_sorted_by_what_became_of_its_result(
 
     assert kept.kind == kept_again.kind == left_results.SADDLE_KEPT
     assert (same.kind, same.stayed_ground) == (left_results.UNCHANGED, None)
-    assert same_and_judged.stayed_ground == "beside the new end"
+    assert same_and_judged.stayed_ground == beside_the_new_end(left_results)
     assert (same_and_stopped.kind, same_and_stopped.stayed_ground) == (left_results.UNCHANGED, None)
     assert (changed.kind, changed.detail) == (left_results.CHANGED, f"stopped -> {verified}")
     assert (saddle_left.kind, saddle_left.new_ground) == (
         left_results.SADDLE_LEFT,
-        "beside the new end",
+        beside_the_new_end(left_results),
     )
     assert (saddle_left_for_nothing.kind, saddle_left_for_nothing.new_ground) == (
         left_results.SADDLE_LEFT,
         None,
     )
-    assert left == left_results.Finding(
-        "judged", "box 3/0", "why", "beside it", None, 2.0e-9, 3.0e-9
-    )
+    assert left[:3] == ("judged", "box 3/0", "why")
+    assert left.new_ground.kind == left_results.NOTHING
+    assert_allclose(left.new_ground.measured_from, [0.25], rtol=0.0, atol=0.0)
+    assert left[4:] == (None, 2.0e-9, 3.0e-9)
 
 
 @pytest.mark.parametrize(
     ("raising", "kind"),
-    [((True, True), "RAISED"), ((True, False), "RAISED_ONCE"), ((False, True), "RAISED_ONCE")],
+    [((True, True), "RAISED"), ((True, False), "RAISED_BEFORE"), ((False, True), "RAISED_ONCE")],
 )
-def test_a_start_from_which_the_refinement_raises_is_left_out_only_if_both_modules_raise(
+def test_a_start_from_which_the_refinement_raises_fails_only_if_it_did_not_raise_before(
     left_results: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     raising: tuple[bool, bool],
@@ -3844,8 +3915,9 @@ def test_a_start_from_which_the_refinement_raises_is_left_out_only_if_both_modul
     # The error of issue 109 came from the search of SciPy that brings a start back to its
     # constraints, before any step, and was the same for every module with that search, up
     # to the change that goes on from the start where SciPy raises. A start that raises with
-    # both modules is listed and not judged. One that raises with one of them alone fails:
-    # the two are to be the same.
+    # both modules is listed and not judged. One that raised with the module of the revision
+    # alone had no result to compare with, and is listed with what it gives now. One that
+    # raises with the module that is checked out alone fails.
     result = refinement([0.5], message=_active_set.MESSAGE_VERIFIED)
 
     def refining(is_raising: bool) -> Any:
@@ -3856,7 +3928,7 @@ def test_a_start_from_which_the_refinement_raises_is_left_out_only_if_both_modul
 
         return refine
 
-    case = left_results.Posed(SimpleNamespace(scaled=lambda: None), [(np.array([0.5]), 1.0)], False)
+    case = left_results.Posed(one_variable(left_results), [(np.array([0.5]), 1.0)], False)
     module = SimpleNamespace(
         refine=refining(raising[1]), MESSAGE_VERIFIED=_active_set.MESSAGE_VERIFIED
     )
@@ -3866,10 +3938,12 @@ def test_a_start_from_which_the_refinement_raises_is_left_out_only_if_both_modul
     )
     monkeypatch.setattr(left_results, "_active_set", module)
 
-    (finding,) = left_results.findings(("revision", "shared", 3, True))
+    (finding,), _, _ = left_results.sorted_seed(("revision", "shared", 3, True, []))
 
+    error = "`x` is not within the trust region."
+    now = f" -> {_active_set.MESSAGE_VERIFIED}" if kind == "RAISED_BEFORE" else ""
     assert finding.kind == getattr(left_results, kind)
-    assert finding.detail == "`x` is not within the trust region."
+    assert finding.detail == error + now
     assert finding.kind.startswith("FAILS") == (kind == "RAISED_ONCE")
 
 
@@ -4191,6 +4265,12 @@ EXAMPLE_RESULTS = [
     (True, -4.5e-8, (1.5, 0.0)),
     (True, -1.10528526e-8, (4.42105705e-7,)),
 ]
+# The two minima of the last example, by u, v and w. With BEND = 0.95 * 1e-2 / 4.2e-7 the least
+# has u = 1/2 - BEND**-0.5, v on its upper limit and w = 1e-4 BEND**-0.5. The second has u on
+# the other side of 1/2 by as much but for 4e-9, v 6.4e-7 short of its limit, and w on its own.
+ACROSS = (0.95 * 1.0e-2 / 4.2e-7) ** -0.5
+THE_LEAST = (0.5 - ACROSS, 1.0, 1.0e-4 * ACROSS)
+THE_SECOND = (0.5 + ACROSS, 1.0 - 6.4e-7, 0.0)
 
 
 @pytest.mark.parametrize(
@@ -4211,29 +4291,36 @@ EXAMPLE_RESULTS = [
         # minimum, where w is on its limit and v 6.4e-7 short of its own, 1.4e-14 higher and
         # with a multiplier 1.5e-14 lower. Then at the saddle, with the multiplier there, and
         # at its least without converging.
-        ({6: (True, -1.10528382e-8, (4.42105691e-7,))}, 0),
+        ({6: (True, -1.10528382e-8, (4.42105691e-7,), THE_SECOND)}, 0),
         ({6: (True, 0.0, (4.2e-7,))}, 1),
         ({6: (False, -1.10528526e-8, (4.42105705e-7,))}, 1),
         ({6: (True, -1.10528526e-8, (4.2e-7,))}, 1),
+        # The last with the cost and the multiplier of its least, at the saddle or 1e-4 from
+        # the least in one variable: at neither of its two minima (issue 137, part 6).
+        ({6: (True, -1.10528526e-8, (4.42105705e-7,), (0.5, 0.5, 0.5))}, 1),
+        ({6: (True, -1.10528526e-8, (4.42105705e-7,), (0.5 - ACROSS, 1.0 - 1.0e-4, 0.0))}, 1),
     ],
 )
 def test_the_examples_are_held_to_what_is_known_of_their_least(
     left_results: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    changed: dict[int, tuple[bool, float, tuple[float, ...]]],
+    changed: dict[int, tuple[Any, ...]],
     failed: int,
 ) -> None:
     results = [changed.get(index, known) for index, known in enumerate(EXAMPLE_RESULTS)]
     starts: list[dict[str, float]] = []
 
     def optimize(_: Any, minimized: str, limits: Any, constraints: Any, start: Any) -> Any:
-        converged, cost, multipliers = results[len(starts)]
+        converged, cost, multipliers, *place = results[len(starts)]
         starts.append(start)
         assert minimized == "cost"
         assert set(start) == set(limits)
         assert len(constraints) == len(multipliers)
-        return SimpleNamespace(converged=converged, values={"cost": cost}, multipliers=multipliers)
+        values = dict(zip(limits, place[0] if place else THE_LEAST, strict=False))
+        return SimpleNamespace(
+            converged=converged, values={**values, "cost": cost}, multipliers=multipliers
+        )
 
     monkeypatch.setattr(
         left_results,
@@ -4258,6 +4345,47 @@ def test_the_examples_are_held_to_what_is_known_of_their_least(
     assert left_results.EXAMPLES[6].limits == dict.fromkeys(("u", "v", "w"), (0.0, 1.0))
     assert printed.count("FAILS") == failed
     assert printed.endswith(f"{failed} of 7 examples fail the bar\n")
+    # The last example says which of its two minima the result is at, and no other does.
+    last = printed.splitlines()[-2]
+    is_at_the_second = len(changed.get(6, ())) == 4 and changed[6][3] == THE_SECOND
+    is_at_the_least = len(changed.get(6, ())) < 4
+    assert last.endswith(", at the second minimum, 1.4e-14 higher") == is_at_the_second
+    assert last.endswith(", at the least") == is_at_the_least
+    assert printed.count(", at ") == is_at_the_second + is_at_the_least
+
+
+def test_the_second_minimum_of_the_last_example_is_one(left_results: ModuleType) -> None:
+    # The last example with w on its lower limit and the bound holding, v - 1/2 = BEND (u -
+    # 1/2)**2 / 2, is a function of v alone. At the point that the script gives, the slope of
+    # that function, taken here from the functions of the example themselves, is zero to the
+    # rounding of v, 1.1e-16 at a curvature of 1, the bound holds, and what the example says of
+    # that minimum is so: v is 6.4e-7 short of its limit, the cost is 1.4e-14 above the least,
+    # and the place is the one that is named.
+    example = left_results.EXAMPLES[6]
+    across, height = left_results.second_minimum()
+
+    def along_the_bound(height: jax.Array) -> jax.Array:
+        across = jnp.sqrt(2.0 * (height - 0.5) / left_results.BEND)
+        return jnp.asarray(example.functions["cost"](0.5 + across, height, 0.0))
+
+    cost = float(along_the_bound(jnp.asarray(0.5 + height)))
+    slope = float(jax.grad(along_the_bound)(jnp.asarray(0.5 + height)))
+    curve = float(jax.grad(jax.grad(along_the_bound))(jnp.asarray(0.5 + height)))
+    name, place = example.places[1]
+
+    assert_allclose(slope, 0.0, rtol=0.0, atol=2.3e-16)
+    assert_allclose(curve, 1.0, rtol=1e-5)
+    # u - 1/2 is known to a rounding error of u, 1.7e-14 of itself, and the bent term of the
+    # margin, which is 1/2, to twice as much of itself.
+    margin = example.functions["margin"](0.5 + across, 0.5 + height)
+    assert_allclose(margin, 0.0, rtol=0.0, atol=2e-14)
+    assert_allclose(1.0 - (0.5 + height), 6.4e-7, rtol=2e-2)
+    assert_allclose(cost - example.cost, 1.4e-14, rtol=5e-2)
+    assert name == "the second minimum, 1.4e-14 higher"
+    assert_allclose(place, THE_SECOND, rtol=0.0, atol=1e-8)
+    assert_allclose(example.places[0][1], THE_LEAST, rtol=1e-12)
+    assert left_results.place_of(example, dict(zip("uvw", THE_SECOND, strict=True))) == name
+    assert left_results.place_of(left_results.EXAMPLES[0], {}) == ""
 
 
 def test_the_judge_is_asked_as_often_as_the_efforts_say(
@@ -4364,10 +4492,65 @@ def test_the_table_lists_the_calls_that_left_and_fails_where_one_fails_the_bar(
         runner.table(COMPARISON, ["finishing"])
 
     assert [cell.strip() for cell in row.strip("|").split("|")][-1] == "1"
-    assert printed.endswith("finishing call 1: left: why\n")
+    assert printed.endswith(
+        "finishing call 1: left: why\n0 calls that left are of kind C of line 3\n"
+    )
     assert capsys.readouterr().out.endswith(
         "finishing call 1: left: why\nfinishing call 2: FAILS: left: why not\n"
+        "0 calls that left are of kind C of line 3\n"
     )
+
+
+def test_the_table_counts_the_calls_of_kind_c_and_the_script_adds_them_up(
+    runner: ModuleType,
+    left_results: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    # Issue 137, part 6. Two calls of the batteries left their point for an end that is not
+    # higher, where the moves are refused: kind C of line 3, one of them with the constraints
+    # moved. The table says that it has two. With the outputs of two families, which have one
+    # and none, the bar has three, which it allows, and with one more it has four and fails.
+    # An output that does not give its number fails by its name.
+    kinds = [left_results.REFUSED, left_results.REFUSED + left_results.MOVED_TO_IT, "left"]
+    calls = [
+        {**RECORD, "call": index, "left": {"kind": kind, "detail": "why"}}
+        for index, kind in enumerate(kinds)
+    ]
+    write_calls(runner, COMPARISON, "finishing", calls)
+
+    runner.table(COMPARISON, ["finishing"])
+    table = tmp_path / "table.log"
+    table.write_text(capsys.readouterr().out)
+    outputs = [table]
+    for name, number in (("box", 1), ("saddle", 0), ("tangled", 1)):
+        outputs.append(tmp_path / f"{name}.log")
+        outputs[-1].write_text(
+            f"a line\n{number} results are of kind C of line 3, of which the whole bar allows 3\n"
+        )
+    silent = tmp_path / "silent.log"
+    silent.write_text("0 results left or are saddles; 0 results fail the bar\n")
+
+    left_results.refused_in([str(path) for path in outputs[:3]])
+    allowed = capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        left_results.refused_in([str(path) for path in outputs])
+    too_many = capsys.readouterr().out
+    with pytest.raises(SystemExit, match=r"silent\.log: 0 lines give a number"):
+        left_results.refused_in([str(silent)])
+
+    assert table.read_text().endswith("2 calls that left are of kind C of line 3\n")
+    assert allowed == (
+        "3 results are of kind C of line 3 in 3 outputs, of which the whole bar allows 3\n"
+    )
+    assert too_many == (
+        "4 results are of kind C of line 3 in 4 outputs, of which the whole bar allows 3\n"
+    )
+
+
+def kept_below(folder: Path) -> Any:
+    """Return where a test keeps the records of a revision and a family, as `folder_of` does."""
+    return lambda revision, family: folder / "output" / "optimizer_kept" / revision / family
 
 
 class InThisProcess:
@@ -4394,6 +4577,7 @@ def test_the_script_of_the_results_that_leave_counts_and_lists_them(
     left_results: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
     family: str,
     has_failure: bool,
 ) -> None:
@@ -4417,13 +4601,16 @@ def test_the_script_of_the_results_that_leave_counts_and_lists_them(
     }
     asked: list[tuple[str, str, int, bool]] = []
 
-    def findings(job: tuple[str, str, int, bool]) -> list[Any]:
-        asked.append(job)
-        return [found[job[2]]]
+    def sorted_seed(job: tuple[str, str, int, bool, list[Any]]) -> Any:
+        asked.append(job[:4])
+        assert job[4] == []
+        seconds = dict(zip(left_results.TIMED, (1.0, 2.0, 0.25 * job[2], 0.0), strict=True))
+        return [found[job[2]]], [{"posed": "a mark", "before": {"raised": "an error"}}], seconds
 
     monkeypatch.setattr(left_results, "Pool", InThisProcess)
     monkeypatch.setattr(left_results, "load", lambda _: None)
-    monkeypatch.setattr(left_results, "findings", findings)
+    monkeypatch.setattr(left_results, "sorted_seed", sorted_seed)
+    monkeypatch.setattr(left_results, "folder_of", kept_below(tmp_path))
     monkeypatch.setattr(left_results, "STAYING_SEEDS", 2)
     monkeypatch.setattr(sys, "argv", ["script", "a_revision", family, "0", "3"])
 
@@ -4439,7 +4626,17 @@ def test_the_script_of_the_results_that_leave_counts_and_lists_them(
         f"box 1/0: {left_results.HAD_LOWER}: why Beside the new end: {left_results.LOWER}, "
         f"by 3.0e-10.\nbox 2/0: {last}: why not Beside the new end: {left_results.NOTHING}, "
         f"by 0.0e+00.\n{family}, seeds 0 to 2, against a_revision:\n"
+        f"read from output/optimizer_kept/a_revision/{family}: the result of the revision for "
+        "0 of 3 starts, 0 of 0 judgements of a result that stays and 0 of 0 of a result that "
+        "changed\n"
+        "seconds of the processor, over the processes of the run: 3 refining with the module of "
+        "the revision, 6 refining with the module that is checked out, 1 sorting and judging "
+        "the results that stay, 0 sorting and judging the others\n"
     )
+    kept = json.loads((kept_below(tmp_path)("a_revision", family) / "00000000.json").read_text())
+    assert kept == {
+        str(seed): [{"posed": "a mark", "before": {"raised": "an error"}}] for seed in range(3)
+    }
     assert (
         "new ends that are converged: 1 of 2 have a lower point within 1e-4, by 3.0e-10" in printed
     )
@@ -4467,6 +4664,7 @@ def test_the_script_allows_three_results_of_kind_c_and_fails_for_a_fourth(
     left_results: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
     number: int,
     family: str,
     failing: int,
@@ -4481,7 +4679,8 @@ def test_the_script_allows_three_results_of_kind_c_and_fails_for_a_fourth(
 
     monkeypatch.setattr(left_results, "Pool", InThisProcess)
     monkeypatch.setattr(left_results, "load", lambda _: None)
-    monkeypatch.setattr(left_results, "findings", lambda job: [found[job[2]]])
+    monkeypatch.setattr(left_results, "sorted_seed", lambda job: ([found[job[2]]], [], {}))
+    monkeypatch.setattr(left_results, "folder_of", kept_below(tmp_path))
     monkeypatch.setattr(sys, "argv", ["script", "a_revision", family, "0", str(number)])
 
     if failing:
@@ -4524,8 +4723,9 @@ def test_a_point_that_the_judge_found_beside_one_end_counts_beside_the_other(
     # and nothing lower was found beside it: a fall counts there from 1e-9. Beside the other
     # end the judge found four points. One is 5e-5 lower along x0, within 1e-4 of the first
     # end and on the bound: the first end has a lower point within 1e-4 too, by 5e-5. One
-    # 2e-4 away is beyond its reach, one below the bound is not feasible, and one that is
-    # 5e-10 lower is lower by no more than counts as none.
+    # 2e-4 away is beyond its reach, and one below the bound is not feasible. One that is
+    # 5e-10 lower and as near is within 1e-7: it is the point that this end is measured from,
+    # and no lower point beside it (issue 137, part 2).
     problem = bound_on_one_variable(turned_results)
     base = np.array([0.5, 0.25])
     ground = left_results.Ground(left_results.NOTHING, 0.75, 0.0, 1.0e-9, base)
@@ -4548,7 +4748,9 @@ def test_a_point_that_the_judge_found_beside_one_end_counts_beside_the_other(
     assert lower._replace(kind=ground.kind, fall=0.0) == ground
     assert too_far is ground
     assert outside is ground
-    assert as_low is ground
+    assert (as_low.kind, as_low.fall) == (left_results.NOTHING, 0.0)
+    assert_allclose(as_low.cost, 0.75 - 5.0e-10, rtol=1e-15)
+    assert_allclose(as_low.measured_from, [0.5 - 5.0e-10, 0.25], rtol=0.0, atol=0.0)
     assert several.kind == left_results.LOWER
     assert_allclose(several.fall, 5.0e-5, rtol=1e-9)
     # An end that already has a lower point keeps its own fall where that is the larger,
@@ -4563,6 +4765,55 @@ def test_a_point_that_the_judge_found_beside_one_end_counts_beside_the_other(
     assert_allclose(larger.fall, 5.0e-5, rtol=1e-9)
     assert left_results.with_the_points_of(no_point, problem, points) is no_point
     assert left_results.with_the_points_of(ground, problem, None) is ground
+
+
+def test_two_ends_of_one_neighbourhood_are_measured_from_one_point(
+    left_results: ModuleType, turned_results: ModuleType
+) -> None:
+    # Issue 137, part 2. x0 + x1 over x1 >= 1/4, where a fall counts from 1e-12. The judge
+    # measured one end from (1/2, 1/4) and found a point 2e-9 lower beside it, and it measured
+    # the other end from the point that is 3e-9 lower, 3e-9 away along x0. For the first end
+    # that is the point within 1e-7 which its search was for: it is measured from there, its
+    # own fall of 2e-9 is from a point that is now 1e-9 higher, and it has no lower point.
+    # With a fall of 5e-9 of its own it keeps what is left of that, 2e-9. A point 1e-13 lower
+    # than the one measured from, 5e-5 away, counts as none where the rounding of the cost
+    # explains 1e-15: it is kept as a fall that the margins alone hide.
+    problem = bound_on_one_variable(turned_results)
+    base = np.array([0.5, 0.25])
+    lower = base - np.array([3.0e-9, 0.0])
+    other = left_results.Ground(left_results.NOTHING, 0.75 - 3.0e-9, 0.0, 1.0e-12, lower)
+    small = left_results.Ground(left_results.LOWER, 0.75, 2.0e-9, 1.0e-12, base)
+    large = small._replace(fall=5.0e-9)
+    far = base - np.array([5.0e-5 + 1.0e-13, -5.0e-5])
+    hiding = left_results.Ground(
+        left_results.NOTHING, 0.75, 0.0, 1.0e-12, base, counted_by_cost=1.0e-15
+    )
+    found_far = other._replace(measured_from=None, found=(far,))
+
+    polished = left_results.with_the_points_of(small, problem, other)
+    still_lower = left_results.with_the_points_of(large, problem, other)
+    hidden = left_results.with_the_points_of(hiding, problem, found_far)
+    unknown = left_results.with_the_points_of(
+        hiding._replace(counted_by_cost=0.0), problem, found_far
+    )
+
+    assert (polished.kind, polished.fall) == (left_results.NOTHING, 0.0)
+    assert polished.measured_from is lower
+    assert_allclose(polished.cost, 0.75 - 3.0e-9, rtol=1e-15)
+    assert still_lower.kind == left_results.LOWER
+    assert still_lower.measured_from is lower
+    assert_allclose(still_lower.fall, 2.0e-9, rtol=1e-6)
+    assert hidden.kind == left_results.NOTHING
+    assert_allclose(hidden.hidden, 1.0e-13, rtol=1e-2)
+    assert unknown.hidden == 0.0
+    # A point that the other end is measured from 2e-7 away, and 2e-7 lower, is beyond the
+    # 1e-7: it is a lower point beside this end, which is still measured from where it was.
+    beyond = other._replace(cost=0.75 - 2.0e-7, measured_from=base - np.array([2.0e-7, 0.0]))
+    nothing = left_results.Ground(left_results.NOTHING, 0.75, 0.0, 1.0e-12, base)
+    beside = left_results.with_the_points_of(nothing, problem, beyond)
+    assert beside.kind == left_results.LOWER
+    assert beside.measured_from is base
+    assert_allclose(beside.fall, 2.0e-7, rtol=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -4612,8 +4863,10 @@ def test_the_points_beside_an_old_result_count_beside_its_new_end(
     left_results: ModuleType, turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The other way round: beside the old result the judge found a point 5e-5 lower, and
-    # beside the new end, 5e-9 further inside the bound, nothing. The new end has that lower
-    # point within 1e-4 as well, 5e-5 below the point that it is measured from, and is given so.
+    # beside the new end, 5e-9 further inside the bound, nothing. The point that the old
+    # result is measured from is within 1e-7 of the new end and 5e-9 lower, so that the new
+    # end is measured from it too, and has the lower point within 1e-4 as well: that is 5e-9
+    # inside the bound, and 5e-5 - 5e-9 below the point that both ends are measured from.
     problem = bound_on_one_variable(turned_results)
     old_point = np.array([0.5, 0.25])
     before = refinement(old_point, [1.0])
@@ -4631,7 +4884,8 @@ def test_the_points_beside_an_old_result_count_beside_its_new_end(
 
     assert found == left_results.HAD_LOWER
     assert beside_new.kind == left_results.LOWER
-    assert_allclose(beside_new.fall, 5.0e-5, rtol=1e-9)
+    assert beside_new.measured_from is old_point
+    assert_allclose(beside_new.fall, 5.0e-5 - 5.0e-9, rtol=1e-9)
 
 
 def test_a_version_of_the_second_example_is_drawn_with_its_way_down_along_the_bound(
@@ -4709,3 +4963,1063 @@ def test_a_saddle_that_is_verified_at_the_start_fails_unless_its_family_is_only_
 
     assert finding.kind == getattr(left_results, kind)
     assert finding.kind.startswith(left_results.FAILS) == (not is_only_counted)
+
+
+@pytest.fixture
+def oracle(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Load the judge without slack, with its neighbours on the path."""
+    monkeypatch.syspath_prepend(str(REPOSITORY / "validation"))
+    return load_script("optimizer_oracle")
+
+
+def over_a_bound(oracle: ModuleType, bound: float, centre: float | None = None) -> Any:
+    """Return x0 + x1 to minimize in two variables, with x1 - centre at least a bound."""
+    return oracle.QuadraticProblem(
+        curvature=np.zeros((2, 2)),
+        slope=np.ones(2),
+        rates=np.array([[0.0, 1.0]]),
+        bounds=np.array([bound]),
+        bends=np.zeros((1, 2, 2)),
+        is_equality=np.array([False]),
+        centre=None if centre is None else np.full(2, centre),
+    )
+
+
+def test_a_point_is_drawn_back_to_the_first_float_that_meets_the_constraints(
+    oracle: ModuleType,
+) -> None:
+    # x1 >= 1/2. A search wanted (0, 1/2 - 1e-12), which violates the bound, and (0, 1/2 +
+    # 9e-16) is exactly feasible, four rounding errors inside the bound, as a point is that
+    # the judge has brought onto a constraint. On the line between the two, the first float
+    # that meets the bound is 1/2 itself.
+    problem = over_a_bound(oracle, 0.5)
+    exact = np.array([0.0, 0.5 + 4.0 * np.finfo(np.float64).eps])
+
+    drawn = oracle.drawn_back(problem, np.array([0.0, 0.5 - 1.0e-12]), exact)
+
+    assert_allclose(drawn, [0.0, 0.5], rtol=0.0, atol=0.0)
+    assert oracle.is_exactly_feasible(problem, drawn)
+
+
+def test_a_point_that_meets_the_constraints_is_not_drawn_back(oracle: ModuleType) -> None:
+    # A wanted point that is exactly feasible is the point itself. One with no feasible
+    # float between it and the feasible point gives that point: (0, 0.4) violates x1 >= 1/2,
+    # and so does every float of the line to (0, 1/2) but 1/2.
+    problem = over_a_bound(oracle, 0.5)
+    inside, on_the_bound = np.array([0.25, 0.75]), np.array([0.0, 0.5])
+
+    drawn = oracle.drawn_back(problem, np.array([0.0, 0.4]), on_the_bound)
+
+    assert oracle.drawn_back(problem, inside, on_the_bound) is inside
+    assert_allclose(drawn, on_the_bound, rtol=0.0, atol=0.0)
+
+
+def test_the_floats_beside_a_point_are_tried_where_a_step_onto_a_constraint_changes_nothing(
+    oracle: ModuleType,
+) -> None:
+    # Issue 137, part 4. With the variables counted from 1/2, x1 - 1/2 >= 1e-20 is violated at
+    # (1/2, 1/2) by 1e-20, and the step onto it, of 1e-20, is far below the spacing of a
+    # variable at 1/2, 1.1e-16: it changes nothing. The float above 1/2 meets the bound, and
+    # of the points beside the point the lowest that does, for a cost that rises with both
+    # variables, has x0 two spacings of 1/2 below it and x1 one above. Below 1/2 the floats
+    # are twice as dense, so that x0 is four floats below. The floats are tried where the
+    # judge asks for them, which it does for the point that it judges, and not for a candidate
+    # of a search.
+    problem = over_a_bound(oracle, 1.0e-20, 0.5)
+    point = np.full(2, 0.5)
+    lowest, highest = point - 1.0e-6, point + 1.0e-6
+    spacing = np.spacing(0.5)
+
+    found = oracle.onto_constraints(problem, point, lowest, highest, is_trying_neighbours=True)
+
+    assert not oracle.is_exactly_feasible(problem, point)
+    assert oracle.onto_constraints(problem, point, lowest, highest) is None
+    assert found is not None
+    assert_allclose(found, [0.5 - 2.0 * spacing, 0.5 + spacing], rtol=0.0, atol=0.0)
+    assert oracle.is_exactly_feasible(problem, found)
+    # With a cost that falls as x0 rises, the lowest has x0 two spacings above 1/2: it is
+    # not the first of the feasible points in the order in which they are tried.
+    falling = replace(problem, slope=np.array([-1.0, 1.0]))
+    lowest_of_all = oracle.neighbouring_feasible(falling, point, lowest, highest)
+    assert_allclose(lowest_of_all, [0.5 + 2.0 * spacing, 0.5 + spacing], rtol=0.0, atol=0.0)
+
+
+def test_the_judge_tries_the_floats_beside_the_point_that_it_judges(oracle: ModuleType) -> None:
+    # Issue 137, part 4, at the judge itself. The point of the test above, (1/2, 1/2), which no
+    # step brings onto x1 - 1/2 >= 1e-20, has an exactly feasible float beside it, and the
+    # judge measures from there: two spacings of 1/2 from the point. Without the floats it
+    # would have no feasible point, and no verdict.
+    problem = over_a_bound(oracle, 1.0e-20, 0.5)
+    point = np.full(2, 0.5)
+
+    verdict = oracle.judge(problem, point, np.random.default_rng(0), 2, 5, radii=())
+
+    assert verdict.is_feasible
+    assert_allclose(verdict.moved, 2.0 * np.spacing(0.5), rtol=1e-12)
+    assert oracle.is_exactly_feasible(problem, verdict.measured_from)
+
+
+def test_the_floats_beside_a_point_are_tried_one_variable_at_a_time_for_many_variables(
+    oracle: ModuleType,
+) -> None:
+    # The same bound on the last of six variables, which is more than are tried together. One
+    # variable at a time, the only floats that meet it have the last variable one or two
+    # floats above 1/2, and the lower of them is one above. No float is feasible where the
+    # bound is out of reach of two spacings.
+    count = oracle.NEIGHBOUR_VARIABLES + 1
+    rates = np.zeros((1, count))
+    rates[0, -1] = 1.0
+    problem = oracle.QuadraticProblem(
+        curvature=np.zeros((count, count)),
+        slope=np.ones(count),
+        rates=rates,
+        bounds=np.array([1.0e-20]),
+        bends=np.zeros((1, count, count)),
+        is_equality=np.array([False]),
+        centre=np.full(count, 0.5),
+    )
+    point = np.full(count, 0.5)
+    lowest, highest = point - 1.0e-6, point + 1.0e-6
+    expected = point.copy()
+    expected[-1] += np.spacing(0.5)
+
+    found = oracle.neighbouring_feasible(problem, point, lowest, highest)
+    out_of_reach = replace(problem, bounds=np.array([1.0e-15]))
+
+    assert found is not None
+    assert_allclose(found, expected, rtol=0.0, atol=0.0)
+    assert oracle.neighbouring_feasible(out_of_reach, point, lowest, highest) is None
+
+
+def nearly_flat(oracle: ModuleType) -> Any:
+    """Return 1e-9 (x0 + ... + x7) to minimize, counted from 1/2, with no constraint."""
+    count = 8
+    return oracle.QuadraticProblem(
+        curvature=np.zeros((count, count)),
+        slope=np.full(count, 1.0e-9),
+        rates=np.zeros((0, count)),
+        bounds=np.zeros(0),
+        bends=np.zeros((0, count, count)),
+        is_equality=np.zeros(0, dtype=bool),
+        centre=np.full(count, 0.5),
+    )
+
+
+def test_a_cost_that_changes_by_1e_16_within_a_box_is_searched_over_its_change(
+    oracle: ModuleType,
+) -> None:
+    # Issue 137, part 5. 1e-9 (x0 + ... + x7) within 1e-7 of 1/2 changes by 1.6e-15, and is
+    # least at the lowest corner. Given the problem as it is, SLSQP ends at its start. Given
+    # it over the box, with every variable from 0 to 1 and the cost over its change, it ends
+    # at the corner.
+    problem = nearly_flat(oracle)
+    start = np.full(8, 0.5)
+    lowest, highest = start - 1.0e-7, start + 1.0e-7
+
+    (as_given,) = oracle._descents(problem, [start], lowest, highest, 1.0e-16)
+    (scaled,) = oracle._descents(problem, [start], lowest, highest, 1.0e-16, is_scaled=True)
+
+    assert_allclose(as_given, start, rtol=0.0, atol=0.0)
+    assert_allclose(scaled, lowest, rtol=0.0, atol=1e-20)
+
+
+def test_the_precise_search_ends_at_the_lowest_corner_of_a_cost_that_changes_by_1e_16(
+    oracle: ModuleType,
+) -> None:
+    # The cost of the test above, 1e-9 (x0 + ... + x7) within 1e-7 of 1/2, with no constraint.
+    # The precise search gives SLSQP the problem over its box and finds the lowest corner,
+    # 8e-16 below the middle. The search as it was has the random points alone, of which the
+    # lowest of 50 is not within 1e-8 of the corner in every variable.
+    problem = nearly_flat(oracle)
+    middle = np.full(8, 0.5)
+
+    def searched(is_precise: bool) -> Any:
+        generator = np.random.default_rng(1)
+        return oracle.lowest_exactly_feasible(problem, middle, 1.0e-7, generator, 4, 50, is_precise)
+
+    cost, place = searched(True)
+    plain_cost, plain_place = searched(False)
+
+    assert_allclose(place, middle - 1.0e-7, rtol=0.0, atol=1e-20)
+    assert_allclose(cost, -8.0e-16, rtol=1e-6)
+    assert plain_cost > cost
+    assert np.max(np.abs(plain_place - (middle - 1.0e-7))) > 1.0e-8
+
+
+@pytest.mark.parametrize("is_precise", [True, False])
+def test_the_precise_search_draws_its_lowest_candidate_back_onto_the_bound(
+    oracle: ModuleType, monkeypatch: pytest.MonkeyPatch, is_precise: bool
+) -> None:
+    # x0 + x1 over x1 >= 1/2, searched within 1e-7 of (1/2, 1/2), with the one candidate made
+    # by hand: the lowest x0 of the box, and x1 1e-13 below the bound. Brought onto the bound
+    # it is eight rounding errors of the terms of the margin inside, which are 1/2 + 1/2:
+    # 1.8e-15 above the bound. The precise search draws it back to the bound itself, which is
+    # that much lower, and the search of a wider radius leaves it where it was brought.
+    problem = over_a_bound(oracle, 0.5)
+    point = np.array([0.5, 0.5])
+    candidate = np.array([0.5 - 1.0e-7, 0.5 - 1.0e-13])
+    monkeypatch.setattr(oracle, "_descents", lambda *_, **__: [candidate])
+    inside = 8.0 * np.finfo(np.float64).eps
+
+    cost, place = oracle.lowest_exactly_feasible(
+        problem, point, 1.0e-7, np.random.default_rng(0), 1, 0, is_precise
+    )
+
+    assert_allclose(place, [candidate[0], 0.5 if is_precise else 0.5 + inside], rtol=0.0, atol=0.0)
+    assert cost == problem.cost(place)
+
+
+def test_the_change_of_a_cost_and_of_a_margin_within_a_box(oracle: ModuleType) -> None:
+    # x0**2 + x0 - 3 x1 and the margin x0 + x1 over 0 <= x0 <= 1 and 1/2 <= x1 <= 1. At the
+    # middle, (1/2, 3/4), the gradient is (2, -3), and the width is (1, 1/2): the cost changes
+    # by at most 2 + 3/2 from the gradient and 2 * 1 / 2 from the curvature, 4.5, and the
+    # margin by 1 + 1/2. A margin that does not change, as the second, has the scale 1.
+    problem = oracle.QuadraticProblem(
+        curvature=np.array([[2.0, 0.0], [0.0, 0.0]]),
+        slope=np.array([1.0, -3.0]),
+        rates=np.array([[1.0, 1.0], [0.0, 0.0]]),
+        bounds=np.zeros(2),
+        bends=np.zeros((2, 2, 2)),
+        is_equality=np.array([False, False]),
+    )
+    lowest, highest = np.array([0.0, 0.5]), np.array([1.0, 1.0])
+
+    of_the_cost, of_the_margins = oracle.variations(problem, lowest, highest)
+    scaled = oracle.scaled_within(problem, lowest, highest)
+    point = np.array([1.0, 0.5])
+    shares = scaled.shares(point)
+
+    assert_allclose(of_the_cost, 4.5, rtol=1e-15)
+    assert_allclose(of_the_margins, [1.5, 1.0], rtol=1e-15)
+    # (1, 1/2) is all the way across the box in x0 and at its lowest in x1.
+    assert_allclose(shares, [1.0, 0.0], rtol=0.0, atol=0.0)
+    assert_allclose(scaled.placed(shares), point, rtol=0.0, atol=0.0)
+    # There the cost is 1/2 and at the middle -3/2: 2 more, over 4.5. The gradient, (3, -3),
+    # is by the shares (3, -3/2), and that of the first margin, (1, 1), is (1, 1/2).
+    assert_allclose(scaled.cost(shares), 4.0 / 9.0, rtol=1e-15)
+    assert_allclose(scaled.gradient(shares), np.array([3.0, -1.5]) / 4.5, rtol=1e-15)
+    assert_allclose(scaled.margins(shares), [1.0, 0.0], rtol=1e-15, atol=0.0)
+    assert_allclose(scaled.jacobian(shares), [[2.0 / 3.0, 1.0 / 3.0], [0.0, 0.0]], rtol=1e-15)
+    assert scaled.bounds is problem.bounds
+    assert scaled.is_equality is problem.is_equality
+
+
+def test_what_a_wider_search_finds_counts_within_every_radius_that_holds_it(
+    oracle: ModuleType,
+) -> None:
+    # Three searches about the origin, within 1, 2 and 4. The first found a cost of 5 at a
+    # distance of 1/2, the second 4 at 3/2, and the third 3 at 0.8: that point is within 1
+    # too, so the lowest within every radius is 3. A search that found nothing, about a
+    # centre that no point is near, keeps what it had: nothing.
+    centre = np.zeros(2)
+    places = [np.array([0.5, 0.0]), np.array([0.0, 1.5]), np.array([-0.8, 0.8])]
+    searched = list(zip([5.0, 4.0, 3.0], places, strict=True))
+
+    within = oracle.within_each(searched, centre, (1.0, 2.0, 4.0))
+    nothing = oracle.within_each([(float("inf"), None)], centre, (1.0,))
+    without_the_third = oracle.within_each(searched[:2], centre, (1.0, 2.0))
+
+    assert [cost for cost, _ in within] == [3.0, 3.0, 3.0]
+    assert all(place is places[2] for _, place in within)
+    assert nothing == [(float("inf"), None)]
+    assert [cost for cost, _ in without_the_third] == [5.0, 4.0]
+
+
+def test_a_lower_point_within_the_tolerance_is_the_point_that_falls_are_measured_from(
+    oracle: ModuleType,
+) -> None:
+    # The search within 1e-7 of a reference ended at a cost of 2. A wider search found 1 at a
+    # point 5e-8 from the reference, which is the point that the first was for, and 0 at a
+    # point 2e-7 away, which is a lower point beside the reference and not that.
+    reference = np.array([0.5, 0.5])
+    polished = reference + np.array([1.0e-8, 0.0])
+    near, far = reference + np.array([0.0, 5.0e-8]), reference + np.array([2.0e-7, 0.0])
+
+    cost, place = oracle.lowest_within_tolerance(
+        [(1.0, near), (0.0, far), (float("inf"), None)], reference, 2.0, polished
+    )
+    unchanged = oracle.lowest_within_tolerance([(3.0, near), (0.0, far)], reference, 2.0, polished)
+
+    assert (cost, place is near) == (1.0, True)
+    assert unchanged[0] == 2.0
+    assert unchanged[1] is polished
+
+
+def test_the_judge_measures_from_what_a_wider_search_finds_within_the_tolerance(
+    oracle: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Issue 137, part 5, with the searches made by hand. x0 + x1 with no constraint, judged at
+    # (1/2, 1/2), where the cost is 1. The search within 1e-7 finds nothing lower. The search
+    # within 3e-7 finds (1/2 - 5e-8, 1/2), which is within 1e-7 of the point and 5e-8 lower:
+    # the falls are measured from it, and there is none within 3e-7. The search within 1e-6
+    # finds a point that is 1e-6 lower, which is 1e-6 - 5e-8 below the one measured from.
+    problem = over_a_bound(oracle, -1.0)
+    point = np.array([0.5, 0.5])
+    found = {
+        oracle.TOLERANCE_ON_A_STEP: point,
+        3.0e-7: point - np.array([5.0e-8, 0.0]),
+        1.0e-6: point - np.array([0.0, 1.0e-6]),
+    }
+
+    precise: list[tuple[float, bool]] = []
+
+    def lowest_exactly_feasible(given: Any, _: Any, radius: float, *more: Any) -> Any:
+        precise.append((radius, len(more) == 4 and more[3]))
+        return given.cost(found[radius]), found[radius]
+
+    monkeypatch.setattr(oracle, "lowest_exactly_feasible", lowest_exactly_feasible)
+
+    verdict = oracle.judge(problem, point, np.random.default_rng(0), radii=(3.0e-7, 1.0e-6))
+
+    # The search within 1e-7 is the precise one, and those of the radii are as they were.
+    assert precise == [(oracle.TOLERANCE_ON_A_STEP, True), (3.0e-7, False), (1.0e-6, False)]
+    assert verdict.measured_from is found[3.0e-7]
+    # The 1e-7 is taken from the point itself, which meets the constraints, and not from the
+    # point that the search within 1e-7 found. Where that search finds a point 9e-8 lower
+    # along x0, and the wider one a point 1.5e-7 lower, which is 6e-8 from the first and
+    # more than 1e-7 from the point, the second is a lower point within 3e-7 and the falls
+    # are measured from the first.
+    found[oracle.TOLERANCE_ON_A_STEP] = point - np.array([9.0e-8, 0.0])
+    found[3.0e-7] = point - np.array([1.5e-7, 0.0])
+    further = oracle.judge(problem, point, np.random.default_rng(0), radii=(3.0e-7, 1.0e-6))
+    assert further.measured_from is found[oracle.TOLERANCE_ON_A_STEP]
+    assert_allclose(further.falls[0], 6.0e-8, rtol=1e-6)
+    assert_allclose(verdict.cost, 1.0 - 5.0e-8, rtol=1e-15)
+    assert_allclose(verdict.polish, 5.0e-8, rtol=1e-8)
+    assert_allclose(verdict.falls, [0.0, 1.0e-6 - 5.0e-8], rtol=1e-8, atol=0.0)
+
+
+LEFT_ENDS: dict[str, dict[str, Any]] = json.loads(
+    (REPOSITORY / "tests" / "data" / "left_ends.json").read_text()
+)
+
+
+def test_a_better_end_in_a_corner_is_compared_on_the_problem_as_posed(
+    left_results: ModuleType, turned_results: ModuleType
+) -> None:
+    # Issue 137, part 1: `shared` 15554, start 3, which failed line 2 of the bar of issue 101.
+    # The two ends are those that the refinement gave at b879d2a and after the change of that
+    # issue, on the machine of the bar, kept in tests/data/left_ends.json. The issue has the
+    # working by hand: the old result is off an equality by 4.2e-8, the new end meets both to
+    # 6e-16 and costs 6.5e-12 less, and with the equalities moved to the old result the new end
+    # has to leave its corner, which costs 4.6e-9.
+    kept = LEFT_ENDS["shared 15554/3"]
+    problem = left_results.posed_for_leaving("shared", 15554).problem
+    old_point, new_point = (np.array(kept[end]["point"]) for end in ("before", "after"))
+    posed = (left_results.End(problem, old_point), left_results.End(problem, new_point))
+    moved = turned_results.moved_to(problem, old_point)
+    moved_ends = (left_results.End(moved, old_point), left_results.End(moved, new_point))
+    cost, found = left_results.lowest_beside(moved, old_point, 15554)
+    old = left_results.Ground(left_results.LOWER, cost, 0.0, 0.0, found)
+
+    on_the_moved = left_results.fall_between(old, *moved_ends, 15554)
+    fall, measured, how = left_results.compared(
+        posed, moved_ends, old, 15554, left_results.MOVED_TO_IT
+    )
+    unmoved = left_results.compared(posed, moved_ends, old, 15554, left_results.MOVED_TO_BOTH)
+
+    assert_allclose(problem.violation(old_point), 4.2e-8, rtol=2e-2)
+    assert problem.violation(new_point) <= 6.0e-16
+    assert_allclose(problem.cost(old_point) - problem.cost(new_point), 6.5e-12, rtol=1e-2)
+    assert_allclose(on_the_moved, -4.6e-9, rtol=1e-2)
+    assert_allclose(fall, 6.5e-12, rtol=1e-2)
+    assert measured == posed
+    assert how == left_results.MOVED_TO_IT + left_results.AS_POSED
+    # With the constraints moved to the new end as well, the ends are compared as they were.
+    assert_allclose(unmoved[0], on_the_moved, rtol=0.0, atol=0.0)
+    assert unmoved[1:] == (moved_ends, left_results.MOVED_TO_BOTH)
+
+
+def test_two_ends_are_compared_as_posed_only_where_both_have_a_feasible_point(
+    left_results: ModuleType, turned_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # x0 + x1 over x1 >= 1/4. The old result, (1/2, 1/4 - 3e-8), is judged with the bound moved
+    # to it. As posed, the judge brings it onto the bound, and the lowest feasible point within
+    # 1e-7 of that is 1e-7 further down along x0. The new end, (1/2 - 1e-6, 1/4), meets the
+    # bound, and the lowest point within 1e-7 of it is 1e-7 down along x0 too: the new end is
+    # 1e-6 lower. Where the judge finds no feasible point of the posed problem beside an end,
+    # the two are compared on the moved problem, which is made by hand to say that the new end
+    # is 2e-6 lower.
+    problem = bound_on_one_variable(turned_results)
+    old_point = np.array([0.5, 0.25 - 3.0e-8])
+    new_point = np.array([0.5 - 1.0e-6, 0.25])
+    posed = (left_results.End(problem, old_point), left_results.End(problem, new_point))
+    moved = turned_results.moved_to(problem, old_point)
+    moved_ends = (left_results.End(moved, old_point), left_results.End(moved, new_point))
+    old = left_results.Ground(left_results.NOTHING, 0.0, 0.0, 0.0)
+    monkeypatch.setattr(left_results, "fall_between", lambda *_: 2.0e-6)
+
+    fall, measured, how = left_results.compared(posed, moved_ends, old, 0, left_results.MOVED_TO_IT)
+    monkeypatch.setattr(left_results, "lowest_beside", lambda *_: (float("nan"), None))
+    without = left_results.compared(posed, moved_ends, old, 0, left_results.MOVED_TO_IT)
+
+    assert_allclose(fall, 1.0e-6, rtol=1e-6)
+    assert measured == posed
+    assert how == left_results.MOVED_TO_IT + left_results.AS_POSED
+    assert without == (2.0e-6, moved_ends, left_results.MOVED_TO_IT)
+
+
+@pytest.mark.parametrize(
+    ("new_end", "old_found", "new_found", "fall"),
+    [
+        # The new end is 1.5e-7 lower along x0. Each search ends at its own end: the new end
+        # is that much lower.
+        (-1.5e-7, [0.0, 0.0], [-1.5e-7, 0.0], 1.5e-7),
+        # The search beside the new end ends 6e-8 short of it, at a point 9e-8 from the old
+        # result, which is within 1e-7 of both: it is the lowest point beside the old result
+        # too, and the fall is none.
+        (-1.5e-7, [0.0, 0.0], [-9.0e-8, 0.0], 0.0),
+        # The search beside the old result ends at that point, and the search beside the new
+        # end is handed it and ends no lower: none either.
+        (-1.5e-7, [-9.0e-8, 0.0], None, 0.0),
+        # The new end is 5e-8 higher along x0. The search beside the old result ends 9e-8
+        # lower than that result, which is 1.4e-7 from the new end and is not at hand there.
+        # The search beside the new end ends 9e-8 lower than its end, 4e-8 lower than the old
+        # result, which is within 1e-7 of the old result and 5e-8 above what the first search
+        # found: the lower of the two counts beside the old result, and the new end is 5e-8
+        # higher.
+        (5.0e-8, [-9.0e-8, 0.0], [-4.0e-8, 0.0], -5.0e-8),
+    ],
+)
+def test_the_fall_as_posed_counts_a_point_found_beside_one_end_beside_the_other(
+    left_results: ModuleType,
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    new_end: float,
+    old_found: list[float],
+    new_found: list[float] | None,
+    fall: float,
+) -> None:
+    # x0 + x1 over x1 >= 1/4, with the old result at (1/2, 1/4) and the new end along x0 from
+    # it, both on the bound. The two searches are made by hand, each given as where it ends,
+    # from the old result. Two searches of one neighbourhood end at two points, and the
+    # difference of their costs is no fall: a point that either finds counts beside the other
+    # end where it is within 1e-7 of it.
+    problem = bound_on_one_variable(turned_results)
+    old_point = np.array([0.5, 0.25])
+    new_point = old_point + np.array([new_end, 0.0])
+    handed: list[Any] = []
+
+    def lowest_beside(given: Any, point: Any, _: int, found: Any = None) -> Any:
+        handed.append(found)
+        if point is old_point:
+            place = old_point + np.array(old_found)
+        else:
+            place = found if new_found is None else old_point + np.array(new_found)
+        return given.cost(place), place
+
+    monkeypatch.setattr(left_results, "lowest_beside", lowest_beside)
+
+    found_fall = left_results.fall_as_posed(
+        left_results.End(problem, old_point), left_results.End(problem, new_point), 0
+    )
+
+    assert handed[0] is None
+    assert_allclose(handed[1], old_point + np.array(old_found), rtol=0.0, atol=0.0)
+    assert_allclose(found_fall, fall, rtol=1e-6, atol=1e-16)
+
+
+@pytest.mark.parametrize(
+    ("change", "old_height", "fall"),
+    [
+        # The bound of the old result's problem is 1e-9 higher, and the old result on it. The
+        # point beside the new end, on the bound as the new end has it, does not meet that
+        # one, and counts for nothing beside the old result: 3/4 + 1e-9 less 3/4 - 9e-8.
+        ({"bounds": np.array([0.25 + 1.0e-9])}, 0.25 + 1.0e-9, 9.1e-8),
+        # The cost of the old result's problem is twice that of the new end's. The point
+        # beside the new end counts beside the old result at the cost of that problem,
+        # twice 3/4 - 9e-8, and the new end has its own, once that.
+        ({"slope": np.array([2.0, 2.0])}, 0.25, 0.75 - 9.0e-8),
+    ],
+)
+def test_the_fall_as_posed_takes_a_point_beside_the_old_result_on_its_own_problem(
+    left_results: ModuleType,
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    change: dict[str, Any],
+    old_height: float,
+    fall: float,
+) -> None:
+    # The two ends of a call that is not quadratic are measured on two models. Here the new
+    # end is on x0 + x1 over x1 >= 1/4, at (1/2 - 1.5e-7, 1/4), and the search beside it ends
+    # at (1/2 - 9e-8, 1/4), which is within 1e-7 of the old result. The old result is on a
+    # problem of its own, and its search ends at the result itself. Whether the other point
+    # counts beside it, and at what cost, is asked of the old result's problem.
+    problem = bound_on_one_variable(turned_results)
+    of_the_old = replace(problem, **change)
+    old_point = np.array([0.5, old_height])
+    new_point = np.array([0.5 - 1.5e-7, 0.25])
+    beside_new = np.array([0.5 - 9.0e-8, 0.25])
+
+    def lowest_beside(given: Any, point: Any, *_: Any) -> Any:
+        place = old_point if point is old_point else beside_new
+        return given.cost(place), place
+
+    monkeypatch.setattr(left_results, "lowest_beside", lowest_beside)
+
+    found_fall = left_results.fall_as_posed(
+        left_results.End(of_the_old, old_point), left_results.End(problem, new_point), 0
+    )
+
+    # A cost near 3/4 is rounded to 1.1e-16, which is more than 1e-9 of the first fall.
+    assert_allclose(found_fall, fall, rtol=1e-9, atol=1e-15)
+
+
+def test_the_second_point_of_the_model_test_is_a_reach_away_within_the_limits(
+    left_results: ModuleType,
+) -> None:
+    # A variable on its lower limit or below 1/2 is raised by 1e-4, and one at 1/2, above it
+    # or on its upper limit is lowered, so that the point is within the limits.
+    point = np.array([0.0, 0.3, 0.5, 0.7, 1.0])
+
+    inward = left_results.a_reach_inward(point)
+
+    assert_allclose(inward, [1.0e-4, 0.3001, 0.4999, 0.6999, 0.9999], rtol=1e-15)
+    assert np.all((inward >= 0.0) & (inward <= 1.0))
+
+
+@pytest.mark.parametrize(
+    ("kind", "fall", "suffix"),
+    [
+        # 5e-13 higher, where the rounding of the cost explains 1.07e-14 and a fall counts from
+        # 1e-12: listed as a rise that the margins alone count as none.
+        ("FOR_AS_GOOD", -5.0e-13, "BY_THE_MARGINS"),
+        # As high as the rounding of the cost explains, or lower: nothing is added.
+        ("FOR_AS_GOOD", -1.0e-14, ""),
+        ("FOR_LOWER", 5.0e-13, ""),
+        # A kind that fails is given as it is, with nothing of how it was measured.
+        ("HIGHER", -5.0e-12, None),
+    ],
+)
+def test_a_rise_that_only_the_rounding_of_the_margins_counts_as_none_is_listed(
+    left_results: ModuleType, turned_results: ModuleType, kind: str, fall: float, suffix: str | None
+) -> None:
+    # Issue 137, part 3. x0 + x1 at (1/2, 1/4) and beside it: the terms of the cost are 3/4,
+    # eight rounding errors of which are 1.3e-15, and eight times that counts by the cost
+    # alone: 1.07e-14.
+    problem = bound_on_one_variable(turned_results)
+    ends = (
+        left_results.End(problem, np.array([0.5, 0.25])),
+        left_results.End(problem, np.array([0.5, 0.25])),
+    )
+    moved = left_results.MOVED_TO_IT
+
+    read = left_results.read_with(getattr(left_results, kind), moved, fall, 1.0e-12, ends)
+
+    how = "" if suffix is None else moved + (getattr(left_results, suffix) if suffix else "")
+    assert read == getattr(left_results, kind) + how
+    by_cost = left_results.what_counts(np.zeros(0), [(problem, np.array([0.5, 0.25]))])
+    assert_allclose(by_cost, 64.0 * np.finfo(np.float64).eps * 0.75, rtol=1e-12)
+
+
+def test_a_problem_is_not_taken_for_its_model_on_two_ends_that_all_but_coincide(
+    left_results: ModuleType,
+) -> None:
+    # Issue 137, part 6. With a cubic term of 1e-3 x1**3 the second derivative of the cost by
+    # x1 changes by 6e-3 times the distance. Between two ends 1e-12 apart that is 6e-15, far
+    # below 1e-9 of the size of the second derivatives, and a rounding error of the
+    # derivatives themselves. 1e-4 from the centre, as far as the judge looks, it is 6e-7:
+    # the problem is not its model there. A quadratic problem is, from any two ends.
+    point = np.array([0.5, 0.25])
+    beside = point + 1.0e-12
+    cubic, quadratic = scaled_cubic(1.0e-3), scaled_cubic(0.0)
+
+    assert not left_results.is_the_model(
+        cubic, left_results.model_at(cubic, point, 4.0), beside, 4.0
+    )
+    assert left_results.is_the_model(
+        quadratic, left_results.model_at(quadratic, point, 4.0), beside, 4.0
+    )
+
+
+@pytest.fixture
+def kept_script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Load the script that keeps the records of a bar between its runs."""
+    monkeypatch.syspath_prepend(str(REPOSITORY / "validation"))
+    return load_script("optimizer_kept")
+
+
+def test_a_fingerprint_tells_values_apart_by_their_type_their_shape_and_their_bytes(
+    kept_script: ModuleType,
+) -> None:
+    # Six numbers as a row of six, as two rows of three and as three rows of two have the same
+    # bytes and three fingerprints. An array and the list of its numbers differ, and so do two
+    # values in the other order. One rounding error in one number changes the fingerprint.
+    row = np.arange(6.0)
+    marks = [
+        kept_script.fingerprint(row),
+        kept_script.fingerprint(row.reshape(2, 3)),
+        kept_script.fingerprint(row.reshape(3, 2)),
+        kept_script.fingerprint(row.tolist()),
+        kept_script.fingerprint(row.astype(np.float32)),
+        kept_script.fingerprint(row, "a name"),
+        kept_script.fingerprint("a name", row),
+        kept_script.fingerprint(np.nextafter(row, 9.0)),
+        kept_script.fingerprint({"start": 0.5, "is_saddle": True}),
+        kept_script.fingerprint({"start": 0.5, "is_saddle": False}),
+    ]
+
+    assert len(set(marks)) == len(marks)
+    assert all(len(mark) == 64 for mark in marks)
+    assert kept_script.fingerprint(row) == kept_script.fingerprint(np.arange(6.0))
+    assert kept_script.fingerprint({"a": 1, "b": 2}) == kept_script.fingerprint({"b": 2, "a": 1})
+
+
+def test_what_is_kept_is_in_a_folder_named_after_the_module_of_the_revision(
+    kept_script: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The folder is named after the module at the revision as git names the file, so that the
+    # revision that is checked out and its commit by another name share one. The state of the
+    # judge is the fingerprint of its scripts: with one script left out it is another.
+    folder = kept_script.folder_of("HEAD", "box")
+    name = subprocess.run(
+        ["git", "rev-parse", "HEAD:src/bforge/_active_set.py"],
+        cwd=REPOSITORY,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    whole = kept_script.judge_state()
+    assert "optimizer_exact_bound.py" in kept_script.JUDGE_FILES
+    monkeypatch.setattr(kept_script, "JUDGE_FILES", kept_script.JUDGE_FILES[:-1])
+
+    assert folder == REPOSITORY / "output" / "optimizer_kept" / name[:16] / "box"
+    assert kept_script.folder_of("HEAD~0", "box") == folder
+    assert kept_script.folder_of("HEAD", "saddle").name == "saddle"
+    assert len(whole) == 64
+    assert kept_script.judge_state() != whole
+    assert kept_script.shown(folder) == f"output/optimizer_kept/{name[:16]}/box"
+
+
+def test_the_records_of_a_hundred_seeds_are_kept_in_one_file(
+    kept_script: ModuleType, tmp_path: Path
+) -> None:
+    # Seeds 98 to 101 are in two files, of the seeds from 0 and from 100. A file is written
+    # when another is opened and when the store is asked to, and only if what it holds has
+    # changed: one that is read and kept as it was is not written again.
+    folder = tmp_path / "kept" / "box"
+    store = kept_script.Store(folder)
+    records = {
+        seed: [{"posed": f"mark {seed}", "before": {"point": [float("nan"), 0.1]}}]
+        for seed in range(98, 102)
+    }
+
+    assert store.of(98) == []
+    for seed, kept in records.items():
+        store.keep(seed, kept)
+    store.write()
+    first, second = folder / "00000000.json", folder / "00000100.json"
+    written = (first.stat().st_mtime_ns, second.stat().st_mtime_ns)
+    again = kept_script.Store(folder)
+    read = {seed: again.of(seed) for seed in (*range(98, 102), 150, 7)}
+    again.keep(101, read[101])
+    again.write()
+
+    assert sorted(path.name for path in folder.iterdir()) == ["00000000.json", "00000100.json"]
+    assert set(json.loads(first.read_text())) == {"98", "99"}
+    assert set(json.loads(second.read_text())) == {"100", "101"}
+    assert json.dumps(read[98]) == json.dumps(records[98])
+    assert [read[seed][0]["posed"] for seed in range(98, 102)] == [
+        f"mark {seed}" for seed in range(98, 102)
+    ]
+    assert (read[150], read[7]) == ([], [])
+    assert (first.stat().st_mtime_ns, second.stat().st_mtime_ns) == written
+    again.keep(101, [{"posed": "another"}])
+    again.write()
+    assert json.loads(second.read_text())["101"] == [{"posed": "another"}]
+    assert json.dumps(json.loads(second.read_text())["100"]) == json.dumps(records[100])
+
+
+def test_a_result_and_what_the_judge_found_are_kept_as_they_are(
+    left_results: ModuleType,
+) -> None:
+    # What a record keeps comes back the same in every number, through the text that is
+    # written: a range that is infinite, a value that is nan, the error of a start that
+    # raised, a point that the judge measured from and the points that it found.
+    result = _active_set.Refinement(
+        point=np.array([0.1, 1.0 / 3.0]),
+        multipliers=np.array([0.0, float("nan")]),
+        multiplier_ranges=np.array([[0.0, float("inf")], [float("nan"), float("nan")]]),
+        converged=True,
+        step_count=3,
+        message="a message",
+    )
+    ground = left_results.Ground(
+        left_results.LOWER,
+        0.1 + 0.2,
+        1.0e-9 / 3.0,
+        8.0e-15,
+        np.array([0.3, 0.7]),
+        (np.array([0.25, 0.75]), np.array([1.0 / 3.0, 0.5])),
+        1.0e-16,
+        2.0e-15,
+    )
+
+    def through_text(kept: Any) -> Any:
+        return json.loads(json.dumps(kept))
+
+    back = left_results.result_from_kept(through_text(left_results.result_as_kept(result)))
+    kept_again = left_results.result_from_kept(through_text(left_results.result_as_kept(back)))
+    found = left_results.ground_from_kept(through_text(left_results.ground_as_kept(ground)))
+    bare = left_results.Ground(left_results.NO_POINT, float("nan"), 0.0, 0.0)
+    none = left_results.result_from_kept(
+        {
+            "multipliers": [],
+            "point": [0.5],
+            "ranges": [],
+            "converged": False,
+            "steps": 0,
+            "message": "",
+        }
+    )
+
+    assert left_results.is_the_same(result, back)
+    assert left_results.is_the_same(back, kept_again)
+    assert (back.converged, back.step_count, back.message) == (True, 3, "a message")
+    assert left_results.result_from_kept(left_results.result_as_kept("an error")) == "an error"
+    assert none.multiplier_ranges.shape == (0, 2)
+    assert found[:4] == ground[:4]
+    assert found[6:] == ground[6:]
+    assert_allclose(found.measured_from, ground.measured_from, rtol=0.0, atol=0.0)
+    assert len(found.found) == 2
+    assert_allclose(np.array(found.found), np.array(ground.found), rtol=0.0, atol=0.0)
+    kept_bare = left_results.ground_from_kept(through_text(left_results.ground_as_kept(bare)))
+    assert np.isnan(kept_bare.cost)
+    assert (kept_bare.measured_from, kept_bare.found) == (None, ())
+    assert left_results.ground_as_kept(None) is None
+    assert left_results.ground_from_kept(None) is None
+
+
+def test_the_mark_of_a_start_is_that_of_everything_its_result_depends_on(
+    left_results: ModuleType,
+) -> None:
+    # One problem and two starts. The mark changes with the start, with the scale of its cost,
+    # with one number of the problem, and with whether the start is a saddle that is only
+    # counted, and is the same for the same again.
+    problem = one_variable(left_results)
+    starts = [(np.array([0.5]), 1.0), (np.array([0.25]), 1.0)]
+    case = left_results.Posed(problem, starts, False)
+    other_scale = left_results.Posed(problem, [(np.array([0.5]), 2.0)], False)
+    other_bound = left_results.Posed(replace(problem, bounds=np.array([0.125])), starts, False)
+    saddle = left_results.Posed(problem, starts, True)
+    counted = left_results.Posed(problem, starts, False, True)
+    marks = [
+        left_results.posed_mark(case, 0),
+        left_results.posed_mark(case, 1),
+        left_results.posed_mark(other_scale, 0),
+        left_results.posed_mark(other_bound, 0),
+        left_results.posed_mark(saddle, 0),
+        left_results.posed_mark(counted, 0),
+    ]
+
+    assert len(set(marks)) == len(marks)
+    again = left_results.Posed(one_variable(left_results), [(np.array([0.5]), 1.0)], False)
+    assert left_results.posed_mark(again, 0) == marks[0]
+
+
+def kept_run(
+    left_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    results: tuple[Any, Any],
+    kept: list[dict[str, Any]],
+    state: str = "a state of the judge",
+    allowed: float = 0.0,
+) -> tuple[Any, dict[str, Any], dict[str, int]]:
+    """Sort one start at 1/2 of a seed whose staying results are judged, with records given.
+
+    ``results`` has what the module of the revision and the one that is checked out give,
+    ``state`` is the state of the judge, and ``allowed`` what the refinement allows the margin
+    to be off at a new end. With the finding and the record come how often each module refined
+    and how often the judge was asked beside a result that stays and of one that left.
+    """
+    calls = {"before": 0, "after": 0, "stays": 0, "left": 0}
+
+    def refining(name: str, result: Any) -> Any:
+        def refine(*_: Any) -> Any:
+            calls[name] += 1
+            return result
+
+        return refine
+
+    def new_ground(*_: Any) -> Any:
+        calls["stays"] += 1
+        return beside_the_new_end(left_results)
+
+    def judged_leaving(*_: Any) -> Any:
+        calls["left"] += 1
+        return "judged", "why", beside_it(left_results), 2.0e-9, 3.0e-9
+
+    case = left_results.Posed(one_variable(left_results), [(np.array([0.5]), 1.0)], False)
+    module = SimpleNamespace(
+        refine=refining("after", results[1]), MESSAGE_VERIFIED=_active_set.MESSAGE_VERIFIED
+    )
+    monkeypatch.setattr(left_results, "posed_for_leaving", lambda *_: case)
+    monkeypatch.setattr(
+        left_results, "load", lambda _: SimpleNamespace(refine=refining("before", results[0]))
+    )
+    monkeypatch.setattr(left_results, "_active_set", module)
+    monkeypatch.setattr(left_results, "new_ground", new_ground)
+    monkeypatch.setattr(left_results, "judged_leaving", judged_leaving)
+    asked_at: list[Any] = []
+
+    def refined_allowances(_: Any, point: Any, __: float) -> Any:
+        asked_at.append(np.asarray(point))
+        return np.array([allowed])
+
+    monkeypatch.setattr(left_results, "JUDGE_STATE", state)
+    monkeypatch.setattr(left_results, "refined_allowances", refined_allowances)
+
+    (finding,), (record,), seconds = left_results.sorted_seed(("revision", "box", 3, True, kept))
+    assert set(seconds) == set(left_results.TIMED)
+    assert all(spent >= 0.0 for spent in seconds.values())
+    # The allowance that a judgement of a result that left is kept with is that of the new
+    # end, and it is asked for such a result alone.
+    is_left = not left_results.is_the_same(*results)
+    assert len(asked_at) == int(is_left)
+    for point in asked_at:
+        assert_allclose(point, np.asarray(results[1].point), rtol=0.0, atol=0.0)
+    return finding, record, calls
+
+
+def test_a_second_run_judges_only_what_has_changed_since_the_first(
+    left_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One start, whose result at the revision is converged at 1/2. In the first run the result
+    # stays: both modules refine, and the judge is asked what is beside it. A second run with
+    # the record of the first refines with the module that is checked out alone and asks the
+    # judge nothing. Then the module gives another result: the judge is asked of the result
+    # that left, once, and not again while that result is the same. It is asked again for
+    # another new result, for another state of the judge, for another allowance of the
+    # refinement at the new end, and where the record is of another problem, which the module
+    # of the revision then refines again. A record holds the judgements that its run needed:
+    # once the result has left, what was beside it while it stayed is kept no longer.
+    verified = _active_set.MESSAGE_VERIFIED
+    stays = refinement([0.5], message=verified)
+    moved, moved_on = refinement([0.25], message=verified), refinement([0.125], message=verified)
+
+    def run(
+        after: Any, kept: list[dict[str, Any]], state: str = "a state", allowed: float = 0.0
+    ) -> Any:
+        return kept_run(left_results, monkeypatch, (stays, after), kept, state, allowed)
+
+    first, record, first_calls = run(stays, [])
+    second, same_record, second_calls = run(stays, [record])
+    left, left_record, left_calls = run(moved, [record])
+    left_again, _, again_calls = run(moved, [left_record])
+    _, _, further_calls = run(moved_on, [left_record])
+    _, _, other_judge_calls = run(moved, [left_record], "another state")
+    _, _, other_allowance_calls = run(moved, [left_record], "a state", 1.0e-14)
+    back, back_record, back_calls = run(stays, [left_record])
+    _, _, stays_other_judge = run(stays, [record], "another state")
+    _, _, other_problem = run(stays, [{**record, "posed": "another mark"}])
+
+    assert first_calls == {"before": 1, "after": 1, "stays": 1, "left": 0}
+    assert second_calls == {"before": 0, "after": 1, "stays": 0, "left": 0}
+    assert second == first
+    assert json.dumps(same_record) == json.dumps(record)
+    assert set(record) == {"posed", "before", "stays"}
+    assert left_calls == {"before": 0, "after": 1, "stays": 0, "left": 1}
+    assert again_calls == {"before": 0, "after": 1, "stays": 0, "left": 0}
+    assert left_again[:3] == left[:3] == ("judged", "box 3/0", "why")
+    assert left_again[4:] == left[4:] == (None, 2.0e-9, 3.0e-9)
+    assert left_again.new_ground.kind == left_results.NOTHING
+    assert set(left_record) == {"posed", "before", "left"}
+    assert further_calls == {"before": 0, "after": 1, "stays": 0, "left": 1}
+    assert other_judge_calls == {"before": 0, "after": 1, "stays": 0, "left": 1}
+    assert other_allowance_calls == {"before": 0, "after": 1, "stays": 0, "left": 1}
+    # The result that stays again is judged again, and what was kept of its leaving is dropped.
+    assert back_calls == {"before": 0, "after": 1, "stays": 1, "left": 0}
+    assert back == first
+    assert set(back_record) == {"posed", "before", "stays"}
+    assert stays_other_judge == {"before": 0, "after": 1, "stays": 1, "left": 0}
+    assert other_problem == {"before": 1, "after": 1, "stays": 1, "left": 0}
+    assert left_results.kept_before([], [record]) == {
+        "starts": 1,
+        "results read": 0,
+        "stays judged": 1,
+        "stays read": 0,
+        "left judged": 0,
+        "left read": 0,
+    }
+    # The run in which the result left needed no judgement of a result that stays, and read
+    # none, although the record of the run before it had one.
+    assert left_results.kept_before([record], [left_record]) == {
+        "starts": 1,
+        "results read": 1,
+        "stays judged": 0,
+        "stays read": 0,
+        "left judged": 1,
+        "left read": 0,
+    }
+    assert left_results.kept_before([left_record], [left_record])["left read"] == 1
+    assert (
+        left_results.kept_before([{**record, "posed": "another mark"}], [record])["results read"]
+        == 0
+    )
+    # A judgement that has no feasible point, whose cost is nan, is read as any other.
+    no_point = left_results.ground_as_kept(
+        left_results.Ground(left_results.NO_POINT, float("nan"), 0.0, 0.0)
+    )
+    without = {**record, "stays": {"judge": "a state", "ground": no_point}}
+    again = json.loads(json.dumps(without))
+    assert left_results.kept_before([without], [again])["stays read"] == 1
+
+
+def test_a_start_that_raised_at_the_revision_is_kept_as_one_that_raised(
+    left_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The module of the revision raises from the start, and the one that is checked out gives
+    # a result. The record keeps the error, and a second run reads it and does not refine with
+    # the module of the revision again.
+    result = refinement([0.5], message=_active_set.MESSAGE_VERIFIED)
+
+    def raising(*_: Any) -> Any:
+        raise ValueError("an error of the search")
+
+    case = left_results.Posed(one_variable(left_results), [(np.array([0.5]), 1.0)], False)
+    module = SimpleNamespace(
+        refine=lambda *_: result, MESSAGE_VERIFIED=_active_set.MESSAGE_VERIFIED
+    )
+    monkeypatch.setattr(left_results, "posed_for_leaving", lambda *_: case)
+    monkeypatch.setattr(left_results, "load", lambda _: SimpleNamespace(refine=raising))
+    monkeypatch.setattr(left_results, "_active_set", module)
+
+    (first,), (record,), _ = left_results.sorted_seed(("revision", "box", 3, True, []))
+    monkeypatch.setattr(left_results, "load", lambda _: pytest.fail("refined again"))
+    (second,), _, _ = left_results.sorted_seed(("revision", "box", 3, True, [record]))
+
+    assert record["before"] == {"raised": "an error of the search"}
+    assert first == second
+    assert first.kind == left_results.RAISED_BEFORE
+    assert not first.kind.startswith(left_results.FAILS)
+
+
+def test_the_pairs_of_the_batteries_keep_the_ranges_of_the_multipliers(
+    runner: ModuleType,
+) -> None:
+    # A result of `refine` and one of `optimize`, each with a multiplier of 2 that can be
+    # anything from 1 on and one that is zero. Both summaries keep the two ends of each
+    # range, and a result of a revision before the ranges keeps none.
+    ranges = ((1.0, float("inf")), (0.0, 0.0))
+    refined = _active_set.Refinement(
+        point=np.array([0.5]),
+        multipliers=np.array([2.0, 0.0]),
+        multiplier_ranges=np.array(ranges),
+        converged=True,
+        step_count=1,
+        message="",
+    )
+    optimized = SimpleNamespace(
+        converged=True,
+        message="",
+        iteration_count=3,
+        values={"cost": 1.0, "x": 0.5},
+        multipliers=(2.0, 0.0),
+        multiplier_ranges=ranges,
+    )
+    earlier = SimpleNamespace(**vars(optimized))
+    del earlier.multiplier_ranges
+
+    assert runner._refinement_summary(refined)["ranges"] == [[1.0, float("inf")], [0.0, 0.0]]
+    assert runner._optimize_summary(optimized, "cost", ["x"])["ranges"] == [
+        [1.0, float("inf")],
+        [0.0, 0.0],
+    ]
+    assert runner._optimize_summary(earlier, "cost", ["x"])["ranges"] == []
+
+
+def test_a_second_run_of_the_script_is_given_what_the_first_kept(
+    left_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    # Seeds 99 to 101, which are in two files, each with one start whose result stays and is
+    # judged. The first run is given no record and keeps one of each start. The second is
+    # given those records, start by start, and says that it read every result of the revision
+    # and every judgement.
+    ground = left_results.ground_as_kept(left_results.Ground(left_results.NOTHING, 0.0, 0.0, 0.0))
+    given: list[list[dict[str, Any]]] = []
+
+    def sorted_seed(job: tuple[str, str, int, bool, list[Any]]) -> Any:
+        given.append(job[4])
+        record = {
+            "posed": f"mark {job[2]}",
+            "before": {"raised": "an error"},
+            "stays": {"judge": "a state", "ground": ground},
+        }
+        unchanged = left_results.Finding(left_results.UNCHANGED, f"box {job[2]}/0", "")
+        return [unchanged], [record], {}
+
+    monkeypatch.setattr(left_results, "Pool", InThisProcess)
+    monkeypatch.setattr(left_results, "load", lambda _: None)
+    monkeypatch.setattr(left_results, "sorted_seed", sorted_seed)
+    monkeypatch.setattr(left_results, "folder_of", kept_below(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["script", "a_revision", "box", "99", "102"])
+
+    left_results.main()
+    first = capsys.readouterr().out
+    left_results.main()
+    second = capsys.readouterr().out
+
+    folder = kept_below(tmp_path)("a_revision", "box")
+    assert sorted(path.name for path in folder.iterdir()) == ["00000000.json", "00000100.json"]
+    assert given[:3] == [[], [], []]
+    assert [records[0]["posed"] for records in given[3:]] == ["mark 99", "mark 100", "mark 101"]
+    read = "read from output/optimizer_kept/a_revision/box: the result of the revision for "
+    assert read + "0 of 3 starts, 0 of 3 judgements of a result that stays and 0 of 0" in first
+    assert read + "3 of 3 starts, 3 of 3 judgements of a result that stays and 0 of 0" in second
+
+
+def test_the_state_of_the_judge_covers_every_script_that_its_functions_come_from(
+    left_results: ModuleType, turned_results: ModuleType, kept_script: ModuleType
+) -> None:
+    # A judgement that is kept is read again only for the same state of the scripts of the
+    # judge. Every function that the two scripts of the bars use, and that is defined in a
+    # script of validation/, is therefore of a script whose text is in that state, but for
+    # two scripts that decide nothing of a judgement: the one that keeps the records, and the
+    # one that loads the module of a revision, whose problems and limit on the steps are in
+    # the mark of a start. `feasible_beside`, which hands the judge its known point, takes
+    # `exact_margins` from the script of the exact bound.
+    apart = {"optimizer_kept", "optimizer_differential"}
+    used = {
+        value.__module__
+        for script in (left_results, turned_results)
+        for value in vars(script).values()
+        if callable(value) and str(getattr(value, "__module__", "")).startswith("optimizer_")
+    }
+
+    assert turned_results.exact_margins.__module__ == "optimizer_exact_bound"
+    assert {f"{name}.py" for name in used - apart} == set(kept_script.JUDGE_FILES)
+    assert kept_script.judge_state() == left_results.JUDGE_STATE
+
+
+def test_a_fall_that_the_margins_hide_is_counted_from_the_point_that_an_end_is_measured_from(
+    left_results: ModuleType, turned_results: ModuleType
+) -> None:
+    # x0 + x1 over x1 >= 1/4. An end is measured from (1/2, 1/4), a fall counts from 1e-9
+    # there, and the rounding of the cost explains 1e-15. The other end is measured from a
+    # point 5e-10 lower, 5e-10 away along x0, which becomes the point that this end is
+    # measured from. A fall of 5e-10 that the margins hid was counted from the old point: from
+    # the new one it is none, and is hidden no longer. One of 8e-10 is 3e-10 from there, and
+    # still hidden. And an end that had a lower point by 1.2e-9 has one by 7e-10 from the new
+    # point, which no longer counts as a fall and is hidden by the margins in its turn.
+    problem = bound_on_one_variable(turned_results)
+    base = np.array([0.5, 0.25])
+    lower = base - np.array([5.0e-10, 0.0])
+    other = left_results.Ground(left_results.NOTHING, 0.75 - 5.0e-10, 0.0, 1.0e-9, lower)
+
+    def ground(kind: str, fall: float, hidden: float) -> Any:
+        return left_results.Ground(
+            getattr(left_results, kind), 0.75, fall, 1.0e-9, base, (), 1.0e-15, hidden
+        )
+
+    gone = left_results.with_the_points_of(ground("NOTHING", 0.0, 5.0e-10), problem, other)
+    less = left_results.with_the_points_of(ground("NOTHING", 0.0, 8.0e-10), problem, other)
+    turned = left_results.with_the_points_of(ground("LOWER", 1.2e-9, 0.0), problem, other)
+
+    assert gone.measured_from is lower
+    assert_allclose(gone.hidden, 0.0, rtol=0.0, atol=1e-15)
+    assert_allclose(less.hidden, 3.0e-10, rtol=1e-6)
+    assert (turned.kind, turned.fall) == (left_results.NOTHING, 0.0)
+    assert_allclose(turned.hidden, 7.0e-10, rtol=1e-6)

@@ -3349,6 +3349,7 @@ request for issue 51.
 | `validation/optimizer_before_after.py` | Every battery with each call of `optimize` or of `refine` made two ways, and the table of the pairs |
 | `validation/optimizer_turned_results.py` | `refine` against the module of a revision on seven families of problems, with every result that turns from not converged to converged judged (section 13.7) |
 | `validation/optimizer_left_results.py` | `refine` against the module of a revision on those families and on the four of issue 101, with every result that leaves a point at which it was converged judged, on the family `bent` for the record, and the examples of that issue ([`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima)) |
+| `validation/optimizer_kept.py` | What the script above keeps between its runs, below `output/optimizer_kept/`: the result of the revision for every start and what the judge found ([`validation-the-judge-after-issue-101`](#validation-the-judge-after-issue-101)) |
 | `validation/optimizer_further_starts.py` | `optimize` on problems whose constraint has no value past an edge, the six starts of issue 109, the marked results of issue 53, and the bar of the change for those three issues ([`validation-further-starts-and-undefined-constraints`](#validation-further-starts-and-undefined-constraints)) |
 | `validation/optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, with the coefficients of the coils as one array of variables (section 13.6) |
 | `validation/optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers on random linear programs whose function is a sum of their conditions, against exact rational arithmetic (section 13.6) |
@@ -7686,6 +7687,272 @@ message. That count is the review's, and its script is not in the repository.
   more searches cost on a problem of hundreds of variables was not measured.
 - *The battery still marks a problem that doubles cannot pose.* That question of issue 53 is
   left as it was.
+
+(validation-the-judge-after-issue-101)=
+### 13.10 Issue 137: the judge of the bars after the bar of issue 101, and what a bar keeps between its runs
+
+The bar of section 13.8 was run once. Its reviews and that run showed six things of the judge
+and of the script of the bar, which section 13.8 records, but for one of the script, and which
+were not changed there.
+Issue 137 lists them, and the maintainer asked on 2026-12-26 that they be settled before the
+next change of the optimizer, with two things more: tests that fail for a refinement which
+takes a variable within 1e-9 of a limit for one on it, and a shorter bar
+(`docs/decisions/release-3/2026-12-26-issue-137-the-judge-of-the-optimizers-bars.md`). All of
+it is tooling: the scripts of `validation/` and the tests, and no line of `src/bforge`.
+
+Nothing here is a validation, as section 13 says of itself: no reference code is run. The
+numbers were produced on 2026-12-27 on macOS on arm64, on the code of the pull request that
+added this section. The revision that the scripts compare with is `b879d2a`, as in the bar of
+section 13.8, so that the results are those of that bar. Sections 13.7 and 13.8 keep the
+numbers of their own runs, which were made with the judge as it was then.
+
+**1. The two ends of a result are compared on the problem as posed.** Where an old result
+violates a constraint within the tolerance, and the judge finds a lower point with no feasible
+point at hand beside it, the result is judged on the problem with those constraints moved to
+it. The script then measured the new end on that problem too. That credits the old result
+with what its violation bought, and asks the new end to meet constraints that are not those
+of the problem. `compared` of `validation/optimizer_left_results.py` now compares the two ends
+on the problem as posed where the judge finds an exactly feasible point of it beside each, and
+on the moved problem where it does not. What is beside the old result is still judged on the
+moved problem, and a result whose constraints are moved to its new end as well is compared
+there, as before. For `shared` 15554, start 3, one of the two results that failed line 2 of
+the bar of section 13.8:
+
+| | With the equalities moved to the old result | As posed |
+|---|---|---|
+| The new end is lower by | -4.6e-9 | 6.5e-12 |
+| A fall counts from | 7e-14 | 7e-14 |
+| The result | fails line 2: "ends higher" | "left a result that had a lower point within 1e-4, with the constraints moved to the old result, and the two ends compared on the problem as posed" |
+
+Both numbers are those of the working by hand that issue 137 has
+(`test_a_better_end_in_a_corner_is_compared_on_the_problem_as_posed`). The other result that
+failed line 2, `shared` 23693, start 4, fails as it did: its new end is 1.4e-14 above the
+feasible point beside the old result, where 3e-28 counts. That is of the refinement and not
+of the judge, part 4 of issue 136, and the maintainer accepted it as recorded on 2026-12-26.
+
+**2. Two ends of one neighbourhood are measured from one point.** The judge measures each end
+from the lowest exactly feasible point that it finds within 1e-7 of it, and what it finds
+beside one end counts beside the other. The two points that it measured from were still two:
+on a start of the seventh review of issue 101 one was 1.1e-19 above the other, where 1e-29
+counts, and the end that was nearer to the least had a lower point by the judge and the other
+none. `with_the_points_of` now takes a point that was found beside the other end, or that the
+other end is measured from, for the point that this end is measured from, where it is within
+1e-7 of that and lower. A fall that this end had is counted from there
+(`test_two_ends_of_one_neighbourhood_are_measured_from_one_point`).
+
+**3. A rise that only the rounding of the margins counts as none is listed.** The noise of the
+judge has the rounding of each margin times the most that its multiplier can be, in the form
+that the maintainer decided on 2026-12-24, and that most has no bound. The form is kept. What
+changes is that a result which passes by it is no longer to be read from one number, the
+largest fall that counted as none in a run. A result whose new end is above the old one by
+more than eight times the noise of the cost alone, and by no more than counts, has a kind of
+its own, ending ", with a rise that counts as none by the rounding of the margins alone", and
+is listed. Beside a new end, and beside a result that stays, a fall that counts as none for
+the same reason is counted, and the script prints how many there are and the largest
+(`hidden_by_margins`). No line of the bar is asked of either: they are to be read.
+
+**4. The floats beside a point that no step moves.** The judge brings a point onto a
+constraint by steps, and a step shorter than the spacing of the variables changes nothing. For
+the point that it judges, the judge now tries the floats up to two spacings either way of each
+variable, every combination of them for up to five variables and one variable at a time for
+more, and takes the lowest that is exactly feasible (`neighbouring_feasible` of
+`validation/optimizer_oracle.py`). The two results of the family `bent` that were not to be
+measured, for want of a feasible point, are measured:
+
+| Result | In the bar of section 13.8 and its second rehearsal | Now |
+|---|---|---|
+| `bent` 2635 | "FAILS: left, and the judge has no feasible point to measure from" | "left a result that had a lower point within 1e-4": the new end is lower by 1.2e-7, where 7e-15 counts |
+| `bent` 10000770 | the same | the same kind: lower by 9.3e-8, where 7e-15 counts |
+
+No constraint is moved to the new end for either. Nor is one for the new end of seed 100648 of
+`box`, which section 13.8 names for the same reason and which violates a bound by 2.0e-19. The
+floats are tried where a step changes nothing, and they are those beside the point where the
+steps stopped. The script still moves a constraint to a new end that violates it by rounding
+where the judge finds no feasible point beside it.
+
+**5. The search for the point that the falls are measured from.** SLSQP stops where the cost
+changes by less than 1e-16 as a number. Where a cost changes by 1.6e-15 within 1e-7 of a point
+it ends at its start, and the search for the lowest feasible point within 1e-7 is that of the
+random points alone
+(`test_a_cost_that_changes_by_1e_16_within_a_box_is_searched_over_its_change`). In the four
+families of issue 101, whose costs are small within 1e-7 of a result, section 13.8 has two
+such searches end 6e-22 to 2e-17 apart. A wider search that came upon a lower point within
+1e-7 then showed it as a lower point beside the result. Three things are changed, all in the
+judge:
+
+- For the search within 1e-7, SLSQP is run from every start once more, given the problem over
+  the box: every variable from 0 to 1 across it, and the cost and each margin over the most
+  that they change within it (`scaled_within`).
+- The lowest candidate of that search, which `onto_constraints` puts eight rounding errors
+  inside an inequality, is drawn back toward where its search ended, as far as halving the
+  line between the two finds it exactly feasible (`drawn_back`).
+- A point that the search of a radius finds within 1e-7 of the point brought onto the
+  constraints, lower than what the search within 1e-7 found, is the point that the falls are
+  measured from (`lowest_within_tolerance`), and what the search of one radius finds counts
+  within every radius that holds it (`within_each`).
+
+What that removes is the kind that section 13.8 names: beside the new end of seed 100665 of
+`box` the judge of then found a point 5.7e-20 lower, 2e-10 from where it measured, and this
+one finds no lower point within 1e-4 of it.
+
+What it leaves as it was: the results that stay converged on the first 100 seeds of each of
+the four families, which the bar reports on and asks no line of. "Then" is what the run of
+the bar of section 13.8 printed for these seeds, and "now" what
+`optimizer_left_results.py b879d2a <family> 0 100` prints:
+
+| Family | Results that stay converged | With a lower point within 1e-4, then | Now | The largest such fall, then and now |
+|---|---|---|---|---|
+| `plain` | 66 | 13 | 13 | 3.9e-9 |
+| `box` | 50 | 11 | 11 | 3.9e-9 |
+| `saddle` | 44 | 9, and 1 whose search failed | 9, and 1 whose search failed | 6.0e-10 |
+| `two` | 71 | 9 | 9 | 1.4e-9 |
+
+So the lower points beside these 42 results are not what a search missed within 1e-7: every
+count and every largest fall is as it was.
+
+**6. Of the script of the bar.**
+
+- *The examples.* The last example has two minima, 1.4e-14 apart in cost, which the tolerances
+  on the cost and on the multiplier do not tell apart. They differ in `u`, which is on either
+  side of 1/2. `examples` now asks that the result be within 1e-5 of one of the two in every
+  variable, and says which: with the module as it is, "at the least". The second is where
+  Newton's method puts the zero of the slope along the bound (`second_minimum`,
+  `test_the_second_minimum_of_the_last_example_is_one`).
+- *`is_the_model`.* A call of the batteries is judged as a quadratic problem where the second
+  derivatives of its cost and of its margins at the new end are those at the old result to
+  1e-9 of their size. Two ends that all but coincide would pass that for any smooth problem.
+  The same is now asked at a second point, 1e-4 from the old result in every variable, on the
+  side of the middle of its range, which is as far as the judge looks
+  (`test_a_problem_is_not_taken_for_its_model_on_two_ends_that_all_but_coincide`). Section
+  13.8 does not say how a call is taken for quadratic: this is where it is said.
+- *Kind C.* The table of `validation/optimizer_before_after.py` ends with the number of its
+  calls that are of kind C of line 3, and `optimizer_left_results.py refused` adds up that
+  number and those of the runs of the families, from their outputs kept in files, and fails
+  above the three that the bar allows.
+
+Two things that the review of the change for issues 53, 109 and 122 left for this one. The
+pairs that `optimizer_before_after.py` keeps now hold the ranges of the multipliers, so that
+two results which are the same in every number there have the same ranges. And a start from
+which the module of a revision raised an error, and from which the module that is checked out
+returns a result, is listed as that and fails no line: it had no result to compare with. One
+from which the module that is checked out alone raises still fails.
+
+**A variable beside a limit is not on it.** The refinement takes a variable for one on a limit
+where it is exactly 0 or 1. It puts one that is within 1e-9 of a limit on it (`_on_limits`) at
+its start and after every step, and takes the point of a proof, from which a search starts,
+as it is. Copies of `src/bforge/_active_set.py` in which one line asks "within 1e-9 of a
+limit" in the place of "on it" passed every test of `tests/test_active_set.py`: the eighth and
+ninth reviews of pull request 133 made such copies. There are eight such lines. Five tests are added,
+each of a function that is given a point which is not put on its limits first:
+
+| Line | Function | With the lower limit changed | With the upper | With both |
+|---|---|---|---|---|
+| `is_inside` | `_try_move` | fails a test | fails a test | fails a test |
+| `is_put_on_limit` | `_try_move` | passes | passes | passes |
+| `is_on_limit` | `_try_move` | passes | passes | passes |
+| `is_on_limit` | `_leaves_a_limit` | fails a test | fails a test | fails a test |
+| `is_put_on_limit` | `_restored` | fails a test | fails a test | fails a test |
+| `is_free` | `_working_set` | fails a test | fails a test | fails a test |
+| `limit_sign` | `_working_set` | fails a test | the line has no upper limit | fails a test |
+| `is_outward` | `_inward` | fails a test | fails a test | fails a test |
+
+The two lines that still pass cannot be told from the module: each asks its question of a
+point that `_on_limits` has just put on its limits, `reached` in the line above the first and
+`trial` as `_restore` returns it, and such a point is within 1e-9 of a limit only where it is
+on it. The same holds of one half of the line of `_restored`, which asks of `reached` as its
+two callers hand it over, from `_on_limits`: the line fails a test by its other half, which
+asks of the origin. A copy counts as failing where pytest ran and a test failed. The copies
+are not in the repository.
+
+**What a bar keeps between its runs.** The bar of section 13.8 took 4 h 32 min on the machine
+of the maintainer. `optimizer_left_results.py` now keeps, below `output/optimizer_kept/`, the
+result of the revision for every start, what the judge found beside a result that stays, and
+how a result that left was judged (`validation/optimizer_kept.py`). A record is read only
+where it has the fingerprint of the problem, the start and the limit on the steps, and a
+judgement only for the same state of the scripts of the judge (`JUDGE_FILES`) and, for a
+result that left, the same new result and the same allowance of the refinement for the
+margins at its new end. A second run therefore refines with the module that is checked out
+and asks the judge of what has changed. A run against the revision that is checked out keeps
+the results of that state before a change is made.
+
+The script prints how much it read, and what the time of the processor went to. Seven cases
+were run twice, niced, on a machine with other work, with nothing kept before the first run:
+the first hundred seeds of the four families of issue 101, whose staying results the bar
+judges, and samples of three of the older families. The times of the processor are summed
+over the processes of a run, in seconds.
+
+| Case | Starts | Results that stay and are judged | Results that changed | Refining, with the revision and with the module | Judging what stays | Judging what changed | First run | Second run |
+|---|---|---|---|---|---|---|---|---|
+| `plain 0 100` | 100 | 66 | 3 | 2 and 2 | 629 | 8 | 96 s | 4 s |
+| `box 0 100` | 100 | 50 | 6 | 3 and 3 | 784 | 363 | 332 s | 5 s |
+| `saddle 0 100` | 100 | 44 | 5 | 4 and 4 | 954 | 112 | 175 s | 5 s |
+| `two 0 100` | 100 | 71 | 0 | 1 and 1 | 267 | 0 | 48 s | 5 s |
+| `tangled 0 60` | 360 | 233 | 30 | 42 and 49 | 4,077 | 515 | 740 s | 16 s |
+| `shared 8000 9600` | 9,600 | 584 | 47 | 71 and 93 | 1,354 | 193 | 393 s | 19 s |
+| `sloped 0 30` | 180 | 90 | 0 | 6 and 6 | 468 | 0 | 81 s | 5 s |
+
+Each second run read the result of the revision for every start and every judgement, spent its
+time refining with the module that is checked out, and printed what the first printed but
+for those two lines. The seven first runs took 31 minutes together, and the second runs 59
+seconds.
+
+Nearly all the time of a first run is the judge's. What is kept takes the judgements of the
+results that stay, and the refining with the revision, out of a first run that has them from
+a run of the state before, and everything but the refining with the module out of a second.
+What a first run still has to judge is every result that changed: a third of the judge's
+time in `box` here, and all of it in a case whose staying results were judged before.
+
+The judge itself also does less for the same numbers. At each step that brings a point onto
+the constraints it made the margins and the terms of their rounding twice, and the magnitudes
+of the arrays of a problem at every point. It makes the first once a step and the second once
+a problem, which are the same operations on the same numbers.
+
+*The aim of two hours.* The bar of section 13.8 took 4 h 32 min and had 2,877 results that
+left or were saddles. What a run of its cases would take now is estimated here, and was not
+run. Each case is given the time of the processor of the table above, by start for the
+refining with the module and by result for the judging of what changed, with a case that the
+table does not have taken as the family named:
+
+| Case | Starts | Results that left | Refining as | A result that left as | Refining | Judging |
+|---|---|---|---|---|---|---|
+| `sloped 0 300` | 1,800 | 0 | `sloped` | | 60 | 0 |
+| `two 0 3000` | 3,000 | 1 | `two` | `plain` | 30 | 3 |
+| `plain 0 3000` | 3,000 | 83 | `plain` | `plain` | 60 | 221 |
+| `box 0 3000` | 3,000 | 101 | `box` | `box` | 90 | 6,110 |
+| `saddle 0 3000` | 3,000 | 154 | `saddle` | `saddle` | 120 | 3,450 |
+| `tangled 0 1500` | 9,000 | 606 | `tangled` | `tangled` | 1,225 | 10,403 |
+| `coupled 2000 4000` | 12,000 | 104 | `tangled` | `tangled` | 1,633 | 1,785 |
+| `curved 0 3000` | 18,000 | 11 | `shared` | `shared` | 174 | 45 |
+| `mixed 0 3000` | 18,000 | 1 | `shared` | `shared` | 174 | 4 |
+| `weak 12000 24000` | 72,000 | 66 | `sloped` | `tangled` | 2,400 | 1,133 |
+| `shared 0 8000` | 48,000 | 257 | `shared` | `shared` | 465 | 1,055 |
+| `shared 8000 40000` | 192,000 | 1,182 | `shared` | `shared` | 1,860 | 4,854 |
+| `bent 0 3000` | 3,000 | 311 | `saddle`, or `box` | the same | 120, or 90 | 6,966, or 18,816 |
+
+That is 44,442 seconds of the processor with `bent` taken as `saddle` and 56,261 with it taken
+as `box`, each summed before the cells are rounded. The eight processes of a run are counted
+as 6.3 times one processor, which is what the longest run of the table reached, and 38
+minutes are added for the batteries, the recoveries and the runs of the coil cases, that of
+section 19.2 among them, as that bar took them. A first run with the results of the state
+before kept then takes 2 h 36 min to 3 h 07 min, and a second run after a correction that
+changes few results, which refines with the module and judges next to nothing, one hour. The
+first misses the aim.
+
+**What this does not do.**
+
+- *The noise still has no bound.* Part 3 lists what passes by it and changes nothing of what
+  passes.
+- *The judge still cannot prove a minimum.* Its searches are more precise within 1e-7 and as
+  they were beyond.
+- *The first run of a bar still judges every result that left.* What is kept saves the
+  results of the revision and the results that stay, and everything in a second run.
+- *"Within 1e-7" is taken from three points.* A point that is found beside one end counts
+  beside the other within 1e-7 of that end (`counts_beside`). A point that a wider search finds
+  is the one measured from within 1e-7 of where the judge brought the point onto its
+  constraints (`lowest_within_tolerance`). And a point found beside the other end is the one
+  measured from within 1e-7 of the point that this end was measured from
+  (`with_the_points_of`). The three are not one point.
+- *`shared` 23693, start 4, still fails line 2*, as part 1 says.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 
