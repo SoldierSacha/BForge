@@ -5371,6 +5371,10 @@ def test_two_ends_are_compared_as_posed_only_where_both_have_a_feasible_point(
         # The search beside the old result ends at that point, and the search beside the new
         # end is handed it and ends no lower: none either.
         ([-9.0e-8, 0.0], None, 0.0),
+        # The search beside the new end ends 5e-8 above the old result, which is within 1e-7
+        # of it and higher than what the search beside the old result found, 9e-8 lower: the
+        # lower of the two counts beside the old result, and the new end is 1.4e-7 higher.
+        ([-9.0e-8, 0.0], [5.0e-8, 0.0], -1.4e-7),
     ],
 )
 def test_the_fall_as_posed_counts_a_point_found_beside_one_end_beside_the_other(
@@ -5408,6 +5412,51 @@ def test_the_fall_as_posed_counts_a_point_found_beside_one_end_beside_the_other(
     assert handed[0] is None
     assert_allclose(handed[1], old_point + np.array(old_found), rtol=0.0, atol=0.0)
     assert_allclose(found_fall, fall, rtol=1e-6, atol=1e-16)
+
+
+@pytest.mark.parametrize(
+    ("change", "old_height", "fall"),
+    [
+        # The bound of the old result's problem is 1e-9 higher, and the old result on it. The
+        # point beside the new end, on the bound as the new end has it, does not meet that
+        # one, and counts for nothing beside the old result: 3/4 + 1e-9 less 3/4 - 9e-8.
+        ({"bounds": np.array([0.25 + 1.0e-9])}, 0.25 + 1.0e-9, 9.1e-8),
+        # The cost of the old result's problem is twice that of the new end's. The point
+        # beside the new end counts beside the old result at the cost of that problem,
+        # twice 3/4 - 9e-8, and the new end has its own, once that.
+        ({"slope": np.array([2.0, 2.0])}, 0.25, 0.75 - 9.0e-8),
+    ],
+)
+def test_the_fall_as_posed_takes_a_point_beside_the_old_result_on_its_own_problem(
+    left_results: ModuleType,
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    change: dict[str, Any],
+    old_height: float,
+    fall: float,
+) -> None:
+    # The two ends of a call that is not quadratic are measured on two models. Here the new
+    # end is on x0 + x1 over x1 >= 1/4, at (1/2 - 1.5e-7, 1/4), and the search beside it ends
+    # at (1/2 - 9e-8, 1/4), which is within 1e-7 of the old result. The old result is on a
+    # problem of its own, and its search ends at the result itself. Whether the other point
+    # counts beside it, and at what cost, is asked of the old result's problem.
+    problem = bound_on_one_variable(turned_results)
+    of_the_old = replace(problem, **change)
+    old_point = np.array([0.5, old_height])
+    new_point = np.array([0.5 - 1.5e-7, 0.25])
+    beside_new = np.array([0.5 - 9.0e-8, 0.25])
+
+    def lowest_beside(given: Any, point: Any, *_: Any) -> Any:
+        place = old_point if point is old_point else beside_new
+        return given.cost(place), place
+
+    monkeypatch.setattr(left_results, "lowest_beside", lowest_beside)
+
+    found_fall = left_results.fall_as_posed(
+        left_results.End(of_the_old, old_point), left_results.End(problem, new_point), 0
+    )
+
+    assert_allclose(found_fall, fall, rtol=1e-9)
 
 
 def test_the_second_point_of_the_model_test_is_a_reach_away_within_the_limits(
@@ -5705,12 +5754,24 @@ def kept_run(
     monkeypatch.setattr(left_results, "_active_set", module)
     monkeypatch.setattr(left_results, "new_ground", new_ground)
     monkeypatch.setattr(left_results, "judged_leaving", judged_leaving)
+    asked_at: list[Any] = []
+
+    def refined_allowances(_: Any, point: Any, __: float) -> Any:
+        asked_at.append(np.asarray(point))
+        return np.array([allowed])
+
     monkeypatch.setattr(left_results, "JUDGE_STATE", state)
-    monkeypatch.setattr(left_results, "refined_allowances", lambda *_: np.array([allowed]))
+    monkeypatch.setattr(left_results, "refined_allowances", refined_allowances)
 
     (finding,), (record,), seconds = left_results.sorted_seed(("revision", "box", 3, True, kept))
     assert set(seconds) == set(left_results.TIMED)
     assert all(spent >= 0.0 for spent in seconds.values())
+    # The allowance that a judgement of a result that left is kept with is that of the new
+    # end, and it is asked for such a result alone.
+    is_left = not left_results.is_the_same(*results)
+    assert len(asked_at) == int(is_left)
+    for point in asked_at:
+        assert_allclose(point, np.asarray(results[1].point), rtol=0.0, atol=0.0)
     return finding, record, calls
 
 

@@ -93,11 +93,11 @@ The result of the revision for every start, what the judge found beside a result
 stays, and how a result that left was judged are kept below ``output/optimizer_kept/``
 (``optimizer_kept.py``). A second run against a revision with the same module reads them, and
 asks the judge only of what has changed since: a result of the module that is checked out
-which is another than it was, or everything where a script of the judge has changed. The
-output says how much was read, and what the time of the processor went to. A run of the
-script against the revision that is checked out
-keeps the results of that state, with what is beside those that the bar reports on, before
-a change is made.
+which is another than it was, a result that left whose margins the refinement allows to be
+off by another amount at its new end, or everything where a script of the judge has changed.
+The output says how much was read, and what the time of the processor went to. A run of the
+script against the revision that is checked out keeps the results of that state, with what
+is beside those that the bar reports on, before a change is made.
 
 ``examples`` in the place of a revision runs the examples of
 validation-saddles-verified-as-minima, whose least values are known in closed form, with the
@@ -1292,8 +1292,8 @@ def a_reach_inward(point: NDArray[np.float64]) -> NDArray[np.float64]:
     """Return the point that has every variable a judged reach, 1e-4, from where it is.
 
     A variable at 1/2 or above is lowered and one below is raised, so that the point is within
-    the limits wherever the given one is. A variable within 1e-4 of 1/2 ends on the other
-    side of it.
+    the limits wherever the given one is. A variable that is nearer to 1/2 than 1e-4 ends on
+    the other side of it.
     """
     return np.asarray(point + np.where(point < 0.5, JUDGED_REACH, -JUDGED_REACH))
 

@@ -7930,12 +7930,13 @@ table does not have taken as the family named:
 | `bent 0 3000` | 3,000 | 311 | `saddle`, or `box` | the same | 120, or 90 | 6,966, or 18,816 |
 
 That is 44,442 seconds of the processor with `bent` taken as `saddle` and 56,261 with it taken
-as `box`. The eight processes of a run are counted as 6.3 times one processor, which is what
-the longest run of the table reached, and 38 minutes are added for the batteries, the
-recoveries and the runs of the coil cases, that of section 19.2 among them, as that bar took
-them. A first run with the results of the state before kept then takes 2 h 36 min to
-3 h 07 min, and a second run after a correction that changes few results, which refines with
-the module and judges next to nothing, one hour. The first misses the aim.
+as `box`, each summed before the cells are rounded. The eight processes of a run are counted
+as 6.3 times one processor, which is what the longest run of the table reached, and 38
+minutes are added for the batteries, the recoveries and the runs of the coil cases, that of
+section 19.2 among them, as that bar took them. A first run with the results of the state
+before kept then takes 2 h 36 min to 3 h 07 min, and a second run after a correction that
+changes few results, which refines with the module and judges next to nothing, one hour. The
+first misses the aim.
 
 **What this does not do.**
 
