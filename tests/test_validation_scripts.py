@@ -5360,39 +5360,44 @@ def test_two_ends_are_compared_as_posed_only_where_both_have_a_feasible_point(
 
 
 @pytest.mark.parametrize(
-    ("old_found", "new_found", "fall"),
+    ("new_end", "old_found", "new_found", "fall"),
     [
-        # Each search ends at its own end, 1.5e-7 apart: the new end is that much lower.
-        ([0.0, 0.0], [-1.5e-7, 0.0], 1.5e-7),
+        # The new end is 1.5e-7 lower along x0. Each search ends at its own end: the new end
+        # is that much lower.
+        (-1.5e-7, [0.0, 0.0], [-1.5e-7, 0.0], 1.5e-7),
         # The search beside the new end ends 6e-8 short of it, at a point 9e-8 from the old
         # result, which is within 1e-7 of both: it is the lowest point beside the old result
         # too, and the fall is none.
-        ([0.0, 0.0], [-9.0e-8, 0.0], 0.0),
+        (-1.5e-7, [0.0, 0.0], [-9.0e-8, 0.0], 0.0),
         # The search beside the old result ends at that point, and the search beside the new
         # end is handed it and ends no lower: none either.
-        ([-9.0e-8, 0.0], None, 0.0),
-        # The search beside the new end ends 5e-8 above the old result, which is within 1e-7
-        # of it and higher than what the search beside the old result found, 9e-8 lower: the
-        # lower of the two counts beside the old result, and the new end is 1.4e-7 higher.
-        ([-9.0e-8, 0.0], [5.0e-8, 0.0], -1.4e-7),
+        (-1.5e-7, [-9.0e-8, 0.0], None, 0.0),
+        # The new end is 5e-8 higher along x0. The search beside the old result ends 9e-8
+        # lower than that result, which is 1.4e-7 from the new end and is not at hand there.
+        # The search beside the new end ends 9e-8 lower than its end, 4e-8 lower than the old
+        # result, which is within 1e-7 of the old result and 5e-8 above what the first search
+        # found: the lower of the two counts beside the old result, and the new end is 5e-8
+        # higher.
+        (5.0e-8, [-9.0e-8, 0.0], [-4.0e-8, 0.0], -5.0e-8),
     ],
 )
 def test_the_fall_as_posed_counts_a_point_found_beside_one_end_beside_the_other(
     left_results: ModuleType,
     turned_results: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
+    new_end: float,
     old_found: list[float],
     new_found: list[float] | None,
     fall: float,
 ) -> None:
-    # x0 + x1 over x1 >= 1/4, with the old result at (1/2, 1/4) and the new end 1.5e-7 lower
-    # along x0, both on the bound. The two searches are made by hand, each given as where it
-    # ends, from the old result. Two searches of one neighbourhood end at two points, and the
+    # x0 + x1 over x1 >= 1/4, with the old result at (1/2, 1/4) and the new end along x0 from
+    # it, both on the bound. The two searches are made by hand, each given as where it ends,
+    # from the old result. Two searches of one neighbourhood end at two points, and the
     # difference of their costs is no fall: a point that either finds counts beside the other
     # end where it is within 1e-7 of it.
     problem = bound_on_one_variable(turned_results)
     old_point = np.array([0.5, 0.25])
-    new_point = old_point - np.array([1.5e-7, 0.0])
+    new_point = old_point + np.array([new_end, 0.0])
     handed: list[Any] = []
 
     def lowest_beside(given: Any, point: Any, _: int, found: Any = None) -> Any:
@@ -5456,7 +5461,8 @@ def test_the_fall_as_posed_takes_a_point_beside_the_old_result_on_its_own_proble
         left_results.End(of_the_old, old_point), left_results.End(problem, new_point), 0
     )
 
-    assert_allclose(found_fall, fall, rtol=1e-9)
+    # A cost near 3/4 is rounded to 1.1e-16, which is more than 1e-9 of the first fall.
+    assert_allclose(found_fall, fall, rtol=1e-9, atol=1e-15)
 
 
 def test_the_second_point_of_the_model_test_is_a_reach_away_within_the_limits(

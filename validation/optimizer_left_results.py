@@ -92,9 +92,11 @@ judge is large, that shows whether a rise was counted as none.
 The result of the revision for every start, what the judge found beside a result that
 stays, and how a result that left was judged are kept below ``output/optimizer_kept/``
 (``optimizer_kept.py``). A second run against a revision with the same module reads them, and
-asks the judge only of what has changed since: a result of the module that is checked out
-which is another than it was, a result that left whose margins the refinement allows to be
-off by another amount at its new end, or everything where a script of the judge has changed.
+asks the judge only of what has changed since: a start that is another, or whose problem,
+scale or limit on the steps is, which is refined with the module of the revision again as
+well, a result of the module that is checked out which is another than it was, a result
+that left whose margins the refinement allows to be off by another amount at its new end,
+or everything where a script of the judge has changed.
 The output says how much was read, and what the time of the processor went to. A run of the
 script against the revision that is checked out keeps the results of that state, with what
 is beside those that the bar reports on, before a change is made.
