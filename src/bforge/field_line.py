@@ -16,9 +16,10 @@ FieldFunction = Callable[[Array], Array]
 """A magnetic field: maps positions of shape ``(N, 3)`` in m to fields ``(N, 3)`` in T."""
 
 # Cosine of the largest angle, 45 degrees, between the directions of the field at two of
-# the four places at which a step of `poincare_section` takes it. A line ends in a step
-# over which the field turns further. The angle is this package's choice: the Notes of
-# `poincare_section` say what it is for, and docs/validation.md from which trial it comes.
+# the four places at which a step of `poincare_section` takes it, in the plane of R and
+# phi and in that of Z and phi. A line ends in a step over which the field turns further
+# in one of the two. The angle is this package's choice: the Notes of `poincare_section`
+# say what it is for, and docs/validation.md from which trials it comes.
 _LARGEST_TURN_COSINE = math.sqrt(0.5)
 
 
@@ -161,7 +162,8 @@ def poincare_section(
         or has not the sign that it has at the start of the line, or the distance of
         the line from the z axis is not positive, and in a step in which the
         directions of the field at two of those places are more than 45 degrees
-        apart. The Notes say what that is for. Such a line leaves the
+        apart in the plane of R and phi or in that of Z and phi. The Notes say what
+        that is for. Such a line leaves the
         derivatives of the other lines finite, unless ``field_function`` itself
         returns a derivative that is not finite for the point at which it has no
         field.
@@ -192,19 +194,23 @@ def poincare_section(
     on with finite positions that are not on the line. Three conditions on the four
     places at which a step takes the field are there to end such a line. The toroidal
     field has the sign there that it has at the start of the line. The directions of
-    the field at any two of the places, in its parts along :math:`R`,
-    :math:`\varphi` and :math:`Z`, are no more than 45 degrees apart. And the radius
+    the field at any two of the places are no more than 45 degrees apart in the plane
+    of :math:`R` and :math:`\varphi` and in the plane of :math:`Z` and
+    :math:`\varphi`, each for itself: the angle in a plane is the one between the two
+    directions with their part across it left out, so that the part of a field along
+    :math:`Z` does not enter the angle of the first plane. And the radius
     :math:`R` of the line is positive at each. No one of them is enough alone, and
     the three together end many such lines and not all:
     :ref:`the validation record <validation-field-lines-that-turn-back>` counts what
     they end and what they miss in a field whose lines have a closed form. There they
     end every line that was tried, turns back and starts on one half-axis, with 3
-    steps in a turn or more. They miss some of the lines that start beside the point without
-    field of that case, and lines of both kinds where a part along z is added to the
-    field. The condition on the directions also ends a line that passes close to a
+    steps in a turn or more, and every such line that was tried with a uniform part of
+    the field along z added. They miss some of the lines that start beside the point
+    without field of that case. The condition on the directions also ends a line that
+    passes close to a
     point without field while the steps are too coarse for it, although that line
     returns: with enough steps in a turn it goes on. The 45 degrees are this
-    package's choice and come from no source: the record has the trial that they
+    package's choice and come from no source: the record has the trials that they
     come from. A line that goes on is not shown to be right by the conditions: its
     error is that of the method at its step.
 
@@ -391,17 +397,24 @@ def _turns_little(directions: Array) -> Array:
     ----------
     directions : Array
         The direction of the field on each line at each of the four places at which a
-        step takes it, as unit vectors of shape ``(4, N, 3)``. An entry that is
-        ``nan`` stands for a place from which the line cannot go on.
+        step takes it, as unit vectors in their parts along R, phi and Z, of shape
+        ``(4, N, 3)``. An entry that is ``nan`` stands for a place from which the line
+        cannot go on.
 
     Returns
     -------
     Array
         Whether the directions at every two of the four places are no more than 45
-        degrees apart, of shape ``(N, 1)``. False where one of them is ``nan``.
+        degrees apart in the plane of R and phi and in the plane of Z and phi, each
+        for itself, of shape ``(N, 1)``. The angle in a plane is the one between the
+        two directions with their part across that plane left out. False where one of
+        the directions is ``nan``.
     """
-    cosines = jnp.einsum("inc,jnc->ijn", directions, directions)
-    return jnp.all(cosines >= _LARGEST_TURN_COSINE, axis=(0, 1))[:, None]
+    in_planes = jnp.stack([directions[..., :2], directions[..., 1:]])
+    lengths = jnp.linalg.norm(in_planes, axis=-1)
+    products = jnp.einsum("pinc,pjnc->pijn", in_planes, in_planes)
+    is_within = products >= _LARGEST_TURN_COSINE * lengths[:, :, None] * lengths[:, None]
+    return jnp.all(is_within, axis=(0, 1, 2))[:, None]
 
 
 def _advance_lines(

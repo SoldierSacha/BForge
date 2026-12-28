@@ -130,7 +130,9 @@ have a closed form, with `poincare_section` and with the same method written out
 counts the lines that turn back in their toroidal angle and still have a point, with each of
 the conditions that end a line and without them. Its `bits` and
 `compare` set the sections of two revisions of the package side by side, each given with
-`PYTHONPATH`, and its `alone` those of lines that are followed together and one by one. It takes
+`PYTHONPATH`, and its `alone` those of lines that are followed together and one by one. Its
+`finer` follows the lines of one of those sections, in the field of a loop and a wire, with
+coarser and with finer steps. It takes
 the fields of `tests/test_field_line.py`, which it loads by its path. Its `coarse` follows
 6,600 lines at 402 numbers of steps and takes four minutes, and its `around` follows lines that
 start beside the point without field, with and without a part of the field along the wire, and

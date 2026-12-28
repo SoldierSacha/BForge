@@ -14,8 +14,10 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.integrate import quad
 from scipy.special import lambertw
 
+import bforge.field_line as field_line
 from bforge import (
     MU_0,
     loop_magnetic_field,
@@ -23,7 +25,6 @@ from bforge import (
     poincare_section,
     trace_field_line,
 )
-from bforge.field_line import _turns_little
 
 
 def uniform_field(position: jax.Array, field_vector: tuple[float, float, float]) -> jax.Array:
@@ -74,12 +75,16 @@ def helix_rise_per_turn(radius: float, coil_current: float, vertical_field: floa
     return 4.0 * np.pi**2 * radius**2 * vertical_field / (MU_0 * coil_current)
 
 
-def wire_and_field_across(position: jax.Array, scale: float | jax.Array) -> jax.Array:
+def wire_and_field_across(
+    position: jax.Array, scale: float | jax.Array, along: float = 0.0
+) -> jax.Array:
     """A wire on the z axis and a uniform field along x, in units of the uniform field.
 
     With the current I of the wire and the strength B of the uniform field, `scale` is
     a = MU_0 I / (2 pi B) in m, which has the sign of the current: the field of the wire,
-    Griffiths Eq. 5.38, is then a (-y, x, 0) / rho**2 in units of B.
+    Griffiths Eq. 5.38, is then a (-y, x, 0) / rho**2 in units of B. A uniform part of
+    `along` times B along z is added. It is in neither of the two parts below, so the
+    radius of a line at each toroidal angle is the same with it as without it.
 
     In cylindrical coordinates B_R = B cos(phi) and B_phi = B (a / R - sin(phi)), so a
     line in a plane of constant z obeys dR / dphi = R**2 cos(phi) / (a - R sin(phi)),
@@ -99,7 +104,7 @@ def wire_and_field_across(position: jax.Array, scale: float | jax.Array) -> jax.
         [
             1.0 - scale * position[:, 1] / squared_radius,
             scale * position[:, 0] / squared_radius,
-            jnp.zeros_like(squared_radius),
+            jnp.full_like(squared_radius, along),
         ],
         axis=-1,
     )
@@ -636,17 +641,23 @@ def test_section_of_a_line_that_turns_back_ends(scale: float, steps_per_turn: in
 def test_section_of_a_line_that_the_sign_of_the_toroidal_field_alone_ends(
     scale: float, start_radius: float, steps_per_turn: int
 ) -> None:
-    # These lines of `wire_and_field_across` turn back, since S is above |a| / e. Along
-    # each, at its number of steps, the directions of the field at the four places of
-    # every step are within 45 degrees and the radius stays positive: with those two
-    # conditions of the Notes alone the line returns a finite point, between 0.02 and
-    # 0.35 m from the axis. At one place the toroidal field has the other sign than at
-    # the start, and that ends the line.
+    # These lines of `wire_and_field_across` turn back, since S is above |a| / e, here
+    # with a part along z of three times the field across. Along each, at its number of
+    # steps, the directions of the field at the four places of every step are within 45
+    # degrees in the plane of R and phi and in that of z and phi, and the radius stays
+    # positive: with those two conditions of the Notes alone the line returns a finite
+    # point, between 0.02 and 0.35 m from the axis. At one place the toroidal field has
+    # the other sign than at the start, and that ends the line. Without the part along
+    # z the directions end these lines as well: in the plane of z and phi the field is
+    # then along phi or against it, which is 180 degrees apart.
     start_position = np.array([[start_radius, 0.0, 0.0]])
 
     section = np.asarray(
         poincare_section(
-            partial(wire_and_field_across, scale=scale), start_position, 2, steps_per_turn
+            partial(wire_and_field_across, scale=scale, along=3.0),
+            start_position,
+            2,
+            steps_per_turn,
         )
     )
 
@@ -812,28 +823,117 @@ def test_line_ends_where_the_field_turns_by_more_than_45_degrees_between_the_mid
 @pytest.mark.parametrize(
     ("first_place", "second_place"), [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]
 )
+@pytest.mark.parametrize("across_part", [0, 2])
 @pytest.mark.parametrize(("angle_in_degrees", "expected"), [(44.0, True), (46.0, False)])
 def test_directions_are_compared_at_each_two_of_the_four_places(
-    first_place: int, second_place: int, angle_in_degrees: float, expected: bool
+    first_place: int, second_place: int, across_part: int, angle_in_degrees: float, expected: bool
 ) -> None:
     # `poincare_section` asks with `_turns_little` whether the directions at every two
-    # of the four places of a step are no more than 45 degrees apart. The directions of
-    # the first line here are in the plane of phi and z: along phi at one place of the
-    # pair, at the angle A from phi at the other, and at A / 2 at the two places that
-    # are left. So the two places of the pair are A apart, each of them is A / 2 from
-    # each of the other two, and those two have one direction: with A of 46 degrees the
-    # pair alone is more than 45 degrees apart, and with 44 degrees no two places are.
-    # The second line has the direction along phi at the four places.
+    # of the four places of a step are no more than 45 degrees apart, in the plane of R
+    # and phi and in the plane of z and phi. The directions of the first line here are
+    # in one of those planes, with the part `across_part` along R or along z: along phi
+    # at one place of the pair, at the angle A from phi at the other, and at A / 2 at
+    # the two places that are left. So the two places of the pair are A apart in that
+    # plane, each of them is A / 2 from each of the other two, and those two have one
+    # direction: with A of 46 degrees the pair alone is more than 45 degrees apart, and
+    # with 44 degrees no two places are. In the other plane the four directions are all
+    # along phi. The second line has the direction along phi at the four places.
     angle = np.deg2rad(angle_in_degrees)
     tilt = np.full(4, 0.5 * angle)
     tilt[first_place] = 0.0
     tilt[second_place] = angle
-    turning = np.stack([np.zeros(4), np.cos(tilt), np.sin(tilt)], axis=-1)
+    turning = np.zeros((4, 3))
+    turning[:, 1] = np.cos(tilt)
+    turning[:, across_part] = np.sin(tilt)
     steady = np.tile([0.0, 1.0, 0.0], (4, 1))
 
-    goes_on = np.asarray(_turns_little(jnp.asarray(np.stack([turning, steady], axis=1))))
+    directions = jnp.asarray(np.stack([turning, steady], axis=1))
+
+    goes_on = np.asarray(field_line._turns_little(directions))
 
     assert goes_on.tolist() == [[expected], [True]]
+
+
+@pytest.mark.parametrize("across_part", [0, 2])
+def test_directions_are_compared_in_two_planes_and_not_in_space(across_part: int) -> None:
+    # Two lines that each have one direction at the first three places of a step and
+    # another at the last.
+    # The parts of a direction are written along phi, along `across_part`, which is R or
+    # z, and along the third, and the angles follow from the tangents.
+    #
+    # - The first line has (1, 0, 0) and (1, tan(40 deg), tan(40 deg)), made unit
+    #   vectors. With either part beside phi left out the two are 40 degrees apart, so
+    #   the line goes on. In space they are further apart: the cosine of their angle is
+    #   1 / sqrt(1 + 2 tan(40 deg)**2), which is that of 49.9 degrees.
+    # - The second line has (1, 0, 10) and (1, tan(50 deg), 10). With the third part left
+    #   out the two are 50 degrees apart, so the line ends. In space they are nearer:
+    #   the cosine of their angle is 101 / sqrt(101 (101 + tan(50 deg)**2)), which is
+    #   that of 6.8 degrees.
+    #
+    # A rule that asked the 45 degrees in space would end the first and keep the second.
+    third_part = 2 - across_part
+    forty, fifty = np.tan(np.deg2rad(40.0)), np.tan(np.deg2rad(50.0))
+    ends = np.zeros((2, 2, 3))
+    ends[:, :, 1] = 1.0
+    ends[1, 0, across_part], ends[1, 0, third_part] = forty, forty
+    ends[:, 1, third_part] = 10.0
+    ends[1, 1, across_part] = fifty
+    ends /= np.linalg.norm(ends, axis=-1, keepdims=True)
+    directions = np.stack([ends[0], ends[0], ends[0], ends[1]])
+    in_space = np.rad2deg(np.arccos(np.sum(ends[0] * ends[1], axis=-1)))
+    assert_allclose(in_space, [49.9, 6.8], rtol=0.0, atol=0.05)
+
+    goes_on = np.asarray(field_line._turns_little(jnp.asarray(directions)))
+
+    assert goes_on.tolist() == [[True], [False]]
+
+
+@pytest.mark.parametrize("scale", [1.0, -1.0])
+@pytest.mark.parametrize("along", [0.3, 1.0, 10.0])
+@pytest.mark.parametrize("steps_per_turn", [16, 32])
+def test_part_of_the_field_along_the_wire_keeps_no_line_that_turns_back(
+    scale: float, along: float, steps_per_turn: int
+) -> None:
+    # A uniform part of the field along z changes neither the radius nor the toroidal
+    # angle of a line of `wire_and_field_across`, so the same lines turn back with it and
+    # have no next point, and a line that comes round returns to the same radius.
+    #
+    # The second start is 1e-6 of |a| / e above it. With 16 and with 32 steps that line
+    # passes the place where it turns between two of the four places of a step, with the
+    # toroidal field of one sign at all four. The field turns there by more than 45
+    # degrees in the plane of R and phi, which holds no part along z, and that ends the
+    # line whatever the part along z. In space, a part along z of the strength of the
+    # field across or more leaves the directions within 45 degrees of each other there.
+    #
+    # The first start comes round. Its height rises by the integral over a turn of
+    # dz / dphi = R B_z / B_phi = along R**2 / (a - R sin(phi)), with the radius that
+    # `radius_of_the_line_that_comes_round` gives, to the 1e-5 of it that the method
+    # leaves at 16 steps.
+    starts = np.array([0.2, (1.0 + 1.0e-6) / np.e, 0.4, 1.0])
+    start_position = np.column_stack([starts, np.zeros(4), [0.3, 0.0, 0.1, -0.2]])
+
+    section = np.asarray(
+        poincare_section(
+            partial(wire_and_field_across, scale=scale, along=along),
+            start_position,
+            1,
+            steps_per_turn,
+        )
+    )
+    without = np.asarray(
+        poincare_section(
+            partial(wire_and_field_across, scale=scale), start_position, 1, steps_per_turn
+        )
+    )
+
+    def rise_in_an_angle(toroidal_angle: float) -> float:
+        radius = radius_of_the_line_that_comes_round(0.2, toroidal_angle, scale)
+        return float(along * radius**2 / (scale - radius * np.sin(toroidal_angle)))
+
+    rise, _ = quad(rise_in_an_angle, 0.0, 2.0 * np.pi, epsabs=1e-12, epsrel=1e-12)
+    assert np.all(np.isnan(section[1, 1:]))
+    assert_allclose(section[1, 0, :2], without[1, 0, :2], rtol=1e-12)
+    assert_allclose(section[1, 0, 2] - 0.3, rise, rtol=1e-4)
 
 
 @pytest.mark.parametrize("pitch_tangent", [0.05, float(np.tan(np.deg2rad(40.0)))])

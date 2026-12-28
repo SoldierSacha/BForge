@@ -74,3 +74,58 @@ Added 2026-12-27, with the first and the second review round of that pull reques
   the first count of those lines took in 3,813 that run to infinity without turning,
   since their starts are beyond the point without field. The script now tells the three
   kinds of line apart, and `poincare_section` ends every one that runs to infinity.
+
+Decided 2026-12-28, by the maintainer, on the report of pull request 141:
+
+- **The 45 degrees are asked in two planes, and no longer in space:** in the plane of R
+  and phi and in the plane of z and phi, each for itself. The maintainer's reason: "A
+  uniform part along z changes neither the radius nor the angle of a line, so it must
+  not change which lines end. With the angle in space it does." That is so in a field
+  whose parts along R and phi do not depend on z, as in the case with a closed form. The
+  maintainer put the
+  change into `_turns_little` at `de51750` and ran `validation/field_line_turning.py
+  around`, for one sign of the current. Of the 11,065 lines beside the point without
+  field that turn back, with a part along z of the strength of the field across, 2,115
+  had a point with 64 steps a turn and 346 with 1024, and now 56 and none have one, as
+  without that part. With 16 steps it is 36 in place of 234. Of the 540 lines on the
+  x axis, 257, 188 and 82 had a point with 16, 32 and 64 steps, and now none has, with a
+  part along z of 0.3, 1 or 10 times the field across. Without a part along z every
+  count is the one that the record had. The 73 tests of `tests/test_field_line.py`
+  passed with either form, and the maintainer asked for a test that tells the two apart.
+  This supersedes what item 1 above and the entry of 2026-12-27 say of the directions
+  in space and of the lines that a part along the wire lets pass.
+- **The maintainer's trial on coils, repeated.** On the 169 poses, with the third
+  condition, with up to 60 turns a line and with both forms of the 45 degrees. A turn is
+  right if it ends within 1 mm of the same line followed along its length. With 64
+  steps a turn both forms end all 51 turns that have no next point and none of 77,791
+  right ones. With 96 steps they end all 53 and none of 78,043. It is recorded as the
+  maintainer's trial, which no script of the repository repeats.
+- **The third condition stays.**
+- **The same to rounding is enough** for the positions of the lines that go on. The
+  record gains one sentence: beside a point without field the same rounding grows, on
+  `main` as well. It gives no figures.
+- **The fix merges as this filter.** That it also ends lines beside a point without
+  field which `main` followed well is accepted.
+- **The nine other ways of forming the conditions**, which no reviewer could verify, can
+  stay unverified.
+- **The `nan` in reverse mode** from a line that starts on the z axis, which both
+  reviewers found outside the change, goes into issue 134, and point 7 of that issue is
+  settled.
+- **The change has a review of its own:** one round, and up to two more if a finding must
+  be fixed.
+
+Added 2026-12-28, with the change to the two planes:
+
+- **In the field of a loop and a wire** that `validation/field_line_turning.py` compares
+  bit for bit with `main`, four of eight lines now end with the 32 steps a turn of that
+  section. The rule in space and `main` followed them. `main` has them 0.13 to 0.53 m
+  from where 4,096 steps a turn put them after four turns, so no line that was right is
+  lost there. The script has a mode `finer` that prints it.
+- **The script runs with the package of `main` again.** Since `de51750` the tests that it
+  loads imported `_turns_little` by its name, which `main` does not have, so that `bits`
+  and `alone` could not be run for `main`. The tests reach the function through its
+  module now.
+- **The test of the lines that the sign alone ends has a part along z.** In a field
+  without one, two directions are 0 or 180 degrees apart in the plane of z and phi, so
+  that the directions end those lines too.
+

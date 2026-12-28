@@ -6,6 +6,7 @@
     uv run python validation/field_line_turning.py bits FILE
     uv run python validation/field_line_turning.py compare FILE FILE
     uv run python validation/field_line_turning.py alone
+    uv run python validation/field_line_turning.py finer
 
 A wire on the z axis with the current I and a uniform field of the strength B along x
 have, with a = MU_0 I / (2 pi B), the field B (cos(phi), a / R - sin(phi), 0) in its parts
@@ -22,7 +23,8 @@ The script follows lines of that field, for a of 1 m and of -1 m, with
 `bforge.poincare_section` and with the classical Runge-Kutta method written out here in
 NumPy. The NumPy method goes on whatever the field does, and notes in every step the
 three conditions under which `poincare_section` ends a line: the sign of the toroidal
-field, the directions of the field, and the sign of the radius.
+field, the directions of the field in the plane of R and phi and in that of z and phi,
+and the sign of the radius.
 
 ``scan`` takes 60 lines that come round and 540 that turn back, with starts out to 30 m,
 for two turns with 16 to 1024 steps a turn. It prints
@@ -65,7 +67,10 @@ above that come round, each followed without and with compilation. Run at two re
 ``compare`` then prints how many of the numbers that are finite in both files differ, and
 by how much of the largest coordinate of their case. ``alone`` follows the lines of
 three of the cases together and one by one, and prints how many numbers differ between
-the two, at the revision that is checked out.
+the two, at the revision that is checked out. ``finer`` follows the eight lines of the
+case of a loop and a wire for four turns with 16 to 256 steps a turn, at that revision,
+and prints for each whether it has ended, and if not how far it is from where 4,096 steps
+a turn put it.
 
 Section "Field lines that turn back" of `docs/validation.md`
 (validation-field-lines-that-turn-back) records the output.
@@ -119,6 +124,8 @@ FAR_LINES = (
     (33424.55197295, 140),
 )
 LARGEST_TURN_COSINE = np.sqrt(0.5)
+# Steps a turn of the lines that `finer` takes for right.
+FINE_STEP_COUNT = 4096
 
 
 def write(line: str) -> None:
@@ -146,8 +153,10 @@ def followed_in_numpy(
     Returns the radius after each turn, of shape ``(turn_count, N)``, and for each turn
     whether up to its end three things held at every place of every step: the slope was
     finite and the toroidal field had the sign of the start; the directions of the field
-    at the four places of the step were within 45 degrees of each other; and the radius
-    was positive.
+    at the four places of the step were within 45 degrees of each other in the plane of
+    R and phi and in that of z and phi; and the radius was positive. The field has no
+    part along z, so two directions are 0 or 180 degrees apart in the second plane, as
+    the toroidal field has one sign at the two places or not.
     """
     step = 2.0 * np.pi / steps_per_turn
     radius = starts.copy()
@@ -166,11 +175,15 @@ def followed_in_numpy(
                         state = radius + fraction * step * slopes[-1]
                     parts = field_parts(state, angle + fraction * step, scale)
                     slopes.append(state * parts[:, 0] / parts[:, 1])
-                    directions.append(parts / np.linalg.norm(parts, axis=-1, keepdims=True))
+                    directions.append(parts)
                     keeps_sign &= np.isfinite(slopes[-1]) & (np.sign(parts[:, 1]) == start_sign)
                     is_off_axis &= state > 0.0
-                cosines = np.einsum("inc,jnc->ijn", np.stack(directions), np.stack(directions))
-                turns_little &= np.all(cosines >= LARGEST_TURN_COSINE, axis=(0, 1))
+                for plane in (slice(0, 2), slice(1, 3)):
+                    in_plane = np.stack(directions)[..., plane]
+                    lengths = np.linalg.norm(in_plane, axis=-1)
+                    products = np.einsum("inc,jnc->ijn", in_plane, in_plane)
+                    bound = LARGEST_TURN_COSINE * lengths[:, None] * lengths[None]
+                    turns_little &= np.all(products >= bound, axis=(0, 1))
                 radius = radius + step / 6.0 * (
                     slopes[0] + 2.0 * slopes[1] + 2.0 * slopes[2] + slopes[3]
                 )
@@ -435,6 +448,15 @@ def fields_of_the_tests() -> ModuleType:
 Section = Callable[[jax.Array], jax.Array]
 
 
+def loop_and_wire(fields: ModuleType) -> Section:
+    """Return the field of a loop of 1 m with 20 kA and a wire on its axis with 100 kA."""
+
+    def field(position: jax.Array) -> jax.Array:
+        return bforge.loop_magnetic_field(position, 1.0, 2.0e4) + fields.wire_field(position, 1.0e5)
+
+    return field
+
+
 def cases() -> dict[str, tuple[Section, FloatArray]]:
     """Return the sections that are compared bit for bit, each with the starts of its lines."""
     fields = fields_of_the_tests()
@@ -446,9 +468,6 @@ def cases() -> dict[str, tuple[Section, FloatArray]]:
         [rng.uniform(0.5, 0.9, 8), np.zeros(8), rng.uniform(-0.2, 0.2, 8)], axis=1
     )
     coming_round = np.stack([np.linspace(0.05, 0.36, 16), np.zeros(16), np.zeros(16)], axis=1)
-
-    def loop_and_wire(position: jax.Array) -> jax.Array:
-        return bforge.loop_magnetic_field(position, 1.0, 2.0e4) + fields.wire_field(position, 1.0e5)
 
     def rising(start: jax.Array) -> jax.Array:
         return bforge.poincare_section(lambda x: fields.rising_field(x, 0.1), start, 5, 12)
@@ -462,7 +481,7 @@ def cases() -> dict[str, tuple[Section, FloatArray]]:
         "a rising field, 12 steps": (rising, about_the_axis),
         "a wire and a field along z, 24 steps": (helix, about_the_axis),
         "a loop and a wire, 32 steps": (
-            lambda start: bforge.poincare_section(loop_and_wire, start, 4, 32),
+            lambda start: bforge.poincare_section(loop_and_wire(fields), start, 4, 32),
             in_the_loop,
         ),
         "a wire and a field across, a = 1 m, 64 steps": (
@@ -534,6 +553,25 @@ def alone() -> None:
             )
 
 
+def finer() -> None:
+    """Print which lines of the loop and the wire have ended, and how right the others are."""
+    field = loop_and_wire(fields_of_the_tests())
+    starts = cases()["a loop and a wire, 32 steps"][1]
+    fine = np.asarray(bforge.poincare_section(field, starts, 4, FINE_STEP_COUNT))[4]
+    write(
+        f"a loop and a wire, {len(starts)} lines that start at the radii "
+        f"{np.round(starts[:, 0], 3).tolist()} m: after 4 turns, ended or the distance from "
+        f"the place with {FINE_STEP_COUNT} steps a turn in m"
+    )
+    for steps_per_turn in (16, 32, 64, 128, 256):
+        section = np.asarray(bforge.poincare_section(field, starts, 4, steps_per_turn))[4]
+        distances = np.linalg.norm(section - fine, axis=-1)
+        places = ", ".join(
+            "ended" if np.isnan(distance) else f"{distance:.1e}" for distance in distances
+        )
+        write(f"  {steps_per_turn:4d} steps: {places}")
+
+
 if __name__ == "__main__":
     MODES: dict[str, Callable[..., None]] = {
         "scan": scan,
@@ -542,5 +580,6 @@ if __name__ == "__main__":
         "bits": write_bits,
         "compare": compare,
         "alone": alone,
+        "finer": finer,
     }
     MODES[sys.argv[1]](*sys.argv[2:])
