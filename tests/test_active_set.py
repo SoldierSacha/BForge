@@ -37,6 +37,8 @@ from bforge._active_set import (
     _Candidate,
     _closest_step,
     _closing_step,
+    _combinations,
+    _conclusion,
     _corrected,
     _dependence,
     _dependent_members,
@@ -68,6 +70,7 @@ from bforge._active_set import (
     _point_below,
     _principal_moves,
     _range_programs,
+    _Record,
     _release,
     _rescue,
     _restore,
@@ -79,11 +82,13 @@ from bforge._active_set import (
     _solve,
     _SolvedSets,
     _steadiest_part,
+    _Taken,
     _Trial,
     _trial,
     _try_move,
     _unchanging_directions,
     _value_terms,
+    _variable_allowances,
     _ways_down,
     _within_limits,
     _working_set,
@@ -1076,12 +1081,12 @@ def test_the_first_part_of_a_move_found_is_taken_and_later_moves_are_only_tried_
     expansion = _expand(problem, np.array([0.3, 0.0]), 1.0)
     asked: list[tuple[list[bool], bool]] = []
 
-    def part_of_each_move(*request: Any) -> tuple[np.ndarray, bool]:
+    def part_of_each_move(*request: Any) -> _Taken:
         # The request is the move, the fraction of it that is allowed, the model, the
         # variables free to move, the constraints held and whether to try it whole only.
         is_free, is_whole_only = request[3], request[5]
         asked.append((is_free.tolist(), is_whole_only))
-        return is_free.astype(np.float64), False
+        return _Taken(is_free.astype(np.float64), False, 0.0)
 
     assessment = _assess(expansion, part_of_each_move, lambda *_: None, True)
 
@@ -1089,6 +1094,88 @@ def test_the_first_part_of_a_move_found_is_taken_and_later_moves_are_only_tried_
     assert assessment.moved_to is not None
     assert_allclose(assessment.moved_to, [1.0, 0.0], rtol=0.0, atol=0.0)
     assert assessment.message == MESSAGE_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("part_length", "part_value", "takes_part"),
+    [
+        # The part ends lower than the whole move and moves a variable by twice the
+        # tolerance on a step: it is the step.
+        (2.0 * POINT_TOLERANCE, -2.0, True),
+        # It ends as low as the whole move, and no lower.
+        (2.0 * POINT_TOLERANCE, -1.0, False),
+        # It ends higher.
+        (2.0 * POINT_TOLERANCE, -0.5, False),
+        # It ends lower and moves a variable by half the tolerance: that is no real step.
+        (0.5 * POINT_TOLERANCE, -2.0, False),
+    ],
+)
+def test_a_part_goes_before_a_whole_move_only_if_it_ends_lower_and_is_a_real_step(
+    part_length: float, part_value: float, takes_part: bool
+) -> None:
+    # The cost of the test above at the same point, with its three moves. The first is
+    # answered with a part of it, which lowers u0 by a given length and has a given value
+    # of the cost, and the second with the whole of it, at the value -1. A whole move goes
+    # before a part unless the part gains more and gets somewhere: a run that takes a whole
+    # move which gains next to nothing, step after step, where a part gains more each
+    # time, uses up its steps.
+    problem = scaled_problem(2, lambda point: -((point[0] - 0.5) ** 2) - 2.0 * point[1] ** 2)
+    start = np.array([0.3, 0.0])
+    expansion = _expand(problem, start, 1.0)
+    part = _Taken(start - np.array([part_length, 0.0]), False, part_value)
+    whole = _Taken(np.array([0.0, 1.0]), True, -1.0)
+    answers = iter([part, whole])
+
+    assessment = _assess(expansion, lambda *_: next(answers), lambda *_: None, True)
+
+    assert expansion.value > -0.5
+    assert assessment.moved_to is not None
+    wanted = part.point if takes_part else whole.point
+    assert_allclose(assessment.moved_to, wanted, rtol=0.0, atol=0.0)
+    assert assessment.message == MESSAGE_LIMIT
+
+
+def test_a_move_that_is_taken_comes_with_the_quantity_at_its_end_over_its_scale() -> None:
+    # 3 - 2 u from u = 1/4, with the scale 4 and the move 1/2. The model predicts a fall of
+    # 1/4 of the scale, the cost falls by that, and the whole move is taken: to u = 3/4,
+    # where the cost is 3/2, which is 3/8 of its scale.
+    problem = scaled_problem(1, lambda point: 3.0 - 2.0 * point[0])
+    expansion = _expand(problem, np.array([0.25]), 4.0)
+    is_free = np.array([True])
+    is_held = np.zeros(0, dtype=bool)
+
+    trial = _try_move(
+        problem,
+        expansion,
+        4.0,
+        _Leeway(*_kept_ranges(expansion, None), False),
+        np.array([0.5]),
+        1.0,
+        _solve(expansion, is_free, is_held),
+        is_free,
+        is_held,
+        False,
+    )
+
+    assert trial is not None
+    assert trial.is_whole
+    assert_allclose(trial.point, [0.75], rtol=0.0, atol=0.0)
+    assert_allclose(trial.value, 0.375, rtol=1e-15)
+
+
+def test_the_rounding_of_the_scaled_variables_is_allowed_for_in_a_margin() -> None:
+    # The margins 2 u - 3 v and v**2 of variables from -1/2 to 1/2, at u = 0 and v = -1/4,
+    # where the scaled variables are 1/2 and 1/4. The gradients are (2, -3) and (0, -1/2),
+    # and one rounding error of each scaled variable times their magnitudes comes to
+    # 2/2 + 3/4 and 1/8 rounding errors. The size of u in its own unit, which is zero,
+    # says nothing of it.
+    problem = centred_problem(
+        2, lambda u, _v: u, [lambda u, v: 2.0 * u - 3.0 * v, lambda _u, v: v**2]
+    )
+    expansion = _expand(problem, np.array([0.5, 0.25]), 1.0)
+
+    assert expansion.magnitude.tolist() == [0.0, 0.25]
+    assert_allclose(_variable_allowances(expansion), [1.75 * EPSILON, 0.125 * EPSILON], rtol=1e-15)
 
 
 def test_a_move_that_a_constraint_stops_is_preferred_to_a_short_one_taken_whole() -> None:
@@ -4092,8 +4179,11 @@ def test_another_curvature_is_one_beyond_the_rounding_of_its_terms(
     curvature = np.array([[1.0, 0.9], [0.9, 1.0]])
     curvatures = np.stack([curvature, curvature, (1.0 + stretch) * curvature])
     tangent = np.array([[1.0], [-1.0]]) / math.sqrt(2.0)
+    coefficients = np.array([[1.0, 1.0]])
 
-    assert _has_other_curvature(curvatures, np.array([[1.0, 1.0]]), tangent) is is_other
+    is_found = _has_other_curvature(curvatures, coefficients, np.zeros((1, 2)), tangent)
+
+    assert is_found is is_other
 
 
 @pytest.mark.parametrize(("change", "is_other"), [(1.5e-14, False), (4.0e-14, True)])
@@ -4111,9 +4201,132 @@ def test_another_curvature_between_two_tangent_directions_is_one_too(
     coupling = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
     curvatures = np.stack([curvature, curvature + change * coupling])
 
-    is_found = _has_other_curvature(curvatures, np.array([[1.0]]), np.eye(3)[:, :2])
+    is_found = _has_other_curvature(
+        curvatures, np.array([[1.0]]), np.zeros((1, 1)), np.eye(3)[:, :2]
+    )
 
     assert is_found is is_other
+
+
+@pytest.mark.parametrize(
+    ("doubt", "is_other"),
+    [
+        # Taken to the letter, the coefficient gives the copy another curvature.
+        (0.0, True),
+        # Known to 2e-17, it gives none: 1e3 times that is more than the difference.
+        (2.0e-17, False),
+        # Known to 0.9e-17, the difference is beyond its doubt and the rounding of the sums.
+        (0.9e-17, True),
+    ],
+)
+def test_a_coefficient_that_is_rounding_makes_no_other_curvature_of_a_copy(
+    doubt: float, is_other: bool
+) -> None:
+    # Two constraints followed, with the second derivatives 1/10 and 1e3 along the one
+    # tangent direction, and the first given again. Its gradient is the first to the
+    # letter: the coefficients are 1 and 0. The 0 comes here as 1.39e-17, which is what a
+    # triangular solve left of it in the case of issue 76. Times the 1e3 of the second
+    # constraint it makes a difference of 1.39e-14 along the direction, where the sums,
+    # 1/10 + 1/10 + 1.39e-14, are known to 64 roundings of themselves, 2.84e-15. With the
+    # doubt d of that coefficient, the difference has to pass 2.84e-15 + 1e3 d.
+    first = np.array([[0.1, 0.0], [0.0, 0.0]])
+    second = np.array([[1.0e3, 0.0], [0.0, 0.0]])
+    curvatures = np.stack([first, second, first])
+    coefficients = np.array([[1.0], [1.39e-17]])
+    doubts = np.array([[0.0], [doubt]])
+    tangent = np.array([[1.0], [0.0]])
+
+    assert 64.0 * EPSILON * 0.2 < 1.39e-14
+    assert (64.0 * EPSILON * 0.2 + 1.0e3 * doubt < 1.39e-14) == is_other
+    assert _has_other_curvature(curvatures, coefficients, doubts, tangent) is is_other
+
+
+def test_the_combinations_come_with_the_rounding_of_their_solve() -> None:
+    # The triangle T = [[2, 1], [0, 4]] and two dependent columns, (2, 0, 0) and (3, 8, 6),
+    # of which the third entries lie outside it. The coefficients solve T x = b on the
+    # first two rows: (1, 0) and (1/2, 2). The inverse of T has the magnitudes
+    # [[1/2, 1/8], [0, 1/4]], and the terms of the solve are |T| |x| plus the length of the
+    # column: (2, 0) + 2 and (3, 8) + sqrt(109). Each coefficient is known to 64 roundings
+    # of the first applied to the second.
+    corner = np.array([[2.0, 1.0], [0.0, 4.0]])
+    dependent = np.array([[2.0, 3.0], [0.0, 8.0], [0.0, 6.0]])
+    length = math.sqrt(109.0)
+
+    coefficients, doubts = _combinations(corner, dependent)
+
+    assert_allclose(coefficients, [[1.0, 0.5], [0.0, 2.0]], rtol=1e-15, atol=1e-300)
+    terms = np.array(
+        [
+            [0.5 * 4.0 + 0.125 * 2.0, 0.5 * (3.0 + length) + 0.125 * (8.0 + length)],
+            [0.25 * 2.0, 0.25 * (8.0 + length)],
+        ]
+    )
+    assert_allclose(doubts, 64.0 * EPSILON * terms, rtol=1e-14)
+
+
+def copies_of_curved_constraints(seed: int, change: float) -> tuple[ScaledProblem, np.ndarray]:
+    """Draw two or three curved constraints, each given three times, at a point that all hold.
+
+    The second derivatives are up to 1e3 and the gradients from 1e-2 to 1e2, with four to
+    eight variables, so that a direction is left that keeps every constraint. With a
+    ``change``, one entry of the second derivatives of the second copy of the first
+    constraint, and the entry across the diagonal from it, are that fraction of the largest
+    entry larger: the copy is then no copy.
+    """
+    draws = np.random.default_rng(seed)
+    variable_count = int(draws.integers(4, 9))
+    constraint_count = int(draws.integers(2, 4))
+    point = draws.uniform(0.2, 0.8, variable_count)
+    rates = draws.normal(size=(constraint_count, variable_count))
+    rates = np.repeat(rates * 10.0 ** draws.uniform(-2, 2, (constraint_count, 1)), 3, axis=0)
+    bends = draws.normal(size=(constraint_count, variable_count, variable_count))
+    bends = bends * 10.0 ** draws.uniform(-2, 3, (constraint_count, 1, 1))
+    bends = np.repeat(0.5 * (bends + bends.transpose(0, 2, 1)), 3, axis=0)
+    row, column = (int(index) for index in draws.integers(variable_count, size=2))
+    bends[1, row, column] += change * np.max(np.abs(bends[1]))
+    bends[1, column, row] = bends[1, row, column]
+    slope = jnp.asarray(draws.uniform(0.5, 2.0, constraint_count) @ rates[::3])
+    gradients, curvatures = jnp.asarray(rates), jnp.asarray(bends)
+
+    def cost(scaled: jax.Array) -> tuple[jax.Array, jax.Array]:
+        return slope @ (scaled - point), slope
+
+    def margins(scaled: jax.Array) -> jax.Array:
+        moved = scaled - point
+        return gradients @ moved + 0.5 * jnp.einsum("i,kij,j->k", moved, curvatures, moved)
+
+    def jacobian(scaled: jax.Array) -> jax.Array:
+        return gradients + jnp.einsum("kij,j->ki", curvatures, scaled - point)
+
+    problem = ScaledProblem(
+        objective_and_gradient=cost,
+        objective_hessian=lambda _: jnp.zeros((variable_count, variable_count)),
+        margins=margins,
+        margins_jacobian=jacobian,
+        margins_hessian=lambda _: curvatures,
+        is_equality=np.zeros(3 * constraint_count, dtype=bool),
+        offsets=np.zeros(variable_count),
+    )
+    return problem, point
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_copies_of_a_curved_constraint_are_no_other_curvature_and_a_changed_copy_is(
+    seed: int,
+) -> None:
+    # Issue 76: with each constraint given three times, the gradients of the copies are
+    # those of the constraints to the letter, and so are their second derivatives. The
+    # triangular solve gives coefficients of 1e-17 where 0 is exact, and second
+    # derivatives of 1e3 make of them more than the rounding of the sums. With one entry of
+    # one copy larger by 1e-6 of the largest, the copy has a curvature of its own.
+    found = []
+    for change in (0.0, 1.0e-6):
+        problem, point = copies_of_curved_constraints(seed, change)
+        expansion = _expand(problem, point, 1.0)
+        everything = np.ones(expansion.margins.size, dtype=bool)
+        found.append(_solve(expansion, np.ones(point.size, dtype=bool), everything).is_ambiguous)
+
+    assert found == [False, True]
 
 
 @pytest.mark.parametrize(
@@ -5160,7 +5373,7 @@ def test_a_saddle_on_a_weakly_held_bound_is_not_verified(
 
 
 @pytest.mark.parametrize("has_limit", [False, True])
-def test_a_point_with_lower_ground_past_a_weakly_held_bound_is_not_verified(
+def test_a_point_with_lower_ground_past_a_weakly_held_bound_is_left_for_it(
     has_limit: bool,
 ) -> None:
     # With a, b and v the variables less 1/2, minimize
@@ -5172,10 +5385,18 @@ def test_a_point_with_lower_ground_past_a_weakly_held_bound_is_not_verified(
     # it is -(0.99 t - m)**2 / 2 + 1e-6 t**2: lower than at the start from a little past
     # t = m / 0.99, or 1.01e-7, on. At t = 3e-7 it is lower by 1.9e-14, ten times the
     # rounding error of the cost. The moves that are tried go along directions in which b
-    # leads, which meet the constraint, and none of them is taken.
+    # leads, which meet the constraint, and none of them is taken: the test does not pass,
+    # for a way that was refused. The search is made beside such a point as well. It finds
+    # the lower ground, and the refinement follows it down to the minimum.
+    #
+    # That is where a meets its upper limit, a = 1/2, with the constraint met. With
+    # d = a - b, v above its floor by k d**2 / 2 and l the multiplier of the constraint:
+    # m + v - a + b / 100 = l along v, and v / 100 + 1e-6 b = l k d along b. The three are
+    # solved below by putting each into the next, from d = 1e-3.
     #
     # Where the limit v >= 0 holds the point as weakly as the constraint did, and the
-    # constraint starts 1e-6 below it, the same point is lower.
+    # constraint starts 1e-6 below it, the same point is lower, and the minimum is where v
+    # is that much less.
     multiplier, bend = 1.0e-7, 1.0e6
     depth = 1.0e-6 if has_limit else 0.0
     base = 0.0 if has_limit else 0.5
@@ -5197,8 +5418,17 @@ def test_a_point_with_lower_ground_past_a_weakly_held_bound_is_not_verified(
     assert float(margin(jnp.asarray(beside))) > 0.0
     fall = float(cost(jnp.asarray(start)) - cost(jnp.asarray(beside)))
     assert_allclose(fall, 0.5 * (0.99 * 3.0e-7 - 1.0e-7) ** 2 - 9.0e-20, rtol=1e-2)
-    assert not result.converged
-    assert result.message == MESSAGE_NO_DECREASE
+    gap, level, held_by = 1.0e-3, 0.5, 0.0
+    for _ in range(60):
+        level = 0.5 - 0.01 * (0.5 - gap) - multiplier + held_by
+        gap = math.sqrt(2.0 * (level + depth) / bend)
+        held_by = (0.01 * level + 1.0e-6 * (0.5 - gap)) / (bend * gap)
+    assert result.converged
+    # A converged result is within the tolerance on a step of the minimum, and over that
+    # distance the multiplier changes by 1e-7 / d of itself, which is 1e-4.
+    assert_allclose(result.point, [1.0, 1.0 - gap, base + level], rtol=0.0, atol=POINT_TOLERANCE)
+    assert_allclose(result.multipliers, [held_by], rtol=1e-3)
+    assert float(cost(jnp.asarray(result.point))) < -0.12
 
 
 def test_a_bound_that_holds_clearly_only_beside_another_is_released_with_it() -> None:
@@ -5473,7 +5703,7 @@ def test_a_point_that_the_model_does_not_settle_on_proves_nothing() -> None:
         (1.0001e-7, 1.0e-10),
     ],
 )
-def test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound(
+def test_a_slope_along_a_level_direction_is_followed_beside_a_weak_bound(
     slope: float, past_the_bound: float
 ) -> None:
     # To the variables of `weakly_held_minimum`, with k m = 1/50 for which the start is
@@ -5481,6 +5711,11 @@ def test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound(
     # clearly holds q, and the cost s z + q + z q. On the constraint it falls along z at the
     # rate s as far as the limit of z, by s / 2. From a start past the constraint, where
     # the cost is lower by as much as q is below zero, that is still a fall.
+    #
+    # The test does not pass at the start, for a way of the model with the weak bound
+    # released that is refused. The search is made beside such a point as well, and
+    # follows the slope to the limit of z. That is the minimum: the slope s holds z on its
+    # limit, and q >= 0 holds q with the multiplier 1 + z, which is 1/2 there.
     multiplier = 1.0e-7
 
     def cost(point: jax.Array) -> jax.Array:
@@ -5493,12 +5728,14 @@ def test_a_slope_along_a_level_direction_is_not_verified_beside_a_weak_bound(
     ]
     start = np.array([0.5, 0.5, 0.5, 0.5 - past_the_bound])
 
-    result = refine(scaled_problem(4, cost, margins, [False, False]), start, 1.0, 1)
+    result = refine(scaled_problem(4, cost, margins, [False, False]), start, 1.0, 10)
 
     fall = float(cost(jnp.asarray(start)) - cost(jnp.array([0.5, 0.5, 0.0, 0.5])))
     assert_allclose(fall, 0.5 * slope - past_the_bound, rtol=1e-6)
-    assert_allclose(result.point, start, rtol=0.0, atol=0.0)
-    assert not result.converged
+    assert result.converged
+    assert result.point[2] == 0.0
+    assert_allclose(result.point, [0.5, 0.5, 0.0, 0.5], rtol=0.0, atol=POINT_TOLERANCE)
+    assert_allclose(result.multipliers, [multiplier, 0.5], rtol=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -5615,6 +5852,50 @@ def test_the_rule_refuses_the_saddles_of_issue_101(
     assert float(cost(*(further - 0.5))) < -1.0e-9
     assert all(float(margin(*(further - 0.5))) >= -1.0e-12 for margin in margins)
     assert _multipliers_once_held(expansion, working.limit_sign, candidate) is None
+
+
+@pytest.mark.parametrize(("found_for", "asked"), [(None, [0, 1]), (0, [0]), (1, [0, 1])])
+def test_a_point_that_a_refused_way_keeps_from_passing_is_searched_for_each_candidate(
+    monkeypatch: pytest.MonkeyPatch, found_for: int | None, asked: list[int]
+) -> None:
+    # -b**2 / 2 + 1e-18 a b + q**2 / 2 at the middle, which is a saddle of issue 101 that
+    # the proof does not hold for (`test_the_rule_refuses_the_saddles_of_issue_101`). Here
+    # the records say that the model had a way down, which was refused: the test does not
+    # pass, for that alone. The search is asked for each working set that balances the
+    # gradient, in their order, and the first lower point that it gives is where the
+    # refinement goes. Where it gives none, the point is reported as it was before the
+    # search was made there. The two working sets are the same but for the group that
+    # each is said to have released, and the moves of each are replaced by that group, so
+    # that the search shows which it was asked for.
+    problem = centred_problem(3, lambda a, b, q: -0.5 * b**2 + 1.0e-18 * a * b + 0.5 * q**2)
+    expansion = _expand(problem, np.full(3, 0.5), 1.0)
+    working = _working_set(expansion)
+    everything, nothing_held = np.ones(3, dtype=bool), np.zeros(0, dtype=bool)
+    candidates = [
+        _Candidate(group, 0, working.base.multipliers, everything, nothing_held) for group in (0, 1)
+    ]
+    refused = _Record(True, True, False)
+    lower = np.array([0.5, 0.0, 0.5])
+    searched: list[int] = []
+
+    def find_lower(group: Any) -> np.ndarray | None:
+        searched.append(group)
+        return lower if group == found_for else None
+
+    monkeypatch.setattr(active_set, "_falling_moves", lambda *given: given[2].released)
+
+    assessment = _conclusion(expansion, working, candidates, {0: refused, 1: refused}, find_lower)
+
+    assert _multipliers_once_held(expansion, working.limit_sign, candidates[0]) is None
+    assert searched == asked
+    if found_for is None:
+        assert assessment.moved_to is None
+        assert assessment.message == MESSAGE_NO_DECREASE
+        assert not assessment.is_searched
+    else:
+        assert assessment.moved_to is lower
+        assert assessment.message == MESSAGE_LIMIT
+        assert assessment.is_searched
 
 
 def test_a_fall_along_a_constraint_that_is_hardly_tilted_is_seen() -> None:
@@ -6473,14 +6754,24 @@ def test_a_slope_that_a_coupling_to_a_held_variable_could_cancel_is_followed() -
     assert_allclose(result.multipliers, [0.5], rtol=1e-12)
 
 
-def test_the_saddle_under_a_bound_with_a_small_multiplier_is_left() -> None:
-    # The second example of issue 101: M v + (v + w)**2 / 2 - C u**2 / 2 + H u (v + w) over
-    # v >= K u**2 / 2, with M K = 0.95 C. On the bound, with w = -v - H u, the cost is
+def test_the_saddle_under_a_bound_with_a_small_multiplier_is_left_for_a_minimum() -> None:
+    # The second example of issue 101, and the example of issue 129:
+    # M v + (v + w)**2 / 2 - C u**2 / 2 + H u (v + w) over v >= K u**2 / 2, with
+    # M K = 0.95 C. On the bound, with w = -v - H u, the cost is
     # (M K - C - H**2) u**2 / 2 = -2.5e-4 u**2: the middle is a saddle, which the bound hides
     # by lending the curvature 0.95 C that a move within the tolerance could cancel. The
-    # refinement leaves it for a lower point that meets the bound. How far it then gets is
-    # where rounding stops the ordinary moves, which is not tested: the variables are zero in
-    # their own unit there, and a margin of 1e-16 of their range cannot be met any closer.
+    # refinement leaves it for a lower point that meets the bound, and follows the bound
+    # to where v meets its limit, 1/2, with u**2 = 1 / K. There the multiplier of the
+    # bound is (C + H**2) / K, and the cost M / 2 - (C + H**2) / (2 K), which is -1.105e-8.
+    #
+    # The variables are zero in their own unit at the saddle, and a margin with a gradient
+    # of 1 along one of them takes values 1.1e-16 apart there. A move is restored only
+    # where a margin may be off by that, which the sizes of its terms do not give.
+    #
+    # For u below zero w = -v - H u is within its limit, and for u above zero its limit
+    # stops it, 6.6e-7 short: v then ends short of its own, at a minimum that is 1.4e-14
+    # higher. Which of the two a run ends at is where rounding takes it, and the
+    # tolerances take both.
     small, lacking, coupling = 4.2e-7, 1.0e-2, 1.0e-4
     bend = 0.95 * lacking / small
 
@@ -6492,8 +6783,13 @@ def test_the_saddle_under_a_bound_with_a_small_multiplier_is_left() -> None:
     result = refine(problem, np.full(3, 0.5), 1.0, 50)
 
     u, v, w = result.point - 0.5
-    assert float(cost(u, v, w)) < 0.0
-    assert u != 0.0
+    least = small / 2 - (lacking + coupling**2) / (2 * bend)
+    assert_allclose(least, -1.10528526e-8, rtol=1e-8)
+    assert result.converged
+    assert_allclose(float(cost(u, v, w)), least, rtol=1e-5)
+    assert_allclose(abs(u), bend**-0.5, rtol=1e-4)
+    assert_allclose(v, 0.5, rtol=0.0, atol=1e-6)
+    assert_allclose(result.multipliers, [(lacking + coupling**2) / bend], rtol=1e-6)
     assert v - bend * u**2 / 2 >= -FEASIBILITY_TOLERANCE
 
 

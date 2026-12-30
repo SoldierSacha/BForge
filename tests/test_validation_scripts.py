@@ -6,6 +6,7 @@ finishes, and check what the runner and its table make of each. No physics is in
 so none of the invariants CLAUDE.md lists applies.
 """
 
+import collections
 import importlib.util
 import io
 import itertools
@@ -76,8 +77,8 @@ def runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revisions: list[str]
         [("raising", str(raising), [], True), ("finishing", str(finishing), [], True)],
     )
 
-    def write_one_record(handle: Any, revision: str) -> None:
-        revisions.append(revision)
+    def write_one_record(handle: Any, revision: str, is_only_moved: bool = False) -> None:
+        revisions.append(f"{revision}, and only what moved" if is_only_moved else revision)
         handle.write(json.dumps(RECORD) + "\n")
 
     monkeypatch.setattr(module, "_refinement", write_one_record)
@@ -4256,21 +4257,25 @@ def test_a_call_is_measured_with_what_the_refinement_allows_at_its_new_end(
     assert_allclose(allowed, [64.0 * np.finfo(np.float64).eps], rtol=1e-12)
 
 
+# The two minima of the second and of the last example, by u, v and w. With
+# BEND = 0.95 * 1e-2 / 4.2e-7 the least of the last has u = 1/2 - BEND**-0.5, v on its upper
+# limit and w = 1e-4 BEND**-0.5. The second has u on the other side of 1/2 by as much but for
+# 4e-9, v 6.4e-7 short of its limit, and w on its own. Those of the second example are the
+# same less 1/2, since its variables run from -1/2 to 1/2.
+ACROSS = (0.95 * 1.0e-2 / 4.2e-7) ** -0.5
+THE_LEAST = (0.5 - ACROSS, 1.0, 1.0e-4 * ACROSS)
+THE_SECOND = (0.5 + ACROSS, 1.0 - 6.4e-7, 0.0)
+THE_LEAST_FROM_ZERO = (-ACROSS, 0.5, 1.0e-4 * ACROSS - 0.5)
+THE_SECOND_FROM_ZERO = (ACROSS, 0.5 - 6.4e-7, -0.5)
 EXAMPLE_RESULTS = [
     (True, -0.125 - 2.5e-10, (0.5,)),
-    (False, -1.0e-15, (0.0,)),
+    (True, -1.10528526e-8, (4.42105705e-7,), THE_LEAST_FROM_ZERO),
     (True, -4.5e-8, (0.5,)),
     (True, -5.6e-5, (0.0, 5.6e-5)),
     (True, -4.5e-8, (1.5,)),
     (True, -4.5e-8, (1.5, 0.0)),
     (True, -1.10528526e-8, (4.42105705e-7,)),
 ]
-# The two minima of the last example, by u, v and w. With BEND = 0.95 * 1e-2 / 4.2e-7 the least
-# has u = 1/2 - BEND**-0.5, v on its upper limit and w = 1e-4 BEND**-0.5. The second has u on
-# the other side of 1/2 by as much but for 4e-9, v 6.4e-7 short of its limit, and w on its own.
-ACROSS = (0.95 * 1.0e-2 / 4.2e-7) ** -0.5
-THE_LEAST = (0.5 - ACROSS, 1.0, 1.0e-4 * ACROSS)
-THE_SECOND = (0.5 + ACROSS, 1.0 - 6.4e-7, 0.0)
 
 
 @pytest.mark.parametrize(
@@ -4280,12 +4285,18 @@ THE_SECOND = (0.5 + ACROSS, 1.0 - 6.4e-7, 0.0)
         ({}, 0),
         ({0: (True, -0.125 - 2.5e-10, (1.5,))}, 0),
         # The first at the cost of the saddle, or at its least with another multiplier, or not
-        # converged there. The second not below zero. The fourth not below the feasible point
-        # that is known, at -1e-8.
+        # converged there. The fourth not below the feasible point that is known, at -1e-8.
         ({0: (True, 0.0, (1.0,))}, 1),
         ({0: (True, -0.125 - 2.5e-10, (1.0,))}, 1),
         ({0: (False, -0.125 - 2.5e-10, (1.5,))}, 1),
-        ({1: (True, 0.0, (4.2e-7,))}, 1),
+        # The second, which is the example of issue 129: at its other minimum, then at the
+        # saddle, at its least without converging, where rounding stopped it before the
+        # change for that issue, and with the numbers of its least at the saddle.
+        ({1: (True, -1.10528382e-8, (4.42105691e-7,), THE_SECOND_FROM_ZERO)}, 0),
+        ({1: (True, 0.0, (4.2e-7,), (0.0, 0.0, 0.0))}, 1),
+        ({1: (False, -1.10528526e-8, (4.42105705e-7,), THE_LEAST_FROM_ZERO)}, 1),
+        ({1: (False, -1.0e-15, (0.0,), (2.8e-6, 0.0, 0.0))}, 1),
+        ({1: (True, -1.10528526e-8, (4.42105705e-7,), (0.0, 0.0, 0.0))}, 1),
         ({3: (True, -0.9e-8, (0.0, 0.0)), 5: (True, -4.5e-8, (1.0, 0.0))}, 2),
         # The last, which is the second with every variable from 0 to 1: at its other
         # minimum, where w is on its limit and v 6.4e-7 short of its own, 1.4e-14 higher and
@@ -4345,13 +4356,35 @@ def test_the_examples_are_held_to_what_is_known_of_their_least(
     assert left_results.EXAMPLES[6].limits == dict.fromkeys(("u", "v", "w"), (0.0, 1.0))
     assert printed.count("FAILS") == failed
     assert printed.endswith(f"{failed} of 7 examples fail the bar\n")
-    # The last example says which of its two minima the result is at, and no other does.
-    last = printed.splitlines()[-2]
-    is_at_the_second = len(changed.get(6, ())) == 4 and changed[6][3] == THE_SECOND
-    is_at_the_least = len(changed.get(6, ())) < 4
-    assert last.endswith(", at the second minimum, 1.4e-14 higher") == is_at_the_second
-    assert last.endswith(", at the least") == is_at_the_least
-    assert printed.count(", at ") == is_at_the_second + is_at_the_least
+    # The second and the last example say which of their two minima the result is at, and
+    # no other does.
+    lines = printed.splitlines()
+    place_of_second = results[1][3]
+    for line, at_the_least, at_the_second in (
+        (lines[1], place_of_second == THE_LEAST_FROM_ZERO, place_of_second == THE_SECOND_FROM_ZERO),
+        (lines[-2], len(results[6]) < 4, results[6][3:] == (THE_SECOND,)),
+    ):
+        assert line.endswith(", at the second minimum, 1.4e-14 higher") == at_the_second
+        assert line.endswith(", at the least") == at_the_least
+    at_a_minimum = (place_of_second in (THE_LEAST_FROM_ZERO, THE_SECOND_FROM_ZERO)) + (
+        len(results[6]) < 4 or results[6][3] == THE_SECOND
+    )
+    assert printed.count(", at ") == at_a_minimum
+
+
+def test_the_second_example_has_the_minima_of_the_last_less_a_half(
+    left_results: ModuleType,
+) -> None:
+    # The last example is the second with 1/2 added to every variable: the two have the same
+    # least cost and multiplier, and their minima differ by that 1/2 in every variable.
+    second, last = left_results.EXAMPLES[1], left_results.EXAMPLES[6]
+
+    assert second.cost == last.cost
+    assert second.multipliers == last.multipliers
+    assert second.below == last.below
+    assert [name for name, _ in second.places] == [name for name, _ in last.places]
+    for (_, from_zero), (_, from_a_half) in zip(second.places, last.places, strict=True):
+        assert_allclose(from_zero, np.array(from_a_half) - 0.5, rtol=0.0, atol=1e-15)
 
 
 def test_the_second_minimum_of_the_last_example_is_one(left_results: ModuleType) -> None:
@@ -6023,3 +6056,820 @@ def test_a_fall_that_the_margins_hide_is_counted_from_the_point_that_an_end_is_m
     assert_allclose(less.hidden, 3.0e-10, rtol=1e-6)
     assert (turned.kind, turned.fall) == (left_results.NOTHING, 0.0)
     assert_allclose(turned.hidden, 7.0e-10, rtol=1e-6)
+
+
+@pytest.fixture
+def gained_and_lost(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Load the script that counts what is gained and lost, with its neighbours on the path."""
+    monkeypatch.syspath_prepend(str(REPOSITORY / "validation"))
+    return load_script("optimizer_gained_and_lost")
+
+
+@pytest.mark.parametrize(
+    ("was_converged", "is_converged", "shift", "is_judged"),
+    [
+        # Lost, at the point where it was.
+        (True, False, (0.0, 0.0), True),
+        # Converged both times, with no variable more than 1e-7 away, though the two
+        # together are 1.1e-7 by their length, and then with one variable 1.5e-7 away.
+        (True, True, (0.8e-7, 0.8e-7), False),
+        (True, True, (0.0, 1.5e-7), True),
+        # Gained, and converged neither time, each half the range away.
+        (False, True, (0.0, 0.5), False),
+        (False, False, (0.0, 0.5), False),
+    ],
+)
+def test_a_result_is_judged_only_where_it_is_lost_or_has_moved(
+    was_converged: bool, is_converged: bool, shift: tuple[float, float], is_judged: bool
+) -> None:
+    runner = load_script("optimizer_before_after")
+    before = refinement([0.5, 0.25], converged=was_converged)
+    after = refinement([0.5 + shift[0], 0.25 + shift[1]], converged=is_converged)
+
+    assert runner.MOVED_BEYOND == 1.0e-7
+    assert runner.is_lost_or_moved(before, after) is is_judged
+
+
+@pytest.mark.parametrize(("is_only_moved", "judged"), [(False, [0, 1, 2]), (True, [1, 2])])
+def test_a_comparison_of_what_moved_judges_no_call_that_changed_where_it_was(
+    left_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    is_only_moved: bool,
+    judged: list[int],
+) -> None:
+    # Three calls of `refine` that were converged. The first is converged at the same point
+    # after another number of steps: it is not the same in every number, and has not moved.
+    # The second is not converged any more, and the third is converged 2e-7 away. A
+    # comparison of the refinement judges all three, and one of what moved the last two.
+    #
+    # A comparison of the refinement calls the module of the revision first each time. One
+    # of what moved calls the module that is checked out first for every other call, so
+    # that neither always pays for what a first call compiles, and both keep the time of
+    # the two calls, that of the revision first.
+    runner = load_script("optimizer_before_after")
+    verified = _active_set.MESSAGE_VERIFIED
+    before = [refinement([0.5], message=verified) for _ in range(3)]
+    after = [
+        refinement([0.5], message=verified, steps=2),
+        refinement([0.5], converged=False),
+        refinement([0.5 + 2.0e-7], message=verified),
+    ]
+    written = io.StringIO()
+    called: list[str] = []
+    handed: list[Any] = []
+    clock = [0.0]
+
+    def refining(name: str, results: list[Any]) -> Any:
+        def refine(*_: Any) -> Any:
+            called.append(name)
+            # The module of the revision takes 2 s by this clock, and the other 5 s.
+            clock[0] += 2.0 if name == "then" else 5.0
+            return results[len(handed)]
+
+        return refine
+
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setitem(
+        sys.modules,
+        "optimizer_differential",
+        SimpleNamespace(load=lambda _: SimpleNamespace(refine=refining("then", before))),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "optimizer_left_results",
+        SimpleNamespace(is_the_same=left_results.is_the_same, judged_call=lambda *_: ("k", "d")),
+    )
+    monkeypatch.setattr(runner._active_set, "refine", refining("now", after))
+    monkeypatch.setattr(runner.optimization, "refine", runner.optimization.refine)
+    monkeypatch.setattr(runner.time, "perf_counter", lambda: clock[0])
+
+    runner._refinement(written, "a revision", is_only_moved)
+    for _ in range(3):
+        handed.append(runner._active_set.refine("the problem", np.array([0.5]), 1.0, 10))
+
+    records = [json.loads(line) for line in written.getvalue().splitlines()]
+    assert [record["call"] for record in records if "left" in record] == judged
+    assert all(result is given for result, given in zip(handed, before, strict=True))
+    in_turn = ["then", "now", "now", "then", "then", "now"]
+    assert called == (in_turn if is_only_moved else ["then", "now"] * 3)
+    assert [record["seconds"] for record in records] == [[2.0, 5.0]] * 3
+
+
+def test_a_comparison_of_what_moved_runs_the_batteries_of_the_refinement_and_fails_no_call(
+    runner: ModuleType, revisions: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The batteries of a comparison of what moved are those of a comparison of the
+    # refinement, the two that call `refine` alone among them. Its calls are made with the
+    # revision after the colon, and only those that moved are judged. Its table lists how a
+    # call was judged, and does not fail where the lines of the bar of issue 101 would fail
+    # it: the bar that it is for asks nothing of a single call.
+    #
+    # The table adds up the time of the calls with each module: 3 s and 3.25 s here, and
+    # those of a record without times as nothing. A table of another comparison says
+    # nothing of the time.
+    failing = {**RECORD, "left": {"kind": "FAILS: left", "detail": "why not"}}
+    timed = [{**RECORD, "seconds": [1.0, 1.05]}, {**failing, "seconds": [2.0, 2.2]}, RECORD]
+
+    runner.run("moved:HEAD", "finishing")
+    write_calls(runner, COMPARISON, "finishing", timed[:1])
+    runner.table(COMPARISON, ["finishing"])
+    assert "the calls took" not in capsys.readouterr().out
+    write_calls(runner, "moved:HEAD", "finishing", timed)
+    runner.table("moved:HEAD", ["finishing"])
+
+    assert revisions == ["HEAD, and only what moved"]
+    with_its_own_jobs = load_script("optimizer_before_after")
+    jobs = with_its_own_jobs.jobs_of("moved:HEAD")
+    assert jobs == with_its_own_jobs.jobs_of("refinement:HEAD")
+    assert set(jobs) - set(with_its_own_jobs.jobs_of("package:HEAD")) == {"curved", "mixed"}
+    printed = capsys.readouterr().out
+    assert "| finishing | 3 |" in printed
+    assert "finishing call 0: FAILS: left: why not\n" in printed
+    assert printed.endswith(
+        "0 calls that left are of kind C of line 3\n"
+        "the calls took 3.0 s with the module of the revision and 3.2 s with the one that is "
+        "checked out, 1.083 times as long\n"
+    )
+    # Calls that were not timed have no ratio of their times.
+    write_calls(runner, "moved:HEAD", "finishing", [RECORD])
+    runner.table("moved:HEAD", ["finishing"])
+    assert capsys.readouterr().out.endswith(
+        "the calls took 0.0 s with the module of the revision and 0.0 s with the one that is "
+        "checked out\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "costs", "counted"),
+    [
+        # The same in every number, and converged.
+        (((0.5, 0.25), True, 3), ((0.5, 0.25), True, 3), (1.0, 1.0), {"SAME", "BEFORE", "NOW"}),
+        # Lost where it was, with a cost that is 2e-9 higher.
+        (
+            ((0.5, 0.25), True, 3),
+            ((0.5, 0.25), False, 3),
+            (1.0, 1.0 + 2.0e-9),
+            {"BEFORE", "LOST", "JUDGED", "ENDS_HIGHER"},
+        ),
+        # Lost half the range away: it has not moved, which is said of a result that is
+        # converged both times.
+        (
+            ((0.5, 0.25), True, 3),
+            ((0.5, 0.75), False, 3),
+            (1.0, 1.0),
+            {"BEFORE", "LOST", "JUDGED"},
+        ),
+        # Gained, half the range away, with a cost that is 2e-9 lower.
+        (
+            ((0.5, 0.25), False, 3),
+            ((0.5, 0.75), True, 3),
+            (1.0, 1.0 - 2.0e-9),
+            {"NOW", "GAINED", "ENDS_LOWER"},
+        ),
+        # Converged both times: 1.5e-7 away in one variable, 0.8e-7 away in both, and at the
+        # same point after another number of steps. A cost that differs by 5e-10 is neither
+        # lower nor higher.
+        (
+            ((0.5, 0.25), True, 3),
+            ((0.5, 0.25 + 1.5e-7), True, 3),
+            (1.0, 1.0 + 5.0e-10),
+            {"BEFORE", "NOW", "MOVED", "JUDGED"},
+        ),
+        (
+            ((0.5, 0.25), True, 3),
+            ((0.5 + 0.8e-7, 0.25 + 0.8e-7), True, 3),
+            (1.0, 1.0 - 5.0e-10),
+            {"BEFORE", "NOW", "NEAR"},
+        ),
+        (((0.5, 0.25), True, 3), ((0.5, 0.25), True, 4), (1.0, 1.0), {"BEFORE", "NOW", "NEAR"}),
+        # Converged neither time: changed, and the same after every step that it was given.
+        (((0.5, 0.25), False, 3), ((0.5, 0.75), False, 3), (1.0, 1.0), {"NEITHER"}),
+        (
+            ((0.5, 0.25), False, 300),
+            ((0.5, 0.25), False, 300),
+            (1.0, 1.0),
+            {"SAME", "LIMIT_BEFORE", "LIMIT_NOW"},
+        ),
+    ],
+)
+def test_a_pair_of_results_is_counted_by_what_became_of_it(
+    gained_and_lost: ModuleType,
+    before: tuple[Any, bool, int],
+    after: tuple[Any, bool, int],
+    costs: tuple[float, float],
+    counted: set[str],
+) -> None:
+    old = refinement(before[0], converged=before[1], steps=before[2])
+    new = refinement(after[0], converged=after[1], steps=after[2])
+
+    counts = gained_and_lost.counted(old, new, costs)
+
+    steps = {gained_and_lost.STEPS_BEFORE: before[2], gained_and_lost.STEPS_NOW: after[2]}
+    wanted = {getattr(gained_and_lost, name) for name in counted} | {gained_and_lost.STARTS}
+    assert gained_and_lost.STEP_LIMIT == 300
+    assert {name for name, number in counts.items() if number and name not in steps} == wanted
+    assert {name: counts[name] for name in steps} == steps
+    assert all(int(number) == 1 for name, number in counts.items() if name in wanted)
+
+
+def accounted(
+    gained_and_lost: ModuleType,
+    left_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    results: tuple[Any, Any],
+    is_sampled: bool,
+    kinds: dict[float, str] | None = None,
+    records: tuple[dict[str, Any], dict[str, Any]] | None = None,
+    is_saddle: bool = False,
+    is_only_counted: bool = False,
+    again: str = "stays",
+) -> tuple[Any, list[float], list[Any]]:
+    """Account for one start at 1/2 with results made by hand, a judge and a revision too.
+
+    ``kinds`` says what the judge finds beside a result, by its first variable, and nothing
+    lower where it does not say. ``again`` says what the module of the revision does where it
+    is started again at a point: it stays there not converged, is converged there, ends not
+    converged elsewhere, or raises an error. With the account come the first variable of
+    every result that the judge was asked of, in order, and the points that the module of
+    the revision was started again at.
+    """
+    kinds = kinds or {}
+    asked: list[float] = []
+    started_at: list[Any] = []
+
+    def new_ground(_: Any, result: Any, objective_scale: float, seed: int) -> Any:
+        assert (objective_scale, seed) == (2.0, 7)
+        asked.append(float(result.point[0]))
+        kind = kinds.get(float(result.point[0]), gained_and_lost.NOTHING)
+        return gained_and_lost.Ground(kind, 0.25, 0.0, 8.0e-15)
+
+    def refined(module: Any, _: Any, point: Any, objective_scale: float) -> Any:
+        assert module == "the module of the revision"
+        assert objective_scale == 2.0
+        started_at.append(np.asarray(point).tolist())
+        if again == "raises":
+            return "an error"
+        end = [0.25] if again == "ends elsewhere" else point
+        return refinement(end, converged=again == "is converged there")
+
+    case = gained_and_lost.Posed(
+        one_variable(left_results), [(np.array([0.5]), 2.0)], is_saddle, is_only_counted
+    )
+    monkeypatch.setattr(gained_and_lost, "new_ground", new_ground)
+    monkeypatch.setattr(gained_and_lost, "refined", refined)
+    monkeypatch.setattr(case.__class__, "scaled", lambda _: "the problem as refine takes it")
+    account = gained_and_lost.account_of(
+        case,
+        "one 7/0",
+        case.starts[0],
+        results,
+        7,
+        is_sampled,
+        ({}, {}) if records is None else records,
+        "the module of the revision",
+    )
+    return account, asked, started_at
+
+
+def test_a_result_that_is_the_same_is_judged_once_where_it_is_sampled_and_converged(
+    gained_and_lost: ModuleType, left_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A result that is the same in every number both times. Where the seed is sampled and
+    # the result converged, the judge is asked once, and what it finds counts for the
+    # revision and for now alike: a lower point, nothing, or a search that shows nothing,
+    # which is counted apart on each side. Where the seed is not sampled, or the result not
+    # converged, the judge is not asked.
+    script = gained_and_lost
+    result = refinement([0.75], message=_active_set.MESSAGE_VERIFIED)
+    found = {}
+    for kind in (script.LOWER, script.NOTHING, left_results.UNDECIDED, left_results.NO_POINT):
+        account, asked, _ = accounted(
+            script, left_results, monkeypatch, (result, result), True, {0.75: kind}
+        )
+        found[kind] = (
+            {name for name, number in account.counts.items() if number and "sampled" in name},
+            asked,
+            account.line,
+        )
+    unsampled = accounted(script, left_results, monkeypatch, (result, result), False)
+    open_result = refinement([0.75], converged=False)
+    unconverged = accounted(script, left_results, monkeypatch, (open_result, open_result), True)
+
+    both = {script.SAMPLED_BEFORE, script.SAMPLED_NOW}
+    lower = {script.SAMPLED_BEFORE_LOWER, script.SAMPLED_NOW_LOWER}
+    unshown = {script.SAMPLED_BEFORE_UNSHOWN, script.SAMPLED_NOW_UNSHOWN}
+    assert found[script.LOWER] == (both | lower, [0.75], "")
+    assert found[script.NOTHING] == (both, [0.75], "")
+    assert found[left_results.UNDECIDED] == (both | unshown, [0.75], "")
+    assert found[left_results.NO_POINT] == (both | unshown, [0.75], "")
+    for account, asked, _ in (unsampled, unconverged):
+        assert asked == []
+        assert not any(number for name, number in account.counts.items() if "sampled" in name)
+        assert account.line == ""
+
+
+@pytest.mark.parametrize("again", ["stays", "is converged there", "ends elsewhere", "raises"])
+def test_a_lost_result_is_judged_and_started_again_at_its_new_end_with_the_revision(
+    gained_and_lost: ModuleType,
+    left_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    again: str,
+) -> None:
+    # A result that was converged at 3/4 and ends at 5/8, not converged, on a seed that is
+    # not sampled. The judge is asked beside the old result, and of nothing else. The module
+    # of the revision is started again at the new end. Where it stays there, not converged,
+    # the run stopped at something that the revision has too. Where it is converged there,
+    # ends elsewhere or raises an error, the result is one to trace.
+    stays = again == "stays"
+    script = gained_and_lost
+    before = refinement([0.75], message=_active_set.MESSAGE_VERIFIED)
+    after = refinement([0.625], converged=False, message="why it stopped")
+
+    account, asked, started_at = accounted(
+        script, left_results, monkeypatch, (before, after), False, {0.75: script.LOWER}, again=again
+    )
+
+    assert asked == [0.75]
+    assert started_at == [[0.625]]
+    assert account.counts[script.LOST] == account.counts[script.JUDGED] == 1
+    assert account.counts[script.GOES_ON] == (not stays)
+    assert not any(number for name, number in account.counts.items() if "sampled" in name)
+    # The cost of the problem is its variable.
+    told = "the cost changes by -1.2e-01, 1.2e-01 away, in 1 and 1 steps"
+    from_there = "stays there" if stays else "leaves it: to be traced"
+    assert account.line == (
+        f"one 7/0: lost: why it stopped; {told}; beside the old result: {script.LOWER}; "
+        f"from the new end the module of the revision {from_there}\n"
+    )
+
+
+def test_a_result_that_moved_is_judged_at_both_ends_and_one_that_is_near_at_neither(
+    gained_and_lost: ModuleType, left_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Converged both times, on a seed that is not sampled: 2e-7 apart, the judge is asked
+    # beside each end, and the line says what it found. 5e-8 apart it is not asked. On a
+    # sampled seed it is asked beside each end of a result that is near too, since the two
+    # are not the same in every number, and beside the one end of a result that is gained.
+    script = gained_and_lost
+    verified = _active_set.MESSAGE_VERIFIED
+    before = refinement([0.75], message=verified)
+    moved = refinement([0.75 + 2.0e-7], message=verified)
+    near = refinement([0.75 + 5.0e-8], message=verified)
+    kinds = {0.75 + 2.0e-7: script.LOWER}
+
+    far = accounted(script, left_results, monkeypatch, (before, moved), False, kinds)
+    close = accounted(script, left_results, monkeypatch, (before, near), False)
+    sampled = accounted(script, left_results, monkeypatch, (before, near), True)
+    open_result = refinement([0.75], converged=False)
+    gained = accounted(script, left_results, monkeypatch, (open_result, near), True)
+
+    assert far[1] == [0.75, 0.75 + 2.0e-7]
+    assert far[0].line == (
+        "one 7/0: moved: the cost changes by +2.0e-07, 2.0e-07 away, in 1 and 1 steps; "
+        f"beside the old result: {script.NOTHING}; beside the new end: {script.LOWER}\n"
+    )
+    assert far[0].counts[script.MOVED] == far[0].counts[script.JUDGED] == 1
+    assert close[1] == []
+    assert close[0].line == ""
+    assert close[0].counts[script.NEAR] == 1
+    assert sampled[1] == [0.75, 0.75 + 5.0e-8]
+    assert sampled[0].counts[script.SAMPLED_BEFORE] == sampled[0].counts[script.SAMPLED_NOW] == 1
+    assert gained[1] == [0.75 + 5.0e-8]
+    assert gained[0].counts[script.SAMPLED_BEFORE] == 0
+    assert gained[0].counts[script.SAMPLED_NOW] == gained[0].counts[script.GAINED] == 1
+    # A result that is gained on a sampled seed is counted as such, with what is beside it,
+    # and one that was converged before is not, whatever is beside its new end.
+    with_lower = accounted(script, left_results, monkeypatch, (open_result, moved), True, kinds)
+    moved_sampled = accounted(script, left_results, monkeypatch, (before, moved), True, kinds)
+    assert gained[0].counts[script.SAMPLED_GAINED] == 1
+    assert gained[0].counts[script.SAMPLED_GAINED_LOWER] == 0
+    assert with_lower[0].counts[script.SAMPLED_GAINED] == 1
+    assert with_lower[0].counts[script.SAMPLED_GAINED_LOWER] == 1
+    assert moved_sampled[0].counts[script.SAMPLED_NOW_LOWER] == 1
+    assert moved_sampled[0].counts[script.SAMPLED_GAINED] == 0
+    assert moved_sampled[0].counts[script.SAMPLED_GAINED_LOWER] == 0
+    assert all(started == [] for _, _, started in (far, close, sampled, gained, with_lower))
+
+
+@pytest.mark.parametrize(
+    ("is_saddle", "is_only_counted", "point", "converged", "fails"),
+    [
+        (True, False, 0.5, True, True),
+        # A saddle that is only counted, one that is left, one that is not verified, and a
+        # start that is no saddle.
+        (True, True, 0.5, True, False),
+        (True, False, 0.75, True, False),
+        (True, False, 0.5, False, False),
+        (False, False, 0.5, True, False),
+    ],
+)
+def test_a_saddle_that_is_verified_at_its_start_fails(
+    gained_and_lost: ModuleType,
+    left_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    is_saddle: bool,
+    is_only_counted: bool,
+    point: float,
+    converged: bool,
+    fails: bool,
+) -> None:
+    script = gained_and_lost
+    result = refinement([point], converged=converged)
+
+    account, asked, _ = accounted(
+        script,
+        left_results,
+        monkeypatch,
+        (result, result),
+        False,
+        is_saddle=is_saddle,
+        is_only_counted=is_only_counted,
+    )
+
+    assert account.counts.get(script.SADDLES, 0) == fails
+    assert account.line == (f"one 7/0: FAILS: {script.SADDLES}\n" if fails else "")
+    assert asked == []
+
+
+def test_what_the_judge_found_beside_a_result_is_read_again_for_the_same_result_alone(
+    gained_and_lost: ModuleType, left_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A lost result, judged beside its old end. The record that the first run leaves is given
+    # to a second: for the same result of the revision the judge is not asked again, and
+    # what it found is read. For another result of the revision, or another state of the
+    # judge, it is asked.
+    script = gained_and_lost
+    verified = _active_set.MESSAGE_VERIFIED
+    before = refinement([0.75], message=verified)
+    other = refinement([0.75], message=verified, steps=2)
+    after = refinement([0.625], converged=False)
+    first: dict[str, Any] = {}
+    kinds = {0.75: script.LOWER}
+
+    made = accounted(script, left_results, monkeypatch, (before, after), False, kinds, ({}, first))
+    second: dict[str, Any] = {}
+    read = accounted(
+        script, left_results, monkeypatch, (before, after), False, None, (first, second)
+    )
+    again = accounted(script, left_results, monkeypatch, (other, after), False, None, (first, {}))
+    monkeypatch.setattr(script, "JUDGE_STATE", "another state of the judge")
+    anew = accounted(script, left_results, monkeypatch, (before, after), False, None, (first, {}))
+
+    assert made[1] == [0.75]
+    assert set(first) == {"old"}
+    assert read[1] == []
+    assert read[0].line == made[0].line
+    assert script.LOWER in read[0].line
+    assert second == first
+    assert again[1] == [0.75]
+    assert anew[1] == [0.75]
+
+
+def test_every_start_of_a_seed_is_accounted_for_with_the_result_of_the_revision_kept(
+    gained_and_lost: ModuleType, left_results: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A seed with four starts. From the first both modules raise an error, from the second
+    # the module that is checked out alone, which fails, and from the third that of the
+    # revision alone, whose result of now is counted with nothing to compare it with. The
+    # fourth has a result both times. The result of the revision is read from a record that
+    # has the mark of the start, and made where the record has another mark.
+    script = gained_and_lost
+    verified = _active_set.MESSAGE_VERIFIED
+    starts = [(np.array([value]), 1.0) for value in (0.1, 0.2, 0.3, 0.4)]
+    case = script.Posed(one_variable(left_results), starts, False)
+    monkeypatch.setattr(case.__class__, "scaled", lambda _: "the problem")
+    monkeypatch.setattr(script, "posed_for_leaving", lambda *_: case)
+    monkeypatch.setattr(script, "load", lambda name: f"the module of {name}")
+    refined_with: list[tuple[Any, float]] = []
+    now = {0.1: "an error", 0.2: "an error of now", 0.3: refinement([0.3], message=verified)}
+    then = {0.1: "an error", 0.3: "an error of then"}
+
+    def refined(module: Any, _: Any, point: Any, __: float) -> Any:
+        start = float(point[0])
+        refined_with.append((module, start))
+        given = then if module == "the module of git:a revision" else now
+        return given.get(start, refinement([start], message=verified))
+
+    monkeypatch.setattr(script, "refined", refined)
+    of_another = {"posed": "the mark of another start", "before": {"raised": "an error of it"}}
+    kept = [{"posed": script.posed_mark(case, 0), "before": {"raised": "an error"}}, of_another]
+
+    accounts, records = script.sorted_seed(("a revision", "one", 7, False, kept))
+
+    revision = "the module of git:a revision"
+    assert [module == revision for module, _ in refined_with] == [False, True, False] + [
+        True,
+        False,
+    ] * 2
+    assert [start for _, start in refined_with] == [0.1, 0.2, 0.2, 0.3, 0.3, 0.4, 0.4]
+    assert [account.counts for account in accounts[:3]] == [
+        {script.STARTS: 1, script.RAISED_BOTH: 1},
+        {script.STARTS: 1, script.RAISED_NOW: 1},
+        {script.STARTS: 1, script.RAISED_BEFORE: 1, script.NOW: True},
+    ]
+    assert accounts[1].line == f"one 7/1: FAILS: {script.RAISED_NOW}: an error of now\n"
+    assert accounts[0].line == accounts[2].line == accounts[3].line == ""
+    assert accounts[3].counts[script.SAME] == accounts[3].counts[script.BEFORE] == 1
+    assert [record["posed"] for record in records] == [
+        script.posed_mark(case, index) for index in range(4)
+    ]
+    assert records[0]["before"] == {"raised": "an error"}
+    assert records[3]["before"]["point"] == [0.4]
+
+
+def test_the_seeds_that_are_sampled_are_the_first_of_a_run(
+    gained_and_lost: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A hundred seeds of each of the four families of issue 101 and twenty of any other.
+    # A run asks every seed in turn, says which are sampled, keeps the record of each, and
+    # adds up what they give. A second run reads what the first kept.
+    script = gained_and_lost
+    asked: list[tuple[int, bool, list[Any]]] = []
+
+    def sorted_seed(arguments: tuple[Any, ...]) -> Any:
+        revision, family, seed, is_sampled, kept = arguments
+        assert (revision, family) == ("a revision", "tangled")
+        asked.append((seed, is_sampled, kept))
+        line = "a line\n" if seed == 30 else ""
+        return [script.Account({script.STARTS: 1, script.LOST: seed == 30}, line)], [{"seed": seed}]
+
+    monkeypatch.setattr(script, "Pool", InThisProcess)
+    monkeypatch.setattr(script, "sorted_seed", sorted_seed)
+    monkeypatch.setattr(script, "folder_of", lambda _, name: tmp_path / name)
+
+    counts, folder = script.counted_family("a revision", "tangled", 10, 35)
+    script.counted_family("a revision", "tangled", 10, 12)
+
+    assert [script.sampled_seeds(family) for family in ("plain", "box", "saddle", "two")] == [
+        100
+    ] * 4
+    assert [script.sampled_seeds(family) for family in ("tangled", "shared", "bent")] == [20] * 3
+    assert folder == tmp_path / "gained_and_lost" / "tangled"
+    assert [(seed, is_sampled) for seed, is_sampled, _ in asked[:25]] == [
+        (seed, seed < 30) for seed in range(10, 35)
+    ]
+    assert all(kept == [] for _, _, kept in asked[:25])
+    assert [kept for _, _, kept in asked[25:]] == [[{"seed": 10}], [{"seed": 11}]]
+    assert counts == {script.STARTS: 25, script.LOST: 1}
+
+
+TABLE_OF_THE_BATTERIES = (
+    "| Job | Calls | converged before, not after | converged only after | "
+    "converged both, at the same point | of which in another number of iterations | "
+    "converged both, at another point | converged neither, with the same message | "
+    "converged neither, with another message | raised the second time | "
+    "the same in every number |\n"
+    "| curved | 40 | 1 | 2 | 20 | 3 | 4 | 5 | 6 | 2 | 9 |\n"
+    "| all | 100 | 3 | 7 | 60 | 5 | 11 | 9 | 8 | 2 | 50 |\n"
+    "curved call 3: converged before, not after\n"
+)
+
+
+def output_of(script: ModuleType, family: str, counts: dict[str, int]) -> str:
+    """Return the output of a run of a family as far as the total reads it."""
+    header = f"{family}, seeds 0 to 9, against a revision:"
+    return f"a line\n{header}\n{script.COUNTS}{json.dumps(counts)}\n"
+
+
+def test_the_counts_of_the_cases_are_added_up_group_by_group(
+    gained_and_lost: ModuleType,
+) -> None:
+    # Three outputs of the script, each with its header and its line of counts, and the
+    # table of the batteries. An output is counted with the four families of issue 101 or
+    # with the older ones by the family that its header names, and the table apart. Of its
+    # last row the calls are the starts, those converged before and not after are lost,
+    # those converged only after are gained, and those converged both times, at the same
+    # point or at another, were converged and are.
+    script = gained_and_lost
+    box = output_of(script, "box", {script.STARTS: 10, script.LOST: 1})
+    saddle = output_of(script, "saddle", {script.STARTS: 4, script.LOST: 2})
+    tangled = output_of(script, "tangled", {script.STARTS: 5, script.GAINED: 2})
+
+    of_the_batteries = script.battery_counts(TABLE_OF_THE_BATTERIES)
+    totals = script.total_of([box, tangled, TABLE_OF_THE_BATTERIES, saddle])
+
+    assert of_the_batteries == {
+        script.STARTS: 100,
+        script.BEFORE: 3 + 60 + 11,
+        script.NOW: 7 + 60 + 11,
+        script.LOST: 3,
+        script.GAINED: 7,
+    }
+    assert totals == {
+        script.FOUR: {script.STARTS: 14, script.LOST: 3},
+        script.OLDER: {script.STARTS: 5, script.GAINED: 2},
+        script.BATTERIES: of_the_batteries,
+    }
+    assert [script.group_of(output_of(script, family, {})) for family in ("plain", "two")] == [
+        script.FOUR
+    ] * 2
+    assert script.group_of(output_of(script, "mixed", {})) == script.OLDER
+    with pytest.raises(SystemExit, match="the family 'bent' is in no group of the bar"):
+        script.total_of([output_of(script, "bent", {})])
+    with pytest.raises(SystemExit, match="2 lines of one output give its counts"):
+        script.total_of([box + tangled])
+    with pytest.raises(SystemExit, match="0 rows of a table add up the calls"):
+        script.total_of(["an output with neither\n"])
+    another_row = "| all | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |\n"
+    with pytest.raises(SystemExit, match="2 rows of a table add up the calls"):
+        script.total_of([TABLE_OF_THE_BATTERIES + another_row])
+
+
+# What three groups of outputs add up to, by the names of the counts in the script: 400
+# results were converged, of which 2 may be lost with 20 gained. In each group of families 1
+# of 10 sampled results that were converged had a lower point, and 3 of the 30 that are gained
+# in the first, and none of the 5 in the second, have one.
+TOTALS_OF_A_BAR = {
+    "FOUR": {
+        "BEFORE": 100,
+        "LOST": 1,
+        "GAINED": 15,
+        "SAMPLED_BEFORE": 10,
+        "SAMPLED_BEFORE_LOWER": 1,
+        "SAMPLED_GAINED": 30,
+        "SAMPLED_GAINED_LOWER": 3,
+    },
+    "OLDER": {
+        "BEFORE": 200,
+        "LOST": 1,
+        "GAINED": 3,
+        "SAMPLED_BEFORE": 10,
+        "SAMPLED_BEFORE_LOWER": 1,
+        "SAMPLED_GAINED": 5,
+    },
+    "BATTERIES": {"BEFORE": 100, "GAINED": 2},
+}
+
+
+def named_totals(script: ModuleType, changed: dict[tuple[str, str], int]) -> dict[str, Any]:
+    """Return `TOTALS_OF_A_BAR` under the names of the script, with some counts changed."""
+    totals = {}
+    for group, counts in TOTALS_OF_A_BAR.items():
+        of_group = counts | {
+            name: number for (where, name), number in changed.items() if where == group
+        }
+        totals[getattr(script, group)] = collections.Counter(
+            {getattr(script, name): number for name, number in of_group.items()}
+        )
+    return totals
+
+
+@pytest.mark.parametrize(
+    ("changed", "met"),
+    [
+        ({}, [True] * 6),
+        # Lost: three of 400, in whichever group, or two of 399.
+        ({("FOUR", "LOST"): 2, ("BATTERIES", "GAINED"): 12}, [False, True, True, True, True, True]),
+        ({("BATTERIES", "LOST"): 1, ("BATTERIES", "GAINED"): 12}, [False] + [True] * 5),
+        ({("OLDER", "BEFORE"): 199}, [False, True, True, True, True, True]),
+        # Gained: 19 for two that are lost.
+        ({("BATTERIES", "GAINED"): 1}, [True, False, True, True, True, True]),
+        # The share, in each group apart: 4 of 30 gained against 1 of 10, then 1 of 5 against
+        # 1 of 10, and 3 of 30 against none of 10.
+        ({("FOUR", "SAMPLED_GAINED_LOWER"): 4}, [True, True, False, True, True, True]),
+        ({("OLDER", "SAMPLED_GAINED_LOWER"): 1}, [True, True, True, False, True, True]),
+        ({("FOUR", "SAMPLED_BEFORE_LOWER"): 0}, [True, True, False, True, True, True]),
+        ({("FOUR", "SAMPLED_GAINED"): 29}, [True, True, False, True, True, True]),
+        ({("FOUR", "SAMPLED_GAINED"): 31}, [True] * 6),
+        # What is converged now, gained or not, decides nothing of it.
+        ({("OLDER", "SAMPLED_NOW"): 20, ("OLDER", "SAMPLED_NOW_LOWER"): 9}, [True] * 6),
+        ({("OLDER", "SADDLES"): 1}, [True, True, True, True, False, True]),
+        ({("FOUR", "RAISED_NOW"): 1}, [True, True, True, True, True, False]),
+        # Nothing lost: nothing has to be gained.
+        (
+            {
+                ("FOUR", "LOST"): 0,
+                ("OLDER", "LOST"): 0,
+                ("FOUR", "GAINED"): 0,
+                ("OLDER", "GAINED"): 0,
+                ("BATTERIES", "GAINED"): 0,
+            },
+            [True] * 6,
+        ),
+    ],
+)
+def test_the_lines_of_the_bar_are_decided_by_the_counts(
+    gained_and_lost: ModuleType, changed: dict[tuple[str, str], int], met: list[bool]
+) -> None:
+    script = gained_and_lost
+    totals = named_totals(script, changed)
+
+    lines = script.lines_met(totals)
+
+    counts: collections.Counter[str] = sum(totals.values(), collections.Counter())
+    lost, before, gained = counts[script.LOST], counts[script.BEFORE], counts[script.GAINED]
+    assert script.CONVERGED_FOR_A_LOSS == 200
+    assert script.GAINED_FOR_A_LOSS == 10
+    assert [is_met for _, is_met in lines] == met
+    assert lines[0][0] == (
+        f"{lost} of the {before} results that were converged are lost, of which the bar "
+        f"allows {before // 200}"
+    )
+    assert lines[1][0] == f"{gained} are gained, and the bar asks for {10 * lost}"
+    assert lines[2][0].startswith(f"in {script.FOUR}, ")
+    assert lines[3][0].startswith(f"in {script.OLDER}, ")
+    # A group that no output is of has no share, and its line is met.
+    assert [is_met for _, is_met in script.lines_met({})] == [True] * 6
+
+
+def test_the_share_among_all_that_are_converged_is_reported_and_is_no_line(
+    gained_and_lost: ModuleType,
+) -> None:
+    # Of all the sampled results that are converged now, 9 of 20 have a lower point in the
+    # older families, where 1 of 10 that were converged had one: more, by results that were
+    # converged and are converged elsewhere, since none that is gained has one. That is
+    # reported, for each group and for both, and no line of the bar is asked of it.
+    script = gained_and_lost
+    changed = {
+        ("OLDER", "SAMPLED_NOW"): 20,
+        ("OLDER", "SAMPLED_NOW_LOWER"): 9,
+        ("FOUR", "SAMPLED_NOW"): 40,
+        ("FOUR", "SAMPLED_NOW_LOWER"): 4,
+    }
+    totals = named_totals(script, changed)
+
+    lines = script.reported(totals)
+
+    assert all(is_met for _, is_met in script.lines_met(totals))
+    start = "of all the sampled results that are converged now, "
+    assert lines == [
+        f"reported, in {script.FOUR}: {start}4 of 40 have a lower point within 1e-4, and of "
+        "those converged at the revision 1 of 10\n",
+        f"reported, in {script.OLDER}: {start}9 of 20 have a lower point within 1e-4, and of "
+        "those converged at the revision 1 of 10\n",
+        f"reported, in both: {start}13 of 60 have a lower point within 1e-4, and of those "
+        "converged at the revision 2 of 20\n",
+    ]
+    assert len(script.reported({})) == 3
+
+
+@pytest.mark.parametrize("lost", [1, 2])
+def test_the_total_of_a_bar_says_whether_its_lines_are_met_and_fails_where_one_is_not(
+    gained_and_lost: ModuleType,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    lost: int,
+) -> None:
+    # Two outputs, with 300 results that were converged between them: one may be lost.
+    script = gained_and_lost
+    counts = [
+        {script.BEFORE: 200, script.LOST: lost, script.GAINED: 30, script.GOES_ON: 1},
+        {script.BEFORE: 100, script.STARTS: 150},
+    ]
+    paths = []
+    for family, of_one in zip(("box", "tangled"), counts, strict=True):
+        paths.append(tmp_path / f"{family}.log")
+        paths[-1].write_text(output_of(script, family, of_one))
+
+    if lost == 1:
+        script.total([str(path) for path in paths])
+    else:
+        with pytest.raises(SystemExit):
+            script.total([str(path) for path in paths])
+
+    printed = capsys.readouterr().out
+    assert f"      300  {script.BEFORE}\n" in printed
+    assert printed.count("FAILS: ") == (lost == 2)
+    assert f"{'met' if lost == 1 else 'FAILS'}: {lost} of the 300 results" in printed
+    assert printed.count("reported, in ") == 3
+    assert printed.endswith(
+        "1 lost results are to be traced by hand: the module of the revision leaves their new end\n"
+    )
+
+
+@pytest.mark.parametrize("failing", [None, "SADDLES", "RAISED_NOW"])
+def test_a_run_of_a_family_ends_in_the_line_that_the_total_reads(
+    gained_and_lost: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failing: str | None,
+) -> None:
+    # A run prints its counts and one line of them that `total_of` reads back. It fails for
+    # a saddle that is verified at its start and for a start that raises now alone, and for
+    # nothing else: a lost result fails no run.
+    script = gained_and_lost
+    given = {script.STARTS: 4, script.LOST: 1}
+    if failing is not None:
+        given[getattr(script, failing)] = 1
+    loaded: list[str] = []
+    monkeypatch.setattr(script, "load", loaded.append)
+    monkeypatch.setattr(
+        script,
+        "counted_family",
+        lambda *_: (collections.Counter(given), Path("a/b/c/d/e/f")),
+    )
+    monkeypatch.setattr(sys, "argv", ["the script", "a revision", "tangled", "10", "14"])
+
+    if failing is None:
+        script.main()
+    else:
+        with pytest.raises(SystemExit):
+            script.main()
+
+    printed = capsys.readouterr().out
+    assert loaded == ["git:a revision"]
+    assert printed.startswith("tangled, seeds 10 to 13, against a revision:\nkept in b/c/d/e/f\n")
+    assert script.total_of([printed]) == {script.OLDER: given}
+    monkeypatch.setattr(sys, "argv", ["the script", "a revision", "no such family", "10", "14"])
+    with pytest.raises(SystemExit, match="no family 'no such family'"):
+        script.main()
