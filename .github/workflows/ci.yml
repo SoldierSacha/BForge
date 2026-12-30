@@ -101,12 +101,14 @@ jobs:
             echo "::group::coverage of the parts of $row"
             # Every part of the row has handed its file on: N files, 1 to N of N.
             parts=$(ls coverage | sed -nE "s/^coverage-$row-[0-9]+-of-([0-9]+)$/\1/p" | sort -u)
+            files=""
             for part in $(seq 1 "$parts"); do
               test -f "coverage/coverage-$row-$part-of-$parts"
+              files="$files coverage/coverage-$row-$part-of-$parts"
             done
-            test "$(ls coverage/coverage-"$row"-*-of-* | wc -l)" -eq "$parts"
+            test "$(ls coverage | grep -cE "^coverage-$row-[0-9]+-of-[0-9]+$")" -eq "$parts"
             uv run --locked --only-dev --python "${row%%-*}" \
-              coverage combine --keep --data-file "joined-$row" coverage/coverage-"$row"-*
+              coverage combine --keep --data-file "joined-$row" $files
             uv run --locked --only-dev --python "${row%%-*}" \
               coverage report --data-file "joined-$row"
             echo "::endgroup::"

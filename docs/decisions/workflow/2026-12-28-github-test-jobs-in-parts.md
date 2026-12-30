@@ -13,7 +13,7 @@ into parts that run side by side, under these conditions:
   between jobs or runs;
 - 45 minutes at most for the slowest job, as the aim.
 
-Added 2026-12-29, with the pull request that builds it.
+Added 2026-12-29, with pull request 143, which builds it.
 
 1. **A part is made of whole test files.** The option `--part K/N` of `conftest.py` runs
    the K-th of N parts. The files are dealt out from the one that takes longest down,
@@ -54,7 +54,7 @@ Added 2026-12-29, with the pull request that builds it.
    where `BFORGE_COMPILED_PROGRAMS` names a folder, and a test job names one in the
    folder that GitHub removes with the job. Nothing is shared between jobs or runs.
 
-Added 2026-12-29, in the review of that pull request: what its first round found.
+Added 2026-12-29, in the review of pull request 143: what its first round found.
 
 - **`all-checks` reads the rows and their parts from the files** that the test jobs hand
   on, each named with its row, its part and the number of parts. A row that the workflow
@@ -69,3 +69,21 @@ Added 2026-12-29, in the review of that pull request: what its first round found
   hidden by a clean deal with another. The second reviewer found that the check could
   pass with nothing checked, and that every test had passed with the last number alone
   deciding.
+
+Added 2026-12-29, in the review of pull request 143: what its second round found, and
+its first run on GitHub.
+
+- **A row is joined from exactly its own files.** A row whose name, with a hyphen, begins
+  the name of another row, as `3.12-lowest` would beside `3.12-lowest-direct`, failed
+  with every file present, because its files were counted by a pattern that the files of
+  the other row met too. The files of a row are now counted and joined by their whole
+  names. The second reviewer found it.
+- **A deal with a part that has no test passes the check,** since every test is still in
+  exactly one part. pytest ends with the status 5 where it runs no test, so the job of
+  such a part would fail. The suite has no such part.
+- **The first run on GitHub,** 52695236546, of commit f8498ea. The 14 test jobs took 15.3
+  to 32.8 minutes, the slowest being the first part of Python 3.12 with the locked
+  dependencies, and the two parts of Python 3.14 took 22.0 and 25.4 minutes.
+  `all-checks` took half a minute and found 100% in each of the five rows. The whole run
+  took 33.5 minutes. One run does not settle the aim of 45 minutes: over the 15 runs of
+  point 2 the row of Python 3.14 alone took 34 to 104 minutes.
