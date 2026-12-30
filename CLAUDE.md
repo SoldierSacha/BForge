@@ -23,7 +23,9 @@ delivers, and the decisions that hold for every release are in
   run and gitleaks sees only staged changes. A `git commit` runs the hooks without
   that stage, because /verify has just run it on the same tree.
   `.pre-commit-config.yaml` is the single source of truth for these; CI runs the
-  same hooks.
+  same hooks. It runs the tests of each Python in parts, in jobs side by side, and
+  asks the coverage of the parts together: `uv run pytest --part 2/3 --no-cov` runs
+  one such part here, and `conftest.py` says how the parts are made.
 
 # Before every commit
 

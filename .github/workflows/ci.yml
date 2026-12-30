@@ -20,19 +20,37 @@ jobs:
       - run: uv sync --locked
       - run: uv run pre-commit run --all-files --show-diff-on-failure --hook-stage manual
         env:
-          SKIP: pytest # the test job runs pytest on every supported Python
+          SKIP: pytest # the test jobs run pytest on every supported Python
+      # Every test is in exactly one part, for each number of parts that the test jobs use.
+      - run: uv run --no-sync python tools/check_test_parts.py 2 3
 
+  # The tests of each Python run in parts, side by side, each part in a job. With `lint`
+  # and `all-checks` a run has 16 jobs, which is as many as it may have: three parts for
+  # four of the five rows and two for the fifth.
   test:
+    name: test (${{ matrix.python-version }}, ${{ matrix.resolution }}, ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14", "3.15"]
-        resolution: [locked]
         include:
+          - { python-version: "3.12", resolution: locked, part: 1, parts: 3 }
+          - { python-version: "3.12", resolution: locked, part: 2, parts: 3 }
+          - { python-version: "3.12", resolution: locked, part: 3, parts: 3 }
+          - { python-version: "3.13", resolution: locked, part: 1, parts: 3 }
+          - { python-version: "3.13", resolution: locked, part: 2, parts: 3 }
+          - { python-version: "3.13", resolution: locked, part: 3, parts: 3 }
+          - { python-version: "3.14", resolution: locked, part: 1, parts: 2 }
+          - { python-version: "3.14", resolution: locked, part: 2, parts: 2 }
+          - { python-version: "3.15", resolution: locked, part: 1, parts: 3 }
+          - { python-version: "3.15", resolution: locked, part: 2, parts: 3 }
+          - { python-version: "3.15", resolution: locked, part: 3, parts: 3 }
           # Oldest supported Python with the lowest allowed direct dependencies.
-          - python-version: "3.12"
-            resolution: lowest-direct
+          - { python-version: "3.12", resolution: lowest-direct, part: 1, parts: 3 }
+          - { python-version: "3.12", resolution: lowest-direct, part: 2, parts: 3 }
+          - { python-version: "3.12", resolution: lowest-direct, part: 3, parts: 3 }
+    env:
+      COVERAGE_FILE: coverage-${{ matrix.python-version }}-${{ matrix.resolution }}-${{ matrix.part }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
@@ -42,13 +60,44 @@ jobs:
         run: uv sync --locked
       - if: matrix.resolution == 'lowest-direct'
         run: uv sync --resolution lowest-direct
-      - run: uv run --no-sync pytest
+      # A part does not reach the coverage that `pyproject.toml` asks of the whole, so it
+      # asks for none and keeps what it measured: `all-checks` joins the parts. The
+      # programs that JAX compiles are kept for this job alone, in a folder that is gone
+      # with it: the tests ask for many of them more than once.
+      - run: >-
+          uv run --no-sync pytest --part ${{ matrix.part }}/${{ matrix.parts }}
+          --cov-fail-under=0 --cov-report=
+        env:
+          BFORGE_COMPILED_PROGRAMS: ${{ runner.temp }}/compiled-programs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.COVERAGE_FILE }}
+          path: ${{ env.COVERAGE_FILE }}
+          if-no-files-found: error
 
   # The one status check the "Protect main" ruleset requires. It always runs, so a
-  # failed or cancelled job above fails it instead of leaving it skipped.
+  # failed or cancelled job above fails it instead of leaving it skipped. It also asks
+  # the coverage of `pyproject.toml` of the parts of each row of the tests, joined, with
+  # the Python of that row.
   all-checks:
     if: always()
     needs: [lint, test]
     runs-on: ubuntu-latest
     steps:
       - run: test "${{ needs.lint.result }}" = success && test "${{ needs.test.result }}" = success
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          path: coverage
+          merge-multiple: true
+      - run: |
+          for row in 3.12-locked 3.13-locked 3.14-locked 3.15-locked 3.12-lowest-direct; do
+            echo "::group::coverage of the parts of $row"
+            uv run --locked --only-dev --python "${row%%-*}" \
+              coverage combine --keep --data-file "joined-$row" coverage/coverage-"$row"-*
+            uv run --locked --only-dev --python "${row%%-*}" \
+              coverage report --data-file "joined-$row"
+            echo "::endgroup::"
+          done

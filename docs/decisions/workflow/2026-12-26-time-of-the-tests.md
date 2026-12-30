@@ -143,3 +143,11 @@ Decided 2026-12-28, by the maintainer, on the report of pull request 139.
   optimization of section 19.2 of `docs/validation.md` runs again in any case, as step 0 of
   the plan for issue 128.
 - The pull request merges when GitHub's checks have passed.
+
+Added 2026-12-29, with the pull request that runs GitHub's test jobs in parts. Sections 2
+and 4 say that the store is not used where `CI` is set, and that it is off on GitHub. It
+is used there too now where `BFORGE_COMPILED_PROGRAMS` names a folder, and each test job
+on GitHub names one of its own, which is gone with the job:
+`docs/decisions/workflow/2026-12-28-github-test-jobs-in-parts.md`. Nothing is kept from
+one job or run to another, as before.
+

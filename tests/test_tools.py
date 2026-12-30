@@ -1,11 +1,14 @@
-"""Tests of the checks in ``tools/`` that run as pre-commit hooks.
+"""Tests of the checks in ``tools/``.
 
-A check that cannot fail protects nothing, so each one is shown a sample that breaks its
-rule and a sample that keeps it, and is then run on the repository itself. No physics is
-involved, so none of the invariants CLAUDE.md lists applies.
+Two of them run as pre-commit hooks. A check that cannot fail protects nothing, so each
+one is shown a sample that breaks its rule and a sample that keeps it, and is then run on
+the repository itself. The third checks the parts in which GitHub runs the tests, and is
+shown parts that hold every test once and parts that do not. No physics is involved, so
+none of the invariants CLAUDE.md lists applies.
 """
 
 import importlib.util
+import shutil
 from pathlib import Path
 from types import ModuleType
 
@@ -28,6 +31,7 @@ def load_tool(name: str) -> ModuleType:
 
 quantity_names = load_tool("check_quantity_names")
 tolerances = load_tool("check_tolerances")
+test_parts = load_tool("check_test_parts")
 
 NAMES_TEXT = """
 # Names
@@ -134,3 +138,82 @@ def test_the_repository_passes_its_own_checks(
     monkeypatch.chdir(REPOSITORY)
 
     assert tool.main() == 0
+
+
+def test_parts_that_hold_every_test_once_have_no_fault() -> None:
+    whole = ["a.py::one", "a.py::two", "b.py::three"]
+
+    assert test_parts.faults(whole, [["a.py::one", "a.py::two"], ["b.py::three"]]) == []
+
+
+@pytest.mark.parametrize(
+    ("parts", "expected"),
+    [
+        ([["a.py::one"], ["b.py::three"]], ["in no part: a.py::two"]),
+        ([["a.py::one", "a.py::two"], ["a.py::two", "b.py::three"]], ["in 2 parts: a.py::two"]),
+        (
+            [["a.py::one", "a.py::two", "b.py::three"], ["c.py::four"]],
+            ["in a part alone: c.py::four"],
+        ),
+    ],
+)
+def test_a_test_in_no_part_in_two_or_in_a_part_alone_is_a_fault(
+    parts: list[list[str]], expected: list[str]
+) -> None:
+    whole = ["a.py::one", "a.py::two", "b.py::three"]
+
+    assert test_parts.faults(whole, parts) == expected
+
+
+def test_a_collection_that_pytest_refuses_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Passed over, a part that pytest refuses would count as a part without tests.
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(RuntimeError, match="no-such-option"):
+        test_parts.collected(["--no-such-option"])
+
+
+LOSING_CONFTEST = """
+def pytest_addoption(parser):
+    parser.addoption("--part")
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--part") is not None:
+        del items[1:]
+"""
+
+
+@pytest.mark.parametrize(("holds_every_test", "expected_status"), [(True, 0), (False, 1)])
+def test_parts_are_checked_by_collecting_them(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    holds_every_test: bool,
+    expected_status: int,
+) -> None:
+    # Three files of two tests each, with the ``conftest.py`` of the repository, whose
+    # parts hold every test once, or with one that leaves each part the first test alone:
+    # that test is then in both parts, and the five others in none.
+    for name in ("first", "second", "third"):
+        (tmp_path / f"test_{name}.py").write_text(
+            "def test_one():\n    pass\n\n\ndef test_two():\n    pass\n"
+        )
+    if holds_every_test:
+        shutil.copy(REPOSITORY / "conftest.py", tmp_path / "conftest.py")
+    else:
+        (tmp_path / "conftest.py").write_text(LOSING_CONFTEST)
+    monkeypatch.chdir(tmp_path)
+
+    status = test_parts.main([2])
+
+    assert status == expected_status
+    printed = capsys.readouterr().out
+    if holds_every_test:
+        assert printed == "2 parts: 4 + 2 of 6 tests\n"
+    else:
+        assert printed.startswith("2 parts: 1 + 1 of 6 tests\n")
+        assert printed.count("in no part: ") == 5
+        assert "in 2 parts: test_first.py::test_one\n" in printed
