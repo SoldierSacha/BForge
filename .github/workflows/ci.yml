@@ -50,7 +50,7 @@ jobs:
           - { python-version: "3.12", resolution: lowest-direct, part: 2, parts: 3 }
           - { python-version: "3.12", resolution: lowest-direct, part: 3, parts: 3 }
     env:
-      COVERAGE_FILE: coverage-${{ matrix.python-version }}-${{ matrix.resolution }}-${{ matrix.part }}
+      COVERAGE_FILE: coverage-${{ matrix.python-version }}-${{ matrix.resolution }}-${{ matrix.part }}-of-${{ matrix.parts }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
@@ -78,7 +78,9 @@ jobs:
   # The one status check the "Protect main" ruleset requires. It always runs, so a
   # failed or cancelled job above fails it instead of leaving it skipped. It also asks
   # the coverage of `pyproject.toml` of the parts of each row of the tests, joined, with
-  # the Python of that row.
+  # the Python of that row. The rows and their parts are read from the files that the
+  # test jobs hand on, so that no row of which a job ran goes without, and a row with a
+  # part missing fails.
   all-checks:
     if: always()
     needs: [lint, test]
@@ -93,8 +95,16 @@ jobs:
           path: coverage
           merge-multiple: true
       - run: |
-          for row in 3.12-locked 3.13-locked 3.14-locked 3.15-locked 3.12-lowest-direct; do
+          rows=$(ls coverage | sed -E 's/^coverage-(.*)-[0-9]+-of-[0-9]+$/\1/' | sort -u)
+          test -n "$rows"
+          for row in $rows; do
             echo "::group::coverage of the parts of $row"
+            # Every part of the row has handed its file on: N files, 1 to N of N.
+            parts=$(ls coverage | sed -nE "s/^coverage-$row-[0-9]+-of-([0-9]+)$/\1/p" | sort -u)
+            for part in $(seq 1 "$parts"); do
+              test -f "coverage/coverage-$row-$part-of-$parts"
+            done
+            test "$(ls coverage/coverage-"$row"-*-of-* | wc -l)" -eq "$parts"
             uv run --locked --only-dev --python "${row%%-*}" \
               coverage combine --keep --data-file "joined-$row" coverage/coverage-"$row"-*
             uv run --locked --only-dev --python "${row%%-*}" \

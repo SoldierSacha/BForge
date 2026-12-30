@@ -8,6 +8,7 @@ none of the invariants CLAUDE.md lists applies.
 """
 
 import importlib.util
+import re
 import shutil
 from pathlib import Path
 from types import ModuleType
@@ -175,15 +176,28 @@ def test_a_collection_that_pytest_refuses_is_an_error(
         test_parts.collected(["--no-such-option"])
 
 
+# A ``conftest.py`` that leaves each part its first test alone, where it is asked for
+# one of two parts, and that puts every test into the first of three parts.
 LOSING_CONFTEST = """
 def pytest_addoption(parser):
     parser.addoption("--part")
 
 
 def pytest_collection_modifyitems(config, items):
-    if config.getoption("--part") is not None:
+    part = config.getoption("--part")
+    if part is not None and part.endswith("/2"):
         del items[1:]
+    elif part is not None and not part.startswith("1/"):
+        del items[:]
 """
+
+
+def three_test_files(folder: Path) -> None:
+    """Write three files of two tests each."""
+    for name in ("first", "second", "third"):
+        (folder / f"test_{name}.py").write_text(
+            "def test_one():\n    pass\n\n\ndef test_two():\n    pass\n"
+        )
 
 
 @pytest.mark.parametrize(("holds_every_test", "expected_status"), [(True, 0), (False, 1)])
@@ -195,12 +209,12 @@ def test_parts_are_checked_by_collecting_them(
     expected_status: int,
 ) -> None:
     # Three files of two tests each, with the ``conftest.py`` of the repository, whose
-    # parts hold every test once, or with one that leaves each part the first test alone:
-    # that test is then in both parts, and the five others in none.
-    for name in ("first", "second", "third"):
-        (tmp_path / f"test_{name}.py").write_text(
-            "def test_one():\n    pass\n\n\ndef test_two():\n    pass\n"
-        )
+    # parts hold every test once, or with one that leaves each of two parts the first
+    # test alone: that test is then in both parts, and the five others in none. The
+    # three files weigh alike, so the repository deals them by their names: the first to
+    # the first part, the second to the second, and the third to the first again, which
+    # is the first of the two that are then equally light. That is 4 tests and 2.
+    three_test_files(tmp_path)
     if holds_every_test:
         shutil.copy(REPOSITORY / "conftest.py", tmp_path / "conftest.py")
     else:
@@ -217,3 +231,62 @@ def test_parts_are_checked_by_collecting_them(
         assert printed.startswith("2 parts: 1 + 1 of 6 tests\n")
         assert printed.count("in no part: ") == 5
         assert "in 2 parts: test_first.py::test_one\n" in printed
+
+
+@pytest.mark.parametrize(("part_counts", "expected_status"), [([2, 3], 1), ([3, 2], 1), ([3], 0)])
+def test_a_fault_of_one_number_of_parts_is_not_hidden_by_another(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    part_counts: list[int],
+    expected_status: int,
+) -> None:
+    # GitHub's lint job checks two numbers of parts in one call. The conftest above loses
+    # tests for two parts and holds every test once for three, in its first part: the
+    # check fails whichever of the two numbers comes last, and passes for three alone.
+    three_test_files(tmp_path)
+    (tmp_path / "conftest.py").write_text(LOSING_CONFTEST)
+    monkeypatch.chdir(tmp_path)
+
+    assert test_parts.main(part_counts) == expected_status
+    assert "3 parts: 6 + 0 + 0 of 6 tests\n" in capsys.readouterr().out
+
+
+def test_a_check_of_nothing_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # No number of parts, and then a folder without tests: neither has shown that a test
+    # is in a part.
+    three_test_files(tmp_path)
+    shutil.copy(REPOSITORY / "conftest.py", tmp_path / "conftest.py")
+    monkeypatch.chdir(tmp_path)
+    assert test_parts.main([]) == 1
+    assert capsys.readouterr().out == "nothing checked: 0 numbers of parts, 6 tests\n"
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.chdir(empty)
+    assert test_parts.main([2]) == 1
+    assert capsys.readouterr().out == "nothing checked: 1 numbers of parts, 0 tests\n"
+
+
+def test_options_that_the_caller_sets_for_pytest_do_not_hide_the_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # With a second ``-q`` pytest prints how many tests each file has, and no names.
+    three_test_files(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-q")
+
+    assert len(test_parts.collected([])) == 6
+
+
+def test_lint_checks_every_number_of_parts_that_the_test_jobs_use() -> None:
+    # The workflow names the numbers of parts twice: on each row of the test jobs, and on
+    # the line of the lint job that checks them.
+    workflow = (REPOSITORY / ".github" / "workflows" / "ci.yml").read_text()
+    used = set(re.findall(r"parts: (\d+)", workflow))
+    checked = re.search(r"check_test_parts\.py ([\d ]+)", workflow)
+    assert checked is not None
+    assert used
+    assert set(checked.group(1).split()) == used

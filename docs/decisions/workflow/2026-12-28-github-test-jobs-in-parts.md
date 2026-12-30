@@ -29,16 +29,19 @@ Added 2026-12-29, with the pull request that builds it.
 2. **A run has 16 jobs:** `lint`, `all-checks`, and 14 test jobs. Five rows of three
    parts would be 17, so four rows have three parts and one has two. The row with two
    is Python 3.14 with the locked dependencies, which was the fastest of the five over
-   the 15 runs before this change: 66 minutes on average, where the others took 71 to
-   88.
+   15 runs of the checks, from the one that began on 26 December at 10:32 UTC to the one
+   that began on 28 December at 03:33 UTC: 66 minutes on average, where the others took
+   71 to 88.
 3. **The check is `tools/check_test_parts.py`,** which the `lint` job runs for two and
    for three parts. It collects the tests once without the option and once for each
    part, with pytest itself, and fails if a test is in no part, in two, or in a part
    alone. Its six collections take under a minute on that Mac.
 4. **`all-checks` joins the coverage.** A part asks for no coverage and keeps what it
    measured in a file, which the job hands on as an artifact of the run. `all-checks`
-   joins the files of each row with the Python of that row, since the branches that a
-   Python records are its own, and asks of each row the 100% of `pyproject.toml`. The
+   joins the files of each row with the Python of that row, and asks of each row the 100%
+   of `pyproject.toml`. Another Python counts the statements of the files otherwise: the
+   joined files of Python 3.14, read with 3.12, show 4,323 statements where 3.14 counts
+   4,142, and 96%. The
    two actions that hand the files on, `actions/upload-artifact` and
    `actions/download-artifact`, are GitHub's own, beside `actions/checkout`. They are
    no dependency of the package, and Dependabot keeps them as it keeps the others.
@@ -50,3 +53,19 @@ Added 2026-12-29, with the pull request that builds it.
    The store of `conftest.py` was off wherever `CI` is set. It is now on there too
    where `BFORGE_COMPILED_PROGRAMS` names a folder, and a test job names one in the
    folder that GitHub removes with the job. Nothing is shared between jobs or runs.
+
+Added 2026-12-29, in the review of that pull request: what its first round found.
+
+- **`all-checks` reads the rows and their parts from the files** that the test jobs hand
+  on, each named with its row, its part and the number of parts. A row that the workflow
+  gains is then joined without being named a second time, and a row with a part missing
+  fails. The code reviewer had remarked that the list of rows stood in the workflow
+  twice, by hand, and that nothing said so if a part did not run.
+- **The check of the parts fails if it has checked nothing:** with no number of parts,
+  and where pytest lists no test. It leaves the options that the caller has set for
+  pytest out, since a second `-q` makes pytest print numbers in place of names. A test
+  holds that the lint job checks every number of parts that the test jobs use, which the
+  code reviewer had asked for, and one that a fault with one number of parts is not
+  hidden by a clean deal with another. The second reviewer found that the check could
+  pass with nothing checked, and that every test had passed with the last number alone
+  deciding.
