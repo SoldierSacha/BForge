@@ -910,6 +910,24 @@ def field_without_a_toroidal_part(position: jax.Array, pitch: jax.Array) -> jax.
     return jnp.where(position[:, 2:] > 0.3, vertical, helical_field(position, pitch))
 
 
+def field_of_a_wire_and_a_field_across(position: jax.Array, scale: jax.Array) -> jax.Array:
+    """A wire on the z axis and a uniform field along x, over the uniform field.
+
+    With `scale` a in m, a line that is nearer to the wire than |a| / e where it crosses
+    the plane y = 0 comes round, and one further out turns back: `tests/test_field_line.py`
+    has the closed form.
+    """
+    squared_radius = position[:, 0] ** 2 + position[:, 1] ** 2
+    return jnp.stack(
+        [
+            1.0 - scale * position[:, 1] / squared_radius,
+            scale * position[:, 0] / squared_radius,
+            jnp.zeros_like(squared_radius),
+        ],
+        axis=-1,
+    )
+
+
 # The second line is near z = 0.3 m and the third starts above it.
 LINE_STARTS = np.array([[1.0, 0.0, 0.0], [1.0, 0.0, 0.25], [0.5, 0.5, 0.31]])
 # The first line stays below z = 0.3 m for three turns, the second starts on the z axis,
@@ -975,6 +993,13 @@ FIELD_LINE_EDGES = [
         "lines that meet a field that is not finite",
         section(field_with_a_hole),
         (SECTION_STARTS, np.asarray(0.05)),
+    ),
+    # The first line comes round and the second turns back in its toroidal angle and ends.
+    Edge(
+        "poincare_section",
+        "a line that turns back, beside one that comes round",
+        section(field_of_a_wire_and_a_field_across, 64),
+        (np.array([[0.25, 0.0, 0.1], [1.0, 0.0, -0.2]]), np.asarray(1.0)),
     ),
     Edge(
         "trace_field_line",

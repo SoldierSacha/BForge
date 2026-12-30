@@ -108,7 +108,11 @@ from the coils of Wendelstein 7-X at four times their size, the smallest plant t
 them and with the dump of a published design, and the answers to the three questions of issue 45
 on its quench limit. It is a record and no validation: its numbers were seen before it was
 written, it has no tolerance, and no test holds the six numbers that the notebook has from the
-coil files.
+coil files. The section [`validation-field-lines-that-turn-back`](#validation-field-lines-that-turn-back)
+is about field lines that turn back in their toroidal angle, which `poincare_section` ends since
+issue 138: a wire and a uniform field across it, whose lines have a closed form, and trials of the
+maintainer on coils. It is a consistency check: the conditions that end such a line were chosen
+on these cases.
 
 `bforge.stellarator_plant()` assembles the release-1 models into one model of a
 stellarator power plant. This document compares it end to end with two references
@@ -11962,3 +11966,211 @@ section, and `validation/papers.md` lists each source.
   hand.
 - *The winding packs are not turned,* and the slopes of the gap depend on the grid (section
   21.5).
+
+(validation-field-lines-that-turn-back)=
+## 23. Field lines that turn back in their toroidal angle: a wire and a field across it, and trials on coils
+
+`poincare_section` follows a field line in steps of its toroidal angle. A line that turns back
+in that angle cannot be followed in it past the place where it turns: there the toroidal field
+is zero and the slope in the angle is infinite, and a fixed step can jump over the place.
+Before the pull request of issue 138 the function then went on and returned finite positions
+that are not on the line, where its docstring promised `nan` or `inf`. It now ends a line, with
+`nan` from there on, in a step in which one of three conditions fails at the four places at
+which the step takes the field:
+
+- the toroidal field has the sign there that it has at the start of the line;
+- the directions of the field at any two of the places are no more than 45 degrees apart in the
+  plane of $R$ and $\varphi$ and in the plane of $Z$ and $\varphi$, each for itself: the angle in
+  a plane is the one between the two directions with their part across it left out;
+- the radius $R$ of the line is positive at each.
+
+The first two are the maintainer's, from the trials below. The third was added with the pull
+request, which the issue left open if a rule does better on its cases: the scan below found
+lines that pass the first two. Up to `de51750` the 45 degrees were asked in space, between the
+directions in their three parts. The maintainer decided on 2026-12-28, on the report of the
+pull request, that they are asked in the two planes. In a field whose parts along $R$ and
+$\varphi$ do not depend on $z$, as in the case below, a uniform part along z changes neither the
+radius nor the toroidal angle of a line, and with the angle in space it changed which lines end.
+The numbers of this section are those of the rule in the two planes, unless it says otherwise.
+
+This section is a consistency check. The conditions and the 45 degrees were chosen on the cases
+below, and nothing of it was fixed before its result was known but what the maintainer asked of
+the fix with the issue: the case with a closed form on both sides of $|a|/e$ and for both signs
+of the current, and the other lines and their derivatives as they are. `tests/test_field_line.py`
+holds the case with the closed form, each of the three conditions where it alone ends a line,
+the 45 degrees from both sides in each of the two planes, and directions that are further
+apart in space than in either plane, or nearer.
+
+**The case with a closed form.** A wire on the z axis with the current $I$ and a uniform field
+of the strength $B$ along x have, with $a = \mu_0 I / (2\pi B)$, the field
+$B\,(\cos\varphi,\ a/R - \sin\varphi,\ 0)$ in its parts along $R$, $\varphi$ and $Z$. Eq. (13) of
+Frerichs (arXiv:2402.05225) then gives $dR/d\varphi = R^2\cos\varphi / (a - R\sin\varphi)$ for a
+line in a plane of constant $z$, and
+
+$$\ln R - (R/a)\sin\varphi = \ln S$$
+
+is constant along it, with $S$ its radius at $\varphi = 0$: the derivative of the left side is
+$R'(a - R\sin\varphi)/(aR) - (R/a)\cos\varphi$, which is zero. The toroidal field is zero where
+$R\sin\varphi = a$, and there the invariant gives $R = eS$, which needs $S \ge |a|/e$. So a line
+with $S < |a|/e$ comes round to $S$ after every turn, and a line with $S > |a|/e$ turns back at
+$R = eS$: followed from the angle zero, it has no next point in the half-plane of its start.
+The field is zero at $(0, a, z)$, which the lines with $S$ near $|a|/e$ pass closely.
+
+**Starts on the x axis out to 30 m, and 16 to 1024 steps a turn.**
+`validation/field_line_turning.py scan` takes $a$ of 1 m and of -1 m and 600 lines in the plane
+$z = 0$ that start on the positive x axis: 60 that come round, with $S$
+from 0.05 to 0.3678 m, and 540 that turn back, 400 of them within a tenth of $|a|/e$ above it,
+from $10^{-9}$ of it on, and 140 out to 30 m. It follows them for two turns with 16, 32, 64, 96,
+128, 256 and 1024 steps a turn, twice: with `poincare_section`, and with the same method written
+out in NumPy, which goes on whatever the field does and notes the three conditions in every
+step. The table gives, of the 540 lines that turn back, how many have a finite point after the
+first turn.
+
+| $a$ | Steps a turn | Without the conditions | With the sign alone | With the directions alone | With those two | `poincare_section` |
+|---|---|---|---|---|---|---|
+| 1 m | 16 | 540 | 257 | 0 | 0 | 0 |
+| 1 m | 32 | 540 | 188 | 1 | 0 | 0 |
+| 1 m | 64 | 540 | 82 | 0 | 0 | 0 |
+| 1 m | 96 | 540 | 0 | 0 | 0 | 0 |
+| 1 m | 128 | 540 | 0 | 0 | 0 | 0 |
+| 1 m | 256 | 540 | 0 | 0 | 0 | 0 |
+| 1 m | 1024 | 540 | 0 | 0 | 0 | 0 |
+| -1 m | 16 | 540 | 258 | 0 | 0 | 0 |
+| -1 m | 32 | 540 | 189 | 2 | 0 | 0 |
+| -1 m | 64 | 540 | 86 | 1 | 0 | 0 |
+| -1 m | 96 | 540 | 0 | 1 | 0 | 0 |
+| -1 m | 128 | 540 | 0 | 2 | 0 | 0 |
+| -1 m | 256 | 540 | 0 | 3 | 0 | 0 |
+| -1 m | 1024 | 540 | 0 | 2 | 0 | 0 |
+
+Without the conditions every one of them has a finite point, at every number of steps: that is
+what the function returned before. Neither of the first two conditions is enough alone. The
+sign of the toroidal field misses lines nearest to $|a|/e$ while the steps are coarse: such a
+line turns back, and the toroidal field has the sign of its start at every place of every step.
+The directions alone leave up to three lines. This field has no part along z, so that two
+directions are 0 or 180 degrees apart in the plane of $Z$ and $\varphi$, as the toroidal field
+has one sign at the two places or two: the directions then tell a change of that sign within a
+step. With the 45 degrees in space they did not, and the directions alone left 46 to 90 lines.
+With a part of the field along z the sign is needed for more:
+`test_section_of_a_line_that_the_sign_of_the_toroidal_field_alone_ends` has three lines that it
+alone ends, with a part along z of three times the field across. In all fourteen rows
+`poincare_section` ends, in each of the two turns, the lines that the three conditions end in
+the NumPy method, and no other.
+
+**Starts on the x axis out to a million times $|a|$, and other numbers of steps.** On those 540
+lines, with 16 to 1024 steps a turn, the first two conditions are enough. They are not on others. `validation/field_line_turning.py
+coarse` takes 600 lines that come round and 6,000 that turn back, 2,000 within a tenth of
+$|a|/e$ above it, 2,000 from 0.41 to 30 m and 2,000 from 30 m to $10^6$ m, for one turn with
+every number of steps from 2 to 299 and every seventh from 300 to 1024, with the NumPy method.
+
+| $a$ | Numbers of steps at which a line that turns back passes the first two conditions | Cases, of a line at a number of steps, in which one does | Of them at 2 steps | Largest such number of steps | Numbers of steps at which one passes all three |
+|---|---|---|---|---|---|
+| 1 m | 1 of 402 | 2,005 | 2,005 | 2 | 2 alone, with 2,005 lines |
+| -1 m | 52 of 402 | 2,147 | 2,005 | 248 | 2 alone, with 2,005 lines |
+
+With $a$ of -1 m, 142 of the cases have more than 2 steps a turn, at 51 numbers of steps up to
+248. They are of 141 lines, which start 13.2 to 184,896 m from the wire, 67 of them within 30 m,
+and the third condition ends every one. Six further lines that pass the first two conditions,
+which a reading of the staged text found, are followed with `poincare_section` as well: from
+starts of 34, 42, 69.8, 202, 1,592 and 33,425 m, with 12, 13, 16, 24, 50 and 140 steps, the
+method without the conditions returns to 0.31, 0.043, 0.15, 0.056, 0.22 and 0.022 m from the
+axis, and `poincare_section` gives `nan` for each. Of the 600 lines that come round, the third
+condition ends none that the first two leave, at any of the 402 numbers of steps. With 2 steps
+a turn 2,005 of the 6,000 lines that turn back pass all three conditions, for both signs of the
+current: the conditions are no proof, and the docstring gives 3 steps as the fewest.
+
+**Starts off the x axis, and a part of the field along the wire.** The three conditions do not
+end every line that turns back. The physics reviewer of the pull request found lines that they
+miss, and `validation/field_line_turning.py around` counts them with `poincare_section`.
+It takes 30,000 starts in a disc of 5 cm about the point without field, $(0, a, 0)$, and follows
+each for one turn: in the field above, and with a uniform part along z of the strength $B$
+added, which leaves the radius and the angle of every line as they are. Followed in the
+increasing angle, a line through such a start does one of three things, which the invariant
+tells. With $S > |a|/e$ it runs to infinity without turning where the start is beyond the point
+without field, $y/a > 1$, on the side $x a < 0$, and turns back elsewhere. With $S < |a|/e$ it
+runs to infinity where the start is beyond that point, and comes round elsewhere. For $a$ of
+1 m, 11,065 of the lines turn back, 11,462 run to infinity and 7,473 come round, and for -1 m
+11,193, 11,294 and 7,513. The script follows the first 3,000 starts for each sign along the arc
+length, with `trace_field_line`, and that trace tells the same of every one. The table gives how
+many of the lines that turn back have a finite point after the turn.
+
+| $a$ | Part along z | Lines that turn back | 16 steps | 64 | 128 | 256 | 512 | 1024 |
+|---|---|---|---|---|---|---|---|---|
+| 1 m | none | 11,065 | 345 | 56 | 24 | 11 | 2 | 0 |
+| -1 m | none | 11,193 | 321 | 52 | 49 | 13 | 6 | 1 |
+| 1 m | $B$ | 11,065 | 36 | 56 | 24 | 11 | 2 | 0 |
+| -1 m | $B$ | 11,193 | 30 | 52 | 49 | 13 | 6 | 1 |
+
+With the part along z the counts are those without it from 64 steps on, and with 16 steps fewer
+lines have a point: the plane of $Z$ and $\varphi$ then ends lines that it does not end in a
+field without a part along z. Of the lines that run to infinity, which have no next point
+either, none has a finite point, at any of the six numbers of steps, with the part along z or
+without. Of the lines that come round, many are ended beside this point while the steps are
+coarse, and those that go on are not all right: for $a$ of 1 m, 1,038, 372, 1,266, 4,500, 6,351
+and 7,086 of the 7,473 go on with 16, 64, 128, 256, 512 and 1024 steps, and 1,038, 372, 329, 44,
+2 and 0 of them are more than 1 mm from the radius of their start, with the part of $B$ along z
+as without it. The conditions also end lines here that `main` followed well. Run on `main` at
+`97a5a03`, the script gives 54, 3,539, 6,373, 7,243 and 7,425 of the 7,473 within 1 mm of the
+radius of their start with 64, 128, 256, 512 and 1024 steps, without the part along z, and the
+conditions end 54, 2,602, 1,917, 894 and 339 of those. The maintainer accepted that on
+2026-12-28.
+
+The script also follows the 540 lines of `scan` that turn back with a part along z of 0.3, 1 and
+10 times $B$, with 16, 32, 64 and 96 steps: none of them has a point, for either sign of the
+current. On `main` at `97a5a03` every one of the 30,000 lines of the disc has a finite point
+with each of its six numbers of steps, and every one of the 540 with each of these four, so
+that the conditions end most of the lines without a next point and make none worse.
+
+With the 45 degrees in space, as at `de51750`, the part along z let lines pass that are ended
+without it. Of the 11,065 lines, 234, 2,115, 1,644, 1,065, 621 and 346 had a point with the six
+numbers of steps, and of the 540 lines, with $B$ along z, 257, 188 and 82 with 16, 32 and 64
+steps, which are the counts of the column "With the sign alone" above. The physics reviewer
+found it in the first round and tried the two planes in NumPy, and the maintainer put them into
+the function and ran `around` before deciding for them.
+
+**The lines that come round.** Of the 60 lines of `scan`, one is ended with 16 to 128 steps a
+turn: the one with $S = 0.3678$ m, which passes the point without field at 2 cm. With 256 and
+with 1024 steps it goes on. The conditions end a line that returns where the field turns by more
+than 45 degrees within a step, and the docstring says so. The largest start that goes on with 16
+to 128 steps is 0.35557 m. The lines that go on are those of the NumPy method to
+$5 \times 10^{-16}$ m, and their largest distance from $S$ after one or two turns is
+$2.0 \times 10^{-3}$ m with 16 steps, $4.6 \times 10^{-5}$ m with 32, $1.3 \times 10^{-6}$ m with
+64, $1.7 \times 10^{-7}$ m with 96, $4.1 \times 10^{-8}$ m with 128, $4.2 \times 10^{-6}$ m with
+256, where the line at 0.3678 m is among them, and $2.7 \times 10^{-9}$ m with 1024. A line that
+goes on is not shown to be right by the conditions: its error is that of the method at its step.
+
+**Where the 45 degrees come from.** From two trials of the maintainer, which no script of this
+repository repeats. The first is the one that issue 138 reports. In the third example of the
+editor, eight lines of the coils of Giuliani et al. over 120 turns, one coil was turned by up to
+30 degrees or moved by up to 20 cm. In 15 of 169 poses a line turns back. With 64 steps a turn
+the sign alone showed about two thirds of the turns in which a line turns back, and the first
+two conditions together ended all 47 of them and none of 7,627 turns that were right to 1 mm.
+With 96 steps they ended all 43 and none of 8,093. That trial was made without the third
+condition and with the 45 degrees in space. The maintainer repeated it on 2026-12-28 on the 169
+poses, with the third condition, with up to 60 turns a line, and with the 45 degrees in space
+and in the two planes. A turn counts as right there if it ends within 1 mm of the same line
+followed along its length. With 64 steps a turn both forms end all 51 turns that have no next
+point and none of 77,791 right ones. With 96 steps they end all 53 and none of 78,043. The
+angle comes from these trials and from no source.
+
+**The lines that go on, against `main`.** Their positions are the same to rounding, and not bit
+for bit. `validation/field_line_turning.py bits` writes five sections of 12, 12, 8, 16 and 16
+lines with every bit, without and with compilation, and `compare` reads two such files: against
+`main` at `97a5a03`, 137 of the 1,872 numbers that are finite in both differ, by up to
+$2.9 \times 10^{-15}$ of the largest coordinate of their case. A position has no fixed last bits
+on `main` either: `alone` follows the lines of three of the sections together and one by one,
+and at `97a5a03` up to 62 of 120 numbers differ between the two, by up to
+$3.4 \times 10^{-14}$ of the largest coordinate. Beside a point without field the same rounding
+grows, on `main` as well. The maintainer decided on 2026-12-28 that the same to rounding is
+enough.
+
+Four of the eight lines of the third section are finite in the file of `main` alone, in each of
+their four turns. That section is in the field of a loop of 1 m with 20 kA and a wire on its
+axis with 100 kA, with 32 steps a turn, and the four lines start at radii of 0.82 to 0.86 m,
+nearest to the loop: the conditions now end them in their first turn. `finer` follows the eight
+lines for four turns with 16 to 256 steps a turn and with 4,096. On `main`, with 32 steps, the
+four are then 0.53, 0.16, 0.46 and 0.13 m from where 4,096 steps put them, and the four others
+$1.2 \times 10^{-4}$ to $7.5 \times 10^{-3}$ m. With the 45 degrees in space the four went on, as
+on `main`: at `de51750` no number of the five sections was finite in one file alone. With 16
+steps the conditions end the same four, and with 64 steps or more none, where the four are
+0.098 to 0.27 m off with 64 steps and $1.4 \times 10^{-4}$ to $3.7 \times 10^{-4}$ m with 256.

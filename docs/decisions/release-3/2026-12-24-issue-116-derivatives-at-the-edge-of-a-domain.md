@@ -233,3 +233,8 @@ else the report asked.
   `validation/papers.md`, and the rows of both sides are kept. The tables of the notebook do
   not change: the maintainer ran it with `main` and the branches of issues 116 and 118
   together.
+
+Added 2026-12-26, with the pull request of issue 138: the second pass of
+`poincare_section`, which an entry above kept, is gone. With issue 138 the maintainer
+decided that a line that has ended is `nan` alone:
+`docs/decisions/release-3/2026-12-26-issue-138-field-lines-that-turn-back.md`.
