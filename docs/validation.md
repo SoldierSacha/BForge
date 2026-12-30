@@ -11518,7 +11518,7 @@ directions in their three parts. The maintainer decided on 2026-12-28, on the re
 pull request, that they are asked in the two planes. In a field whose parts along $R$ and
 $\varphi$ do not depend on $z$, as in the case below, a uniform part along z changes neither the
 radius nor the toroidal angle of a line, and with the angle in space it changed which lines end.
-The numbers of this section are those of the rule in the two planes.
+The numbers of this section are those of the rule in the two planes, unless it says otherwise.
 
 This section is a consistency check. The conditions and the 45 degrees were chosen on the cases
 below, and nothing of it was fixed before its result was known but what the maintainer asked of
@@ -11635,8 +11635,8 @@ either, none has a finite point, at any of the six numbers of steps, with the pa
 without. Of the lines that come round, many are ended beside this point while the steps are
 coarse, and those that go on are not all right: for $a$ of 1 m, 1,038, 372, 1,266, 4,500, 6,351
 and 7,086 of the 7,473 go on with 16, 64, 128, 256, 512 and 1024 steps, and 1,038, 372, 329, 44,
-2 and 0 of them are more than 1 mm from the radius of their start, with the part along z as
-without it. The conditions also end lines here that `main` followed well. Run on `main` at
+2 and 0 of them are more than 1 mm from the radius of their start, with the part of $B$ along z
+as without it. The conditions also end lines here that `main` followed well. Run on `main` at
 `97a5a03`, the script gives 54, 3,539, 6,373, 7,243 and 7,425 of the 7,473 within 1 mm of the
 radius of their start with 64, 128, 256, 512 and 1024 steps, without the part along z, and the
 conditions end 54, 2,602, 1,917, 894 and 339 of those. The maintainer accepted that on

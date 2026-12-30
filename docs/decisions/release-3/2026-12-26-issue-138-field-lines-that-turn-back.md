@@ -88,8 +88,9 @@ Decided 2026-12-28, by the maintainer, on the report of pull request 141:
   field that turn back, with a part along z of the strength of the field across, 2,115
   had a point with 64 steps a turn and 346 with 1024, and now 56 and none have one, as
   without that part. With 16 steps it is 36 in place of 234. Of the 540 lines on the
-  x axis, 257, 188 and 82 had a point with 16, 32 and 64 steps, and now none has, with a
-  part along z of 0.3, 1 or 10 times the field across. Without a part along z every
+  x axis, 257, 188 and 82 had a point with 16, 32 and 64 steps and that part along z,
+  and now none has, with a part along z of 0.3, 1 or 10 times the field across. Without
+  a part along z every
   count is the one that the record had. The 73 tests of `tests/test_field_line.py`
   passed with either form, and the maintainer asked for a test that tells the two apart.
   This supersedes what item 1 above and the entry of 2026-12-27 say of the directions
@@ -128,4 +129,20 @@ Added 2026-12-28, with the change to the two planes:
 - **The test of the lines that the sign alone ends has a part along z.** In a field
   without one, two directions are 0 or 180 degrees apart in the plane of z and phi, so
   that the directions end those lines too.
+
+Added 2026-12-28, in the review of the change to the two planes: what its first round
+found.
+
+- **The tests did not hold on which side of the toroidal direction a direction is.** With
+  the angle from that direction taken without its side in the plane of R and phi, every
+  test passed, and so with the size of the cosine in place of the cosine. The physics
+  reviewer found both. A test now has directions on the two sides, 44, 46 and 140
+  degrees apart, in each plane.
+- **The mode `alone` of the script printed `nan` for the branch,** since four lines of
+  its section of a loop and a wire end there. It compares the numbers that are finite
+  in both of its sets now, as `compare` does, and says how many are finite in one
+  alone. The code reviewer found it.
+- **A line that winds closely about a conductor is ended too while the steps are too
+  coarse for it,** as the four of the loop and the wire are, and the docstring names
+  that kind beside the line that passes close to a point without field.
 

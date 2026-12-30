@@ -855,6 +855,30 @@ def test_directions_are_compared_at_each_two_of_the_four_places(
 
 
 @pytest.mark.parametrize("across_part", [0, 2])
+@pytest.mark.parametrize(
+    ("half_angle_in_degrees", "expected"), [(22.0, True), (23.0, False), (70.0, False)]
+)
+def test_directions_on_two_sides_of_the_toroidal_direction_are_their_sum_apart(
+    across_part: int, half_angle_in_degrees: float, expected: bool
+) -> None:
+    # The directions are in one of the two planes, with the part `across_part` along R or
+    # along z: at the angle a from phi on one side at the first two places, and at a on
+    # the other side at the last two. Two places of different sides are 2 a apart, so the
+    # line goes on with a of 22 degrees and ends with 23. A rule that took the angle from
+    # phi without its side would find all four alike. With a of 70 degrees the two sides
+    # are 140 degrees apart, where the cosine of the angle is below minus that of 45
+    # degrees: a rule that took the size of the cosine would let the line go on.
+    half_angle = np.deg2rad(half_angle_in_degrees)
+    directions = np.zeros((4, 1, 3))
+    directions[:, 0, 1] = np.cos(half_angle)
+    directions[:, 0, across_part] = np.sin(half_angle) * np.array([1.0, 1.0, -1.0, -1.0])
+
+    goes_on = np.asarray(field_line._turns_little(jnp.asarray(directions)))
+
+    assert goes_on.tolist() == [[expected]]
+
+
+@pytest.mark.parametrize("across_part", [0, 2])
 def test_directions_are_compared_in_two_planes_and_not_in_space(across_part: int) -> None:
     # Two lines that each have one direction at the first three places of a step and
     # another at the last.

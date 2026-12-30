@@ -66,8 +66,9 @@ fields of `tests/test_field_line.py`, which it loads by its path, and lines of t
 above that come round, each followed without and with compilation. Run at two revisions,
 ``compare`` then prints how many of the numbers that are finite in both files differ, and
 by how much of the largest coordinate of their case. ``alone`` follows the lines of
-three of the cases together and one by one, and prints how many numbers differ between
-the two, at the revision that is checked out. ``finer`` follows the eight lines of the
+three of the cases together and one by one, and prints the same of the two, at the
+revision that is checked out. Both print how many numbers are finite in one of the two
+alone. ``finer`` follows the eight lines of the
 case of a loop and a wire for four turns with 16 to 256 steps a turn, at that revision,
 and prints for each whether it has ended, and if not how far it is from where 4,096 steps
 a turn put it.
@@ -506,6 +507,22 @@ def write_bits(path: str) -> None:
     write(f"{sum(len(numbers) for numbers in dump.values())} numbers of {len(dump)} sections")
 
 
+def difference(first: FloatArray, second: FloatArray) -> tuple[int, int, float, int]:
+    """Compare two sets of positions where both are finite.
+
+    Returns how many numbers are finite in both sets, how many of those differ, the
+    largest difference among them over the largest of them in the first set, and how many
+    numbers are finite in one set alone.
+    """
+    in_both = np.isfinite(first) & np.isfinite(second)
+    differing = int(np.sum(first[in_both] != second[in_both]))
+    change = float(
+        np.max(np.abs(first[in_both] - second[in_both])) / np.max(np.abs(first[in_both]))
+    )
+    in_one_alone = int(np.sum(np.isfinite(first) != np.isfinite(second)))
+    return int(np.sum(in_both)), differing, change, in_one_alone
+
+
 def compare(first_path: str, second_path: str) -> None:
     """Print how many numbers of two files of ``bits`` differ, and by how much."""
     first, second = (json.loads(Path(path).read_text()) for path in (first_path, second_path))
@@ -514,18 +531,13 @@ def compare(first_path: str, second_path: str) -> None:
     for name, numbers in first.items():
         before = np.array([float.fromhex(number) for number in numbers])
         after = np.array([float.fromhex(number) for number in second[name]])
-        in_both = np.isfinite(before) & np.isfinite(after)
-        differing = int(np.sum(before[in_both] != after[in_both]))
-        change = float(
-            np.max(np.abs(before[in_both] - after[in_both])) / np.max(np.abs(before[in_both]))
-        )
-        finite_count += int(np.sum(in_both))
+        in_both, differing, change, in_one_alone = difference(before, after)
+        finite_count += in_both
         differing_count += differing
         largest = max(largest, change)
         write(
-            f"  {name}: {differing} of {int(np.sum(in_both))} differ, by up to {change:.1e} of "
-            f"the largest coordinate; finite in one file alone: "
-            f"{int(np.sum(np.isfinite(before) != np.isfinite(after)))}"
+            f"  {name}: {differing} of {in_both} differ, by up to {change:.1e} of "
+            f"the largest coordinate; finite in one file alone: {in_one_alone}"
         )
     write(
         f"{differing_count} of {finite_count} numbers differ, by up to {largest:.1e} of the "
@@ -545,11 +557,11 @@ def alone() -> None:
                 ],
                 axis=1,
             )
-            change = float(np.max(np.abs(together - one_by_one)) / np.max(np.abs(together)))
-            differing = int(np.sum(together != one_by_one))
+            in_both, differing, change, in_one_alone = difference(together, one_by_one)
             write(
-                f"  {name}{label}: {differing} of {together.size} numbers differ, by up to "
-                f"{change:.1e} of the largest coordinate"
+                f"  {name}{label}: {differing} of {in_both} numbers differ, by up to "
+                f"{change:.1e} of the largest coordinate; finite in one of the two alone: "
+                f"{in_one_alone}"
             )
 
 
