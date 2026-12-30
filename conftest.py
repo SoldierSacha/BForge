@@ -8,8 +8,11 @@ run of pytest on a developer's machine:
   machine, outside the repository: ``$BFORGE_COMPILED_PROGRAMS`` if that is set, and
   otherwise ``bforge/compiled-programs`` under ``$XDG_CACHE_HOME`` or ``~/.cache``.
   Setting the variable to nothing turns the store off.
-- The store is not used where ``CI`` is set, as on GitHub. A program is compiled for
-  the processor that it is compiled on, and the machines there may differ in theirs.
+- Where ``CI`` is set, as on GitHub, there is a store only if the variable names one.
+  A program is compiled for the processor that it is compiled on, and the machines
+  there may differ in theirs, so nothing is kept from one job to another: a job names
+  a folder of its own, which is gone with the job. Within a job the store still saves
+  the programs that the tests ask for more than once.
 - Programs of another JAX, another Python or another processor are kept apart, in a
   shelf of the store for each. Linux describes its processor in a file. macOS does
   not, and a shelf there is for the architecture alone: a store that is copied to a
@@ -27,8 +30,16 @@ run of pytest on a developer's machine:
   `_STORE_BYTES`. A program that was still in use is then compiled again.
 
 Deleting the store is always safe.
+
+The file also adds the option ``--part K/N``, which runs the K-th of N parts of the
+tests. GitHub runs the tests of one Python in several jobs side by side with it. A part
+is made of whole files, so that the tests of a file compile the programs that they share
+in one of those jobs alone, and the files are dealt out so that the parts take about the
+same time. Every test is in exactly one part: `tools/check_test_parts.py` collects the
+parts and says so.
 """
 
+import argparse
 import contextlib
 import hashlib
 import importlib.metadata
@@ -38,7 +49,7 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 import jax
@@ -59,6 +70,34 @@ _PROCESSOR_FILE = Path("/proc/cpuinfo")
 # Exit statuses of pytest after which every program of the run is whole: all tests
 # passed, some failed, or none was collected.
 _FINISHED = (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED, pytest.ExitCode.NO_TESTS_COLLECTED)
+# Seconds that the tests of a file took in one run on a Mac, without the store, for the
+# files that took longest. The parts are dealt out by these weights, and a wrong weight
+# costs balance alone. `pytest --durations=0 --durations-min=0.2` gives the times to
+# sum by file.
+_FILE_SECONDS: Mapping[str, float] = {
+    "tests/test_edge_derivatives.py": 398.0,
+    "tests/test_clearance.py": 318.0,
+    "tests/test_fidelity.py": 249.0,
+    "tests/test_coils.py": 202.0,
+    "tests/test_active_set.py": 98.0,
+    "tests/test_validation_scripts.py": 88.0,
+    "tests/test_winding_pack.py": 55.0,
+    "tests/test_axis.py": 54.0,
+    "tests/test_coil_set.py": 52.0,
+    "tests/test_examples.py": 46.0,
+    "tests/test_quench.py": 43.0,
+    "tests/test_deviation.py": 38.0,
+    "tests/test_bend_radius.py": 21.0,
+    "tests/test_coil_force.py": 19.0,
+    "tests/test_tape.py": 17.0,
+    "tests/test_curve.py": 17.0,
+    "tests/test_surface.py": 16.0,
+    "tests/test_optimization.py": 16.0,
+    "tests/test_inductance.py": 15.0,
+    "tests/test_field_line.py": 14.0,
+}
+# Weight of a file that is not listed, in s.
+_OTHER_FILE_SECONDS = 3.0
 _RUN_FOLDER = pytest.StashKey[Path]()
 _RUN_IS_WHOLE = pytest.StashKey[bool]()
 # `jax.config.update` has no type annotations, so its signature is stated here.
@@ -78,16 +117,16 @@ def store_folder(environment: Mapping[str, str], home: Path) -> Path | None:
     Returns
     -------
     Path or None
-        The store, or ``None`` where no program is kept: ``CI`` is set, or the
-        variable of the store is set to nothing.
+        The store, or ``None`` where no program is kept: the variable of the store
+        is set to nothing, or it is not set and ``CI`` is.
     """
+    store = environment.get(_STORE_VARIABLE)
+    if store is not None:
+        return Path(store) if store else None
     if environment.get("CI"):
         return None
-    store = environment.get(_STORE_VARIABLE)
-    if store is None:
-        cache = environment.get("XDG_CACHE_HOME") or str(home / ".cache")
-        return Path(cache) / "bforge" / "compiled-programs"
-    return Path(store) if store else None
+    cache = environment.get("XDG_CACHE_HOME") or str(home / ".cache")
+    return Path(cache) / "bforge" / "compiled-programs"
 
 
 def shelf_name(processor: str) -> str:
@@ -227,6 +266,112 @@ def close_run(run: Path, keep: bool) -> None:
                 # run can link to a part of it.
                 program.replace(kept)
     shutil.rmtree(run, ignore_errors=True)
+
+
+def part_and_count(text: str) -> tuple[int, int]:
+    """Read which part of the tests a run is to take, and of how many.
+
+    Parameters
+    ----------
+    text : str
+        The part and the number of parts, as ``"2/3"`` for the second of three.
+
+    Returns
+    -------
+    tuple[int, int]
+        The part, counted from 1, and the number of parts.
+
+    Raises
+    ------
+    argparse.ArgumentTypeError
+        If `text` is not two whole numbers with a stroke between them, or the part is
+        not one of the parts.
+    """
+    try:
+        part, count = (int(number) for number in text.split("/"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a part as 2/3") from None
+    if not 1 <= part <= count:
+        raise argparse.ArgumentTypeError(f"{text!r} names a part that is not one of {count}")
+    return part, count
+
+
+def parts_of_files(files: Iterable[str], part_count: int) -> dict[str, int]:
+    """Deal the files of the tests out to parts that take about the same time.
+
+    The files are taken from the one that takes longest down, by `_FILE_SECONDS`, and
+    files of one weight by their names. Each goes to the part that is lightest so far,
+    and of several such to the first.
+
+    Parameters
+    ----------
+    files : Iterable[str]
+        The files, each as the tests of it are named: ``tests/test_curve.py``. A file
+        may be given more than once.
+    part_count : int
+        The number of parts.
+
+    Returns
+    -------
+    dict[str, int]
+        The part of each file, counted from 1.
+    """
+    seconds = [0.0] * part_count
+    parts = {}
+    for file in sorted(set(files), key=lambda file: (-_file_seconds(file), file)):
+        lightest = seconds.index(min(seconds))
+        parts[file] = lightest + 1
+        seconds[lightest] += _file_seconds(file)
+    return parts
+
+
+def _file_seconds(file: str) -> float:
+    """Return the weight of a file, in s."""
+    return _FILE_SECONDS.get(file, _OTHER_FILE_SECONDS)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Add the option that runs one part of the tests.
+
+    Parameters
+    ----------
+    parser : pytest.Parser
+        The parser of the options of pytest.
+    """
+    parser.addoption(
+        "--part",
+        type=part_and_count,
+        default=None,
+        metavar="K/N",
+        help="run the K-th of N parts of the tests, each part of whole files",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Leave the tests of the part that was asked for, and deselect the others.
+
+    Parameters
+    ----------
+    config : pytest.Config
+        The configuration of the run.
+    items : list[pytest.Item]
+        The tests that were collected. Those of the other parts are taken out of it.
+    """
+    chosen = config.getoption("--part")
+    if chosen is None:
+        return
+    part, part_count = chosen
+    files = [item.nodeid.split("::", maxsplit=1)[0] for item in items]
+    parts = parts_of_files(files, part_count)
+    selected: list[pytest.Item] = []
+    deselected: list[pytest.Item] = []
+    for item, file in zip(items, files, strict=True):
+        if parts[file] == part:
+            selected.append(item)
+        else:
+            deselected.append(item)
+    config.hook.pytest_deselected(items=deselected)
+    items[:] = selected
 
 
 def pytest_configure(config: pytest.Config) -> None:
