@@ -141,6 +141,29 @@ def turning_field(position: jax.Array, largest_angle: float, swing_count: int) -
     return jnp.stack([-toroidal * sine, toroidal * cosine, jnp.sin(swing)], axis=-1)
 
 
+def radially_turning_field(position: jax.Array, largest_angle: float) -> jax.Array:
+    """A field whose direction swings in the plane of the radial and the toroidal direction.
+
+    Its parts along R, phi and z are (sin(theta), cos(theta), 0) with
+    theta = A sin(4 phi), where A is `largest_angle` in rad. Below 90 degrees the
+    toroidal part stays positive. A line keeps its height, and
+    dR / dphi = R tan(A sin(4 phi)), Frerichs, arXiv:2402.05225, Eq. (13).
+    """
+    radius = jnp.hypot(position[:, 0], position[:, 1])
+    cosine, sine = position[:, 0] / radius, position[:, 1] / radius
+    # sin(4 phi) from the cosine and the sine of phi, by the double angle.
+    swing = largest_angle * 4.0 * sine * cosine * (cosine**2 - sine**2)
+    radial, toroidal = jnp.sin(swing), jnp.cos(swing)
+    return jnp.stack(
+        [
+            radial * cosine - toroidal * sine,
+            radial * sine + toroidal * cosine,
+            jnp.zeros_like(radius),
+        ],
+        axis=-1,
+    )
+
+
 def tilted_turning_field(position: jax.Array, largest_angle: float, sine_sign: float) -> jax.Array:
     """A field whose direction swings about a tilt from the toroidal direction.
 
@@ -816,6 +839,51 @@ def test_line_ends_where_the_field_turns_by_more_than_45_degrees_between_the_mid
 
     if goes_on:
         assert_allclose(section, np.tile(start_position, (3, 1, 1)), rtol=0.0, atol=1e-14)
+    else:
+        assert np.all(np.isnan(section[1:]))
+
+
+@pytest.mark.parametrize(
+    ("largest_angle_in_degrees", "goes_on"), [(31.0, True), (32.5, False), (60.0, False)]
+)
+def test_line_ends_where_the_field_turns_from_one_side_of_the_toroidal_direction_to_the_other(
+    largest_angle_in_degrees: float, goes_on: bool
+) -> None:
+    # The line starts at the toroidal angle -pi / 16, and there are 8 steps a turn, of
+    # h = pi / 4. The four places of a step are then at 4 phi = -pi / 4, pi / 4, pi / 4
+    # and 3 pi / 4, and half a turn of 4 phi on in the next step, so that the direction of
+    # `radially_turning_field` is at A / sqrt(2) from the toroidal direction at all four:
+    # towards the axis at the first and away from it at the three others, or the other
+    # way round. Two places of different sides are sqrt(2) A apart in the plane of R and
+    # phi, which is 43.8, 46.0 and 84.9 degrees here. The toroidal part is positive and
+    # the radius stays positive, so nothing else ends the line. A direction taken
+    # without the side of its radial part would be the same at the four places.
+    #
+    # The slope is R tan(theta), which is linear in R, so a step of the method, Press et
+    # al., Eq. (17.1.3), multiplies the radius by a number that the tangents at its
+    # places give. With t = tan(A / sqrt(2)) the tangents are -t, t, t, t in one step
+    # and t, -t, -t, -t in the next.
+    largest_angle = float(np.deg2rad(largest_angle_in_degrees))
+    start_angle = -np.pi / 16.0
+    start_position = np.array([[0.9 * np.cos(start_angle), 0.9 * np.sin(start_angle), 0.2]])
+    field_function = partial(radially_turning_field, largest_angle=largest_angle)
+
+    section = np.asarray(poincare_section(field_function, start_position, 2, 8))
+
+    def growth(first: float, middle: float, last: float) -> float:
+        """Factor of the radius in a step whose slopes over the radius are these."""
+        step = np.pi / 4.0
+        second = middle * (1.0 + 0.5 * step * first)
+        third = middle * (1.0 + 0.5 * step * second)
+        fourth = last * (1.0 + step * third)
+        return float(1.0 + step / 6.0 * (first + 2.0 * second + 2.0 * third + fourth))
+
+    if goes_on:
+        tangent = float(np.tan(largest_angle / np.sqrt(2.0)))
+        in_a_turn = (growth(-tangent, tangent, tangent) * growth(tangent, -tangent, -tangent)) ** 4
+        expected = np.tile(start_position, (3, 1, 1))
+        expected[:, 0, :2] *= (in_a_turn ** np.arange(3))[:, None]
+        assert_allclose(section, expected, rtol=1e-12)
     else:
         assert np.all(np.isnan(section[1:]))
 

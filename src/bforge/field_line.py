@@ -207,9 +207,9 @@ def poincare_section(
     steps in a turn or more, and every such line that was tried with a uniform part of
     the field along z added. They miss some of the lines that start beside the point
     without field of that case. The condition on the directions also ends a line that
-    passes close to a point without field, or winds closely about a conductor, while the
-    steps are too coarse for it, although that line returns: with enough steps in a turn
-    it goes on. The 45 degrees are this
+    passes close to a point without field, or winds closely about a conductor that runs
+    around the axis, while the steps are too coarse for it, although that line returns:
+    with enough steps in a turn it goes on. The 45 degrees are this
     package's choice and come from no source: the record has the trials that they
     come from. A line that goes on is not shown to be right by the conditions: its
     error is that of the method at its step.

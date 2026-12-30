@@ -130,8 +130,8 @@ Added 2026-12-28, with the change to the two planes:
   without one, two directions are 0 or 180 degrees apart in the plane of z and phi, so
   that the directions end those lines too.
 
-Added 2026-12-28, in the review of the change to the two planes: what its first round
-found.
+Added 2026-12-29, in the review of the change to the two planes: what its first two
+rounds found.
 
 - **The tests did not hold on which side of the toroidal direction a direction is.** With
   the angle from that direction taken without its side in the plane of R and phi, every
@@ -142,7 +142,13 @@ found.
   its section of a loop and a wire end there. It compares the numbers that are finite
   in both of its sets now, as `compare` does, and says how many are finite in one
   alone. The code reviewer found it.
-- **A line that winds closely about a conductor is ended too while the steps are too
-  coarse for it,** as the four of the loop and the wire are, and the docstring names
-  that kind beside the line that passes close to a point without field.
+- **A line that winds closely about a conductor around the axis is ended too while the
+  steps are too coarse for it,** as the four of the loop and the wire are, and the
+  docstring names that kind beside the line that passes close to a point without field.
+- **The side of the radial part was held where the directions are compared, and not where
+  they are formed.**
+  The second round found that every test still passed with the radial part of a
+  direction taken without its sign in `poincare_section` itself. A test now follows a
+  line of a field that turns from one side of the toroidal direction to the other in
+  the plane of R and phi, 43.8, 46.0 and 84.9 degrees apart.
 
