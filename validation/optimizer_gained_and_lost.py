@@ -35,7 +35,8 @@ and now, and once where the two are the same in every number. That gives the sha
 converged results with a lower point within 1e-4: among those that were converged at the
 revision, among those that are gained, and among all that are converged now. A search that
 fails, or that has no feasible point to measure from, shows no lower point: it is counted
-apart.
+apart, also among the results that are gained, where it counts as nothing lower in the share
+of the line.
 
 In the four families a start that is a saddle by the numbers drawn must not be verified at
 the start, and a start from which the module that is checked out alone raises an error fails:
@@ -137,6 +138,7 @@ SAMPLED_NOW_LOWER = "sampled and converged now, with a lower point within 1e-4"
 SAMPLED_NOW_UNSHOWN = "sampled and converged now, with a search that shows nothing"
 SAMPLED_GAINED = "sampled and gained"
 SAMPLED_GAINED_LOWER = "sampled and gained, with a lower point within 1e-4"
+SAMPLED_GAINED_UNSHOWN = "sampled and gained, with a search that shows nothing"
 ENDS_LOWER = "ends lower by more than 1e-9"
 ENDS_HIGHER = "ends higher by more than 1e-9"
 STEPS_BEFORE = "steps at the revision"
@@ -267,6 +269,9 @@ def account_of(
             SAMPLED_NOW_UNSHOWN: new is not None and new.kind not in (LOWER, NOTHING),
             SAMPLED_GAINED: bool(counts[GAINED]),
             SAMPLED_GAINED_LOWER: bool(counts[GAINED]) and new is not None and new.kind == LOWER,
+            SAMPLED_GAINED_UNSHOWN: bool(counts[GAINED])
+            and new is not None
+            and new.kind not in (LOWER, NOTHING),
         }
     if not counts[JUDGED]:
         return Account(counts)
@@ -407,14 +412,20 @@ def total_of(texts: list[str]) -> dict[str, collections.Counter[str]]:
     """Add up the counts of some outputs, group by group.
 
     The outputs are those of runs of this script, each with its line of counts, and tables of
-    the batteries.
+    the batteries. A family, or the table, that is given twice would be counted twice: that
+    stops the count.
     """
     totals: dict[str, collections.Counter[str]] = {}
+    seen: set[str] = set()
     for text in texts:
         lines = [line for line in text.splitlines() if line.startswith(COUNTS)]
         if len(lines) > 1:
             raise SystemExit(f"{len(lines)} lines of one output give its counts")
         counts = json.loads(lines[0].removeprefix(COUNTS)) if lines else battery_counts(text)
+        name = (HEADER.findall(text) or [BATTERIES])[0]
+        if name in seen:
+            raise SystemExit(f"two outputs are of {name}")
+        seen.add(name)
         totals.setdefault(group_of(text), collections.Counter()).update(counts)
     return totals
 
@@ -486,8 +497,15 @@ def reported(totals: dict[str, collections.Counter[str]]) -> list[str]:
 
 
 def total(paths: list[str]) -> None:
-    """Add up the outputs of the cases of the bar and say whether its lines are met."""
-    totals = total_of([Path(name).read_text() for name in paths])
+    """Add up the outputs of the cases of the bar and say whether its lines are met.
+
+    The first line names the outputs that are counted, by their families: whether they are
+    all the cases of a bar is for the reader of that line to see.
+    """
+    texts = [Path(name).read_text() for name in paths]
+    totals = total_of(texts)
+    names = [(HEADER.findall(text) or [BATTERIES])[0] for text in texts]
+    sys.stdout.write(f"counted, {len(names)} outputs: {', '.join(names)}\n")
     counts = sum(totals.values(), collections.Counter())
     for name, number in sorted(counts.items()):
         sys.stdout.write(f"{number:9d}  {name}\n")

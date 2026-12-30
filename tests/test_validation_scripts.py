@@ -6443,8 +6443,23 @@ def test_a_result_that_moved_is_judged_at_both_ends_and_one_that_is_near_at_neit
     moved_sampled = accounted(script, left_results, monkeypatch, (before, moved), True, kinds)
     assert gained[0].counts[script.SAMPLED_GAINED] == 1
     assert gained[0].counts[script.SAMPLED_GAINED_LOWER] == 0
+    assert gained[0].counts[script.SAMPLED_GAINED_UNSHOWN] == 0
+    # A search that shows nothing beside a result that is gained is counted apart, and as
+    # no lower point.
+    unshown = accounted(
+        script,
+        left_results,
+        monkeypatch,
+        (open_result, near),
+        True,
+        {0.75 + 5.0e-8: left_results.UNDECIDED},
+    )
+    assert unshown[0].counts[script.SAMPLED_GAINED] == 1
+    assert unshown[0].counts[script.SAMPLED_GAINED_LOWER] == 0
+    assert unshown[0].counts[script.SAMPLED_GAINED_UNSHOWN] == 1
     assert with_lower[0].counts[script.SAMPLED_GAINED] == 1
     assert with_lower[0].counts[script.SAMPLED_GAINED_LOWER] == 1
+    assert with_lower[0].counts[script.SAMPLED_GAINED_UNSHOWN] == 0
     assert moved_sampled[0].counts[script.SAMPLED_NOW_LOWER] == 1
     assert moved_sampled[0].counts[script.SAMPLED_GAINED] == 0
     assert moved_sampled[0].counts[script.SAMPLED_GAINED_LOWER] == 0
@@ -6668,6 +6683,11 @@ def test_the_counts_of_the_cases_are_added_up_group_by_group(
         script.total_of([output_of(script, "bent", {})])
     with pytest.raises(SystemExit, match="2 lines of one output give its counts"):
         script.total_of([box + tangled])
+    # An output that is given twice would be counted twice.
+    with pytest.raises(SystemExit, match="two outputs are of box"):
+        script.total_of([box, tangled, box])
+    with pytest.raises(SystemExit, match="two outputs are of the batteries"):
+        script.total_of([TABLE_OF_THE_BATTERIES, box, TABLE_OF_THE_BATTERIES])
     with pytest.raises(SystemExit, match="0 rows of a table add up the calls"):
         script.total_of(["an output with neither\n"])
     another_row = "| all | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |\n"
@@ -6828,6 +6848,7 @@ def test_the_total_of_a_bar_says_whether_its_lines_are_met_and_fails_where_one_i
             script.total([str(path) for path in paths])
 
     printed = capsys.readouterr().out
+    assert printed.startswith("counted, 2 outputs: box, tangled\n")
     assert f"      300  {script.BEFORE}\n" in printed
     assert printed.count("FAILS: ") == (lost == 2)
     assert f"{'met' if lost == 1 else 'FAILS'}: {lost} of the 300 results" in printed

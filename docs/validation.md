@@ -7963,7 +7963,9 @@ first misses the aim.
 Four issues were open on where a run of `refine` ends: a point that is not verified for a
 move which the minimized quantity could not have confirmed (issue 77), copies of one
 constraint that count as another curvature (issue 76), a margin that no float can restore
-(issue 129), and what the search of section 13.8 leaves (issue 136). A plan for them was put to
+(issue 129), and what the search of issue 101 leaves (issue 136;
+[`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) has that
+search). A plan for them was put to
 the maintainer on 2026-12-27, with rules 1 to 3. The maintainer approved it on
 2026-12-28 with changes, traced what rule 3 does, and added rules 5 and 6: the file
 `docs/decisions/release-3/2026-12-28-issue-76-77-129-136-what-ends-a-run-of-the-refinement.md`
@@ -7988,14 +7990,14 @@ not in it: "Rule 1 is not built", below, has why.
   variable that is zero in its unit and 1/2 as a scaled variable is stored to 1.1e-16, and a
   margin with a gradient of 1 along it takes values that far apart, however small its terms.
   The allowance has one rounding of each scaled variable times the gradient of the margin
-  added, as the search of section 13.8 had it already, with one function for both.
+  added, as the search of issue 101 had it already, with one function for both.
 - **Rule 5.** *A part goes before a whole step if it ends lower and is a real step*
   (`_assess`). A move that can be taken whole went before a part of a move, whatever each
   gained. Where a whole move gains next to nothing at every step and a part gains more, the
   run used up its steps. The part is now the step where the minimized quantity is lower at
   its end than at the end of the whole move and it moves a scaled variable by more than 1e-7.
 - **Rule 6.** *A point that only a refused way keeps from passing is searched as well*
-  (`_conclusion`). The search of section 13.8 was made beside a point that passes the test.
+  (`_conclusion`). The search of issue 101 was made beside a point that passes the test.
   With a weakly held member released the model can have a way down along which it first
   rises: the quantity refuses the move, the test does not pass, and the run ended there. The
   search is now made there too, for each working set that balances the gradient, and the
@@ -8019,7 +8021,7 @@ follows. Its numbers are from scratch copies of the module, which are not in the
   `hunt-5550-5`, `wilder-2071-0` and `wilder-2400-3`, end where they end without the rule,
   there with "no step that the derivatives point to lowers the minimized quantity" and with
   it verified: the move that was refused no longer counts, the point passes the test, the
-  proof of section 13.7 does not hold, and the search of section 13.8 finds nothing lower.
+  proof of section 13.7 does not hold, and the search of issue 101 finds nothing lower.
   `wilder-2055-1` is verified so 2.1e-4 from where it ends without the rule, not converged.
   Start 1 of `tangled` 1004958 converges without the rule as well, and its test passes: its
   seventh step is one of the search of rule 6, to a point that is 7.8e-8 lower and half the
@@ -8072,7 +8074,8 @@ Rule 2 changes no result on these seeds: the last column is also that of the cha
   older families converge and none is lost.
 - *What is to be judged.* With the rules, 768 results that were converged and still are
   have changed, 97 of them by more than 1e-7 in a scaled variable. With the 13 that are lost,
-  110 results are of the kind that the bar judges. The maintainer counted 106 of 768.
+  110 results are of the kind that the bar judges. The maintainer counted 106 of 768, which
+  is the same number of results that changed.
 - *The 13 that are lost.* Seven are of the older families, where rules 3 and 6 without
   rule 5 lose none. Two of the 13 use all their steps, `tangled` 5053, start 5, and `coupled` 5077,
   start 3. Traced step by step, rule 5 takes a part before a whole move 33 times and 3 times
@@ -8101,11 +8104,12 @@ Rule 2 changes no result on these seeds: the last column is also that of the cha
   took a coefficient to be known to the rounding of a sum of as many terms as the solve has
   unknowns, where the rule as it was approved has 64 roundings: that prototype sees a change
   of 1e-9 in 53.
-- *Issue 129.* Its example is the second of section 13.8. `refine` leaves the saddle and
+- *Issue 129.* Its example is the second of
+  [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima). `refine` leaves the saddle and
   ends converged after 20 steps at the least, -1.10528526e-8, with the multiplier
   4.42105705e-7, and `optimize` after 30 iterations.
 - *The half of rule 1 for the search.* The plan asked the measure of rule 1 of a direction
-  before the search of section 13.8 follows it, so that one which is level but for rounding
+  before the search of issue 101 follows it, so that one which is level but for rounding
   is not searched. The maintainer set that it is built only if no result gets worse. On the
   seeds above, with the five rules, 11 of the 10,800 results change with it, all of
   `tangled`, and 10 of them end higher, 5 by more than 1e-9 and one by 6.9e-4. It is not
@@ -8149,7 +8153,8 @@ with this change.
 | 5. The saddles that stay | The second example is settled by rule 3. A fall between two principal directions, and a way down that bends along a constraint which the proof does not hold, stay beyond a test at the point |
 | A result within 1e-7 of its least that is left for a nearer point | No fault: below the tolerance |
 
-- *Kind C* of the bar of section 13.8, starts 1 and 2 of `shared` 1947. Issue 136 had
+- *Kind C* of the bar of [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima),
+  starts 1 and 2 of `shared` 1947. Issue 136 had
   expected the allowance of issue 129, which is rule 3, to settle it. It does not: both end
   as they did. The maintainer traced the cause:
   along the move that is refused there the model first rises, for 2.2e-4 of it, as at `box`
@@ -8187,7 +8192,8 @@ round.
 5. The two batteries of the ranges of section 13.6, `optimizer_range_ends.py` and
    `optimizer_range_units.py`, print what they print at `b1fc89f`: no range that is a number
    is another number.
-6. The seven examples of section 13.8 are met, the second of them, which is the example of
+6. The seven examples of [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima)
+   are met, the second of them, which is the example of
    issue 129, at its least. The kept case of issue 76 is as "What was known" has it.
 7. The recovery of section 18.2 with `speed_variance` bounded converges, the other
    recoveries print the digits that they print at `b1fc89f`, the case of 60 variables of
@@ -8213,7 +8219,8 @@ group of the bar, the change is not merged before the maintainer has seen that.
 
 **The cases.** `optimizer_gained_and_lost.py` is the script of the seeded cases, and none of
 the rules was tried on the seeds below. The seeds are off those of the plan, off those of the
-maintainer's runs above, and off every seed that section 13.8 names.
+maintainer's runs above, and off every seed that
+[`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) names.
 
 | Cases | Starts or calls | Lines |
 |---|---|---|
@@ -8226,7 +8233,9 @@ maintainer's runs above, and off every seed that section 13.8 names.
 | `coil_recovery.py recover 1`, `recover 2`, `recover 2 1e-6` and `pinned`, `optimizer_coil_size.py 3 3 48 12 800 held`, and the optimization of section 19.2 | | 7 |
 
 The batteries are no seeded cases. Their calls are counted in line 2 with the rest, and what
-they give is reported apart.
+they give is reported apart. A call of them that is lost is listed with how it was judged, and
+is not started again at its new end, since the table keeps no problem: this sentence was added
+on 2026-12-29, after the first review of the change and before any case was run.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 

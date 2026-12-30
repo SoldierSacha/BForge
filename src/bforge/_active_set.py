@@ -105,8 +105,8 @@ _SEARCH_TOLERANCE = 8.0 * _EPSILON
 _UNDEFINED_MARGIN = 1.0e100
 # Every combination of weakly held limits and constraints is tried up to this many.
 _RELEASE_LIMIT = 10
-# A move from a point that is verified without a proof is tried in this many parts, each
-# twice the one before and the last the whole move.
+# A move of the search for a lower point beside a point that no move leaves is tried in this
+# many parts, each twice the one before and the last the whole move.
 _SEARCH_PARTS = 31
 # A refinement takes this many steps that such a search gives, and no more: steps that
 # each gain next to nothing would otherwise go on to the limit on the number of steps.
@@ -1782,12 +1782,12 @@ def _assess(
             move, allowed, rescuing.solution, rescuing.is_free, rescuing.is_active, False
         )
         if trial is not None:
-            return _Assessment(trial[0], nothing, MESSAGE_LIMIT)
+            return _Assessment(trial.point, nothing, MESSAGE_LIMIT)
 
     for move, allowed in settlings + (_level_moves(expansion, working) if is_exploring else []):
         trial = try_move(move, allowed, working.base, working.is_free, working.is_active, False)
         if trial is not None:
-            return _Assessment(trial[0], nothing, MESSAGE_LIMIT, True)
+            return _Assessment(trial.point, nothing, MESSAGE_LIMIT, True)
 
     return _conclusion(expansion, working, candidates, records, find_lower)
 
