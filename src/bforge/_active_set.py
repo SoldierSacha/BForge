@@ -525,8 +525,8 @@ def refine(
     to the stationary point of the model, and along which the model falls over its
     whole length within the limits by no more than the minimized quantity is known
     to, 64 rounding errors of its value and of its terms, is tried and is no way
-    down: no trial could confirm it, and its refusal says nothing against the point
-    (see `_ways_down`).
+    down: a trial need not show a fall that small, and a refusal of the move says
+    nothing against the point (see `_ways_down`).
 
     Constraints whose gradients depend on one another, as far as can be told within
     `POINT_TOLERANCE`, are not all followed (see `_factor_gradients`). And a working
@@ -1740,7 +1740,8 @@ def _assess(
         of steps keeps such a point from being left. If no move was taken, the
         multipliers of the constraints and `MESSAGE_VERIFIED` where the point
         passed the test for a minimum, `MESSAGE_NO_DECREASE` where the model has a way down
-        that the minimized quantity does not confirm, and `MESSAGE_UNVERIFIED`
+        that the minimized quantity does not confirm, or falls along a move by no more
+        than that quantity is known to (see `_ways_down`), and `MESSAGE_UNVERIFIED`
         otherwise.
 
     Notes
@@ -2218,7 +2219,7 @@ def _ways_down(
         Those of such moves, longer than `POINT_TOLERANCE` and other than the step to the
         stationary point of the model, along which the model falls by no more than the
         minimized quantity is known to (see `_is_within_rounding`). They are worth trying,
-        as landings are, and are no ways down: the quantity cannot confirm such a fall, so
+        as landings are, and are no ways down: a trial need not show such a fall, so
         that a refusal of the move says nothing against the point. The step to the
         stationary point stays a way down however little the model falls along it (see
         the notes).
@@ -2227,12 +2228,12 @@ def _ways_down(
     -----
     A move along a direction of negative curvature, or of no curvature and a slope, runs
     to the limits, and the model can fall over the whole of it by less than the minimized
-    quantity is known to: no trial can then confirm the move, and a point with no other
-    way down would never be verified (issue 77 of the repository). The step to the
-    stationary point of the model is another matter. Where it is among the moves, the
-    least of the model is further than `POINT_TOLERANCE` from the point, and with that
-    step set aside as well, a saddle was verified that has a lower point beside it
-    (:ref:`the validation record <validation-what-ends-a-run-of-the-refinement>`).
+    quantity is known to: a trial may then refuse the move, and a point with no other
+    way down would not be verified for that (issue 77 of the repository). The step to the
+    stationary point of the model is another matter: where it is among the moves, that
+    point is further than `POINT_TOLERANCE` from the given one.
+    :ref:`The validation record <validation-what-ends-a-run-of-the-refinement>` has what
+    setting that step aside as well was found to do.
     """
     ways: list[_Way] = []
     landings: list[_Way] = []
@@ -2307,8 +2308,8 @@ def _is_within_rounding(
     -----
     The curvature along a move says nothing of how long the move is. Where a bound on a
     variable makes a move short, the model can fall by more than its own rounding error
-    over the whole of it and still by less than the minimized quantity is known to: no
-    trial can then confirm the move (issue 77 of the repository;
+    over the whole of it and still by less than the minimized quantity is known to: a
+    trial may then refuse the move (issue 77 of the repository;
     :ref:`the validation record <validation-what-ends-a-run-of-the-refinement>`).
     """
     change = float(solution.slope @ move + 0.5 * move @ solution.hessian @ move)

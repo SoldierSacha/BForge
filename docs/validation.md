@@ -7984,11 +7984,16 @@ is least, and "Rule 1, as it was approved and as it is built", below, has why.
   and `_is_within_rounding`). The refinement takes a move for a way down where its model
   falls along it by more than the rounding of the model. That fall can be less than the
   minimized quantity is known to, which is 64 roundings of its value and of its terms at the
-  point: no trial can then confirm the move, it is refused, and the refusal was read as "no
-  step that the derivatives point to lowers the minimized quantity". A move along which the
-  model falls, all the way to the limits, by no more than that is now tried and is no way
-  down. The step to where the model is least is no such move: it stays a way down, however
-  little the model falls along it.
+  point: a trial may then refuse the move, and the refusal was read as "no step that the
+  derivatives point to lowers the minimized quantity". A move along which the model falls,
+  all the way to the limits, by no more than that is now tried and is no way down. The step
+  to where the model is least is no such move: it stays a way down, however little the model
+  falls along it. Two things bound the rule. It is asked of the moves that take each released
+  member into its feasible side, and not of a move that is rescued (`_rescue`), which stays a
+  way down by the rounding of the model alone. And where more than 10 members of the working
+  set may be released, they are released only none, each alone and all together, and a point
+  is verified only if, with all of them released, the model has no move at all: a move that
+  the rule sets aside is still a move there.
 - **Rule 2.** *The rounding of the triangular solve counts* (issue 76, `_combinations` and
   `_has_other_curvature`). The test for another curvature combines the second derivatives of
   the constraints with coefficients from a triangular solve. For a constraint that is given
@@ -8049,10 +8054,10 @@ repository, on macOS on arm64, and the maintainer's are named as such.
 - *The form that is built* verifies one of the counterexamples that does not converge without
   the rule, `wilder-2071-0`, at its start. The refinement minimizes the cost over its scale,
   which is 0.01 there. In those units a multiplier of 4.9e-7 holds the first constraint. With
-  that constraint released the model has one move, half the range of a variable long, along
-  a curvature of -1.8e-13, which is of the kind of issue 77: the model falls along it by
-  1.1e-14, and the quantity is known to 1.2e-13. The judge finds nothing lower within 1e-4
-  of the start.
+  that constraint released, one move of the model takes the constraint into its feasible
+  side and lowers the model. It is half the range of a variable long, along a curvature of
+  -1.8e-13, which is of the kind of issue 77: the model falls along it by 1.1e-14, and the
+  quantity is known to 1.2e-13. The judge finds nothing lower within 1e-4 of the start.
 - *Why `wilder-2071-0` may be verified*, as the maintainer set out on 2026-12-30. The file
   keeps a fall of 6.9e-15 for it, of the Lagrangian of the proof that an earlier form of the
   rule of section 13.7 gave. That fall is in the units of the problem, in which the cost is

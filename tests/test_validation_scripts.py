@@ -2487,7 +2487,10 @@ def test_the_script_flags_every_result_that_is_known_to_be_wrong(
     # the first two from which the cost falls in 40-digit arithmetic, the 9 of the fourth with a
     # limit that pulls the wrong way, and the problems by which reviewers and readers broke the
     # first three. Section 13.7 of docs/validation.md has the history. The script has to flag
-    # each, whatever is changed about it.
+    # each, whatever is changed about it. One of them, the start of `wilder-2071-0`, is a point
+    # that `refine` reports as converged again since rule 1 of
+    # validation-what-ends-a-run-of-the-refinement, by its test and without this proof, and
+    # that section says why it may: the proof that is kept here is still none.
     problem = problem_called(turned_results, wrong["problem"])
     proof = turned_results.proof_of(problem, np.array(wrong["multipliers"]), np.array(wrong["x"]))
 
@@ -6486,32 +6489,40 @@ def falling_three_ways(left_results: ModuleType, centre: Any = None) -> Any:
 
 
 @pytest.mark.parametrize(
-    ("lower", "fall", "rise"),
+    ("start", "lower", "fall", "rise"),
     [
-        ([1.0, 0.0, 0.0], Fraction(1, 2), Fraction(1, 16)),
-        ([0.0, 0.25, 0.0], Fraction(1, 8), Fraction(1, 64)),
-        ([0.0, 0.125, 0.0], Fraction(0), Fraction(1, 64)),
-        ([0.0, 0.0, 1.0], Fraction(1), Fraction(0)),
+        ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], Fraction(1, 2), Fraction(1, 16)),
+        ([0.0, 0.0, 0.0], [0.0, 0.25, 0.0], Fraction(1, 8), Fraction(1, 64)),
+        ([0.0, 0.0, 0.0], [0.0, 0.125, 0.0], Fraction(0), Fraction(1, 64)),
+        ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], Fraction(1), Fraction(0)),
         # Along u and w together the slope is -1/2: the cost falls from the first.
-        ([1.0, 0.0, 1.0], Fraction(3, 2), Fraction(0)),
+        ([0.0, 0.0, 0.0], [1.0, 0.0, 1.0], Fraction(3, 2), Fraction(0)),
+        # From u = 1/8, where the cost is 3/64 and its slope along u is 1/4 and no longer
+        # 1/2: it is 1/16 at u = 1/4, which is 1/64 higher, and -1/2 at u = 1.
+        ([0.125, 0.0, 0.0], [1.0, 0.0, 0.0], Fraction(35, 64), Fraction(1, 64)),
+        # From u = 1/2, past the top, where the slope along u is -1/2.
+        ([0.5, 0.0, 0.0], [1.0, 0.0, 0.0], Fraction(1, 2), Fraction(0)),
     ],
 )
 def test_the_rise_before_a_lower_point_is_that_of_the_cost_along_the_straight_way(
     gained_and_lost: ModuleType,
     left_results: ModuleType,
+    start: list[float],
     lower: list[float],
     fall: Fraction,
     rise: Fraction,
 ) -> None:
-    # The cost of `falling_three_ways`, from the origin, and the same counted from a centre
-    # with the two points moved by it: the values are those of its docstring, to the letter.
+    # The cost of `falling_three_ways`, from the origin and from two places beside it, where
+    # the second derivatives take part in the slope, and the same counted from a centre with
+    # the two points moved by it: the values are those of its docstring, to the letter.
     centre = np.array([0.25, 0.5, 0.125])
     plain = falling_three_ways(left_results)
     centred = falling_three_ways(left_results, centre)
+    origin, end = np.array(start), np.array(lower)
 
-    assert gained_and_lost.rise_before(plain, np.zeros(3), np.array(lower)) == (fall, rise)
-    assert gained_and_lost.rise_before(centred, centre, centre + np.array(lower)) == (fall, rise)
-    assert_allclose(plain.cost(np.zeros(3)) - plain.cost(np.array(lower)), float(fall), rtol=1e-15)
+    assert gained_and_lost.rise_before(plain, origin, end) == (fall, rise)
+    assert gained_and_lost.rise_before(centred, centre + origin, centre + end) == (fall, rise)
+    assert_allclose(plain.cost(origin) - plain.cost(end), float(fall), rtol=1e-15)
 
 
 @pytest.mark.parametrize(

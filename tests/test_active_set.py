@@ -1045,9 +1045,10 @@ def test_a_move_that_a_limit_stops_within_tolerance_is_a_landing_and_no_way_down
     # scaled variables the cost is a sum of terms of which the magnitudes come to 4 at
     # u = (1, 0, 1): 3 from the second derivatives and 1 from the gradient, (0, 0, -1). It
     # is known to 64 roundings of that, 5.7e-14. From a = 2e-7 the move is longer than the
-    # tolerance and lowers the cost by 4e-14, which the cost cannot show: it is tried, and
-    # is no way down. From a = 3e-7 it lowers the cost by 9e-14 and is a way down like any
-    # other. It runs along the negative curvature, and is no step to the least of the model.
+    # tolerance and lowers the cost by 4e-14, less than the cost is known to: it is tried,
+    # and is no way down. From a = 3e-7 it lowers the cost by 9e-14 and is a way down like
+    # any other. It runs along the negative curvature, and is no step to the stationary
+    # point of the model.
     curvature = jnp.array([[2.0, -2.0, -2.0], [-2.0, 0.0, 4.0], [-2.0, 4.0, 0.0]])
     slope = jnp.array([0.0, -2.0, 1.0])
     problem = scaled_problem(3, lambda point: 0.5 * point @ curvature @ point + slope @ point)
@@ -1224,10 +1225,10 @@ def test_a_move_along_which_the_model_falls_within_rounding_is_tried_and_is_no_w
     curvature: float, is_seen: bool
 ) -> None:
     # The cost of `level_but_for_rounding` is 1 at the start and is known to 64 roundings of
-    # that, 1.42e-14. The model has no step to a least there: its two moves run to the
-    # limits, and along each it falls by c / 8, by 1.375e-14 for c of 1.1e-13, which the cost
-    # cannot show, and by 1.5e-14 for 1.2e-13, which it can. The first two moves are tried
-    # all the same, and are no ways down.
+    # that, 1.42e-14. The model has no step to a stationary point there: its two moves run
+    # to the limits, and along each it falls by c / 8, by 1.375e-14 for c of 1.1e-13, which
+    # is less than the cost is known to, and by 1.5e-14 for 1.2e-13, which is more. The
+    # first two moves are tried all the same, and are no ways down.
     expansion = _expand(level_but_for_rounding(curvature), np.array([0.5]), 1.0)
     working = _working_set(expansion)
 
@@ -1295,8 +1296,8 @@ def test_a_refused_move_that_the_quantity_could_not_confirm_says_nothing_against
     # refused: the cost rises at their ends and is no lower half-way. The least of the cost
     # is c / 128 below the start, which is 8.6e-16 for c of 1.1e-13: 4 roundings of the
     # cost, of which 64 count. Where the model promises less than those 64 over the whole
-    # move, no trial could have confirmed it, and the start is verified. Where it promises
-    # more, the refusal counts as before.
+    # move, the refusal says nothing against the start, which is verified. Where it
+    # promises more, the refusal counts as before.
     result = refine(level_but_for_rounding(curvature), np.array([0.5]), 1.0, 20)
 
     assert (curvature / 8.0 <= 64.0 * EPSILON) == is_verified
@@ -1854,6 +1855,11 @@ def test_a_squared_equality_is_left_no_further_than_its_rounding_error_hides() -
     # 1 + 2 u1 for the second: 7.1e-15 hides e up to 1.2e-7. The second margin
     # vanishes along that band where e = u1**2 / 2, to second order, so the point
     # can go no further than u1 = 4.9e-4, where the cost is 1 - u1**2 = 1 - 2.4e-7.
+    # A margin may be off, besides, by one rounding error of each variable times the
+    # magnitude of its gradient along it (issue 129). The gradient of the first margin is
+    # (e, -e, -2 - u2, -e), which makes that e (u1 + u3) and next to nothing. That of the
+    # second is (-2 - u1 - u3, u1 + u3, 0, 1 + u1) where u0 = u2 = 0, which makes it
+    # (u1 + u3) u1 + (1 + u1) u3, below 1.001: one rounding of its terms more, 65 in all.
     # The refinement is run until it stops, with its functions compiled since that
     # takes several hundred steps, and no number of steps makes the result converged.
     curvature = jnp.array(
@@ -1907,7 +1913,7 @@ def test_a_squared_equality_is_left_no_further_than_its_rounding_error_hides() -
 
     final_cost = float(cost(jnp.asarray(result.point)))
     final_margins = np.asarray(problem.margins(jnp.asarray(result.point)))
-    allowed = 64.0 * np.finfo(np.float64).eps * np.array([0.5001, 1.001])
+    allowed = np.finfo(np.float64).eps * np.array([64.0 * 0.5001, 65.0 * 1.001])
     assert not result.converged
     assert result.message != MESSAGE_LIMIT
     assert_allclose(result.point, start, rtol=0.0, atol=4.9e-4)
