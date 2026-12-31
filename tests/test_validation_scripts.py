@@ -1452,11 +1452,20 @@ def kept_problem(turned_results: ModuleType, entry: dict[str, Any]) -> Any:
 
 
 def assert_nothing_verified_can_fall(
-    turned_results: ModuleType, problem: Any, start: Any, scale: float
+    scripts: tuple[ModuleType, ModuleType], problem: Any, start: Any, scale: float
 ) -> None:
-    """Refine from a start, and ask every condition of a proof that verifies the point."""
+    """Refine from a start, and ask every condition of a proof that verifies the point.
+
+    Where the point is verified without a proof, the judge is asked: it finds no lower point
+    within 1e-4. ``scripts`` has the script of the results that turn and that of those that
+    leave.
+    """
+    turned_results, left_results = scripts
     result, held_point = turned_results.refined_with_proof(problem, np.array(start), scale)
-    if not result.converged or held_point is None:
+    if not result.converged:
+        return
+    if held_point is None:
+        assert left_results.new_ground(problem, result, scale, 0).kind == left_results.NOTHING
         return
     multipliers = np.asarray(result.multipliers) * scale
     proof = turned_results.proof_of(problem, multipliers, held_point)
@@ -1464,18 +1473,107 @@ def assert_nothing_verified_can_fall(
 
 
 @pytest.mark.parametrize(
+    ("conclusions", "is_noted"),
+    [
+        # A search that asks for the point and proves nothing by it.
+        ([[False]], False),
+        # A proof, alone and after a candidate for which it does not hold.
+        ([[True]], True),
+        ([[False, True]], True),
+        # A proof at a conclusion that the run goes on from, and none at the last.
+        ([[True], [False]], False),
+    ],
+)
+def test_the_point_of_a_proof_is_noted_with_its_multipliers_and_for_the_last_conclusion(
+    turned_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    conclusions: list[list[bool]],
+    is_noted: bool,
+) -> None:
+    # Stand-ins for the refinement. Each conclusion asks `_multipliers_once_held` of some
+    # candidates, which are True here where the proof holds, and then asks `_held_point` for
+    # the point as the search for a lower point does, which proves nothing by it. The point
+    # is that of a proof only where multipliers came with it, in the conclusion that ends the
+    # run.
+    module = turned_results._active_set
+    held = (SimpleNamespace(point=np.array([0.25])), None)
+
+    def conclusion(candidates: list[bool]) -> None:
+        for candidate in candidates:
+            module._multipliers_once_held(None, None, candidate)
+        module._held_point(None, None)
+
+    def refine(*_: Any) -> str:
+        for candidates in conclusions:
+            module._conclusion(candidates)
+        return "the result"
+
+    monkeypatch.setattr(module, "_held_point", lambda *_: held)
+    monkeypatch.setattr(
+        module, "_multipliers_once_held", lambda *asked: np.ones(1) if asked[2] else None
+    )
+    monkeypatch.setattr(module, "_conclusion", conclusion)
+    monkeypatch.setattr(module, "refine", refine)
+    problem = SimpleNamespace(scaled=lambda: "the problem as refine takes it")
+
+    result, point = turned_results.refined_with_proof(problem, np.zeros(1), 1.0)
+
+    assert result == "the result"
+    assert (point is not None) == is_noted
+    assert point is None or point.tolist() == [0.25]
+
+
+@pytest.mark.parametrize(
+    ("held_point", "kind", "is_met"),
+    [
+        (None, "NOTHING", True),
+        (None, "LOWER", False),
+        (None, "UNDECIDED", False),
+        # With a proof the judge is not asked, and the conditions of the proof are.
+        ([0.5], "LOWER", True),
+    ],
+)
+def test_a_result_that_is_verified_without_a_proof_is_put_to_the_judge(
+    turned_results: ModuleType,
+    left_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    held_point: list[float] | None,
+    kind: str,
+    is_met: bool,
+) -> None:
+    # What `assert_nothing_verified_can_fall` asks of a converged result, with stand-ins for
+    # the refinement, for the judge and for the conditions of a proof, which hold here.
+    result = SimpleNamespace(converged=True, point=np.array([0.5]), multipliers=np.ones(1))
+    held = None if held_point is None else np.array(held_point)
+    ground = left_results.Ground(getattr(left_results, kind), 0.0, 0.0, 0.0)
+    monkeypatch.setattr(turned_results, "refined_with_proof", lambda *_: (result, held))
+    monkeypatch.setattr(turned_results, "proof_of", lambda *_: "the proof")
+    monkeypatch.setattr(turned_results, "failing_condition", lambda *_: None)
+    monkeypatch.setattr(left_results, "new_ground", lambda *_: ground)
+    scripts = (turned_results, left_results)
+
+    if is_met:
+        assert_nothing_verified_can_fall(scripts, "the problem", [0.5], 2.0)
+    else:
+        with pytest.raises(AssertionError):
+            assert_nothing_verified_can_fall(scripts, "the problem", [0.5], 2.0)
+
+
+@pytest.mark.parametrize(
     "entry", COUNTEREXAMPLES, ids=[entry["found"] for entry in COUNTEREXAMPLES]
 )
 def test_the_counterexamples_of_the_searches_are_not_verified(
-    turned_results: ModuleType, entry: dict[str, Any]
+    turned_results: ModuleType, left_results: ModuleType, entry: dict[str, Any]
 ) -> None:
     # Problems of the generators that the reviewer of the pull request and the searches after
     # the review wrote, named by the generator, the seed and the start. An earlier form of the
     # rule verified each, where the Lagrangian of its proof falls by `fall` along what is open,
-    # in 40-digit arithmetic. Section 13.7 of docs/validation.md has what let each pass.
+    # in 40-digit arithmetic. Section 13.7 of docs/validation.md has what let each pass. A
+    # start that is left for a lower place may converge there, by a proof or without one.
     problem = kept_problem(turned_results, entry)
+    scripts = (turned_results, left_results)
 
-    assert_nothing_verified_can_fall(turned_results, problem, entry["start"], entry["scale"])
+    assert_nothing_verified_can_fall(scripts, problem, entry["start"], entry["scale"])
 
 
 @pytest.mark.parametrize(
@@ -1509,14 +1607,14 @@ def test_the_counterexamples_of_the_searches_are_not_verified(
     ],
 )
 def test_the_counterexamples_of_the_families_are_not_verified(
-    turned_results: ModuleType, family: str, seed: int, index: int
+    turned_results: ModuleType, left_results: ModuleType, family: str, seed: int, index: int
 ) -> None:
     # As above, of the two families that were added to the bar for them. Seeds from 1,000,000
     # on are in no case of the bar.
     case = turned_results.posed(family, seed)
     start, scale = case.starts[index]
 
-    assert_nothing_verified_can_fall(turned_results, case.problem, start, scale)
+    assert_nothing_verified_can_fall((turned_results, left_results), case.problem, start, scale)
 
 
 @pytest.mark.parametrize("index", [0, 1, 2, 3, 5])

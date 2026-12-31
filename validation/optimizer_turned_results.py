@@ -929,20 +929,33 @@ def refined_with_proof(
 ) -> tuple[_active_set.Refinement, NDArray[np.float64] | None]:
     """Refine with the module that is checked out, and return the point of the proof with it.
 
-    The refinement looks for one only where it has not verified the point otherwise, and
-    stops at the first that proves it.
+    The point is that of `_multipliers_once_held` where it gives multipliers in the
+    conclusion that ends the run, and None where it gives none there. The search for a lower
+    point asks for the same point without proving anything by it, and a conclusion that the
+    run goes on from proves nothing of its end: a point is noted only with multipliers, and
+    is forgotten at each new conclusion.
     """
     points: list[NDArray[np.float64]] = []
-    find = _active_set._held_point
+    prove, conclude = _active_set._multipliers_once_held, _active_set._conclusion
 
-    def noting(*arguments: Any) -> Any:
-        """Find the point as the module does, and note it."""
-        held = find(*arguments)
-        if held is not None:
+    def proving(expansion: Any, limit_sign: Any, candidate: Any) -> Any:
+        """Look for the multipliers as the module does, and note the point that they are at."""
+        multipliers = prove(expansion, limit_sign, candidate)
+        if multipliers is not None:
+            held = _active_set._held_point(expansion, candidate)
+            assert held is not None
             points.append(held[0].point)
-        return held
+        return multipliers
 
-    with patch.object(_active_set, "_held_point", noting):
+    def concluding(*arguments: Any) -> Any:
+        """Conclude as the module does, with nothing noted of an earlier conclusion."""
+        points.clear()
+        return conclude(*arguments)
+
+    with (
+        patch.object(_active_set, "_multipliers_once_held", proving),
+        patch.object(_active_set, "_conclusion", concluding),
+    ):
         result = _active_set.refine(problem.scaled(), start.copy(), objective_scale, STEP_LIMIT)
     return result, points[-1] if points else None
 
