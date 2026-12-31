@@ -2,8 +2,9 @@
 
 It is the script of the bar of validation-what-ends-a-run-of-the-refinement in
 ``docs/validation.md``, for a change after which ``refine`` ends elsewhere than it did on many
-starts. Run it from the root of the repository, with the revision to compare with, a family of
-problems, the first seed and the one after the last::
+starts, and of the bar of validation-one-definition-of-balanced, which asks of the ranges of
+the multipliers besides. Run it from the root of the repository, with the revision to compare
+with, a family of problems, the first seed and the one after the last::
 
     uv run python -W ignore validation/optimizer_gained_and_lost.py 5123edc tangled 600000 600200
 
@@ -19,6 +20,12 @@ pair of results is counted:
   result;
 - whether the cost at the new end is lower or higher than at the old one by more than 1e-9,
   the steps of each run, and whether each used every step that it was given.
+
+Where a result is converged both times with every scaled variable at the same number, the
+ends of the ranges of its multipliers are compared one by one (`ends_counted`): an end that
+was ``nan`` and is a number, one that was a number and is ``nan``, and one that was a number
+and is another number are each counted, and so is a result whose multipliers differ. The
+ranges of another point are other ranges, and are not compared.
 
 A result that was converged at the revision is judged only if it is lost or moved
 (`is_lost_or_moved` of ``optimizer_before_after.py``). The judge is the one without slack of
@@ -62,9 +69,10 @@ four families of issue 101 and in the older ones apart, since a change that make
 results of the first converge raises a share over both together for that alone: in each,
 the share among the results that are gained is not to be larger than among those that were
 converged at the revision. The share among all that are converged now is reported beside
-it. A file that has the table of ``optimizer_before_after.py`` for a ``moved:`` comparison
-is added as it stands: its calls of the batteries count among the results that were
-converged, lost and gained::
+it. No end of a range that was a number is to be another number at the same point. A file
+that has the table of ``optimizer_before_after.py`` for a ``moved:`` comparison is added as
+it stands: its calls of the batteries count among the results that were converged, lost and
+gained, and their ranges are not compared here::
 
     uv run python validation/optimizer_gained_and_lost.py total box.log tangled.log table.log
 """
@@ -157,6 +165,10 @@ SAMPLED_NEWLY_DIRECT = (
 NEWLY_LOWER = "a lower point within 1e-4 now, and none at the revision"
 ENDS_LOWER = "ends lower by more than 1e-9"
 ENDS_HIGHER = "ends higher by more than 1e-9"
+ENDS_FOUND = "ends of ranges at the same point that were not known and are numbers"
+ENDS_UNKNOWN = "ends of ranges at the same point that were numbers and are not known"
+ENDS_OTHER = "ends of ranges at the same point that were numbers and are other numbers"
+MULTIPLIERS_OTHER = "converged both times at the same point with other multipliers"
 STEPS_BEFORE = "steps at the revision"
 STEPS_NOW = "steps now"
 LIMIT_BEFORE = "runs that used every step at the revision"
@@ -201,6 +213,32 @@ def counted(before: Refined, after: Refined, costs: tuple[float, float]) -> dict
         STEPS_NOW: int(after.step_count),
         LIMIT_BEFORE: before.step_count >= STEP_LIMIT,
         LIMIT_NOW: after.step_count >= STEP_LIMIT,
+        **ends_counted(before, after),
+    }
+
+
+def ends_counted(before: Refined, after: Refined) -> dict[str, int]:
+    """Return what became of the ends of the ranges of a result that stayed where it was.
+
+    The ends are compared only where the result is converged both times with every scaled
+    variable at the same number: the ranges of another point are other ranges. An end is
+    counted where it was ``nan`` and is a number, where it was a number and is ``nan``, and
+    where it was a number and is another number, an infinite end being a number here. With
+    them, whether the multipliers of the two results differ.
+    """
+    names = (ENDS_FOUND, ENDS_UNKNOWN, ENDS_OTHER, MULTIPLIERS_OTHER)
+    is_at_one_point = np.array_equal(np.asarray(before.point), np.asarray(after.point))
+    if not (before.converged and after.converged and is_at_one_point):
+        return dict.fromkeys(names, 0)
+    old = np.asarray(before.multiplier_ranges, dtype=np.float64)
+    new = np.asarray(after.multiplier_ranges, dtype=np.float64)
+    was_unknown, is_unknown = np.isnan(old), np.isnan(new)
+    is_other = not np.array_equal(np.asarray(before.multipliers), np.asarray(after.multipliers))
+    return {
+        ENDS_FOUND: int(np.sum(was_unknown & ~is_unknown)),
+        ENDS_UNKNOWN: int(np.sum(~was_unknown & is_unknown)),
+        ENDS_OTHER: int(np.sum(~was_unknown & ~is_unknown & (old != new))),
+        MULTIPLIERS_OTHER: int(is_other),
     }
 
 
@@ -500,7 +538,8 @@ def lines_met(totals: dict[str, collections.Counter[str]]) -> list[tuple[str, bo
     converged is lost, and `GAINED_FOR_A_LOSS` are gained for each one lost. In each group of
     families, the share of the sampled results that are gained which have a lower point
     within 1e-4 is not larger than the share of those converged at the revision which have
-    one. No saddle is verified at its start, and no start raises an error now alone.
+    one. No saddle is verified at its start, no start raises an error now alone, and no end
+    of a range that was a number is another number at the same point.
     """
     counts = sum(totals.values(), collections.Counter())
     lost, gained, before = counts[LOST], counts[GAINED], counts[BEFORE]
@@ -536,6 +575,11 @@ def lines_met(totals: dict[str, collections.Counter[str]]) -> list[tuple[str, bo
         (
             f"{counts[RAISED_NOW]} starts raise an error with the module that is checked out alone",
             counts[RAISED_NOW] == 0,
+        ),
+        (
+            f"{counts[ENDS_OTHER]} ends of ranges that were numbers are other numbers at the "
+            "same point",
+            counts[ENDS_OTHER] == 0,
         ),
     ]
 

@@ -1,0 +1,141 @@
+# Issues 66, 67 and 135: one definition of "balanced"
+
+Decided 2026-12-28, by the maintainer: rule 4 of the plan for issues 66, 67, 76, 77, 129, 135
+and 136, which was put to the maintainer on 2026-12-27, is approved with the answers below, and
+is a pull request of its own, from `main` once the pull request of the other five rules is
+merged. That one has its file,
+`docs/decisions/release-3/2026-12-28-issue-76-77-129-136-what-ends-a-run-of-the-refinement.md`.
+[`validation-one-definition-of-balanced`](#validation-one-definition-of-balanced) has the
+record of every entry below.
+
+**The definition.** A point is balanced if some point within the tolerance of it has valid
+multipliers that balance the gradient there. As a program, the unknowns are the multipliers
+`m` of the working set and a move `d` of the free variables, in scaled variables, with
+
+- `|d_j| <= 1e-7` for a free variable, within its limits, and no move of a variable that a
+  limit holds;
+- `m_i >= 0` for an inequality;
+- for a free variable `j`: `|g_j + (L d)_j - (J^T m)_j| <= rho_j`;
+- for a variable `j` that a limit holds: the same expression, with the sign of its limit,
+  `>= -rho_j`.
+
+`g` and `J` are the gradients at the point, `L` the second derivatives of the Lagrangian
+there with the multipliers that the refinement reports, and `rho_j` what row `j` may be off.
+Every coefficient is a derivative as it is computed: none comes from a factorization.
+
+**Where it is asked.**
+
+1. The ranges of the multipliers are the ends of each multiplier over the program. A point
+   that is not balanced has `nan`.
+2. Where `refine` is about to report a point as converged, as the answer to question 3 below
+   has it.
+3. The multipliers that are reported: where those of the model are not valid and the program
+   has a point, those of that point which differ least from the model's.
+
+**How it is computed.** In exact rational arithmetic on those rows. The plan had it "with no
+solver of linear programs, as the decision of 2026-12-06 has it" (`docs/decisions/release-3.md`):
+that decision took the ends of the ranges away from a solver that works in floating point,
+and the simplex method below is a solver in rationals. In three steps, the first that
+settles it. The multipliers alone, with no move: where today's test passes that is today's
+program, and the search that exists (`_furthest`) gives its ends, as it does today. Then
+the certificate that the refinement has at hand, its multipliers with a step, checked
+against every row: one pass over the rows at any size. Then the whole program by a rational
+simplex with Bland's rule, where it is small. Beyond a size it is not asked. The plan had
+every range that is a number stay that number: the entries below have the two cases in
+which one does not, the second case of issue 66 and a converged point that is not balanced.
+
+**The maintainer's answers to the questions of the plan that are of this rule.**
+
+- Question 1, whether the move may leave the constraints and must leave a held variable on its
+  limit: yes to both.
+- Question 2, what a row may be off: the larger of 64 roundings of the row's own terms and 64
+  roundings of the value of the minimized quantity and of its terms, which is the measure of
+  rule 1 for a slope.
+- Question 3, what becomes of a point that passes the second-order test and is not balanced.
+  The plan had it not converged. The maintainer: it is no veto. As issue 101 decided for its
+  proof, a point is left only with a lower one in hand. The refinement tries the move that
+  the program lacks. If that lowers the quantity, it goes on. If not, the point stays
+  converged as today, its ranges are `nan`, and the docstring says what that means.
+  Otherwise, in the maintainer's words, start 4 of `tangled` 82 would be a right result lost.
+- Question 4, where the working set gives another curvature for other multipliers, with which
+  the program is not linear: the ranges are `nan` there. As built, it is the program that is
+  not asked there, and the ends that the search gives at such a working set stay: the entry
+  of 2026-12-31 below has why.
+- Question 7, whether the search for the ends gives way to the rational simplex: not in this
+  release. `_furthest` stays, and its retirement is a line of issue 39.
+- The size beyond which the exact program is not asked is a number of variables and of rows,
+  never a time, so that a result does not depend on the machine.
+- The bar is that of the pull request of the other five rules, with lines 4 to 7 of the plan:
+  the validation record has it as it was written before any case was run.
+
+**Added 2026-12-31, with pull request 147.** What the build settled itself, each with its
+numbers in the validation record.
+
+- *The size.* The exact program is asked where it has at most 16 unknowns, which are the
+  multipliers of the working set and the moves of the free variables, and at most 64
+  conditions. The families of the bars have at most 12 and 36. On programs made for the
+  timing, a solve takes 0.19 s at 15 unknowns and 51 conditions, 0.88 s at 20 and 68, 7.4 s
+  at 30 and 102, and did not end in 17 minutes at 61 and 241, which is a kept expansion of a
+  coil problem.
+- *The certificate.* The multipliers that the refinement has at hand are checked with the
+  move that they ask for: the move of the free variables that leaves the least pull along
+  them, found by least squares in floating point and then checked against every condition in
+  rationals. The plan had named the step to the stationary point of the model, which keeps
+  the constraints and is another step: the multipliers at hand pass with it at fewer of the
+  converged results.
+- *The move that the program lacks* is the shortest move with which the program has a point,
+  by its largest component, within the limits: one more solve, with the reach of the move as
+  an unknown in the place of the tolerance. It is tried as a move of the model of the working
+  set, whole or in part, with the constraints restored at its end as after any move.
+- *"If that lowers the quantity"* is asked of the trial to the letter: the quantity at its
+  end is lower by more than 8 roundings of its two values. A trial of the refinement also
+  takes a move whose fall its model cannot see, if the quantity does not rise along it,
+  which would leave a verified point with no lower one in hand.
+- *The multipliers that are reported* are replaced only where the ends are those of the
+  program. Where the search gives the ends, the multipliers are today's to the last digit,
+  and so is every end, unless the point is not balanced: every end is then `nan`. "Differ
+  least" is by the largest difference over the multipliers of the working set.
+- *An end that the search does not resolve stays `nan`.* The program could give it where it
+  is small. It takes every derivative to the letter, and where a rate is the rounding of a
+  difference it bounds, at some very large value, a multiplier that nothing bounds: the
+  search counts such a rate as zero, which is why it was written, and leaves the end open
+  where it cannot tell. The program is asked for the ends only where the search is not
+  made: where the multipliers at hand do not pass its test, where it cannot be told which
+  gradients depend on which, and where gradients that count as independent depend on one
+  another to the letter.
+- *Another curvature for other multipliers.* The plan had every range that is a number
+  stay that number, and the answer to question 4 has the ranges `nan` at such a working
+  set. The search gives every end as a number there at `74bb98b`, at 49 of 56 converged
+  results on the seeds tried. Those numbers stay, and the program is not asked: the other reading turns
+  them to `nan`. This is put to the maintainer with the pull request.
+- *Gradients that depend on one another to the letter* where the refinement counts them
+  independent, the second case of issue 66: the ranges ask it in rational arithmetic, and are
+  those of the program there. The refinement keeps its own test, as the decision of
+  2026-12-07 has it.
+
+**A question that is open, put to the maintainer on 2026-12-30.** With the allowance of
+question 2 for every use, the ends of the first case of issue 66 are wrong numbers: the
+value there and its terms come to 1.6e10, where the terms of a row come to 2.5e-10, and the
+first multiplier comes out from -2.58e11 where the exact end is -204800. With the same case
+written so that its cost is zero at the point it comes out from -1.29e11: with that
+allowance the ends depend on a constant that is added to the cost. As built, the larger
+allowance decides whether a point is balanced, which is what `refine` asks, and the ends of
+the ranges are found with the roundings of each row's own terms alone. Where only the larger
+allowance gives the program a
+point, and the ends are those of the program, the point is balanced and those ends are
+`nan`. One argument of `_balance_program`
+holds the difference. The pull request is not merged before the maintainer has answered.
+
+**A second question that is open, found on 2026-12-31.** On the seeds of issue 135, 10000000
+to 10000149 of `tangled`, two results that were converged at `74bb98b` are lost with the rule
+as it was approved, and none is gained there or on the 4,600 other starts that were tried
+before the bar. Each run passes the test nine and ten times, is not balanced each time, and
+takes the missing move. The quantity falls from one such point to the next by 4e-13 to
+2e-10, down a slope that the ordinary step does not see, until the limit on the steps of
+the search of issue 101 ends the run, not converged, lower than where it was converged
+before. The judge finds a lower point beside the old result of each. Line
+2 of the bar asks ten results gained for each one lost, and the rule gains none by its
+design. A variant that tries the direction of the missing move as far as the limits first
+loses none of the 5,500 starts and ends ten of them lower: the validation record has both.
+It is another move than the one that the maintainer's answer to question 3 names, and it
+is not built.
