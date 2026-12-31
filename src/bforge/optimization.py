@@ -192,22 +192,29 @@ class OptimizationResult:
         balance the gradient at some point within 1e-7 of the optimum in each variable
         over its range, the gradient there taken to first order from the derivatives
         at the optimum, and each of its components known within 64 roundings of its
-        terms. ``multipliers`` are then those of such a set, the one whose largest
-        difference from the multipliers that the refinement ended with is least. The
-        ends are found so as well where gradients that the refinement counts as
-        independent depend on one another to the letter. This is asked only where the
-        constraints that hold at the optimum and the variables that are off their
-        limits are no more than 16 together and give no more than 64 conditions, and
-        where the second derivatives do not depend on which multipliers are taken.
-        Where it is not asked, both ends of every constraint that holds at the optimum
-        are ``nan``, or the multiplier itself in the case of gradients that depend on
-        one another to the letter. Where it is asked and no such set of multipliers
-        exists, they are ``nan``. An optimum of which it can be asked is asked one
-        thing more: whether such a set exists if a component of the gradient may also
-        be off by what the minimized quantity cannot show, 64 roundings of its value
-        and of its terms. Where none does, the move that would balance the gradient
-        was tried, if there is one, and the minimized quantity was not lower along it:
-        the result stays as it is, ``converged`` is true, both ends of every
+        terms. ``multipliers`` are then those of such a set, one for which the largest
+        difference from the multipliers that the refinement ended with is least, each
+        multiplier taken as the optimizer has it, with the minimized quantity and the
+        constraint over their scales. The ends are found so as well where gradients
+        that the refinement counts as independent depend on one another to the letter.
+        This is asked only where the constraints that hold at the optimum and the
+        variables that are off their limits are no more than 16 together and give no
+        more than 64 conditions, and where no constraint that holds at the optimum has
+        a second derivative along a variable that is off its limits: what the
+        multipliers leave of the gradient beside the optimum would then depend, to
+        first order, on the multipliers that the second derivatives are taken with.
+        Where it is not asked, both ends of every constraint that holds at the
+        optimum are ``nan``, or the multiplier itself in the case of gradients that
+        depend on one another to the letter. Where it is asked and no such set of
+        multipliers exists, they are ``nan``. An optimum within that size is asked one
+        thing more, unless other multipliers of its constraints would give another
+        curvature along the directions that they leave open: whether such a set
+        exists, with the second derivatives of the constraints taken with the
+        multipliers that the refinement ended with, if a component of the gradient may
+        also be off by what the minimized quantity cannot show, 64 roundings of its
+        value and of its terms. Where none does, the move that would balance the
+        gradient was tried, if there is one, and the minimized quantity was not lower
+        along it: the result stays as it is, ``converged`` is true, both ends of every
         constraint that holds at the optimum are ``nan``, and ``multipliers`` are no
         derivatives of the minimum. Section 13.6 of ``docs/validation.md`` has how the
         ranges were tried and what the search does not see, and

@@ -620,9 +620,8 @@ def refine(
     quantity is lower along it. Where it is not, the point is converged as
     it would be without the question, and every end of the ranges of the multipliers of
     its working set is ``nan``: no multipliers are known to be those of a minimum within
-    the tolerance, and those given are no derivatives of it. The question is asked in
-    full only of a small problem (see `_PROGRAM_UNKNOWN_LIMIT`), and by a check of the
-    multipliers at hand at any size.
+    the tolerance, and those given are no derivatives of it. The question is asked only
+    of a small problem (see `_is_asked`).
 
     A curvature, a slope or a change of value is taken as zero when it is smaller
     than the rounding error of the terms it is computed from.
@@ -3639,9 +3638,9 @@ def _multiplier_ranges(
         resolve it (see `_furthest`), and for every constraint of the working set
         where the gradients cannot be told apart or from combinations of one
         another, or the multipliers given do not balance the gradient, and the
-        program of balance has no point or is not asked, and where gradients that
-        count as independent depend on one another to the letter and that program has
-        no point (see the notes). With them,
+        program of balance has no point or is not asked for the ends, and where
+        gradients that count as independent depend on one another to the letter and
+        that program has no point (see the notes). With them,
         the multipliers to report: those given, or, where the ends are those of the
         program of balance and the multipliers given are not of a point of it, those
         of the point of it that is nearest to them (see `_nearest_multipliers`).
@@ -3682,13 +3681,15 @@ def _multiplier_ranges(
     joined the ones followed, the multipliers given were found without it, and they
     must balance the gradient for every free variable to rounding. Every end of a
     constraint of the working set is ``nan`` where that program has no point, or is
-    not asked (see `_is_asked`).
+    not asked for the ends (see `_are_ends_asked`).
 
     Gradients that the first step takes for independent can be combinations of one
     another to the letter, where rounding leaves a pivot just above its tolerance.
-    That is asked in rational arithmetic (see `_exact_rank`). Each multiplier is
-    then one among others, and the ranges are those of the program of balance:
-    ``nan`` where it has no point, and the multipliers given where it is not asked.
+    That is asked in rational arithmetic (see `_exact_rank`), where the program of
+    balance is asked for the ends (see `_are_ends_asked`). Each multiplier is then
+    one among others, and the ranges are those of that program, ``nan`` where it has
+    no point. Where the program is not asked, the rank is not asked either, and each
+    range is the multiplier given.
 
     Every rate of those programs goes to the search with how far it may be from the
     number given (see `_range_programs`). One that comes from a solve in floating
@@ -3726,14 +3727,15 @@ def _multiplier_ranges(
     if rank == active.size:
         # Gradients that rounding keeps apart can still be combinations of one another to
         # the letter, and each multiplier is then one among others.
-        if _exact_rank(_fractions(gradients)) == rank:
+        is_asked = _are_ends_asked(expansion, working)
+        if not is_asked or _exact_rank(_fractions(gradients)) == rank:
             return _Ranges(multipliers, ranges)
-        return _program_ranges(expansion, working, multipliers, is_kept_without=True)
+        return _program_ranges(expansion, working, multipliers)
     dependence = _dependence((gradients, bends, scales), order[:rank], order[rank:])
     if dependence is None or not _balances(
         expansion, working, multipliers, dependence.is_as_followed
     ):
-        return _program_ranges(expansion, working, multipliers, is_kept_without=False)
+        return _program_ranges(expansion, working, multipliers)
 
     programs = _range_programs(expansion, working, multipliers, dependence, scales)
     doubts = programs.condition_doubts
@@ -3869,10 +3871,7 @@ def _exact_rank(rows: NDArray[np.object_]) -> int:
 
 
 def _program_ranges(
-    expansion: _Expansion,
-    working: _WorkingSet,
-    multipliers: NDArray[np.float64],
-    is_kept_without: bool,
+    expansion: _Expansion, working: _WorkingSet, multipliers: NDArray[np.float64]
 ) -> _Ranges:
     """Find the ranges of the multipliers of a point from its program of balance.
 
@@ -3884,9 +3883,6 @@ def _program_ranges(
         The working set of the point.
     multipliers : NDArray[np.float64]
         One multiplier for each constraint.
-    is_kept_without : bool
-        Whether each range is the multiplier given where the program is not asked. It is
-        ``nan`` for every constraint of the working set otherwise.
 
     Returns
     -------
@@ -3896,20 +3892,18 @@ def _program_ranges(
         rounding of its own terms (see `_balanced_ranges`). The move of the program
         widens each range by what a move of `POINT_TOLERANCE` changes the multiplier by.
         Every end of a constraint of the working set is ``nan`` where the program has no
-        point. Where the program is not asked (see `_is_asked`), every such end is ``nan``
-        as well, or is the multiplier given if ``is_kept_without`` says so. A constraint
-        outside the working set has the multiplier given at both ends. With
-        them, the multipliers to report: those of `_nearest_multipliers` where the
-        program has a point, and those given otherwise.
+        point, and where the program is not asked for the ends (see `_are_ends_asked`).
+        A constraint outside the working set has the multiplier given at both ends. With
+        them, the multipliers to report: those of `_nearest_multipliers` where the ends
+        are those of the program, and those given otherwise.
     """
     ranges = np.stack([multipliers, multipliers], axis=1)
     active = np.flatnonzero(working.is_active)
-    balance = _balance_program(expansion, working, multipliers, False)
-    is_asked = _is_asked(balance, working)
-    if not is_asked and is_kept_without:
-        return _Ranges(multipliers, ranges)
-    found = _balanced_ranges(balance, multipliers.size) if is_asked else None
-    if found is None:
+    balance = None
+    if _are_ends_asked(expansion, working):
+        balance = _balance_program(expansion, working, multipliers, False)
+    found = None if balance is None else _balanced_ranges(balance, multipliers.size)
+    if balance is None or found is None:
         ranges[active] = np.nan
         return _Ranges(multipliers, ranges)
     ranges[active] = found[active]
@@ -4044,35 +4038,77 @@ def _balance_program(
     return _Balance(rates, room, active, free)
 
 
-def _is_asked(balance: _Balance, working: _WorkingSet) -> bool:
-    """Tell whether a program of balance is solved in rational arithmetic.
+def _is_asked(expansion: _Expansion, working: _WorkingSet) -> bool:
+    """Tell whether the program of balance of a working set is asked in rational arithmetic.
 
     Parameters
     ----------
-    balance : _Balance
-        The program (see `_balance_program`).
+    expansion : _Expansion
+        The problem at the point.
     working : _WorkingSet
-        The working set that it is the program of.
+        The working set of the point.
 
     Returns
     -------
     bool
-        Whether the program has no more than `_PROGRAM_UNKNOWN_LIMIT` unknowns and no
-        more than `_PROGRAM_CONDITION_LIMIT` conditions, and the working set does not
-        give another curvature for other multipliers (see `_has_other_curvature`).
+        Whether the program of `_balance_program` has no more than
+        `_PROGRAM_UNKNOWN_LIMIT` unknowns and no more than `_PROGRAM_CONDITION_LIMIT`
+        conditions, and the working set does not give another curvature for other
+        multipliers (see `_has_other_curvature`).
 
     Notes
     -----
-    The time of the solve grows quickly with the size of the program, and the limits are
-    sizes so that a result is the same on every machine. Where other multipliers give
-    another curvature, the second derivatives of the program depend on its unknowns, and
-    it is not the linear program that is solved.
+    The time of rational arithmetic grows quickly with the size of the program, and the
+    limits are sizes so that a result is the same on every machine. The sizes are counted
+    without the program being set up: one unknown for each constraint of the working set
+    and for each free variable, and four conditions for each free variable, two for its
+    pull and two for its move, one for each variable on a limit and one for each inequality
+    of the working set. Where other multipliers give another curvature, the second
+    derivatives of the program depend on its unknowns, and it is not the linear program
+    that is solved.
     """
+    free_count = int(np.count_nonzero(working.is_free))
+    active_count = int(np.count_nonzero(working.is_active))
+    inequality_count = int(np.count_nonzero(working.is_active & ~expansion.is_equality))
+    condition_count = 4 * free_count + (working.is_free.size - free_count) + inequality_count
     return (
-        len(balance.rates[0]) <= _PROGRAM_UNKNOWN_LIMIT
-        and len(balance.rates) <= _PROGRAM_CONDITION_LIMIT
+        active_count + free_count <= _PROGRAM_UNKNOWN_LIMIT
+        and condition_count <= _PROGRAM_CONDITION_LIMIT
         and not working.base.is_ambiguous
     )
+
+
+def _are_ends_asked(expansion: _Expansion, working: _WorkingSet) -> bool:
+    """Tell whether the ends of the multipliers are asked of the program of balance.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    working : _WorkingSet
+        The working set of the point.
+
+    Returns
+    -------
+    bool
+        Whether the program is asked (see `_is_asked`) and no constraint of the working
+        set has a second derivative along a free variable.
+
+    Notes
+    -----
+    The program takes the second derivatives of the Lagrangian with the multipliers given.
+    Where a constraint of the working set curves along a free variable, another multiplier
+    of it changes the pull by that curvature times the move, which is of first order in the
+    move as the rest of the program is. The ends over the program then depend on which
+    multipliers were given, and need not be those over the points within the tolerance:
+    with a curvature of 1e4 they can be 1e4 times too narrow
+    (:ref:`the validation record <validation-one-definition-of-balanced>` has the case).
+    Whether a point is balanced is asked of such a program all the same (see
+    `_missing_move`): a point is not refused for the answer.
+    """
+    free = np.flatnonzero(working.is_free)
+    curved = expansion.margins_hessian[working.is_active][:, :, free]
+    return _is_asked(expansion, working) and not np.any(curved)
 
 
 def _is_met(balance: _Balance, multipliers: NDArray[np.float64], move: NDArray[np.float64]) -> bool:
@@ -4154,8 +4190,10 @@ def _nearest_multipliers(
         The multipliers of a point of the program for which the largest difference from
         the multipliers given, over the constraints of the working set, is the least that
         any point of the program has: the multipliers given, to the last digit, where they
-        are those of a point of it. A constraint outside the working set keeps its
-        multiplier.
+        are those of a point of it. Where several points are that near, they are those of
+        the one that the solve ends at, and a multiplier that need not differ from the
+        one given can differ by up to that least. One beyond the floats is given as the
+        largest float. A constraint outside the working set keeps its multiplier.
 
     Notes
     -----
@@ -4177,7 +4215,7 @@ def _nearest_multipliers(
     found = multipliers.copy()
     # The program has a point, so that there is a nearest one.
     kept = given if nearest is None else nearest.point[: balance.active.size]
-    found[balance.active] = [float(multiplier) for multiplier in kept]
+    found[balance.active] = _floats(np.array(kept, dtype=np.object_))
     return found
 
 
@@ -4239,25 +4277,28 @@ def _missing_move(
     Returns
     -------
     NDArray[np.float64] or None
-        None where the point is balanced: where the multipliers given, with the move
-        that they ask for (see `_balancing_step`), meet the program of
+        None where the program is not asked (see `_is_asked`): nothing is then known of
+        the balance of the point. None where the point is balanced: where the multipliers
+        given, with the move that they ask for (see `_balancing_step`), meet the program of
         `_balance_program`, in which a pull may also be off by what the minimized quantity
-        cannot show, or where that program has a point. None as well where the program is
-        not asked for a point (see `_is_asked`). Otherwise the move of `_least_move`,
-        which is longer than `POINT_TOLERANCE` along some variable, or zero where there is
-        none.
+        cannot show, or where that program has a point. The program has the second
+        derivatives of the constraints with the multipliers given, also where a
+        constraint of the working set curves (see `_are_ends_asked`). Otherwise the move
+        of `_least_move`, which is longer than `POINT_TOLERANCE` along some variable, or
+        zero where there is none.
 
     Notes
     -----
-    The first check solves no program, whatever the size of the problem: it sets the
-    program up, solves once by least squares in floating point for the move, and passes
-    once over the conditions. The second is the solve of `_exact_largest`, whose time grows
-    quickly with the size.
+    The first check solves no program: it solves once by least squares in floating point
+    for the move, and passes once over the conditions. The second is the solve of
+    `_exact_largest`, whose time grows quickly with the size. Neither is made where the
+    program is not asked, since nothing would follow from the first alone: a point is not
+    refused for what it lacks.
     """
+    if not _is_asked(expansion, working):
+        return None
     balance = _balance_program(expansion, working, multipliers, True)
     if _is_met(balance, multipliers, _balancing_step(expansion, balance, multipliers)):
-        return None
-    if not _is_asked(balance, working):
         return None
     nothing = [Fraction(0)] * len(balance.rates[0])
     if _exact_largest(nothing, balance.rates, balance.room) is not None:
@@ -4311,9 +4352,9 @@ def _balanced_ranges(balance: _Balance, constraint_count: int) -> NDArray[np.flo
     NDArray[np.float64] or None
         For each constraint, in one row, the smallest and the largest value of its
         multiplier over the program, each the float nearest to the rational that
-        `_exact_largest` finds, and infinite where nothing bounds the multiplier on that
-        side. Both are zero for a constraint outside the working set. None where the
-        program has no point.
+        `_exact_largest` finds, the largest float for one beyond it, and infinite where
+        nothing bounds the multiplier on that side. Both are zero for a constraint outside
+        the working set. None where the program has no point.
     """
     count = len(balance.rates[0])
     if _exact_largest([Fraction(0)] * count, balance.rates, balance.room) is None:
@@ -4324,7 +4365,8 @@ def _balanced_ranges(balance: _Balance, constraint_count: int) -> NDArray[np.flo
             end = _exact_largest(_row_with({place: sign}, count), balance.rates, balance.room)
             # The program has a point, so that each end is a value or has none.
             value = None if end is None else end.value
-            ranges[constraint, side] = sign * (np.inf if value is None else float(value))
+            reached = np.inf if value is None else _floats(np.array([value], dtype=np.object_))[0]
+            ranges[constraint, side] = sign * reached
     # An end of zero is given without a sign.
     return ranges + 0.0
 

@@ -8524,7 +8524,12 @@ derivative as `_expand` gives it, and none comes from a factorization.
    the largest value of each multiplier over it. The second case of issue 66 is a third
    place: gradients that the refinement counts as independent are asked in rational
    arithmetic whether they depend on one another to the letter (`_exact_rank`), and where
-   they do, the ends are those of the program, where each was the multiplier given.
+   they do, the ends are those of the program, where each was the multiplier given. In all
+   three places the program is asked for the ends only where no constraint of the working
+   set has a second derivative along a free variable (`_are_ends_asked`): "What the first
+   round of the review found", below, has why. Where it is not asked for them, the
+   gradients that count as independent are not asked that question either, and each range
+   is the multiplier given, as it was.
 2. *A point that is about to be reported as converged* (`_asked_for_balance`). A point that
    passed the test and is not balanced is not refused. The shortest move with which the
    program has a point (`_least_move`) is one more move for the refinement to try, whole or
@@ -8545,7 +8550,7 @@ derivative as `_expand` gives it, and none comes from a factorization.
 **How it is computed.** In rational arithmetic, and with no solver of linear programs that
 works in floating point: the decision of 2026-12-06 (`docs/decisions/release-3.md`) took the
 ends of the ranges away from one. Where a point is asked whether it is balanced, which is
-the second use, a check comes first that solves no program, at any size: the program is set
+the second use, a check comes first that solves no program: the program is set
 up, and the multipliers at hand, with the move of the free variables that leaves the least
 pull along them (`_balancing_step`, by least squares in floating point), either meet every
 condition to the letter or do not (`_is_met`, one pass over the conditions). The plan had
@@ -8574,14 +8579,22 @@ of the rationals. With scratch scripts that are not in the repository, on macOS 
 | A kept expansion of the coil problems of section 13.6, 60 variables | 61 | 241 | stopped after 17 minutes, not ended |
 
 The ranges take one solve for a point and two for each multiplier, and one more for the
-multipliers that are reported. Beyond the size the program is not asked: the ranges are
-what they were, and a converged result is what the second-order test says. The check that
-comes first is made at any size. On four kept expansions of those coil problems it takes
-0.02 to 0.03 s with 60 free variables and 0.11 to 0.12 s with 128, and the multipliers of the
-model of the working set meet the program at all four. The program is not asked either where the working set
+multipliers that are reported. Beyond the size nothing is asked: not the program, not the
+check that comes before it, and not whether gradients that count as independent depend on
+one another to the letter.
+The ranges are what they were, and a converged result is what the second-order test says.
+Nothing would follow from the check alone, since a point is not refused for what it lacks,
+and rational arithmetic has its cost there. On four kept expansions of those coil problems
+the check takes 0.02 to 0.03 s with 60 free variables and 0.11 to 0.12 s with 128, where the
+multipliers of the model of the working set meet the program at all four. The rank of
+gradients made for the timing takes, in rationals, 0.19 s for 20 gradients along 128
+variables, 2.3 s for 30 along 400 and 26 s for 60 along 400. The first commit of the change
+asked that rank of every converged point with independent gradients, at any size, and the
+check as well: the first round of its review found the cost of the rank, and both are now
+asked within the size alone. Nothing is asked either where the working set
 gives another curvature for other multipliers (rule 2 of
-[`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement) says where): its
-second derivatives would then depend on its unknowns.
+[`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement) says where): the
+second derivatives of the program would then depend on its unknowns.
 
 **The examples of the issues.** The exact ends are by hand, and the tests that hold each
 case have the derivation. The second column is what `74bb98b` gives, which is `main` before
@@ -8692,25 +8705,31 @@ the repository.
   and are `nan`, against 17. The maintainer's answer to question 3 names the move that the
   program lacks, and this is another move: it is put to the maintainer, and the change has
   the rule as it was approved.
-- *The ranges.* An end was `nan` at 18 of the 4,104 converged results. At 4 every end is a
-  number with the change, the starts 0, 1, 3 and 5 of `weak` 78, where the multipliers are
-  below 1e-8 and those reported are now of a point of the program. At 8 the working set
-  gives another curvature and the program is not asked: `saddle` 100074, start 0, five
-  starts of `tangled` 13, `tangled` 39, start 1, and `tangled` 93, start 2. At 6 the search
-  does not resolve one end or two and gives the others, as before: starts 2 and 3 of
-  `weak` 31, 3 and 5 of `weak` 48 and 3 and 5 of `weak` 77. An end that the search leaves open is not
-  asked of the program. The program takes every rate to the letter, and a rate that is the
+- *The ranges*, as they are with the corrections of the first round of the review, which
+  were made after the bar was written. An end was `nan` at 18 of the 4,104 converged
+  results, and is at each of them with the change. At 8 the working set gives another curvature and the program is not
+  asked: `saddle` 100074, start 0, five starts of `tangled` 13, `tangled` 39, start 1, and
+  `tangled` 93, start 2. At 4, the starts 0, 1, 3 and 5 of `weak` 78, a constraint of the
+  working set is curved along the free variable, and the program is not asked for the
+  ends: the first commit of the change gave numbers there, and the first round of its
+  review showed them to be too narrow. At 6 the search does not resolve one end or two and
+  gives the others, as before: starts 2 and 3 of `weak` 31, 3 and 5 of `weak` 48 and 3 and 5
+  of `weak` 77. An end that the search leaves open is not asked of the program. The program takes every rate to the letter, and a rate that is the
   rounding of a difference bounds, at some very large value, a multiplier that nothing
   bounds: the search counts such a rate as zero and leaves an end open where it cannot
   tell, and the program has no such doubt to give. With the 8 results of the second use
-  whose ends are `nan` now, 22 converged results have an end that is `nan`.
+  whose ends are `nan` now, 26 converged results have an end that is `nan`. On these seeds
+  the first use gives no end that was `nan`: what it gives is in the table of examples
+  above and in the battery of the review, below.
 - *The battery of the units.* `optimizer_range_units.py 4242 100` prints the same table
   with the module of `74bb98b` and with the change: no wrong end, and in every row the same
   number of corners with an end that is `nan`. Its corners have multipliers that balance to
   the letter, so that the search gives their ends, as before.
-- *The reported multipliers* differ at 4 of the 4,103 results of those seeds that are
-  converged both times with every variable at the same number: the four of `weak` 78. The
-  one result whose move was taken has the multipliers of its new end.
+- *The reported multipliers*, with those corrections as well, are those of `74bb98b` at
+  each of the 4,103 results of those seeds that are converged both times with every
+  variable at the same number: with the first commit they were others at the four results
+  of `weak` 78. The one
+  result whose move was taken has the multipliers of its new end.
 
 **Where two things that were approved do not agree**, and what is built. The plan had every
 range that is a number stay that number, and the maintainer's answer to question 4 has the
@@ -8726,9 +8745,17 @@ results to `nan`.
   stays converged, by the maintainer's answer to question 3: a point is left only with a
   lower one in hand. Its ends say so, being `nan`.
 - Beyond 16 unknowns or 64 conditions, and where the working set gives another curvature for
-  other multipliers, nothing is asked beyond the check of the multipliers at hand, and the
-  ends that were `nan` stay so. The coil problems of sections 13.6 and 19.2 are beyond the
+  other multipliers, nothing is asked, and the ends that were `nan` stay so. The coil problems of sections 13.6 and 19.2 are beyond the
   size.
+- Where a constraint of the working set has a second derivative along a free variable, the
+  program is not asked for the ends. They are `nan`, or what the search gives, or the
+  multiplier given where gradients count as independent.
+- An end that the search gives is measured from the multipliers of the refinement, which
+  pass its test where they balance the gradient within a part in a million. With units up
+  to 2**30 either way of 1 such ends are off by 1 to 9 parts in a million at 2 of the 4,200
+  draws of the review's battery, below, with the same numbers at `74bb98b`, and at one
+  draw a multiplier of zero is reported as 1.1e-15. Issue 66 counts such ends as wrong,
+  the plan kept every end of the search as it is, and issue 148 has the three cases.
 - The search for the ends (`_furthest`) stays in this release, by the maintainer's answer to
   question 7. Its retirement is a line of issue 39.
 - The ordinary step is as it was. Issue 135 asked that it see the slope which a coupling of
@@ -8741,7 +8768,8 @@ results to `nan`.
 **The bar**, as the maintainer set it on 2026-12-28 for both pull requests of the plan. It was
 written here and committed with the change, its tests and the scripts that hold results to
 it, before any of its seeded cases, its batteries, its recoveries or its run of section
-19.2 was run. What had been run by then, on other seeds, is above. The examples of line 6
+19.2 was run. What had been run by then, on other seeds, is above, with what the
+corrections of the first round of the review changed of it said where it stands. The examples of line 6
 are no such cases: the tests of the five cases were written with the change, the tests of
 the copies of issue 76 and the seven examples were there before it, and seed 10000116 is
 among the seeds of issue 135 above.
@@ -8814,14 +8842,17 @@ that bar added. How the share of line 3 is taken was answered in the maintainer'
 the bar of that section, and is taken the same way here.
 
 **The cases.** `optimizer_gained_and_lost.py` is the script of the seeded cases. The rule was
-not tried on the seeds below. They are off those of the plan, off those of the maintainer's
+not tried on the seeds below. The four families were first given the seeds 400000 to 400599:
+`plain`, `box` and `saddle` were started on those with the first commit and stopped, as "What
+the first round of the review found" has it, and the seeds of the four families were then
+moved, so that no seeded case has been run before the bar is. The seeds are off those of the plan, off those of the maintainer's
 runs, off those of the bar and of the rehearsal of
 [`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement), and off every seed that
 [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) names.
 
 | Cases | Starts or calls | Lines |
 |---|---|---|
-| `optimizer_gained_and_lost.py 74bb98b plain 400000 400600`, and the same with `box`, `saddle` and `two` | 600 each | 1 to 5 |
+| `optimizer_gained_and_lost.py 74bb98b plain 410000 410600`, and the same with `box`, `saddle` and `two` | 600 each | 1 to 5 |
 | The same with `weak 700000 700200`, and with `coupled`, `sloped`, `tangled`, `shared`, `curved` and `mixed` | 1,200 each | 1 to 3 and 5 |
 | `optimizer_before_after.py all moved:74bb98b`, then `table moved:74bb98b` | The calls of `refine` of the fourteen batteries | 1, 2 and 8 |
 | `optimizer_gained_and_lost.py total` with the outputs of the eleven families and the table | | 2 to 5 |
@@ -8835,6 +8866,77 @@ says for each battery how many calls are the same in every number, ranges includ
 that stays at its point with other ranges or multipliers is not among them, and the table
 does not list it: what differs at such a call, if there is one, is looked at with a scratch
 script and reported.
+
+**What the first round of the review found**, on `e2b9a4e`, the first commit of the change.
+The seeded families of the bar had been started on that commit, and were stopped by hand four
+and a half minutes later, when the first finding came in, with `plain` ended, `box` under
+way and `saddle` begun. None of their outputs was read before the corrections below were made,
+and the seeds of the four families were moved off those that had been started. The bar is
+run on the commit that has the corrections.
+
+- *Ends that depend on the multipliers given, where a constraint is curved.* The program
+  takes the second derivatives of the Lagrangian with the multipliers given, as the plan
+  wrote it. The physics review showed what that leaves out: another multiplier of a curved
+  constraint changes the pull by its curvature times the move, which is of first order in
+  the move as the rest of the program is. Its case by hand has `u0` free at 1/2 and `u1` on
+  its lower limit, the margins `u0 - 1/2` and `u1 + 1e4 (u0 - 1/2)**2 / 2`, and the cost
+  `u0 + u1 + (u0 - 1/2)**2 / 2`. At the point the first multiplier is 1 and the second
+  anything from 0 to 1, and over the points within 1e-7 the first goes from 0.9990001 to
+  1.0009999. The program gave 1 - 1e-7 to 1 + 1e-7 with the multipliers 1 and 0, which
+  balance to the letter, 0.9995001 to 1.0004999 with 1 and 1/2, and the right ends with 1
+  and 1 alone. The four results of `weak` 78 above were of this kind: at start 0 the first
+  commit reported the first multiplier from 0 to 5.0e-10, and the review found it from 0 to
+  2.1e-5 over 401 points within 1e-7 along the free variable. The program is now asked for
+  the ends, and for the multipliers to report, only where no constraint of the working set
+  has a second derivative along a free variable (`_are_ends_asked`). That is the
+  maintainer's answer to question 4 taken further than the test of rule 2 takes it, which
+  looks along the directions that the constraints leave open. Whether a point is balanced
+  is still asked of the program at a curved constraint, with the second derivatives taken
+  with the multipliers at hand: the review asked the eight results of the second use above
+  again with the curvature counted with the multipliers of the moved point, and none became
+  balanced.
+- *Rational arithmetic at any size.* The code review found that the first commit asked the
+  exact rank of the gradients at every converged point with independent gradients, whatever
+  its size, where beyond 16 unknowns the answer changes nothing: 26 s for 60 gradients along
+  400 variables here. The rank is now asked only where the program is, and so is the check
+  of the second use, of which nothing followed beyond the size.
+- *An end beyond the largest float raised an error.* With 11 inequalities in a chain, every
+  number of them between 1e-15 and 1e15, and multipliers that do not balance, the last end
+  is a rational of about 1e330, and its conversion raised `OverflowError`. Such an end is
+  now the largest float, as the other rationals of the module are given.
+- *Faults that no test caught.* Of 64 faults that the physics review made in the new code,
+  three passed every test: the magnitude of the value in the larger allowance taken with
+  its sign, which a test with a cost below zero now holds, and two other ways to choose the
+  row that leaves among those that tie in the solver. For those the review found no program
+  on which they do not end, among 6,001 degenerate ones, and none is known here: that half
+  of Bland's rule stands on its proof and on no test. Of 82 faults made here on the tree of
+  the first commit, 79 failed a named test, two did not end within 150 s, and one
+  passed: the least move taken for any move that balances, which has its test now.
+- *The battery of the review through `refine`*, of its own writing: linear costs over
+  linear margins, every number a small whole number times a power of two, with units up to
+  2**20, 2**30 and 2**40 either way of 1, each end judged within 1e-6 against the ranges at
+  the point in rational arithmetic by an elimination of its own. Run here on seeds 0 to
+  1,399 at each of the three, 4,200 draws, with the module of `74bb98b` and with the
+  corrections:
+
+  | | Every end right | An end `nan` | A wrong end | Ended elsewhere |
+  |---|---|---|---|---|
+  | `74bb98b` | 3,822 | 119 | 3 | 256 |
+  | With the corrections | 3,935 | 6 | 3 | 256 |
+
+  At 83 of the 119 the multipliers that `74bb98b` reports are outside the exact ranges, and
+  at none with the corrections. The three wrong ends are ends of the search, the same
+  numbers with both modules: two are off by 1 to 9 parts in a million with units up to
+  2**30, and one is a multiplier of zero that is reported as 1.1e-15, with units up to
+  2**20. Issue 148 has them. The review itself reported 3,073, 113, 2 and 212 at `74bb98b`
+  and 3,182, 4, 2 and 212 on the first commit, for 3,400 draws whose seeds it did not keep.
+- *What else the physics review checked by its own means.* It solved 3,000 programs with
+  an elimination of its own, which could take 2,974 of them, and set up the program of
+  6,000 points from the decision file alone, with either allowance, of which the
+  elimination could take 11,798 of the 12,000. The solver agreed on each of the first, and
+  in the second whether a program has a point and every end agreed. Outside the change it
+  found that `_multiplier_ranges` raises an error of the singular value decomposition for a
+  chain of gradients with entries of 1e-30 and 1e30, at `74bb98b` as well: issue 149.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 

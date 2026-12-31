@@ -82,7 +82,12 @@ numbers in the validation record.
   them, found by least squares in floating point and then checked against every condition in
   rationals. The plan had named the step to the stationary point of the model, which keeps
   the constraints and is another step: the multipliers at hand pass with it at fewer of the
-  converged results.
+  converged results. The plan had the certificate at any size. With no veto nothing follows
+  from it beyond the size at which the program is asked, and it is not made there. Whether
+  gradients that count as independent depend on one another to the letter is not asked
+  beyond that size either: the
+  first round of the review found that rank asked at any size, at a cost of 26 s for 60
+  gradients along 400 variables.
 - *The move that the program lacks* is the shortest move with which the program has a point,
   by its largest component, within the limits: one more solve, with the reach of the move as
   an unknown in the place of the tolerance. It is tried as a move of the model of the working
@@ -108,10 +113,20 @@ numbers in the validation record.
   set. The search gives every end as a number there at `74bb98b`, at 49 of 56 converged
   results on the seeds tried. Those numbers stay, and the program is not asked: the other reading turns
   them to `nan`. This is put to the maintainer with the pull request.
+- *A curved constraint.* The program has the second derivatives of the Lagrangian with the
+  multipliers that the refinement reports, as the plan wrote it. Where a constraint of the
+  working set has a second derivative along a free variable, the ends over that program
+  depend on which multipliers were given: the first round of the review of the pull request
+  found them 1e4 times too narrow in a case by hand. The program is not asked for the ends
+  there, nor for the multipliers to report: the ends are `nan`, or what the search gives, or
+  the multiplier given where gradients count as independent.
+  That is the answer to question 4 taken further than the test of rule 2 takes it. Whether a
+  point is balanced is still asked of the program there.
 - *Gradients that depend on one another to the letter* where the refinement counts them
   independent, the second case of issue 66: the ranges ask it in rational arithmetic, and are
-  those of the program there. The refinement keeps its own test, as the decision of
-  2026-12-07 has it.
+  those of the program there, where the program is asked for the ends. Elsewhere the
+  question is not asked, and each range is the multiplier given, as before. The refinement
+  keeps its own test, as the decision of 2026-12-07 has it.
 
 **A question that is open, put to the maintainer on 2026-12-30.** With the allowance of
 question 2 for every use, the ends of the first case of issue 66 are wrong numbers: the
