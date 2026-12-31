@@ -10,8 +10,8 @@ axis, so that their field strength is ``nan`` and no search can start from them 
 on it, which the script shows. Then it minimizes the relative squared flux through the boundary
 of the published stage-two case alone, for ten iterations, and once more with the field strength
 held at 1.1 times what the coils have by then. It prints what each call returned, with the
-residue and the rotational transform on the axis. It takes about two minutes, with a footprint
-of 3 GB.
+residue and the rotational transform on the axis, and the distance between the coils, which
+every call bounds. It takes about two minutes.
 
 The boundary and the circles are those of ``validation/stage_two_optimization.py``, which this
 script loads by its path. It is no test: it imports ``bforge``.
@@ -171,6 +171,7 @@ def search(
         f"  relative squared flux {flux:.4g} m^2, residue {residue:.4f}, transform on the axis "
         f"{transform:.4f}, field strength {strength:.6g} T"
     )
+    write(f"  coil_coil_distance {float(result.values['coil_coil_distance']):.6f} m")
     return result
 
 

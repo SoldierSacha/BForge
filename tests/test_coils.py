@@ -880,10 +880,10 @@ def test_gaps_of_the_loop_are_those_to_its_image_and_to_the_torus(
     # takes: the centre lines are 1.6 m apart and the winding packs, whose side along
     # the axis is 0.04 m, 1.56 m. The top of the torus is 0.5 m below a centre line and
     # 0.48 m below a winding pack.
-    point_pairs = POINT_COUNT**2
     plasma_pairs = 2 * TORUS_POINT_COUNT * POINT_COUNT
     cases = {
-        "coil_coil_distance": (2.0 * LOOP_HEIGHT, point_pairs),
+        # From every point to every tangent segment, and one for the line from every point.
+        "coil_coil_distance": (2.0 * LOOP_HEIGHT, POINT_COUNT * (POINT_COUNT + 1)),
         # From every place to every piece, and one for the line from every place.
         "coil_coil_clearance": (
             2.0 * LOOP_HEIGHT - PACK_HEIGHT,
