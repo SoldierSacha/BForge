@@ -4,7 +4,9 @@ Each result is the smooth minimum of G. A. Wrenn, NASA Contractor Report 4220 (1
 Eqs. (3) and (6), over the gaps from sampled points to pieces with a straight
 axis, one for each cross-section of a coil, which turn about that axis with the winding
 pack, and for the winding packs of two coils also over the lowest gap of the straight
-line from each sampled place to the same place of the next cross-section. Section 12 of
+line from each sampled place to the same place of the next cross-section. For the centre
+lines of two coils the pieces are the tangent segments, and the straight line from each
+point to the next is counted in the same way. Section 12 of
 ``docs/validation.md`` defines the gap, the pieces and the lines. Its sections 12.2 to
 12.4 fix the cases and the tolerances of the tests that cite them, and were committed
 before this file and the functions existed. The tests that its sections 12.5, 12.6 and
@@ -13,7 +15,10 @@ before this file and the functions existed. The tests that its sections 12.5, 12
 of zero, of a flat coil and of a twisting winding pack, which were written before the
 pieces and the lines were built, with what a prototype gave already known, and those of
 the tests of the turn of a piece, of the share of a line and of its search, which were
-written before those were built.
+written before those were built. Its part
+validation-lines-between-the-points-of-a-centre-line has the cases of the tests of the
+lines between the points of a centre line: two closed forms and two bounds that were
+written before the function was changed, and the rest with the tests or after them.
 
 Expected values come from closed forms that are stated beside each test, from NumPy
 over the points, the pieces and the lines that is written here from the definitions of
@@ -1608,9 +1613,13 @@ def test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_b
     assert abs(float(to_the_plasma - plasma_distance)) <= longest
     # Between two coils each gap of the centre lines is sampled 4 S times, and so is each
     # line between two points, which lowers the smooth minimum by l ln(4 S). Since issue
-    # 128 the distance of the centre lines counts those lines too, so that the two
-    # results differ by what the two lengths do alone: the test allows the largest
-    # difference of the lengths either way.
+    # 128 the distance of the centre lines counts those lines too. The gap of a point
+    # differs by no more than the largest difference of the two lengths. The gap of a
+    # line has no such bound, because the clearance takes it at one place for each
+    # piece: the test allows that difference either way, 1.26 cm, as a consistency
+    # check. That is more than the offset, 2.08 and 2.48 mm, which
+    # test_clearance_without_sides_of_turned_circles_is_their_distance_less_the_offset
+    # holds.
     distance = float(curve_set_coil_distance(THREE_COILS, SMALL_POINT_COUNT, 1.0e-3))
     for side_point_count in (2, 3):
         clearance = float(
@@ -2164,6 +2173,36 @@ def test_winding_packs_that_cross_between_their_cross_sections_overlap(point_cou
     )
     assert clearance < 0.0
     assert_allclose(clearance, -0.025, rtol=2.0 * sagitta / 0.025)
+
+
+@pytest.mark.parametrize("gap", [0.1, 0.3])
+@pytest.mark.parametrize("side_point_count", [2, 3])
+def test_clearance_without_sides_of_turned_circles_is_their_distance_less_the_offset(
+    gap: float, side_point_count: int
+) -> None:
+    # Two circles of radius 2 m that pass each other at a right angle at the gap, with 64
+    # points on each. Each is turned so that its nearest place lies 0.3 of a step from
+    # one of its points, and one line of each then holds the smallest gap: 0.29 and 0.27
+    # of its length from one of its ends, and 0.062 and 0.068 m from the middle of a
+    # tangent segment of the other circle, which reaches 0.098 m either way. The points
+    # are 15 and 4.6 mm farther. That part of the tangent is in the piece as well, so the
+    # lowest gap of the
+    # line to the pieces is the same, and neither line is in a plane in which two pieces
+    # end. With a width of zero every place of a cross-section is its centre, so each of
+    # the two lines is in the clearance 4 S times, and with a length of 1e-9 m nothing
+    # else counts: the clearance is the distance less l ln(4 S), 2.08e-9 m for two
+    # places on a side and 2.48e-9 m for three. The distance is that of its definition,
+    # in NumPy, and the places and the gaps above are those of a scan along the two
+    # lines.
+    point_count, length = 64, 1.0e-9
+    coil_set = circles_crossing_at_a_point(point_count, 0.3, 0.3, 0.5 * math.pi)
+    coil_set[1, 0, 0] += gap
+    distance, line_count, _ = distance_with_lines(coil_set, point_count, length)
+    assert line_count == 2
+    clearance = winding_pack_set_coil_clearance(
+        coil_set, point_count, 0.0, 1.0, 0.3, side_point_count, length
+    )
+    assert_allclose(clearance, distance - length * math.log(4 * side_point_count), rtol=1e-12)
 
 
 def test_no_winding_packs_that_cross_have_a_positive_clearance() -> None:

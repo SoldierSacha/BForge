@@ -558,9 +558,9 @@ def winding_pack_set_coil_clearance(
 
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_coil_distance`, half the spacing of
-    the points from them: the two lengths differ in the third order of the step. The
-    result is then `curve_set_coil_distance` less :math:`\ell \ln(4 S)`, for the
-    places and the lines that coincide, to that difference.
+    the points from them: the two lengths differ in the third order of the step. Each
+    place and each line of `curve_set_coil_distance` is then counted :math:`4 S` times,
+    and the result is near that distance less :math:`\ell \ln(4 S)`.
 
     The gap is that between winding packs. The insulation and the case of the plant's
     `coil_thickness` are not in it: a design asks for a clearance that leaves room for

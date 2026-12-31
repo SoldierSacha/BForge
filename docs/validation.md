@@ -2336,6 +2336,9 @@ the sampled points. Section 12.7 has what issue 50 corrected where a side has fe
 two places. Section 12.8 has what issues 112 and 115 corrected: the derivative in the
 smoothing length, and the pieces and the lines of the two clearances of winding packs,
 which stood as straight boxes until then.
+[`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line)
+has what issue 128 corrected: the lines between the points of a centre line, which
+`curve_set_coil_distance` counts since then.
 
 The tolerances of sections 12.2 and 12.4 were fixed in the plan of pull request 8, which
 the maintainer approved on 2026-12-02, and were committed here before the functions and
@@ -3053,7 +3056,7 @@ set: where an expected value is not a closed form, the comparison is a consisten
 | `test_optimizer_converges_where_the_optimum_is_a_flat_coil_at_a_rotation_of_zero` | The least distance of the two coils for a clearance of 0.3 m at `l = 1 cm` | Converged with the rotation free and with it held at zero, at the same distance and a rotation of zero | 1e-6, and 1e-4 rad |
 | `test_gap_to_a_twisting_winding_pack_is_within_the_stated_bounds` | The six cases of part 4: a circle of radius 1 m with a winding pack turned by `0.3 sin(3 phi)` rad, of 0.6 m by 0.3 m and of 0.3 m by 0.2 m, with 128, 512 and 2048 points | The smallest distance to 32,768 cross-sections of the winding pack itself, taken in NumPy | Too small by the bounds of section 12.1 for the bend and the twist at most, and too large by its factor beside a twisting pack, with the bend and the twist, at most |
 | `test_fewer_than_three_points_give_a_distance_but_no_clearance`, `test_three_points_on_a_circle_give_a_clearance`, `test_coil_that_turns_by_a_right_angle_within_half_a_step_gives_nan` | One, two and three points on a coil, and an ellipse of three points whose tangent turns by more than a right angle in half a step | `nan` for one and two points and for the ellipse, and 0.35 m from a point to the inner face of a circle of three points | 1e-12 |
-| `test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_bounds` | The three coils of section 12.4 with a width of zero | `curve_set_plasma_distance`, and `curve_set_coil_distance` less `l ln(4 S)`, to the bounds of the docstrings | The bounds |
+| `test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_bounds` | The three coils of section 12.4 with a width of zero | `curve_set_plasma_distance`, to the bound of the docstring, and `curve_set_coil_distance` less `l ln(4 S)`, to the same length | The bound |
 
 **Results.** Every test passes, and the scripts of the issues print, after the change:
 
@@ -3383,6 +3386,28 @@ that do not come from the function.
 `test_slope_of_the_distance_has_no_jump_where_a_line_begins_to_count`. The closed forms of
 sections 12.2 and 12.5, in which no line counts, are as they were.
 
+**Without sides, the clearance is near the distance less its offset.** Added in the review
+of the pull request, after the function. With a width of zero every place of a
+cross-section is its centre, so each point and each line of the centre lines is in the
+clearance between two coils `4 S` times, with `S` places on a side: were the pieces the
+tangent segments and the gap of a line taken alike, the clearance would be the distance
+less `l ln(4 S)`. They are not. A piece is longer or shorter than its tangent segment, which
+moves the gap of a point by that difference at the most. And the clearance takes the gap
+of a line at one place for each piece (section 12.8), which need not be its lowest. No
+bound for the lines is derived here.
+
+`test_clearance_without_sides_of_turned_circles_is_their_distance_less_the_offset` holds the
+offset where the two agree. Two circles of radius 2 m pass each other at a right angle,
+0.1 and 0.3 m apart, with 64 points, each turned so that its nearest place lies 0.3 of a
+step from one of its points. One line of each holds the smallest gap, 0.062 and 0.068 m
+from the middle of a tangent segment of the other circle, which reaches 0.098 m either
+way, and that part of the tangent is in the piece too. With `l = 1e-9 m` nothing else
+counts, and the clearance is the distance of the definition, in NumPy, less `l ln(4 S)`,
+2.08e-9 and 2.48e-9 m for 2 and 3 places on a side, to 1e-12 of itself.
+`test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_bounds` has
+the three coils of section 12.4 with 24 points and `l = 1e-3 m`: the two differ by 1.3e-4 m
+there, where the lengths differ by 1.26 cm at the most, which is what that test allows.
+
 **Where a line counts.** `E` is at least twice the exponential of the mean of the smallest
 distances of the two ends of a line, so a line counts only where its lowest gap is more
 than `l ln 2` below that mean. Where two coils pass each other at the distance `g`, halfway
@@ -3428,9 +3453,8 @@ below the smallest of both by `l ln K` at the most, with the lowest gap of each 
 by a search along it for each tangent segment by itself. And
 `test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_bounds` no
 longer allows the `ds^2 / (8 g)` by which a clearance with lines was below a distance
-without them: with a width of zero the clearance between coils is the distance less
-`l ln(4 S)`, within the largest difference between the lengths of the pieces and of the
-tangent segments, either way.
+without them: it allows the largest difference between the lengths of the pieces and of
+the tangent segments, either way, as the paragraph on the clearance without sides says.
 `test_derivative_of_the_distance_in_the_smoothing_length_is_that_of_its_gaps` asserts what
 it did, with the gaps of the points alone: no line counts in its case.
 
