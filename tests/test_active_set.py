@@ -4264,6 +4264,33 @@ def test_the_combinations_come_with_the_rounding_of_their_solve() -> None:
     assert_allclose(doubts, 64.0 * EPSILON * terms, rtol=1e-14)
 
 
+def test_the_rounding_of_a_solve_is_that_of_the_magnitudes_of_its_terms() -> None:
+    # The triangle T = [[2, -1], [0, 4]], whose inverse is [[1/2, 1/8], [0, 1/4]], and the
+    # dependent columns (3, 8, 6) and (3, -8, 0). The coefficients are (5/2, 2) and
+    # (1/2, -2). The terms of the solve are the magnitudes of T times those of the
+    # coefficients, (2 5/2 + 2, 8) = (7, 8) and (2/2 + 2, 8) = (3, 8), where the products
+    # with their signs come to (3, 8) and to (-1, -8) or (3, -8): a term that cancels in the
+    # solve is rounded all the same. With them comes the length of each column, sqrt(109) and
+    # sqrt(73).
+    corner = np.array([[2.0, -1.0], [0.0, 4.0]])
+    dependent = np.array([[3.0, 3.0], [8.0, -8.0], [6.0, 0.0]])
+    lengths = (math.sqrt(109.0), math.sqrt(73.0))
+
+    coefficients, doubts = _combinations(corner, dependent)
+
+    assert_allclose(coefficients, [[2.5, 0.5], [2.0, -2.0]], rtol=1e-15)
+    terms = np.array(
+        [
+            [
+                0.5 * (7.0 + lengths[0]) + 0.125 * (8.0 + lengths[0]),
+                0.5 * (3.0 + lengths[1]) + 0.125 * (8.0 + lengths[1]),
+            ],
+            [0.25 * (8.0 + lengths[0]), 0.25 * (8.0 + lengths[1])],
+        ]
+    )
+    assert_allclose(doubts, 64.0 * EPSILON * terms, rtol=1e-14)
+
+
 def copies_of_curved_constraints(seed: int, change: float) -> tuple[ScaledProblem, np.ndarray]:
     """Draw two or three curved constraints, each given three times, at a point that all hold.
 

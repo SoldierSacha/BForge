@@ -6463,6 +6463,17 @@ def test_a_result_that_moved_is_judged_at_both_ends_and_one_that_is_near_at_neit
     assert moved_sampled[0].counts[script.SAMPLED_NOW_LOWER] == 1
     assert moved_sampled[0].counts[script.SAMPLED_GAINED] == 0
     assert moved_sampled[0].counts[script.SAMPLED_GAINED_LOWER] == 0
+    # Nor is a search that shows nothing beside its new end counted among the gained.
+    moved_unshown = accounted(
+        script,
+        left_results,
+        monkeypatch,
+        (before, moved),
+        True,
+        {0.75 + 2.0e-7: left_results.UNDECIDED},
+    )
+    assert moved_unshown[0].counts[script.SAMPLED_NOW_UNSHOWN] == 1
+    assert moved_unshown[0].counts[script.SAMPLED_GAINED_UNSHOWN] == 0
     assert all(started == [] for _, _, started in (far, close, sampled, gained, with_lower))
 
 
