@@ -2,11 +2,15 @@
 
 No physics is involved, so none of the invariants CLAUDE.md lists applies. The functions
 are called on folders of their own, and two runs of pytest in a process each show that a
-program which the first run compiled is read by the second.
+program which the first run compiled is read by the second. The option that runs one
+part of the tests is shown on files of its own as well.
 """
 
+import argparse
 import importlib.util
+import json
 import os
+import random
 import subprocess
 import sys
 import time
@@ -56,11 +60,16 @@ def test_store_is_in_the_cache_folder_of_the_user_without_the_variable() -> None
     assert elsewhere == Path("/caches/bforge/compiled-programs")
 
 
-def test_no_store_on_ci_or_with_an_empty_variable(tmp_path: Path) -> None:
+def test_no_store_on_ci_without_the_variable_or_with_an_empty_one(tmp_path: Path) -> None:
     assert programs.store_folder({"CI": "true"}, tmp_path) is None
-    on_ci = {"CI": "true", "BFORGE_COMPILED_PROGRAMS": "/store"}
-    assert programs.store_folder(on_ci, tmp_path) is None
+    assert programs.store_folder({"CI": "true", "BFORGE_COMPILED_PROGRAMS": ""}, tmp_path) is None
     assert programs.store_folder({"BFORGE_COMPILED_PROGRAMS": ""}, tmp_path) is None
+
+
+def test_store_that_the_variable_names_is_used_on_ci_too(tmp_path: Path) -> None:
+    # A job on GitHub names a folder of its own, which is gone with the job.
+    on_ci = {"CI": "true", "BFORGE_COMPILED_PROGRAMS": str(tmp_path)}
+    assert programs.store_folder(on_ci, Path("/home")) == tmp_path
 
 
 def test_shelf_is_named_by_the_versions_and_by_the_processor(tmp_path: Path) -> None:
@@ -198,6 +207,7 @@ def test_run_without_a_store_keeps_nothing_and_says_so(
     in_the_way = ("BFORGE_COMPILED_PROGRAMS", str(not_a_folder / "store"))
     for variable, value in (("CI", "true"), in_the_way):
         monkeypatch.delenv("CI", raising=False)
+        monkeypatch.delenv("BFORGE_COMPILED_PROGRAMS", raising=False)
         monkeypatch.setenv(variable, value)
         config = cast(pytest.Config, SimpleNamespace(stash=pytest.Stash()))
         programs.pytest_configure(config)
@@ -249,13 +259,13 @@ def test_one_program() -> None:
 """
 
 
-def run_pytest(folder: Path, store: Path) -> str:
+def run_pytest(folder: Path, store: Path | str, *arguments: str) -> str:
     """Run pytest in `folder` with ``conftest.py`` as a plugin, and return its output."""
     environment = {name: value for name, value in os.environ.items() if name != "CI"}
     environment |= {"BFORGE_COMPILED_PROGRAMS": str(store), "PYTHONPATH": str(REPOSITORY)}
     plugins = ["-p", "conftest", "-p", "no:cacheprovider"]
     run = subprocess.run(
-        [sys.executable, "-m", "pytest", *plugins, "-s", "--rootdir", str(folder)],
+        [sys.executable, "-m", "pytest", *plugins, "-s", "--rootdir", str(folder), *arguments],
         cwd=folder,
         env=environment,
         capture_output=True,
@@ -281,3 +291,167 @@ def test_second_run_reads_the_program_that_the_first_run_compiled(tmp_path: Path
     assert "the program was read" in second
     assert sorted(entry.name for entry in (shelf / "programs").iterdir()) == kept
     assert list((shelf / "runs").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"), [("1/1", (1, 1)), ("2/3", (2, 3)), ("3/3", (3, 3)), (" 1 / 2 ", (1, 2))]
+)
+def test_part_is_read_with_the_number_of_parts(text: str, expected: tuple[int, int]) -> None:
+    assert programs.part_and_count(text) == expected
+
+
+@pytest.mark.parametrize("text", ["0/3", "4/3", "-1/3", "1/0", "2", "2/3/4", "two/3", "1.5/3", ""])
+def test_a_part_that_is_none_of_the_parts_is_refused(text: str) -> None:
+    with pytest.raises(argparse.ArgumentTypeError):
+        programs.part_and_count(text)
+
+
+# Forty files without a weight of their own in ``conftest.py``.
+OTHER_FILES = [f"tests/test_other_{index}.py" for index in range(40)]
+
+
+def weights_of_parts(parts: dict[str, int], part_count: int) -> list[float]:
+    """Sum the weights that ``conftest.py`` gives the files of each part."""
+    weights = [0.0] * part_count
+    for file, part in parts.items():
+        weights[part - 1] += programs._FILE_SECONDS.get(file, programs._OTHER_FILE_SECONDS)
+    return weights
+
+
+@pytest.mark.parametrize("part_count", [1, 2, 3, 5])
+def test_every_file_is_in_one_part_and_the_parts_weigh_nearly_alike(part_count: int) -> None:
+    # The files with a weight of their own and forty without. Each file goes to the part
+    # that is lightest when it is dealt, so that when the last file of the heaviest part
+    # came to it no part was lighter: the heaviest part is above the lightest by no more
+    # than that file, and so by no more than the heaviest file.
+    files = [*programs._FILE_SECONDS, *OTHER_FILES]
+
+    parts = programs.parts_of_files(files, part_count)
+
+    assert sorted(parts) == sorted(files)
+    assert set(parts.values()) == set(range(1, part_count + 1))
+    weights = weights_of_parts(parts, part_count)
+    assert max(weights) - min(weights) <= max(programs._FILE_SECONDS.values())
+
+
+def test_parts_do_not_depend_on_the_order_of_the_files_or_on_a_file_named_twice() -> None:
+    # pytest hands the name of a file once for each of its tests, and the jobs of a run
+    # must agree on the parts whatever the order in which they collect.
+    files = [*programs._FILE_SECONDS, *(f"tests/test_other_{index}.py" for index in range(7))]
+    mixed = [*files, *files[::3]]
+    random.Random(5).shuffle(mixed)
+
+    assert programs.parts_of_files(mixed, 3) == programs.parts_of_files(files, 3)
+
+
+PARTS_IN_ANOTHER_PROCESS = """
+import importlib.util, json, sys
+specification = importlib.util.spec_from_file_location("conftest_under_test", sys.argv[1])
+module = importlib.util.module_from_spec(specification)
+specification.loader.exec_module(module)
+print(json.dumps(module.parts_of_files(json.loads(sys.argv[2]), 3)))
+"""
+
+
+def test_parts_are_the_same_in_every_process() -> None:
+    # The jobs of a run each deal the files out for themselves, in processes whose sets
+    # of names are in another order: most of the files weigh alike, and only their names
+    # put them in one order everywhere.
+    files = [*programs._FILE_SECONDS, *OTHER_FILES]
+    parts = []
+    for seed in ("1", "2", "3"):
+        run = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                PARTS_IN_ANOTHER_PROCESS,
+                str(REPOSITORY / "conftest.py"),
+                json.dumps(files),
+            ],
+            env=os.environ | {"PYTHONHASHSEED": seed},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        parts.append(json.loads(run.stdout))
+
+    assert parts[0] == parts[1] == parts[2] == programs.parts_of_files(files, 3)
+
+
+@pytest.mark.parametrize("part_count", [2, 3])
+def test_parts_of_the_files_with_a_weight_of_their_own_are_within_a_tenth(
+    part_count: int,
+) -> None:
+    # The numbers of parts that GitHub's jobs use. Dealt out from the heaviest file down,
+    # the files of the table come to parts that weigh within a tenth of each other, which
+    # is what keeps the slowest job near the others.
+    weights = weights_of_parts(
+        programs.parts_of_files(programs._FILE_SECONDS, part_count), part_count
+    )
+
+    assert max(weights) <= 1.1 * min(weights)
+
+
+@pytest.mark.parametrize("part_count", [2, 3])
+def test_files_without_a_weight_of_their_own_are_spread_over_the_parts(part_count: int) -> None:
+    # Forty such files weigh 120 s together, more than the parts of the table differ by,
+    # so each part takes some of them: at least ten here.
+    parts = programs.parts_of_files([*programs._FILE_SECONDS, *OTHER_FILES], part_count)
+
+    in_each_part = [
+        sum(parts[file] == part for file in OTHER_FILES) for part in range(1, part_count + 1)
+    ]
+    assert min(in_each_part) >= 10
+
+
+def test_the_heaviest_files_are_in_parts_of_their_own() -> None:
+    heaviest = sorted(programs._FILE_SECONDS, key=programs._FILE_SECONDS.__getitem__)[-3:]
+
+    parts = programs.parts_of_files(programs._FILE_SECONDS, 3)
+
+    assert sorted(parts[file] for file in heaviest) == [1, 2, 3]
+
+
+def collected_tests(output: str) -> list[str]:
+    """Return the names of the tests that a run of pytest with ``--collect-only -q`` lists."""
+    return [line for line in output.splitlines() if "::" in line]
+
+
+def test_parts_of_a_run_hold_every_test_once_and_no_file_in_two(tmp_path: Path) -> None:
+    folder = tmp_path / "tests"
+    folder.mkdir()
+    for name in ("first", "second", "third", "fourth", "fifth"):
+        (folder / f"test_{name}.py").write_text(
+            "def test_one() -> None:\n    pass\n\n\ndef test_two() -> None:\n    pass\n"
+        )
+    whole = collected_tests(run_pytest(folder, "", "--collect-only", "-q"))
+    assert len(whole) == 10
+
+    parts = [
+        collected_tests(run_pytest(folder, "", "--collect-only", "-q", "--part", f"{part}/3"))
+        for part in (1, 2, 3)
+    ]
+
+    assert sorted(name for part in parts for name in part) == sorted(whole)
+    assert all(parts)
+    files_of_parts = [{name.split("::")[0] for name in part} for part in parts]
+    assert sum(len(files) for files in files_of_parts) == 5
+
+
+def test_a_part_that_is_none_of_the_parts_stops_the_run(tmp_path: Path) -> None:
+    folder = tmp_path / "tests"
+    folder.mkdir()
+    (folder / "test_one.py").write_text("def test_one() -> None:\n    pass\n")
+    environment = os.environ | {"BFORGE_COMPILED_PROGRAMS": "", "PYTHONPATH": str(REPOSITORY)}
+
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "conftest", "--rootdir", str(folder), "--part=4/3"],
+        cwd=folder,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert run.returncode == pytest.ExitCode.USAGE_ERROR
+    assert "names a part that is not one of 3" in run.stderr

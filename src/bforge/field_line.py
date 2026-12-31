@@ -1,5 +1,6 @@
 """Tracing of magnetic field lines and Poincaré sections."""
 
+import math
 from collections.abc import Callable
 
 import jax
@@ -13,6 +14,13 @@ from bforge._validation import as_vectors
 
 FieldFunction = Callable[[Array], Array]
 """A magnetic field: maps positions of shape ``(N, 3)`` in m to fields ``(N, 3)`` in T."""
+
+# Cosine of the largest angle, 45 degrees, between the directions of the field at two of
+# the four places at which a step of `poincare_section` takes it, in the plane of R and
+# phi and in that of Z and phi. A line ends in a step over which the field turns further
+# in one of the two. The angle is this package's choice: the Notes of `poincare_section`
+# say what it is for, and docs/validation.md from which trials it comes.
+_LARGEST_TURN_COSINE = math.sqrt(0.5)
 
 
 def trace_field_line(
@@ -103,7 +111,9 @@ def trace_field_line(
 
     def _advance(lines: tuple[Array, Array], _: None) -> tuple[tuple[Array, Array], Array]:
         """Move every line one step and record where it is."""
-        points, is_traced = _advance_lines(_unit_tangent, jnp.zeros(()), lines, step)
+        points, is_traced = _advance_lines(
+            _unit_tangent, _is_finite_at_every_place, jnp.zeros(()), lines, step
+        )
         return (points, is_traced), jnp.where(is_traced, points, jnp.nan)
 
     every_line = jnp.ones((start.shape[0], 1), dtype=bool)
@@ -146,11 +156,17 @@ def poincare_section(
         The position of each line after each turn, in m, of shape
         ``(turn_count + 1, N, 3)``. The first entry is ``start_position``. A line
         that starts on the z axis, where the toroidal angle is undefined, is ``nan``
-        throughout. From the turn in which a line meets a point where the toroidal
-        field is zero or the field is not finite, the rest of that line is ``nan``
-        or ``inf``. Such a line leaves the derivatives of the other lines finite,
-        unless ``field_function`` itself returns a derivative that is not finite for
-        the point at which it has no field.
+        throughout. From the turn in which a line ends, the rest of that line is
+        ``nan``. A line ends in a step in which, at one of the four places at which
+        the step takes the field, the field is not finite, its toroidal part is zero
+        or has not the sign that it has at the start of the line, or the distance of
+        the line from the z axis is not positive, and in a step in which the
+        directions of the field at two of those places are more than 45 degrees
+        apart in the plane of R and phi or in that of Z and phi. The Notes say what
+        that is for. Such a line leaves the
+        derivatives of the other lines finite, unless ``field_function`` itself
+        returns a derivative that is not finite for the point at which it has no
+        field.
 
     Raises
     ------
@@ -171,6 +187,32 @@ def poincare_section(
     so every recorded point is at the starting angle exactly. Where the toroidal field
     is against the direction of increasing angle, the line is followed against the
     field.
+
+    A line that turns back in its toroidal angle cannot be followed in that angle past
+    the place where it turns: there the toroidal field is zero and the slope of the
+    radius or of the height is infinite. A fixed step can jump over the place and go
+    on with finite positions that are not on the line. Three conditions on the four
+    places at which a step takes the field are there to end such a line. The toroidal
+    field has the sign there that it has at the start of the line. The directions of
+    the field at any two of the places are no more than 45 degrees apart in the plane
+    of :math:`R` and :math:`\varphi` and in the plane of :math:`Z` and
+    :math:`\varphi`, each for itself: the angle in a plane is the one between the two
+    directions with their part across it left out, so that the part of a field along
+    :math:`Z` does not enter the angle of the first plane. And the radius
+    :math:`R` of the line is positive at each. No one of them is enough alone, and
+    the three together end many such lines and not all:
+    :ref:`the validation record <validation-field-lines-that-turn-back>` counts what
+    they end and what they miss in a field whose lines have a closed form. There they
+    end every line that was tried, turns back and starts on one half-axis, with 3
+    steps in a turn or more, and every such line that was tried with a uniform part of
+    the field along z added. They miss some of the lines that start beside the point
+    without field of that case. The condition on the directions also ends a line that
+    passes close to a point without field, or winds closely about a conductor that runs
+    around the axis, while the steps are too coarse for it, although that line returns:
+    with enough steps in a turn it goes on. The 45 degrees are this
+    package's choice and come from no source: the record has the trials that they
+    come from. A line that goes on is not shown to be right by the conditions: its
+    error is that of the method at its step.
 
     References
     ----------
@@ -219,52 +261,66 @@ def poincare_section(
         slope_ratio = jnp.concatenate([radial_field, field[:, 2:]], axis=-1) / toroidal_field
         return radius * slope_ratio
 
-    def _held_slope(angle_offset: Array, radius_and_height: Array) -> tuple[Array, Array]:
-        """Return the slope of each line, zero where it is not finite, and whether it is."""
-        return _finite_slope(_slope, *_field_on_lines(angle_offset, radius_and_height))
-
-    def _free_slope(angle_offset: Array, radius_and_height: Array) -> tuple[Array, Array]:
-        """Return the slope of each line as it is, without derivatives, and call it finite."""
-        slope = _slope(*_field_on_lines(angle_offset, radius_and_height))
-        return stop_gradient(slope), jnp.ones_like(off_axis)
-
-    def _turn_states(
-        slope: Callable[[Array, Array], tuple[Array, Array]], start_state: Array, is_followed: Array
-    ) -> tuple[Array, Array]:
-        """Return the radius and height of every line after each turn, and whether it goes on."""
-
-        def _advance_one_step(
-            lines: tuple[Array, Array], step_index: Array
-        ) -> tuple[tuple[Array, Array], None]:
-            """Move every line one step in toroidal angle."""
-            return _advance_lines(slope, step_index * angle_step, lines, angle_step), None
-
-        def _advance_one_turn(
-            lines: tuple[Array, Array], _: None
-        ) -> tuple[tuple[Array, Array], tuple[Array, Array]]:
-            """Move every line one full turn and record where it is."""
-            lines, _ = jax.lax.scan(_advance_one_step, lines, jnp.arange(max(steps_per_turn, 0)))
-            return lines, lines
-
-        _, (turn_states, turn_is_traced) = jax.lax.scan(
-            _advance_one_turn, (start_state, is_followed), None, length=max(turn_count, 0)
-        )
-        return (
-            jnp.concatenate([start_state[None, :, :], turn_states]),
-            jnp.concatenate([is_followed[None, :, :], turn_is_traced]),
+    def _cylindrical_direction(field: Array, cosine: Array, sine: Array) -> Array:
+        """Return the direction of each field, in its parts along R, phi and z."""
+        # Dividing by the largest component first keeps the squares in the norm from
+        # underflowing for a weak field or overflowing for a strong one.
+        scaled_field = field / jnp.max(jnp.abs(field), axis=-1, keepdims=True)
+        unit_field = scaled_field / jnp.linalg.norm(scaled_field, axis=-1, keepdims=True)
+        return jnp.concatenate(
+            [
+                unit_field[:, :1] * cosine + unit_field[:, 1:2] * sine,
+                unit_field[:, 1:2] * cosine - unit_field[:, :1] * sine,
+                unit_field[:, 2:],
+            ],
+            axis=-1,
         )
 
-    states, is_traced = _turn_states(_held_slope, start_state, off_axis)
-    # What a line that has ended gives depends on the field at the places that are not
-    # finite to which it was taken. When there is such a line, the lines are followed a
-    # second time for it, without being held and without derivatives.
-    ended_states = jax.lax.cond(
-        jnp.all(is_traced | ~off_axis),
-        lambda: stop_gradient(states),
-        lambda: _turn_states(_free_slope, stop_gradient(start_state), jnp.ones_like(off_axis))[0],
+    # Whether the toroidal field at the start of each line is along the increasing
+    # angle, against it, or neither: 1, -1, and 0 or nan. A line of neither ends in its
+    # first step, where its slope is not finite.
+    start_direction = _cylindrical_direction(
+        field_function(start), jnp.cos(start_angle), jnp.sin(start_angle)
     )
-    states = jnp.where(is_traced, states, ended_states)
-    section = guarded(
+    start_sign = jnp.sign(start_direction[:, 1:2])
+
+    def _slope_and_direction(angle_offset: Array, radius_and_height: Array) -> tuple[Array, Array]:
+        """Return the slope of each line, and the direction of the field where it goes on.
+
+        The slope is zero where it is not finite. The direction is nan there, where the
+        toroidal field has not the sign that it has at the start of the line, and where
+        the radius of the line is not positive.
+        """
+        radius, field, cosine, sine = _field_on_lines(angle_offset, radius_and_height)
+        slope, is_finite = _finite_slope(_slope, radius, field, cosine, sine)
+        direction = _cylindrical_direction(field, cosine, sine)
+        is_forward = jnp.sign(direction[:, 1:2]) == start_sign
+        is_off_axis = radius > 0.0
+        return slope, jnp.where(is_finite & is_forward & is_off_axis, direction, jnp.nan)
+
+    def _advance_one_step(
+        lines: tuple[Array, Array], step_index: Array
+    ) -> tuple[tuple[Array, Array], None]:
+        """Move every line one step in toroidal angle."""
+        angle_offset = step_index * angle_step
+        return (
+            _advance_lines(_slope_and_direction, _turns_little, angle_offset, lines, angle_step),
+            None,
+        )
+
+    def _advance_one_turn(
+        lines: tuple[Array, Array], _: None
+    ) -> tuple[tuple[Array, Array], tuple[Array, Array]]:
+        """Move every line one full turn and record where it is."""
+        lines, _ = jax.lax.scan(_advance_one_step, lines, jnp.arange(max(steps_per_turn, 0)))
+        return lines, lines
+
+    _, (turn_states, turn_is_traced) = jax.lax.scan(
+        _advance_one_turn, (start_state, off_axis), None, length=max(turn_count, 0)
+    )
+    states = jnp.concatenate([start_state[None, :, :], turn_states])
+    is_traced = jnp.concatenate([off_axis[None, :, :], turn_is_traced])
+    return guarded(
         lambda radius, height, cosine, sine: jnp.concatenate(
             [radius * cosine, radius * sine, height], axis=-1
         ),
@@ -273,8 +329,8 @@ def poincare_section(
         states[:, :, 1:],
         jnp.cos(start_angle),
         jnp.sin(start_angle),
+        otherwise=jnp.nan,
     )
-    return jnp.where(off_axis, section, jnp.nan)
 
 
 def _held_where_not_finite(start: Array) -> Array:
@@ -317,8 +373,53 @@ def _finite_slope(operation: Callable[..., Array], *arguments: Array) -> tuple[A
     return guarded(operation, is_finite, *arguments, otherwise=0.0), is_finite
 
 
+def _is_finite_at_every_place(is_finite: Array) -> Array:
+    """Whether the slope of each line is finite at every place of a step.
+
+    Parameters
+    ----------
+    is_finite : Array
+        Whether the slope of each line is finite at each of the four places at which
+        a step takes it, of shape ``(4, N, 1)``.
+
+    Returns
+    -------
+    Array
+        Whether it is finite at all four, of shape ``(N, 1)``.
+    """
+    return jnp.all(is_finite, axis=0)
+
+
+def _turns_little(directions: Array) -> Array:
+    """Whether the field keeps its direction over the places of a step.
+
+    Parameters
+    ----------
+    directions : Array
+        The direction of the field on each line at each of the four places at which a
+        step takes it, as unit vectors in their parts along R, phi and Z, of shape
+        ``(4, N, 3)``. An entry that is ``nan`` stands for a place from which the line
+        cannot go on.
+
+    Returns
+    -------
+    Array
+        Whether the directions at every two of the four places are no more than 45
+        degrees apart in the plane of R and phi and in the plane of Z and phi, each
+        for itself, of shape ``(N, 1)``. The angle in a plane is the one between the
+        two directions with their part across that plane left out. False where one of
+        the directions is ``nan``.
+    """
+    in_planes = jnp.stack([directions[..., :2], directions[..., 1:]])
+    lengths = jnp.linalg.norm(in_planes, axis=-1)
+    products = jnp.einsum("pinc,pjnc->pijn", in_planes, in_planes)
+    is_within = products >= _LARGEST_TURN_COSINE * lengths[:, :, None] * lengths[:, None]
+    return jnp.all(is_within, axis=(0, 1, 2))[:, None]
+
+
 def _advance_lines(
     slope: Callable[[Array, Array], tuple[Array, Array]],
+    goes_on: Callable[[Array], Array],
     parameter: Array,
     lines: tuple[Array, Array],
     step: Array,
@@ -329,7 +430,12 @@ def _advance_lines(
     ----------
     slope : Callable[[Array, Array], tuple[Array, Array]]
         The derivative of the state of each line with respect to the independent
-        parameter, and whether it is finite, as `_runge_kutta_step` takes it.
+        parameter, and what `goes_on` judges the place by, as `_runge_kutta_step`
+        takes it.
+    goes_on : Callable[[Array], Array]
+        Whether each line goes on beyond a step, of shape ``(N, 1)``, as a function of
+        what ``slope`` gave beside the slope at the four places of the step, stacked
+        along a first axis of length 4.
     parameter : Array
         The independent parameter at the start of the step, a scalar in its own
         units.
@@ -343,12 +449,12 @@ def _advance_lines(
     -------
     tuple[Array, Array]
         The state of each line after the step and whether the line has not ended. A
-        line ends in the step in which its slope is not finite. From then on its state
-        is the last one before that step, which stands in for it and is finite.
+        line ends in the first step beyond which it does not go on. From then on its
+        state is the last one before that step, which stands in for it and is finite.
     """
     state, is_traced = lines
-    next_state, is_finite = _runge_kutta_step(slope, parameter, state, step)
-    is_traced = is_traced & is_finite
+    next_state, places = _runge_kutta_step(slope, parameter, state, step)
+    is_traced = is_traced & goes_on(places)
     return jnp.where(is_traced, next_state, state), is_traced
 
 
@@ -363,9 +469,10 @@ def _runge_kutta_step(
     Parameters
     ----------
     slope : Callable[[Array, Array], tuple[Array, Array]]
-        The derivative of the state with respect to the independent parameter, and
-        whether it is finite, of shape ``(N, 1)``, as a function of the parameter and
-        the state.
+        The derivative of the state with respect to the independent parameter, which
+        must be finite, and an array of ``N`` rows that says of each line what its
+        caller wants to know of the place, as a function of the parameter and the
+        state.
     parameter : Array
         The independent parameter at the start of the step, a scalar in its own
         units.
@@ -377,13 +484,13 @@ def _runge_kutta_step(
     Returns
     -------
     tuple[Array, Array]
-        The state after the step, in the units and shape of ``state``, and whether
-        the slope was finite at each of the four places at which the step takes it, of
-        shape ``(N, 1)``.
+        The state after the step, in the units and shape of ``state``, and what
+        ``slope`` gave beside the slope at each of the four places at which the step
+        takes it, stacked along a first axis of length 4.
     """
-    first, first_is_finite = slope(parameter, state)
-    second, second_is_finite = slope(parameter + 0.5 * step, state + 0.5 * step * first)
-    third, third_is_finite = slope(parameter + 0.5 * step, state + 0.5 * step * second)
-    fourth, fourth_is_finite = slope(parameter + step, state + step * third)
+    first, first_place = slope(parameter, state)
+    second, second_place = slope(parameter + 0.5 * step, state + 0.5 * step * first)
+    third, third_place = slope(parameter + 0.5 * step, state + 0.5 * step * second)
+    fourth, fourth_place = slope(parameter + step, state + step * third)
     next_state = state + step / 6.0 * (first + 2.0 * second + 2.0 * third + fourth)
-    return next_state, first_is_finite & second_is_finite & third_is_finite & fourth_is_finite
+    return next_state, jnp.stack([first_place, second_place, third_place, fourth_place])
