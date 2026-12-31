@@ -132,17 +132,18 @@ searches with hundreds of variables, which was not measured, goes to issue 123, 
     rule and in 53 with the prototype. The 7 problems in which no change is seen have as
     many constraints as variables: no direction keeps them all, and the test has nothing to
     look along.
-  - Rule 1 is not in the change, and issue 77 stays open. As it was approved, it verifies
-    five of the counterexamples that the tests keep of the rule of issue 84, and their tests
-    fail: `hunt-5550-5`, `wilder-2055-1`, `wilder-2071-0`, `wilder-2400-3` and start 1 of
-    `tangled` 1004958. Beside the first the judge finds a lower point within 3e-7. At four of
-    the five, and at the 5 results of the maintainer's seeds that converge with it, the move
-    that it sets aside is the step to where the model is least, 1.7e-7 to 1.5e-3 long. Kept to
-    the moves that the model does not stop, it verifies `wilder-2071-0` alone of the five,
-    where the fall that is kept, 6.9e-15, is less than the cost is known to, and the
-    recovery of section 18.2 with the bound still converges after 27 iterations. Without the
-    rule that recovery ends as at `5123edc`, which the bar asks otherwise. What becomes of
-    the rule is the maintainer's to decide: the record has the numbers.
+  - Rule 1 was not in the change on that day, and was put to the maintainer. As it was
+    approved, it verifies five of the counterexamples that the tests keep of the rule of
+    issue 84, and their tests failed: `hunt-5550-5`, `wilder-2055-1`, `wilder-2071-0`,
+    `wilder-2400-3` and start 1 of `tangled` 1004958. Beside the first the judge finds a lower
+    point within 3e-7. At four of the five, and at the 5 results of the maintainer's seeds
+    that converge with it, the move that it sets aside is the step to where the model is
+    least, 1.7e-7 to 1.5e-3 long. Kept to the moves that the model does not stop, it verifies
+    `wilder-2071-0` alone of the five, and the recovery of section 18.2 with the bound still
+    converges after 27 iterations. Without the rule that recovery ends as at `5123edc`, which
+    the bar asks otherwise. This entry gave as the reason for `wilder-2071-0` that the fall
+    which is kept, 6.9e-15, is less than the cost is known to. That was wrong, and the entry
+    of 2026-12-30 below has the reason.
   - The half of rule 1 that asks its measure of a direction before the search follows it is
     not built, whatever becomes of rule 1. On the maintainer's seeds, with the five rules,
     11 of 10,800 results change with it, all of `tangled`, and 10 of them end higher, by up
@@ -164,3 +165,57 @@ searches with hundreds of variables, which was not measured, goes to issue 123, 
   the line, and had the reported share larger in the older families, 16 of 761 where it
   was 14 of 714, by two results that rule 5 leads to another end. If the bar gives a larger
   reported share in a group, the change is not merged before the maintainer has seen it.
+- Decided 2026-12-30, by the maintainer, who had tried the branch on Linux at `05d5331`.
+  1. Rule 1 goes in, kept to the moves that are not the model's step to its least. A move
+     that is not that step, and along which the model falls, all the way to the limits, by
+     no more than the quantity is known to, is tried and is no way down. The step to the
+     least stays a way down. The half for the search stays out. The pull request then
+     closes issue 77 too, and the bar's line on the recovery with the bound can be met. In
+     the maintainer's runs that recovery converges after 27 iterations, the move that is set
+     aside falls by 8.9e-14 and the quantity is known to 2.6e-13. 593 of the 594 tests of
+     `tests/test_active_set.py` pass, and the other one takes four lists from `_ways_down`,
+     which now returns five. Of the 63 kept counterexamples 18 converge, against 16 without
+     the rule, and the judge finds nothing that counts beside any of the 18. Of the results
+     that this pull request kept on the maintainer's 10,800 starts 20 change, none of them
+     in whether it converged.
+  2. `wilder-2071-0` may be verified, and not for the reason that the entry of 2026-12-28
+     gave. The fall of 6.9e-15 that the file keeps is in the units of the problem, whose
+     scale is 0.01, and the cost is known to 1.2e-15 there, not to 1.2e-13. The reason is
+     that in exact arithmetic the lowest cost within the limits is only 3.8e-15 lower, half
+     the range of two variables away, and the judge counts a fall from 5.4e-15 on.
+  3. One test fails on Linux, also without rule 1: that of the counterexample `wild-384-4`.
+     Its start is now left for a lower place, and the run converges there by the test
+     alone, which is right. The fault is in `refined_with_proof`, which takes the last call
+     of `_held_point` for the proof, where the search of issue 101 calls that function too.
+     It notes a point only where `_multipliers_once_held` returns multipliers, and forgets it
+     at each new call of `_conclusion`. Where a result converged without a proof, the test
+     asks the judge, so that it still asks something.
+  4. Line 3 of the bar. If the share among all the converged results comes out larger in a
+     group, the change does not wait for the maintainer, provided that for each result that
+     makes it larger the quantity first rises on the straight way to the lower point. That
+     is so for the two of the rehearsal: `coupled` 5014, start 5, first rises by 1.3e-14,
+     and `tangled` 5003, start 5, by 1.9e-13. Each is another minimum and no finding. This
+     takes the place of the last sentence of the answer of 2026-12-28 above.
+  5. The order: the fix of the second review, `main` with pull request 143, rule 1 with
+     these corrections, and the pull request as a draft, so that GitHub tests it on Linux
+     while the bar runs on the commit with rule 1.
+  6. What these answers add gets a review of its own, of three rounds and up to three more
+     where a finding must be fixed. The rest stands as on 2026-12-28.
+- Added 2026-12-30, with the commits that follow those answers: the same runs on macOS on
+  arm64, which the record has in full.
+  - The recovery with the bound converges after 27 iterations, two moves are set aside in
+    that run, the model falls along them by 8.9e-14, and the quantity is known to 2.6e-13:
+    the maintainer's numbers. Of the results that are kept here on the maintainer's 10,800
+    starts, 20 change and none in whether it is converged, as the maintainer counted.
+  - Of the 63 kept counterexamples 17 converge with the rule here, where the maintainer has
+    18 on Linux, and 16 without it in both.
+  - At `wilder-2071-0` the cost is known to 1.2e-15 in the units of the problem. The cost is
+    3.85e-15 lower, in exact arithmetic, with the fourth and fifth variables on their upper
+    limits and the sixth at 1/4, and the judge counts a fall from 5.4e-15 on.
+  - With the proof taken as point 3 has it and the judge asked, the form of rule 1 that was
+    approved on 2026-12-28 fails the test of one counterexample, `hunt-5550-5`, which it
+    verifies without a proof and beside which the judge finds a point 3.7e-9 lower within
+    1e-4. The form that is built fails none.
+  - On the straight way to its lower point the cost first rises by 4.3e-14 at `coupled`
+    5014, start 5, where the maintainer has 1.3e-14, and by 1.9e-13 at `tangled` 5003,
+    start 5.

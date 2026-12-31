@@ -29,6 +29,7 @@ from bforge._active_set import (
     MESSAGE_INFEASIBLE,
     MESSAGE_LIMIT,
     MESSAGE_NO_DECREASE,
+    MESSAGE_UNVERIFIED,
     MESSAGE_VERIFIED,
     POINT_TOLERANCE,
     ScaledProblem,
@@ -53,6 +54,7 @@ from bforge._active_set import (
     _has_valid_signs,
     _held_point,
     _inward,
+    _is_within_rounding,
     _kept_ranges,
     _largest_fall,
     _leaves_a_limit,
@@ -1037,7 +1039,15 @@ def test_a_move_that_a_limit_stops_within_tolerance_is_a_landing_and_no_way_down
     # way raises u0, which reaches its upper limit after a rise of a. From a = 5e-8
     # the move, (a, phi a, 0), is within the tolerance on a step: it is worth taking,
     # but the point counts as on the limit already, so it does not show that the
-    # point can be left. From a = 2e-7 it is a way down like any other.
+    # point can be left.
+    #
+    # The move ends at a = 0, where the cost is zero: it lowers the cost by a**2. In the
+    # scaled variables the cost is a sum of terms of which the magnitudes come to 4 at
+    # u = (1, 0, 1): 3 from the second derivatives and 1 from the gradient, (0, 0, -1). It
+    # is known to 64 roundings of that, 5.7e-14. From a = 2e-7 the move is longer than the
+    # tolerance and lowers the cost by 4e-14, which the cost cannot show: it is tried, and
+    # is no way down. From a = 3e-7 it lowers the cost by 9e-14 and is a way down like any
+    # other. It runs along the negative curvature, and is no step to the least of the model.
     curvature = jnp.array([[2.0, -2.0, -2.0], [-2.0, 0.0, 4.0], [-2.0, 4.0, 0.0]])
     slope = jnp.array([0.0, -2.0, 1.0])
     problem = scaled_problem(3, lambda point: 0.5 * point @ curvature @ point + slope @ point)
@@ -1045,7 +1055,8 @@ def test_a_move_that_a_limit_stops_within_tolerance_is_a_landing_and_no_way_down
     is_active = np.zeros(0, dtype=bool)
     golden_ratio = 0.5 * (1.0 + np.sqrt(5.0))
     found = []
-    for gap in (5.0e-8, 2.0e-7):
+    gaps = (5.0e-8, 2.0e-7, 3.0e-7)
+    for gap in gaps:
         expansion = _expand(problem, np.array([1.0 - gap, 0.0, 1.0]), 1.0)
         found.append(
             _ways_down(
@@ -1060,10 +1071,13 @@ def test_a_move_that_a_limit_stops_within_tolerance_is_a_landing_and_no_way_down
         )
 
     assert 5.0e-8 * golden_ratio < POINT_TOLERANCE < 2.0e-7
-    (near_ways, near_landings, _, _), (far_ways, far_landings, _, _) = found
-    assert near_ways == []
-    assert far_landings == []
-    for (move, allowed), gap in ((near_landings[0], 5.0e-8), (far_ways[0], 2.0e-7)):
+    assert 2.0e-7**2 < 64.0 * EPSILON * 4.0 < 3.0e-7**2
+    # Each has the ways, the landings, the settlings, the rescues and the unseen moves, and
+    # the move is the first of its kind and in no other.
+    kinds = (1, 4, 0)
+    for lists, kind, gap in zip(found, kinds, gaps, strict=True):
+        assert [bool(moves) for moves in lists] == [index == kind for index in range(5)]
+        move, allowed = lists[kind][0]
         assert allowed == 1.0
         assert_allclose(move, [gap, golden_ratio * gap, 0.0], rtol=1e-7)
 
@@ -1161,6 +1175,159 @@ def test_a_move_that_is_taken_comes_with_the_quantity_at_its_end_over_its_scale(
     assert trial.is_whole
     assert_allclose(trial.point, [0.75], rtol=0.0, atol=0.0)
     assert_allclose(trial.value, 0.375, rtol=1e-15)
+
+
+@pytest.mark.parametrize(
+    ("roundings", "move", "is_within"),
+    [
+        # A fall of 60 roundings of the cost, and one of 68.
+        (60.0, 0.5, True),
+        (68.0, 0.5, False),
+        # A rise of 68, along the same move the other way.
+        (68.0, -0.5, True),
+    ],
+)
+def test_a_fall_of_the_model_is_measured_by_64_roundings_of_the_quantity(
+    roundings: float, move: float, is_within: bool
+) -> None:
+    # 2 - s u at u = 1/2, with s four rounding errors times a number r. The cost is 2 there
+    # but for s / 2, and its terms, s u, add what the value lacks: it is known to 64
+    # roundings of 2. Along the move to the upper limit the model falls by s / 2, which is r
+    # roundings of 2, and it rises by as much along the move to the lower limit.
+    slope = 4.0 * roundings * EPSILON
+    problem = scaled_problem(1, lambda point: 2.0 - slope * point[0])
+    expansion = _expand(problem, np.array([0.5]), 1.0)
+    solution = _solve(expansion, np.array([True]), np.zeros(0, dtype=bool))
+
+    assert_allclose(abs(expansion.value) + expansion.value_terms, 2.0, rtol=1e-12)
+    assert _is_within_rounding(expansion, solution, np.array([move])) is is_within
+
+
+def level_but_for_rounding(curvature: float) -> ScaledProblem:
+    """A cost of one variable that a model takes to fall where the cost itself does not.
+
+    With ``t`` the variable less 1/2 and ``c`` the curvature, the cost is
+    ``1 - c t**2 / 2 + 8 c t**4``. At ``t = 0`` its model falls by ``c / 8`` along each
+    move to a limit. The cost rises there by ``3 c / 8``, is the same at half the move as at
+    the start, and is least at ``t**2 = 1 / 32``, where it is ``c / 128`` lower.
+    """
+
+    def cost(point: jax.Array) -> jax.Array:
+        along = point[0] - 0.5
+        return 1.0 - 0.5 * curvature * along**2 + 8.0 * curvature * along**4
+
+    return scaled_problem(1, cost)
+
+
+@pytest.mark.parametrize(("curvature", "is_seen"), [(1.1e-13, False), (1.2e-13, True)])
+def test_a_move_along_which_the_model_falls_within_rounding_is_tried_and_is_no_way_down(
+    curvature: float, is_seen: bool
+) -> None:
+    # The cost of `level_but_for_rounding` is 1 at the start and is known to 64 roundings of
+    # that, 1.42e-14. The model has no step to a least there: its two moves run to the
+    # limits, and along each it falls by c / 8, by 1.375e-14 for c of 1.1e-13, which the cost
+    # cannot show, and by 1.5e-14 for 1.2e-13, which it can. The first two moves are tried
+    # all the same, and are no ways down.
+    expansion = _expand(level_but_for_rounding(curvature), np.array([0.5]), 1.0)
+    working = _working_set(expansion)
+
+    *found, unseen = _ways_down(
+        expansion,
+        working.base,
+        working.is_free,
+        working.is_active,
+        np.zeros(1),
+        working.is_active,
+        False,
+    )
+    release = _release(expansion, working, 0)
+
+    assert (curvature / 8.0 > 64.0 * EPSILON) == is_seen
+    assert not working.base.step.any()
+    moves = [[0.5], [-0.5]]
+    ways, landings, settlings, rescues = found
+    assert [move.tolist() for move, _ in ways] == (moves if is_seen else [])
+    assert [move.tolist() for move, _ in unseen] == ([] if is_seen else moves)
+    assert landings == settlings == rescues == []
+    assert [move.tolist() for move, _ in release.ways] == (moves if is_seen else [])
+    assert [move.tolist() for move, _ in release.landings] == ([] if is_seen else moves)
+    assert release.record == _Record(is_seen, True, False, not is_seen)
+
+
+def test_the_step_to_the_least_of_a_model_is_a_way_down_however_little_the_model_falls() -> None:
+    # 1 + (u - 1/2 - d)**2 / 2 at u = 1/2, with d = 1.5e-7. The model is the cost itself, and
+    # its step to where it is least is d long, which is more than the tolerance on a step.
+    # Along it the model falls by d**2 / 2, 1.1e-14, and the cost is known to 64 roundings
+    # of 1 at the least, 1.4e-14: a move to the limits that gained so little would be tried
+    # and be no way down. The step stays a way down. It says that the least of the model is
+    # further from the point than the tolerance.
+    distance = 1.5e-7
+    problem = scaled_problem(1, lambda point: 1.0 + 0.5 * (point[0] - 0.5 - distance) ** 2)
+    expansion = _expand(problem, np.array([0.5]), 1.0)
+    working = _working_set(expansion)
+
+    ways, landings, settlings, rescues, unseen = _ways_down(
+        expansion,
+        working.base,
+        working.is_free,
+        working.is_active,
+        np.zeros(1),
+        working.is_active,
+        False,
+    )
+
+    assert distance > POINT_TOLERANCE
+    assert 0.5 * distance**2 < 64.0 * EPSILON
+    assert_allclose(working.base.step, [distance], rtol=1e-12)
+    assert _is_within_rounding(expansion, working.base, working.base.step)
+    assert landings == settlings == rescues == unseen == []
+    [(move, allowed)] = ways
+    assert allowed == 1.0
+    assert_allclose(move, [distance], rtol=1e-12)
+    assert _release(expansion, working, 0).record == _Record(True, True, False, False)
+
+
+@pytest.mark.parametrize(("curvature", "is_verified"), [(1.1e-13, True), (1.2e-13, False)])
+def test_a_refused_move_that_the_quantity_could_not_confirm_says_nothing_against_a_point(
+    curvature: float, is_verified: bool
+) -> None:
+    # Issue 77, with the cost of `level_but_for_rounding` from the middle. Both moves are
+    # refused: the cost rises at their ends and is no lower half-way. The least of the cost
+    # is c / 128 below the start, which is 8.6e-16 for c of 1.1e-13: 4 roundings of the
+    # cost, of which 64 count. Where the model promises less than those 64 over the whole
+    # move, no trial could have confirmed it, and the start is verified. Where it promises
+    # more, the refusal counts as before.
+    result = refine(level_but_for_rounding(curvature), np.array([0.5]), 1.0, 20)
+
+    assert (curvature / 8.0 <= 64.0 * EPSILON) == is_verified
+    assert curvature / 128.0 < 64.0 * EPSILON
+    assert result.converged == is_verified
+    assert result.message == (MESSAGE_VERIFIED if is_verified else MESSAGE_NO_DECREASE)
+    assert result.step_count == 0
+    assert result.point.tolist() == [0.5]
+
+
+@pytest.mark.parametrize(
+    ("record", "message"),
+    [
+        (_Record(False, True, False, True), MESSAGE_NO_DECREASE),
+        (_Record(True, True, False, False), MESSAGE_NO_DECREASE),
+        (_Record(False, True, False, False), MESSAGE_UNVERIFIED),
+    ],
+)
+def test_a_point_that_is_not_verified_says_whether_a_move_of_the_model_was_refused(
+    record: _Record, message: str
+) -> None:
+    # A point with no working set that is stationary, at which every move was refused: the
+    # message says that no step lowers the quantity where the model had a way down, and
+    # also where it fell along a move by no more than the quantity is known to. Such a move
+    # is no way down, and the message is what it was before it counted as none.
+    expansion = _expand(level_but_for_rounding(1.2e-13), np.array([0.5]), 1.0)
+
+    assessment = _conclusion(expansion, _working_set(expansion), [], {0: record}, lambda _: None)
+
+    assert assessment.moved_to is None
+    assert assessment.message == message
 
 
 def test_the_rounding_of_the_scaled_variables_is_allowed_for_in_a_margin() -> None:

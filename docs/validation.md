@@ -7962,7 +7962,7 @@ first misses the aim.
 - *`shared` 23693, start 4, still fails line 2*, as part 1 says.
 
 (validation-what-ends-a-run-of-the-refinement)=
-### 13.11 Issues 76, 129 and 136: four rules for what ends a run of the refinement, and a fifth, for issue 77, that is not built
+### 13.11 Issues 76, 77, 129 and 136: five rules for what ends a run of the refinement
 
 Four issues were open on where a run of `refine` ends: a point that is not verified for a
 move which the minimized quantity could not have confirmed (issue 77), copies of one
@@ -7974,11 +7974,21 @@ the maintainer on 2026-12-27, with rules 1 to 3. The maintainer approved it on
 2026-12-28 with changes, traced what rule 3 does, and added rules 5 and 6: the file
 `docs/decisions/release-3/2026-12-28-issue-76-77-129-136-what-ends-a-run-of-the-refinement.md`
 has the decision. Rule 4 of the plan, a definition of "balanced" for issues 66, 67 and 135, is
-for a pull request of its own. This change has rules 2, 3, 5 and 6. Rule 1, for issue 77, is
-not in it: "Rule 1 is not built", below, has why.
+for a pull request of its own. This change has the five rules. Rule 1 is not as the plan had
+it: on 2026-12-30 the maintainer kept it to the moves that are not the step to where the model
+is least, and "Rule 1, as it was approved and as it is built", below, has why.
 
 **The rules.** Each is for a cause, and none moves a threshold.
 
+- **Rule 1.** *A fall that the quantity cannot show is no way down* (issue 77, `_ways_down`
+  and `_is_within_rounding`). The refinement takes a move for a way down where its model
+  falls along it by more than the rounding of the model. That fall can be less than the
+  minimized quantity is known to, which is 64 roundings of its value and of its terms at the
+  point: no trial can then confirm the move, it is refused, and the refusal was read as "no
+  step that the derivatives point to lowers the minimized quantity". A move along which the
+  model falls, all the way to the limits, by no more than that is now tried and is no way
+  down. The step to where the model is least is no such move: it stays a way down, however
+  little the model falls along it.
 - **Rule 2.** *The rounding of the triangular solve counts* (issue 76, `_combinations` and
   `_has_other_curvature`). The test for another curvature combines the second derivatives of
   the constraints with coefficients from a triangular solve. For a constraint that is given
@@ -8008,51 +8018,77 @@ not in it: "Rule 1 is not built", below, has why.
   refinement goes to a lower point that it finds. It verifies nothing: a point at which it
   finds nothing is reported as it was.
 
-**Rule 1 is not built.** *A fall that the quantity cannot show is no way down* (issue 77).
-The refinement takes a move for a way down where its model falls along it by more than the
-rounding of the model. That fall can be less than the minimized quantity is known to, which
-is 64 roundings of its value and of its terms at the point: no trial can then confirm the
-move, it is refused, and the refusal is read as "no step that the derivatives point to lowers
-the minimized quantity". By the rule as the maintainer approved it, a move along which the
-model falls, all the way to where the limits or the model stop it, by no more than that is
-tried and is no way down. It was built and tested, and then taken out again, for what
-follows. Its numbers are from scratch copies of the module, which are not in the repository.
+**Rule 1, as it was approved and as it is built.** By the rule that the maintainer approved
+on 2026-12-28, every move along which the model falls by no more than the quantity is known
+to, all the way to where the limits or the model stop it, was tried and was no way down. It
+was built and tested so, and taken out again before the first commit of the change, for what
+follows. On 2026-12-30 the maintainer, who had the branch tried on Linux at `05d5331`, set
+the form that is built: the step to where the model is least stays a way down. The numbers
+below are from scratch copies of the module with either form, which are not in the
+repository, on macOS on arm64, and the maintainer's are named as such.
 
-- With it, five of the counterexamples that the tests keep of section 13.7 are verified, and
-  their tests fail: `hunt-5550-5`, `wilder-2055-1`, `wilder-2071-0` and `wilder-2400-3` of
-  `tests/data/weak_bound_counterexamples.json`, and start 1 of `tangled` 1004958. With rules
-  2, 3, 5 and 6 and without it, the tests of the counterexamples all pass. Three of the five,
-  `hunt-5550-5`, `wilder-2071-0` and `wilder-2400-3`, end where they end without the rule,
-  there with "no step that the derivatives point to lowers the minimized quantity" and with
-  it verified: the move that was refused no longer counts, the point passes the test, the
-  proof of section 13.7 does not hold, and the search of issue 101 finds nothing lower.
-  `wilder-2055-1` is verified so 2.1e-4 from where it ends without the rule, not converged.
-  Start 1 of `tangled` 1004958 converges without the rule as well, and its test passes: its
-  seventh step is one of the search of rule 6, to a point that is 7.8e-8 lower and half the
-  range of a variable away. With the rule it is verified after the sixth, before that step.
-- At four of the five the move is the step to where the model is least, 8.9e-7 to 1.5e-3
-  long: the point is that far from where a model of it is stationary, and the model falls on
-  the way by less than the quantity is known to. One of them is a saddle by the judge:
-  beside the verified end of `hunt-5550-5` it finds a point lower by 2.0e-13 within 3e-7,
-  where 8e-14 counts, by 3.4e-12 within 1e-6 and by 4.1e-10 within 1e-5. At `wilder-2055-1`
-  and `wilder-2400-3`, whose costs are -2e7 and -6e4, a fall counts for the judge from 9e-7
-  and 2e-9 on, and it shows none. The file keeps the falls of the Lagrangian of their
-  proofs, 8.8e-4 and 0.035. Beside the end of start 1 of `tangled` 1004958 the judge finds
-  nothing lower.
-- At the fifth, `wilder-2071-0`, the move is along a curvature of -1.8e-13, which is of the
-  kind of issue 77: the model falls by 1.1e-14 over half the range of a variable, and the cost
-  is known to 1.2e-13. The file keeps a fall of the Lagrangian of its proof of 6.9e-15.
-- On the seeds of the table below, the rule changes 21 results of the older families, and 5
-  of them converge at the point where they had stopped. At each of the five the move that
-  it sets aside is the step to where the model is least, 1.7e-7 to 3.7e-5 long.
-- Kept to the moves that the model does not stop, and so without the step to where the model
-  is least, the rule verifies `wilder-2071-0` alone of the five counterexamples, and none of
-  those 5 results. The recovery of section 18.2 with `speed_variance` bounded converges after
-  27 iterations with either form, and without the rule ends as at `5123edc`, not converged
-  after 27 iterations.
-
-So the rule as approved cannot pass the checks, and the bar asks that the recovery with the
-bound converges, which needs it. Both are put to the maintainer, and issue 77 stays open.
+- *The form that was approved verifies a saddle.* Of the 63 counterexamples that the tests
+  keep of section 13.7, 16 converge here without rule 1, 20 with the form that was approved
+  and 17 with the form that is built. With the form that was approved, `hunt-5550-5` of
+  `tests/data/weak_bound_counterexamples.json` is verified where it ends without the rule,
+  there with "no step that the derivatives point to lowers the minimized quantity": the move
+  that was refused no longer counts, the point passes the test without a proof, and the
+  search of issue 101 finds nothing lower. The judge does. Beside that end it finds a point
+  lower by 2.0e-13 within 3e-7, where 8e-14 counts, by 3.4e-12 within 1e-6, by 4.1e-10 within
+  1e-5 and by 3.7e-9 within 1e-4.
+- *The move that it sets aside there is the step to where the model is least.* So it is at
+  three more of the counterexamples that converge with that form and not, or not there,
+  without the rule: `wilder-2055-1`, `wilder-2400-3` and start 1 of `tangled` 1004958. The
+  four steps are 8.9e-7 to 1.5e-3 long: the point is that far from where a model of it is
+  stationary, and the model falls on the way by less than the quantity is known to. Beside
+  those three the judge finds nothing lower within 1e-4, where a fall counts for it from
+  8.7e-7, 2.5e-9 and 1.6e-13 on. On the seeds of the table below, the form that was approved
+  changes 21 results of the older families, and 5 of them converge at the point where they
+  had stopped. At each of the five the move that it sets aside is again the step to where
+  the model is least, 1.7e-7 to 3.7e-5 long.
+- *The form that is built* verifies one of the counterexamples that does not converge without
+  the rule, `wilder-2071-0`, at its start. The refinement minimizes the cost over its scale,
+  which is 0.01 there. In those units a multiplier of 4.9e-7 holds the first constraint. With
+  that constraint released the model has one move, half the range of a variable long, along
+  a curvature of -1.8e-13, which is of the kind of issue 77: the model falls along it by
+  1.1e-14, and the quantity is known to 1.2e-13. The judge finds nothing lower within 1e-4
+  of the start.
+- *Why `wilder-2071-0` may be verified*, as the maintainer set out on 2026-12-30. The file
+  keeps a fall of 6.9e-15 for it, of the Lagrangian of the proof that an earlier form of the
+  rule of section 13.7 gave. That fall is in the units of the problem, in which the cost is
+  known to 1.2e-15: it is more than the cost is known to, and is not the reason. The reason
+  is that there is next to nothing lower anywhere. The maintainer has the lowest cost within
+  the limits, in exact arithmetic, only 3.8e-15 lower, half the range of two variables away.
+  Here the cost is 3.85e-15 lower than at the start, in exact arithmetic, at the point with
+  the fourth and the fifth variable on their upper limits and the sixth at 1/4, which is
+  such a point. The judge, asked out to half the range of every variable with a scratch
+  script, finds no point that is lower than that one. A fall counts for the judge from
+  5.4e-15 on.
+- *What the form that is built changes besides.* Of the 10,800 results on the seeds of the
+  table below 20 change with it, 17 of `tangled` and 3 of `shared`, and none in whether it is
+  converged. The maintainer counted 20 in those kept results as well. Of the 63
+  counterexamples the maintainer's run on Linux has 18 converge with the rule, where 17 do
+  here, and 16 without it in both.
+- *The recovery of section 18.2 with `speed_variance` bounded* converges after 27 iterations
+  with either form, and without the rule ends as at `5123edc`, not converged after 27
+  iterations. With the form that is built, two moves are set aside in that run, each 0.40 of
+  the range of a variable long. The model falls along them by 8.9e-14, and the quantity is
+  known to 2.6e-13. The maintainer's run on Linux has the same two numbers.
+- *The tests of the counterexamples* asked too much, and for a result without a proof
+  nothing. `refined_with_proof` of `optimizer_turned_results.py` took the last point that
+  `_held_point` gave for the point of the proof, and since issue 101 the search for a lower
+  point asks that function too. A result that the test verifies without a proof then came
+  with the point of a search, and its test asked the conditions of a proof that there was
+  none of. So `wild-384-4` failed in the maintainer's run on Linux at `05d5331`, without rule
+  1: its start is left for a lower place, and the run converges there by the test alone. On
+  macOS it converges there with a proof, and passed. With the form of rule 1 that was
+  approved five tests failed so here, those of the four counterexamples above and of
+  `wilder-2071-0`, and with the form that is built the last alone. The point is now noted
+  only where `_multipliers_once_held` gives multipliers, and is forgotten at each new call of
+  `_conclusion`. Of a result that is verified without a proof the test asks the judge, which
+  is to find nothing lower within 1e-4. With that all 63 tests pass here, with rule 1 and
+  without it, as in the maintainer's run, and with the form that was approved the test of
+  `hunt-5550-5` alone fails.
 
 **What was known when the bar was written**, on seeds that the bar does not use. The
 maintainer ran rules 3, 5 and 6 on Linux at `5123edc`, on seeds 100000 to 100299 and 200000 to
@@ -8069,17 +8105,20 @@ that is not in the repository:
 | Ends lower, and higher, by more than 1e-9 | | | 506 and 39 | 514 and 39 |
 | Converged at `5123edc` and no longer | | | 15 of 8,774 | 13 of 8,778 |
 
-Rule 2 changes no result on these seeds: the last column is also that of the change.
+Rule 2 changes no result on these seeds: the last column is also that of rules 2, 3, 5 and 6
+together. Rule 1 as it is built then changes 20 more results, none in whether it is
+converged, and the steps in all are 33,683 with it: "Rule 1, as it was approved and as it is
+built", above, has those 20.
 
 - *By rule, here.* Rule 3 alone changes one result of the 8,400 of the older families. In
   the four families 362 results converge with it that did not, and 10 no longer do. With
   rule 5 added, 55 more of the older families converge and 8 no longer do, and their steps
   fall from 44,658 to 27,318. With rule 6 added to rule 3 in its place, 231 more of the
   older families converge and none is lost.
-- *What is to be judged.* With the rules, 768 results that were converged and still are
-  have changed, 97 of them by more than 1e-7 in a scaled variable. With the 13 that are lost,
-  110 results are of the kind that the bar judges. The maintainer counted 106 of 768, which
-  is the same number of results that changed.
+- *What is to be judged.* With rules 3, 5 and 6, 768 results that were converged and still
+  are have changed, 97 of them by more than 1e-7 in a scaled variable. With the 13 that are
+  lost, 110 results are of the kind that the bar judges. The maintainer counted 106 to judge
+  among 768 results that changed.
 - *The 13 that are lost.* Seven are of the older families, where rules 3 and 6 without
   rule 5 lose none. Two of the 13 use all their steps, `tangled` 5053, start 5, and `coupled` 5077,
   start 3. Traced step by step, rule 5 takes a part before a whole move 33 times and 3 times
@@ -8115,13 +8154,17 @@ Rule 2 changes no result on these seeds: the last column is also that of the cha
 - *The half of rule 1 for the search.* The plan asked the measure of rule 1 of a direction
   before the search of issue 101 follows it, so that one which is level but for rounding
   is not searched. The maintainer set that it is built only if no result gets worse. On the
-  seeds above, with the five rules, 11 of the 10,800 results change with it, all of
-  `tangled`, and 10 of them end higher, 5 by more than 1e-9 and one by 6.9e-4. It is not
-  built, whatever becomes of rule 1.
-- *The tests.* Eight tests of `tests/test_active_set.py` had to change, as in the
-  maintainer's run: one whose stand-in for `_try_move` returned no value, and seven in which
-  the start is now left for a lower place and converges there, where the tests had asked
-  that it is not verified. Two more take the new argument of `_has_other_curvature`.
+  seeds above, with the five rules, rule 1 being as it was approved, 11 of the 10,800 results
+  change with it, all of `tangled`, and 10 of them end higher, 5 by more than 1e-9 and one
+  by 6.9e-4. It is not built.
+- *The tests.* Eight tests of `tests/test_active_set.py` had to change for rules 3, 5 and 6,
+  as in the maintainer's run: one whose stand-in for `_try_move` returned no value, and
+  seven in which the start is now left for a lower place and converges there, where the
+  tests had asked that it is not verified. Two more take the new argument of
+  `_has_other_curvature`. With rule 1 as it is built one more changes, which took four lists
+  from `_ways_down` where there are now five. In the maintainer's run on Linux at `05d5331`
+  that is the one test of 594 that fails. Here it was the one of 595, the tests having one
+  more by then.
 - *A rehearsal of the sampled seeds*, with the script of the bar, on seeds 100000 to 100099
   of the four families and 5000 to 5019 of the seven older ones. Of the 953 results that were
   converged at `5123edc` 2 are lost, `box` 100007 and `saddle` 100088, and from the new end of
@@ -8171,7 +8214,8 @@ with this change.
 
 **The bar**, as the maintainer set it on 2026-12-28. It was written here and committed with
 the change, its tests and the scripts that hold results to it, before any of its cases was
-run. Every case compares the refinement that is checked out with that of `b1fc89f`, which is
+run. Rule 1 was added to the change on 2026-12-30, before any case was run as well: the
+cases are run on the change with the five rules. Every case compares the refinement that is checked out with that of `b1fc89f`, which is
 `main` before the change, start by start: its refinement is that of `5123edc`, to the letter.
 A result is *lost* if it was converged at `b1fc89f` and is not now, and *gained* the other way
 round.
@@ -8202,9 +8246,7 @@ round.
 7. The recovery of section 18.2 with `speed_variance` bounded converges, the other
    recoveries print the digits that they print at `b1fc89f`, the case of 60 variables of
    section 13.6 ends at the same digits after the same number of iterations, and the problem
-   of section 19.2 keeps the coils that it keeps at `b1fc89f`. The first of these is asked of
-   rule 1, which this change does not have: it is known not to be met, and the recovery
-   with the bound is run to see that it ends as it does at `b1fc89f`.
+   of section 19.2 keeps the coils that it keeps at `b1fc89f`.
 8. The calls of `refine` of the batteries take no more than 1.10 times as long in all as with
    the module of `b1fc89f`, each call timed with both modules in one process.
 
@@ -8217,9 +8259,16 @@ within 1e-4 is not larger than that of `main`, after comparing the newly converg
 the runs above, of which 22 of 358 had one, with a sample of those that converge at `main` in
 the four families, of which 39 of 244 had one. The line compares the same two, in each group
 apart: over both groups a share rises with the number of results of the four families that
-converge, whatever is beside them. The rehearsal above gives what the other readings give. If
-the share among all the results that are converged now comes out larger than it was in a
-group of the bar, the change is not merged before the maintainer has seen that.
+converge, whatever is beside them. The rehearsal above gives what the other readings give.
+
+On 2026-12-30 the maintainer set what holds if the share among all the results that are
+converged now comes out larger than it was in a group of the bar: the change does not wait
+for that, provided that for each result which makes the share larger the quantity first
+rises on the straight way to the lower point. Such a point is another minimum, and no
+finding. For the two results of the rehearsal the maintainer found rises of 1.3e-14, at
+`coupled` 5014, start 5, and of 1.9e-13, at `tangled` 5003, start 5. A scratch script gives
+4.3e-14 for the first here, on the way to the lower point that the judge finds here, 1.8e-5
+away, and 1.9e-13 for the second.
 
 **The cases.** `optimizer_gained_and_lost.py` is the script of the seeded cases, and none of
 the rules was tried on the seeds below. The seeds are off those of the plan, off those of the

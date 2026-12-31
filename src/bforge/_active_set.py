@@ -247,6 +247,12 @@ class _Record:
     """Whether the model then has any move at all."""
     is_ambiguous: bool
     """Whether the multipliers of the remaining members are one choice among several."""
+    has_unseen_way: bool = False
+    """Whether the model then falls along a move by no more than the quantity is known to.
+
+    Such a move is not the step to the stationary point of the model. It is tried as a
+    landing is, and is no way down (see `_ways_down`).
+    """
 
 
 @dataclass(frozen=True)
@@ -322,7 +328,12 @@ class _Release:
     ways: list[_Way]
     """The moves along which the model falls without leaving the feasible set."""
     landings: list[_Way]
-    """The short steps that put the point on a limit or on a constraint that holds it."""
+    """The steps that are worth trying and are no ways down.
+
+    They are the short steps that put the point on a limit or on a constraint that holds
+    it, and the moves along which the model falls by no more than the minimized quantity
+    is known to (see `_ways_down`).
+    """
     settlings: list[_Way]
     """The steps that put on its limit a variable that stops a way down at once."""
     rescues: list[_Way]
@@ -509,7 +520,13 @@ def refine(
     stops is rescued if, followed to second order on the members the model follows,
     it keeps that member feasible for further than `POINT_TOLERANCE` (see `_rescue`).
     A rescued move counts as a way down, but is tried only once no other move is
-    taken, so that it leads the point nowhere the others would not.
+    taken, so that it leads the point nowhere the others would not. Of the moves
+    that take each released member into its feasible side, one that is not the step
+    to the stationary point of the model, and along which the model falls over its
+    whole length within the limits by no more than the minimized quantity is known
+    to, 64 rounding errors of its value and of its terms, is tried and is no way
+    down: no trial could confirm it, and its refusal says nothing against the point
+    (see `_ways_down`).
 
     Constraints whose gradients depend on one another, as far as can be told within
     `POINT_TOLERANCE`, are not all followed (see `_factor_gradients`). And a working
@@ -1827,7 +1844,8 @@ def _conclusion(
         proves the point. Where neither is so, the first lower point that `_point_below`
         finds for a candidate, in their order, with `MESSAGE_LIMIT`. Where it finds none,
         `MESSAGE_NO_DECREASE` where the model has a way down that the minimized quantity
-        does not confirm, and `MESSAGE_UNVERIFIED` otherwise.
+        does not confirm, or falls along a move by no more than that quantity is known to
+        (see `_ways_down`), and `MESSAGE_UNVERIFIED` otherwise.
 
     Notes
     -----
@@ -1852,7 +1870,9 @@ def _conclusion(
             lower = _point_below(expansion, working.limit_sign, candidate, find_lower)
             if lower is not None:
                 return _Assessment(lower, nothing, MESSAGE_LIMIT, is_searched=True)
-        was_refused = any(record.has_way_down for record in records.values())
+        was_refused = any(
+            record.has_way_down or record.has_unseen_way for record in records.values()
+        )
         return _Assessment(
             None, nothing, MESSAGE_NO_DECREASE if was_refused else MESSAGE_UNVERIFIED
         )
@@ -1956,7 +1976,7 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
     is_active = working.is_active & ~released_constraints
     solution = working.base if group == 0 else _solve(expansion, is_free, is_active)
 
-    ways, landings, settlings, rescues = _ways_down(
+    ways, landings, settlings, rescues, unseen = _ways_down(
         expansion,
         solution,
         is_free,
@@ -1965,6 +1985,7 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
         released_constraints,
         working.is_guide and group != 0,
     )
+    landings = [*landings, *unseen]
     # The step onto the members that pull the point, as far as the limits allow, is
     # worth taking unless the point is as good as on them already.
     closing = _closing_step(expansion, solution, is_free, is_active)
@@ -1987,7 +2008,9 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
         )
         weakly_held = sum(1 << int(member) for member in np.flatnonzero(is_weak))
         candidates.append(_Candidate(group, weakly_held, solution.multipliers, is_free, is_active))
-    record = _Record(bool(ways or rescues), bool(solution.moves), solution.is_ambiguous)
+    record = _Record(
+        bool(ways or rescues), bool(solution.moves), solution.is_ambiguous, bool(unseen)
+    )
     return _Release(
         solution, is_free, is_active, ways, landings, settlings, rescues, candidates, record
     )
@@ -2142,7 +2165,7 @@ def _ways_down(
     released_limits: NDArray[np.float64],
     released_constraints: NDArray[np.bool_],
     is_either_way: bool,
-) -> tuple[list[_Way], list[_Way], list[_Way], list[_Way]]:
+) -> tuple[list[_Way], list[_Way], list[_Way], list[_Way], list[_Way]]:
     """Find the moves of a model that lower it without leaving the feasible set.
 
     Parameters
@@ -2171,7 +2194,8 @@ def _ways_down(
         rounding error before a constraint outside the working set stops them to
         first order. Each is given at its length within the limits, since a curved
         constraint may be further than its linearization says, with the fraction of
-        it at which such a constraint stops it.
+        it at which such a constraint stops it. A move that is a landing or an unseen
+        move, below, is none of them.
     landings : list of tuple[NDArray[np.float64], float]
         Those of such moves that a limit stops within `POINT_TOLERANCE`: the limit
         counts as reached, so they are worth taking but are no ways down. Also the
@@ -2190,11 +2214,31 @@ def _ways_down(
         rate that is zero within doubt, and that are ways down once that member is
         followed to second order (see `_rescue`), with the fraction of each at which a
         constraint stops it.
+    unseen : list of tuple[NDArray[np.float64], float]
+        Those of such moves, longer than `POINT_TOLERANCE` and other than the step to the
+        stationary point of the model, along which the model falls by no more than the
+        minimized quantity is known to (see `_is_within_rounding`). They are worth trying,
+        as landings are, and are no ways down: the quantity cannot confirm such a fall, so
+        that a refusal of the move says nothing against the point. The step to the
+        stationary point stays a way down however little the model falls along it (see
+        the notes).
+
+    Notes
+    -----
+    A move along a direction of negative curvature, or of no curvature and a slope, runs
+    to the limits, and the model can fall over the whole of it by less than the minimized
+    quantity is known to: no trial can then confirm the move, and a point with no other
+    way down would never be verified (issue 77 of the repository). The step to the
+    stationary point of the model is another matter. Where it is among the moves, the
+    least of the model is further than `POINT_TOLERANCE` from the point, and with that
+    step set aside as well, a saddle was verified that has a lower point beside it
+    (:ref:`the validation record <validation-what-ends-a-run-of-the-refinement>`).
     """
     ways: list[_Way] = []
     landings: list[_Way] = []
     settlings: list[_Way] = []
     rescues: list[_Way] = []
+    unseen: list[_Way] = []
     dependent_limits, dependent_constraints = _dependent_members(
         expansion, solution, is_free, is_active, released_limits != 0.0, released_constraints
     )
@@ -2222,7 +2266,12 @@ def _ways_down(
         if _lowers_model(solution, within * allowed, is_free):
             # A limit that stops a move within tolerance counts as reached: the part
             # of the move before it is worth taking, but is no way down if it is not.
-            (landings if _length(within) <= POINT_TOLERANCE else ways).append((within, allowed))
+            if _length(within) <= POINT_TOLERANCE:
+                landings.append((within, allowed))
+            elif move is not solution.step and _is_within_rounding(expansion, solution, within):
+                unseen.append((within, allowed))
+            else:
+                ways.append((within, allowed))
         elif _lowers_model(solution, move, is_free):
             settling = _settling_step(expansion, solution, is_free, is_active, move)
             settlings += [(settling, 1.0)] if settling.any() else []
@@ -2230,7 +2279,40 @@ def _ways_down(
     is_whole_set = not (np.any(released_limits) or np.any(released_constraints))
     if is_whole_set and not solution.moves and landing_fraction < 1.0:
         landings.append((solution.step * landing_fraction, 1.0))
-    return ways, landings, settlings, rescues
+    return ways, landings, settlings, rescues, unseen
+
+
+def _is_within_rounding(
+    expansion: _Expansion, solution: _Solution, move: NDArray[np.float64]
+) -> bool:
+    """Tell whether a model falls along a move by no more than the quantity is known to.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    solution : _Solution
+        The model.
+    move : NDArray[np.float64]
+        The move, in scaled variables, at its whole length within the limits.
+
+    Returns
+    -------
+    bool
+        Whether the change of the model at the end of the move is a fall of no more than
+        `_CURVATURE_NOISE` times the sum of the magnitudes of the minimized quantity and of
+        its terms at the point, over its scale. A model that rises there gives True.
+
+    Notes
+    -----
+    The curvature along a move says nothing of how long the move is. Where a bound on a
+    variable makes a move short, the model can fall by more than its own rounding error
+    over the whole of it and still by less than the minimized quantity is known to: no
+    trial can then confirm the move (issue 77 of the repository;
+    :ref:`the validation record <validation-what-ends-a-run-of-the-refinement>`).
+    """
+    change = float(solution.slope @ move + 0.5 * move @ solution.hessian @ move)
+    return -change <= _CURVATURE_NOISE * (abs(expansion.value) + expansion.value_terms)
 
 
 def _rescue(
