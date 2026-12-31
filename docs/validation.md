@@ -8905,7 +8905,7 @@ run on the commit that has the corrections.
   is a rational of about 1e330, and its conversion raised `OverflowError`. Such an end is
   now the largest float, as the other rationals of the module are given.
 - *Faults that no test caught.* Of 64 faults that the physics review made in the new code,
-  three passed every test: the magnitude of the value in the larger allowance taken with
+  60 failed a named test, one did not end, and three passed every test: the magnitude of the value in the larger allowance taken with
   its sign, which a test with a cost below zero now holds, and two other ways to choose the
   row that leaves among those that tie in the solver. For those the review found no program
   on which they do not end, among 6,001 degenerate ones, and none is known here: that half
@@ -8937,6 +8937,107 @@ run on the commit that has the corrections.
   in the second whether a program has a point and every end agreed. Outside the change it
   found that `_multiplier_ranges` raises an error of the singular value decomposition for a
   chain of gradients with entries of 1e-30 and 1e30, at `74bb98b` as well: issue 149.
+
+**What the second round of the review found**, on `68c434f`, the commit of the corrections.
+The physics review confirmed by its own means what that commit computes: the ends beside
+constraints that are not curved along a free variable on 3,780 calls, within 5.3e-12 of
+those of an elimination in rationals and the same for three sets of multipliers given, no
+end from the program on 3,507 calls beside a curved constraint, the counted size of the
+program on 2,700 working sets, and the chain of 11 inequalities, whose last end is now the
+largest float. It failed the commit on its tests: of 30 faults that it made in the code of
+the commit, four passed every test of `tests/test_active_set.py`,
+`tests/test_optimization.py` and `tests/test_validation_scripts.py`. The code review found a
+fifth of the same kind. Each has a test now, written from a case by hand, and no line of
+`src/` is changed by them.
+
+- The question of balance asked beside a curved constraint only where the ends are: 6 of the
+  8 results of the second use above sit beside one, and would have gone back to what they
+  were at `74bb98b` unseen. The corner of the test of the curved program, with the
+  multiplier 2, lacks a move of 1/9.
+- A second derivative between variables on their limits taken for one along a free
+  variable: with the margin `u1 + 1e4 u1**2 / 2` in the case by hand above, the ends are
+  asked and are `1 - 1e-7` to `1 + 1e-7` and 0 to 1, whichever multipliers are given.
+- A constraint outside the working set counted in the size of the program, as an unknown or
+  as a condition: the largest program that is asked, with one more inequality whose margin
+  is 1/4 at the point, is asked all the same.
+- The multipliers at hand checked against the program beyond the size: the result is the
+  same, and the test now holds that the program is not set up there.
+
+The review noted, for the maintainer, that gradients which depend on one another to the
+letter and count as independent keep the multiplier given beside a curved constraint, as at
+`74bb98b`, where the rank could be asked within the size and the ends be `nan`.
+
+**What the bar gave.** It was run on 2026-12-31, on macOS on arm64, on `68c434f`, with the tree
+as committed. The optimization of section 19.2 was run last, with the tests and the record
+of the following commit already in the tree and `src/` as committed. Every line is met.
+
+| Family | Starts | Converged at `74bb98b` | Converged now | Gained | Lost | More than 1e-7 apart | The same in every number | Ends that were numbers and are `nan`, at the same point |
+|---|---|---|---|---|---|---|---|---|
+| `plain` | 600 | 522 | 522 | 0 | 0 | 0 | 599 | 2 |
+| `box` | 600 | 436 | 436 | 0 | 0 | 0 | 599 | 2 |
+| `saddle` | 600 | 440 | 440 | 0 | 0 | 0 | 600 | 0 |
+| `two` | 600 | 469 | 469 | 0 | 0 | 0 | 600 | 0 |
+| `weak` | 1,200 | 1,186 | 1,186 | 0 | 0 | 0 | 1,200 | 0 |
+| `coupled` | 1,200 | 1,071 | 1,071 | 0 | 0 | 0 | 1,197 | 4 |
+| `sloped` | 1,200 | 825 | 825 | 0 | 0 | 0 | 1,200 | 0 |
+| `tangled` | 1,200 | 979 | 979 | 0 | 0 | 0 | 1,182 | 76 |
+| `shared` | 1,200 | 1,183 | 1,183 | 0 | 0 | 0 | 1,200 | 0 |
+| `curved` | 1,200 | 1,196 | 1,196 | 0 | 0 | 0 | 1,200 | 0 |
+| `mixed` | 1,200 | 1,200 | 1,200 | 0 | 0 | 0 | 1,200 | 0 |
+| All eleven | 10,800 | 9,507 | 9,507 | 0 | 0 | 0 | 10,777 | 84 |
+
+- *Lines 1 and 2* are met. No result is lost and none is converged more than 1e-7 away, so
+  that none is judged. Of the 26,194 results that were converged, 9,507 of the families and 16,687
+  calls of the batteries, none is lost, where the bar allows 130, and none is gained, where
+  it asks for none. The steps of the families are 29,828 in all, where they were 29,826.
+- *What changed.* 23 results of the families are not the same in every number. At 22 the
+  result is where it was, with the multipliers that it had, and ends of its ranges that
+  were numbers are `nan`, 84 ends in all: these are converged results that are not balanced,
+  at which the move is not taken or there is none. They are start 0 of seed 410235 of
+  `plain` and of `box`, starts 2 and 5 of `coupled` 700097, and 18 results of `tangled`, on
+  seeds 700012, 700019, 700029, 700102, 700122, 700143, 700157, 700177 and 700179. At one,
+  start 3 of `coupled` 700125, the move is taken: the result ends 8.6e-15 away after two
+  more steps, lower by 1.9e-15 at a cost of -0.0265, and is not balanced there either. Its
+  two ends are `nan` as well, where they were numbers, and the script of the bar does not
+  count them, since the result is not at the same point to the last digit. A scratch
+  script that refines the starts of those four families with both modules says which they
+  are, since the script of the bar counts them. No result of the kind of the two that are
+  lost on the seeds of issue 135, above, is among the cases of the bar.
+- *Line 3* is met, with nothing to compare: no result is gained. Among the sampled results
+  that are converged, 45 of 311 have a lower point within 1e-4 in the four families and 24
+  of 772 in the older ones, at `74bb98b` and now alike, and none has one now where the
+  result of `74bb98b` had none.
+- *Line 4* is met: no start that is a saddle by the numbers drawn is verified at the start,
+  and no start raises an error.
+- *Line 5* is met. No end that was a number is another number, none that was `nan` is a
+  number, and no result that stayed at its point has other multipliers. The 84 ends above
+  are numbers that are `nan`. `optimizer_range_ends.py 11 2000` and
+  `optimizer_range_units.py 2026 300` print with the change what they print with the module
+  and the scripts of `74bb98b`, to the letter. All 16,848 calls of the batteries are the same
+  in every number, ranges and multipliers with them: 16,687 are converged both times at the
+  same point, and 161 neither time, with the same message.
+- *Line 6* is met. The 23 cases of the seven tests pass. None of the seven examples fails,
+  and the second and the last end at the least, -1.105285263e-8, with the multiplier
+  4.421057e-7. The six starts of `tangled` 10000116 are the same in every number.
+- *Line 7* is met. The recovery of section 18.2 with `speed_variance` bounded converges after
+  27 iterations. The three other recoveries print what they print with the module of
+  `74bb98b` but for the times: converged after 22 iterations, not converged after 116, and
+  converged after 25. The case of 60 variables converges after 213 iterations with either,
+  with the same digits. The optimization of section 19.2 converges after 3,001 iterations,
+  with the same numbers of calls of the cost and of its second derivatives as with the code
+  of `74bb98b`, and keeps the same coils: the file of the currents and of the coefficients
+  that the two runs kept is equal byte for byte, and `stage_two_coils.py compare` and
+  `balance` print the same for both. The run with the code of `74bb98b` is the one that the
+  bar of
+  [`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement)
+  made on `757aae3`, whose `src/` is that of `74bb98b` to the letter.
+- *Line 8* is met. The calls of `refine` of the batteries took 279.9 s with the module of
+  `74bb98b` and 282.2 s with the one that is checked out, 1.008 times as long.
+- *The machine.* Six test processes that the mutation runs of this change had left behind,
+  each in a loop without end at a core, ran beside every case of the bar, and were found
+  and stopped 37 minutes into the optimization of section 19.2, which took 2,685 s where
+  the run on `757aae3` took 1,632 s. They change no result. The times of line 8 are of calls
+  that were timed with both modules in turn in one process, under the same load.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 

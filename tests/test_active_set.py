@@ -9416,12 +9416,23 @@ def test_the_ranges_of_a_point_that_is_not_balanced_are_not_known() -> None:
 
 @pytest.mark.parametrize(("spare_count", "is_asked"), [(14, True), (15, False)])
 def test_the_move_that_a_point_lacks_is_not_looked_for_in_a_program_that_is_too_large(
-    spare_count: int, is_asked: bool
+    monkeypatch: pytest.MonkeyPatch, spare_count: int, is_asked: bool
 ) -> None:
     # The corner of `held_corner` with p = 7, which lacks a move of 1/15 along u0, among more
     # variables that are free, at the least of a curvature of their own and in no margin: the
     # program has one multiplier and 1 + n moves. With 16 unknowns it is solved. With 17 it is
     # not, and nothing is known of the balance of the point: it lacks no move that is known.
+    # The program is then not set up either, so that the multipliers at hand are not checked
+    # against it: nothing would follow from the check.
+    balance_program = active_set._balance_program
+    set_up: list[int] = []
+
+    def counting(*given: Any) -> Any:
+        set_up.append(1)
+        return balance_program(*given)
+
+    monkeypatch.setattr(active_set, "_balance_program", counting)
+
     def cost(point: jax.Array) -> jax.Array:
         spare = jnp.sum((point[2:] - 0.5) ** 2)
         return 5.0 * (point[0] - 0.5) ** 2 + 4.0 * point[0] + 7.0 * point[1] + spare
@@ -9436,6 +9447,7 @@ def test_the_move_that_a_point_lacks_is_not_looked_for_in_a_program_that_is_too_
     marked = replace(working, base=replace(working.base, is_ambiguous=True))
 
     assert (2 + spare_count <= 16) == is_asked
+    assert set_up == [1] * is_asked
     if is_asked:
         assert move is not None
         # A spare variable does not move but for the 64 roundings that its pull is known to,
@@ -9988,3 +10000,77 @@ def test_an_equality_adds_no_condition_to_the_program(
 
     assert (len(balance.rates[0]), len(balance.rates)) == (16, condition_count)
     assert active_set._is_asked(expansion, working) == (condition_count <= 64)
+
+
+def test_a_point_beside_a_curved_constraint_is_asked_whether_it_is_balanced() -> None:
+    # The corner of `curved_corner`, with the multiplier 2: the Lagrangian curves by
+    # 10 - 2 * 2 = 6 along u0, the balance there is 4 + 6 d - 2 m = 0, and the upper limit
+    # holds u1 from m = 7/3 on. The point is not balanced, and the least move that balances it
+    # is (2 * 7/3 - 4) / 6 = 1/9, but for the 64 roundings of the value that a pull may be off
+    # by. The ends are not asked of that program, since its margin is curved along u0, and
+    # the question of balance is.
+    expansion = curved_corner()
+    working = _working_set(expansion)
+
+    move = active_set._missing_move(expansion, working, np.array([2.0]))
+
+    assert not active_set._are_ends_asked(expansion, working)
+    assert move is not None
+    assert_allclose(move, [1.0 / 9.0, 0.0], rtol=1e-11, atol=0.0)
+
+
+@pytest.mark.parametrize("second", [0.0, 0.5, 1.0])
+def test_a_constraint_that_curves_along_a_held_variable_alone_has_the_ends_of_the_program(
+    second: float,
+) -> None:
+    # The point of `curved_beside_a_limit` with the margin B = u1 + 1e4 u1**2 / 2 in the place
+    # of its second one: it curves along u1 alone, which is on its limit and does not move,
+    # so that no move changes a pull by it. The balance along u0 is 1 + d - a = 0, and the
+    # limit holds u1 with any b from 0 to 1: the ends are 1 - 1e-7 to 1 + 1e-7 and 0 to 1,
+    # whichever b is given.
+    problem = scaled_problem(
+        2,
+        lambda point: point[0] + point[1] + (point[0] - 0.5) ** 2 / 2.0,
+        [lambda point: point[0] - 0.5, lambda point: point[1] + 1.0e4 * point[1] ** 2 / 2.0],
+        [False, False],
+    )
+    expansion = _expand(problem, np.array([0.5, 0.0]), 1.0)
+    working = _working_set(expansion)
+
+    reported = active_set._program_ranges(expansion, working, np.array([1.0, second]))
+
+    assert expansion.margins_hessian[1].tolist() == [[0.0, 0.0], [0.0, 1.0e4]]
+    assert active_set._are_ends_asked(expansion, working)
+    assert_allclose(
+        reported.ends, [[1.0 - 1.0e-7, 1.0 + 1.0e-7], [0.0, 1.0]], rtol=1e-12, atol=1e-12
+    )
+
+
+def test_a_constraint_outside_the_working_set_adds_nothing_to_the_size_of_the_program() -> None:
+    # The margin u0 + u1 - 1 given twice, with 14 free variables and 6 on their lower limits:
+    # 16 unknowns and 4 * 14 + 6 + 2 = 64 conditions, the largest program that is asked. A
+    # third inequality, u0 >= 1/4, has a margin of 1/4 at the point and is no part of the
+    # working set: it has no multiplier and no sign to keep, and the program is asked all the
+    # same.
+    centre = jnp.array([0.5] * 14 + [0.0] * 6)
+    pull = jnp.array([0.0] * 14 + [1.0] * 6)
+    problem = scaled_problem(
+        20,
+        lambda point: (
+            3.0 * (point[0] + point[1]) + pull @ point + 0.5 * jnp.sum((point - centre) ** 2)
+        ),
+        [
+            lambda point: point[0] + point[1] - 1.0,
+            lambda point: point[0] + point[1] - 1.0,
+            lambda point: point[0] - 0.25,
+        ],
+        [False, False, False],
+    )
+    expansion = _expand(problem, np.asarray(centre), 1.0)
+    working = _working_set(expansion)
+
+    balance = _balance_program(expansion, working, np.array([1.0, 2.0, 0.0]), False)
+
+    assert working.is_active.tolist() == [True, True, False]
+    assert (len(balance.rates[0]), len(balance.rates)) == (16, 64)
+    assert active_set._is_asked(expansion, working)
