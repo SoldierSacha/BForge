@@ -195,7 +195,9 @@ Deleting the folder makes the next run compute everything again.
 `optimizer_gained_and_lost.py` compares it so on the same families for a change after which
 many runs end elsewhere: it counts the results that are gained and lost, judges those that
 are lost or that moved by more than 1e-7 and every converged result of its first seeds, and
-keeps what it computed in a folder of its own beside those. Its mode `total` adds up the
+keeps what it computed in a folder of its own beside those. Of those first seeds it lists
+each result that has a lower point within 1e-4 where the result of the revision had none,
+with what the cost first rises by on the straight way to it. Its mode `total` adds up the
 outputs of the families, and the table of a `moved:` comparison of
 `optimizer_before_after.py`, and fails if they do not meet the lines that their counts decide
 of the bar of

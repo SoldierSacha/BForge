@@ -38,6 +38,14 @@ fails, or that has no feasible point to measure from, shows no lower point: it i
 apart, also among the results that are gained, where it counts as nothing lower in the share
 of the line.
 
+A sampled result that is converged now with a lower point within 1e-4, where the result of
+the revision was not converged or had none, is one that makes the share among all the
+converged results larger. Each is listed with what the cost first rises by on the straight
+way from the point that the judge measures from to a lower point that it kept (`least_rise`):
+by the maintainer's answer of 2026-12-30, which the record has, a lower point for which the
+cost first rises on that way counts as another minimum. Those for which the cost is not shown
+to rise first are counted.
+
 In the four families a start that is a saddle by the numbers drawn must not be verified at
 the start, and a start from which the module that is checked out alone raises an error fails:
 the script exits with an error for either. Everything else that a run gives is counted, and
@@ -65,6 +73,7 @@ import collections
 import json
 import re
 import sys
+from fractions import Fraction
 from itertools import batched
 from multiprocessing import Pool
 from pathlib import Path
@@ -74,6 +83,7 @@ import numpy as np
 from numpy.typing import NDArray
 from optimizer_before_after import KINDS, MOVED_BEYOND, distance, is_lost_or_moved
 from optimizer_differential import PROCESS_COUNT, STEP_LIMIT, load
+from optimizer_exact_bound import exact
 from optimizer_kept import SEEDS_IN_A_FILE, Store, fingerprint, folder_of
 from optimizer_left_results import (
     JUDGE_STATE,
@@ -93,7 +103,7 @@ from optimizer_left_results import (
     result_as_kept,
     result_from_kept,
 )
-from optimizer_problems import BENT_WAY_FAMILY, SMALL_MULTIPLIER_FAMILIES
+from optimizer_problems import BENT_WAY_FAMILY, SMALL_MULTIPLIER_FAMILIES, QuadraticProblem
 from optimizer_turned_results import FAMILIES
 
 from bforge import _active_set
@@ -139,6 +149,12 @@ SAMPLED_NOW_UNSHOWN = "sampled and converged now, with a search that shows nothi
 SAMPLED_GAINED = "sampled and gained"
 SAMPLED_GAINED_LOWER = "sampled and gained, with a lower point within 1e-4"
 SAMPLED_GAINED_UNSHOWN = "sampled and gained, with a search that shows nothing"
+SAMPLED_NEWLY_LOWER = "sampled and converged now, with a lower point where the revision had none"
+SAMPLED_NEWLY_DIRECT = (
+    "sampled and converged now, with a lower point where the revision had none, for which the "
+    "cost is not shown to rise first"
+)
+NEWLY_LOWER = "a lower point within 1e-4 now, and none at the revision"
 ENDS_LOWER = "ends lower by more than 1e-9"
 ENDS_HIGHER = "ends higher by more than 1e-9"
 STEPS_BEFORE = "steps at the revision"
@@ -213,6 +229,45 @@ def ground_beside(
     return ground
 
 
+def rise_before(
+    problem: QuadraticProblem, origin: NDArray[np.float64], lower: NDArray[np.float64]
+) -> tuple[Fraction, Fraction]:
+    """Return how much lower the cost is at a point, and what it first rises by on the way there.
+
+    The way is the straight one from ``origin``, and the numbers are rational, without
+    rounding. The cost of a quadratic problem along the way is ``s t + q t**2 / 2`` above
+    that at ``origin``, with ``t`` from 0 there to 1 at the point: it is lower at the point by
+    ``-(s + q / 2)``. Where ``s`` is above zero and the point is lower, ``q`` is below zero
+    and the cost first rises, by ``s**2 / (-2 q)``. Where ``s`` is not above zero it does not
+    rise first, and the rise is zero. A point that is not lower has no rise that means
+    anything.
+    """
+    step = exact(lower) - exact(origin)
+    place = exact(origin) if problem.centre is None else exact(origin) - exact(problem.centre)
+    curvature = exact(problem.curvature)
+    slope = (curvature @ place + exact(problem.slope)) @ step
+    bend = step @ curvature @ step
+    rise = slope**2 / (-2 * bend) if slope > 0 and bend < 0 else Fraction(0)
+    return -(slope + bend / 2), rise
+
+
+def least_rise(problem: QuadraticProblem, ground: Ground) -> float:
+    """Return the least that the cost first rises by on the straight way to a lower point.
+
+    The ways are those of `rise_before`, from the point that the judge measures from to the
+    lowest point that it kept, and to every other point that it kept which is lower by more
+    than counts as none. Zero where the cost falls from the first along one of them, and
+    ``nan`` where the judge kept no point to go to.
+    """
+    origin = ground.measured_from
+    if origin is None or not ground.found:
+        return float("nan")
+    ways = [rise_before(problem, origin, place) for place in ground.found]
+    largest = max(fall for fall, _ in ways)
+    counts = Fraction(ground.counted_as_none)
+    return float(min(rise for fall, rise in ways if fall == largest or fall > counts))
+
+
 def stays_at(
     revision_module: Any, case: Posed, point: NDArray[np.float64], objective_scale: float
 ) -> bool:
@@ -273,8 +328,16 @@ def account_of(
             and new is not None
             and new.kind not in (LOWER, NOTHING),
         }
+    way = ""
+    has_lower = new is not None and new.kind == LOWER
+    if is_sampled and has_lower and (old is None or old.kind != LOWER):
+        assert new is not None
+        rise = least_rise(case.problem, new)
+        rises = f"first rises by {rise:.1e}" if rise > 0.0 else "is not shown to rise first"
+        counts |= {SAMPLED_NEWLY_LOWER: 1, SAMPLED_NEWLY_DIRECT: not rise > 0.0}
+        way = f"{name}: {NEWLY_LOWER}: on the straight way to it the cost {rises}\n"
     if not counts[JUDGED]:
-        return Account(counts)
+        return Account(counts, way)
     away = distance(before, after)
     beside_old = "" if old is None else f"; beside the old result: {old.kind}"
     beside_new = "" if new is None else f"; beside the new end: {new.kind}"
@@ -283,7 +346,7 @@ def account_of(
         f"{before.step_count} and {after.step_count} steps{beside_old}{beside_new}"
     )
     if after.converged:
-        return Account(counts, f"{name}: moved: {told}\n")
+        return Account(counts, f"{name}: moved: {told}\n{way}")
     stays = stays_at(revision_module, case, np.asarray(after.point), objective_scale)
     counts |= {GOES_ON: not stays}
     from_there = "stays there" if stays else "leaves it: to be traced"
@@ -483,7 +546,9 @@ def reported(totals: dict[str, collections.Counter[str]]) -> list[str]:
     For each group of families and for both together, how many of all the sampled results
     that are converged have a lower point within 1e-4, now and at the revision: a result
     that was converged and is converged elsewhere counts in the first, and not among the
-    gained of `lines_met`.
+    gained of `lines_met`. With that, how many of the results that are converged now have a
+    lower point where the result of the revision had none, and for how many of those the
+    cost is not shown to rise first on the straight way to it.
     """
     four = totals.get(FOUR, collections.Counter())
     older = totals.get(OLDER, collections.Counter())
@@ -491,7 +556,9 @@ def reported(totals: dict[str, collections.Counter[str]]) -> list[str]:
         f"reported, in {name}: of all the sampled results that are converged now, "
         f"{counts[SAMPLED_NOW_LOWER]} of {counts[SAMPLED_NOW]} have a lower point within "
         f"1e-4, and of those converged at the revision {counts[SAMPLED_BEFORE_LOWER]} of "
-        f"{counts[SAMPLED_BEFORE]}\n"
+        f"{counts[SAMPLED_BEFORE]}; {counts[SAMPLED_NEWLY_LOWER]} have one now where the "
+        f"result of the revision had none, and for {counts[SAMPLED_NEWLY_DIRECT]} of them "
+        "the cost is not shown to rise first on the straight way to it\n"
         for name, counts in ((FOUR, four), (OLDER, older), ("both", four + older))
     ]
 

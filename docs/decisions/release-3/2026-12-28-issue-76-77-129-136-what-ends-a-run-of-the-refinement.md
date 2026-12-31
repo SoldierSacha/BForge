@@ -219,3 +219,7 @@ searches with hundreds of variables, which was not measured, goes to issue 123, 
   - On the straight way to its lower point the cost first rises by 4.3e-14 at `coupled`
     5014, start 5, where the maintainer has 1.3e-14, and by 1.9e-13 at `tangled` 5003,
     start 5.
+  - The script of the bar lists that rise for each sampled result that is converged with a
+    lower point within 1e-4 where the result of `b1fc89f` was not converged or had none,
+    and counts those for which the cost is not shown to rise first. That is how point 4 is
+    held to: it was added before any case of the bar was run.

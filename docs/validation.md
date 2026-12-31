@@ -8215,7 +8215,8 @@ with this change.
 **The bar**, as the maintainer set it on 2026-12-28. It was written here and committed with
 the change, its tests and the scripts that hold results to it, before any of its cases was
 run. Rule 1 was added to the change on 2026-12-30, before any case was run as well: the
-cases are run on the change with the five rules. Every case compares the refinement that is checked out with that of `b1fc89f`, which is
+cases are run on the change with the five rules. What had been run by then, on other seeds
+or with scratch copies of the module, is above. Every case compares the refinement that is checked out with that of `b1fc89f`, which is
 `main` before the change, start by start: its refinement is that of `5123edc`, to the letter.
 A result is *lost* if it was converged at `b1fc89f` and is not now, and *gained* the other way
 round.
@@ -8269,6 +8270,19 @@ finding. For the two results of the rehearsal the maintainer found rises of 1.3e
 `coupled` 5014, start 5, and of 1.9e-13, at `tangled` 5003, start 5. A scratch script gives
 4.3e-14 for the first here, on the way to the lower point that the judge finds here, 1.8e-5
 away, and 1.9e-13 for the second.
+
+The script of the bar says which results those are, and what the cost does on the way. A
+result makes the share larger if it is converged now with a lower point within 1e-4 where
+the result of `b1fc89f` was not converged or had none. A result that was converged with
+nothing lower beside it and is lost makes it larger as well, by the one that it takes from
+the count: it has no lower point to ask this of, and is listed with the lost. The script
+lists each result of the first kind on the sampled seeds with what the cost first rises by
+on the straight way to a lower point, in rational arithmetic (`least_rise`). The way is from
+the point that the judge measures from to the lowest point that it kept, and to every other
+point that it kept which is lower by more than counts as none, and the rise that is listed
+is the least of them. A result for which the cost is not shown to rise first is counted
+apart, and `total` reports both counts for each group. This was added to the script on
+2026-12-30, before any case was run.
 
 **The cases.** `optimizer_gained_and_lost.py` is the script of the seeded cases, and none of
 the rules was tried on the seeds below. The seeds are off those of the plan, off those of the

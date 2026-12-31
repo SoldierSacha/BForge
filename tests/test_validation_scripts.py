@@ -6466,6 +6466,147 @@ def test_a_result_that_is_the_same_is_judged_once_where_it_is_sampled_and_conver
         assert account.line == ""
 
 
+def falling_three_ways(left_results: ModuleType, centre: Any = None) -> Any:
+    """Return the cost ``-u**2 - 4 v**2 + (u + v) / 2 - w`` of three variables, with no constraint.
+
+    From the origin it first rises along ``u``, by 1/16 at ``u = 1/4``, and along ``v``, by
+    1/64 at ``v = 1/16``, and it falls from the first along ``w``. It is 1/2 lower at
+    ``u = 1``, 1/8 lower at ``v = 1/4``, as high as at the origin at ``v = 1/8``, and 1 lower
+    at ``w = 1``. With a centre the variables are counted from it.
+    """
+    return left_results.QuadraticProblem(
+        curvature=np.diag([-2.0, -8.0, 0.0]),
+        slope=np.array([0.5, 0.5, -1.0]),
+        rates=np.zeros((0, 3)),
+        bounds=np.zeros(0),
+        bends=np.zeros((0, 3, 3)),
+        is_equality=np.zeros(0, dtype=bool),
+        centre=None if centre is None else np.array(centre),
+    )
+
+
+@pytest.mark.parametrize(
+    ("lower", "fall", "rise"),
+    [
+        ([1.0, 0.0, 0.0], Fraction(1, 2), Fraction(1, 16)),
+        ([0.0, 0.25, 0.0], Fraction(1, 8), Fraction(1, 64)),
+        ([0.0, 0.125, 0.0], Fraction(0), Fraction(1, 64)),
+        ([0.0, 0.0, 1.0], Fraction(1), Fraction(0)),
+        # Along u and w together the slope is -1/2: the cost falls from the first.
+        ([1.0, 0.0, 1.0], Fraction(3, 2), Fraction(0)),
+    ],
+)
+def test_the_rise_before_a_lower_point_is_that_of_the_cost_along_the_straight_way(
+    gained_and_lost: ModuleType,
+    left_results: ModuleType,
+    lower: list[float],
+    fall: Fraction,
+    rise: Fraction,
+) -> None:
+    # The cost of `falling_three_ways`, from the origin, and the same counted from a centre
+    # with the two points moved by it: the values are those of its docstring, to the letter.
+    centre = np.array([0.25, 0.5, 0.125])
+    plain = falling_three_ways(left_results)
+    centred = falling_three_ways(left_results, centre)
+
+    assert gained_and_lost.rise_before(plain, np.zeros(3), np.array(lower)) == (fall, rise)
+    assert gained_and_lost.rise_before(centred, centre, centre + np.array(lower)) == (fall, rise)
+    assert_allclose(plain.cost(np.zeros(3)) - plain.cost(np.array(lower)), float(fall), rtol=1e-15)
+
+
+@pytest.mark.parametrize(
+    ("found", "counted_as_none", "least"),
+    [
+        # The lowest point alone, and with a point that is lower by 1/8, which counts or not.
+        ([[1.0, 0.0, 0.0]], 0.0, 1 / 16),
+        ([[1.0, 0.0, 0.0], [0.0, 0.25, 0.0]], 0.0625, 1 / 64),
+        ([[1.0, 0.0, 0.0], [0.0, 0.25, 0.0]], 0.125, 1 / 16),
+        # The lowest point counts whatever counts as none, and so does a point as low.
+        ([[0.0, 0.25, 0.0], [1.0, 0.0, 0.0]], 4.0, 1 / 16),
+        ([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]], 4.0, 1 / 16),
+        # A point that the cost falls to from the first.
+        ([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 0.0, 0.0),
+        # No point that the judge kept.
+        ([], 0.0, float("nan")),
+    ],
+)
+def test_the_least_rise_is_over_the_lowest_point_and_those_lower_by_more_than_counts(
+    gained_and_lost: ModuleType,
+    left_results: ModuleType,
+    found: list[list[float]],
+    counted_as_none: float,
+    least: float,
+) -> None:
+    script = gained_and_lost
+    problem = falling_three_ways(left_results)
+    places = tuple(np.array(place) for place in found)
+    ground = script.Ground(script.LOWER, 0.0, 0.5, counted_as_none, np.zeros(3), places)
+
+    rise = script.least_rise(problem, ground)
+
+    assert_allclose(rise, least, rtol=0.0, atol=0.0, equal_nan=True)
+    # Without the point that the judge measures from there is no way to take.
+    assert np.isnan(script.least_rise(problem, ground._replace(measured_from=None)))
+
+
+@pytest.mark.parametrize(
+    ("rise", "told", "is_direct"),
+    [
+        (2.5e-14, "first rises by 2.5e-14", False),
+        (0.0, "is not shown to rise first", True),
+        (float("nan"), "is not shown to rise first", True),
+    ],
+)
+def test_a_lower_point_that_the_revision_did_not_have_is_listed_with_the_rise_before_it(
+    gained_and_lost: ModuleType,
+    left_results: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    rise: float,
+    told: str,
+    is_direct: bool,
+) -> None:
+    # On a sampled seed: a result that is gained, and one that was converged with nothing
+    # lower beside it and is converged 2e-7 away, each with a lower point beside its new end.
+    # Each is listed with what the cost first rises by on the way to that point, here by a
+    # stand-in, and counted, apart where the cost is not shown to rise. A result that had a
+    # lower point at the revision too is not, and nor is any on a seed that is not sampled,
+    # where the judge is asked only of a result that is lost or moved.
+    script = gained_and_lost
+    verified = _active_set.MESSAGE_VERIFIED
+    before = refinement([0.75], message=verified)
+    moved = refinement([0.75 + 2.0e-7], message=verified)
+    open_result = refinement([0.75], converged=False)
+    lower_now = {0.75 + 2.0e-7: script.LOWER}
+    lower_both = lower_now | {0.75: script.LOWER}
+    asked_of: list[Any] = []
+
+    def least_rise(problem: Any, ground: Any) -> float:
+        asked_of.append((problem.slope.tolist(), ground.kind))
+        return rise
+
+    monkeypatch.setattr(script, "least_rise", least_rise)
+
+    gained = accounted(script, left_results, monkeypatch, (open_result, moved), True, lower_now)
+    elsewhere = accounted(script, left_results, monkeypatch, (before, moved), True, lower_now)
+    as_before = accounted(script, left_results, monkeypatch, (before, moved), True, lower_both)
+    unsampled = accounted(script, left_results, monkeypatch, (open_result, moved), False, lower_now)
+    judged = accounted(script, left_results, monkeypatch, (before, moved), False, lower_now)
+
+    way = f"one 7/0: {script.NEWLY_LOWER}: on the straight way to it the cost {told}\n"
+    assert asked_of == [([1.0], script.LOWER)] * 2
+    assert gained[0].line == way
+    assert elsewhere[0].line.startswith("one 7/0: moved: ")
+    assert elsewhere[0].line.endswith(f"beside the new end: {script.LOWER}\n{way}")
+    for account in (gained[0], elsewhere[0]):
+        assert account.counts[script.SAMPLED_NEWLY_LOWER] == 1
+        assert account.counts[script.SAMPLED_NEWLY_DIRECT] == is_direct
+    assert judged[1] == [0.75, 0.75 + 2.0e-7]
+    for account in (as_before[0], unsampled[0], judged[0]):
+        assert script.NEWLY_LOWER not in account.line
+        assert script.SAMPLED_NEWLY_LOWER not in account.counts
+        assert script.SAMPLED_NEWLY_DIRECT not in account.counts
+
+
 @pytest.mark.parametrize("again", ["stays", "is converged there", "ends elsewhere", "raises"])
 def test_a_lost_result_is_judged_and_started_again_at_its_new_end_with_the_revision(
     gained_and_lost: ModuleType,
@@ -6907,13 +7048,19 @@ def test_the_share_among_all_that_are_converged_is_reported_and_is_no_line(
     # Of all the sampled results that are converged now, 9 of 20 have a lower point in the
     # older families, where 1 of 10 that were converged had one: more, by results that were
     # converged and are converged elsewhere, since none that is gained has one. That is
-    # reported, for each group and for both, and no line of the bar is asked of it.
+    # reported, for each group and for both, and no line of the bar is asked of it. With
+    # it is reported how many results have a lower point now where the result of the
+    # revision had none, 8 in the older families and 3 in the four, and for how many of
+    # those the cost is not shown to rise first on the straight way to it, 2 and none.
     script = gained_and_lost
     changed = {
         ("OLDER", "SAMPLED_NOW"): 20,
         ("OLDER", "SAMPLED_NOW_LOWER"): 9,
+        ("OLDER", "SAMPLED_NEWLY_LOWER"): 8,
+        ("OLDER", "SAMPLED_NEWLY_DIRECT"): 2,
         ("FOUR", "SAMPLED_NOW"): 40,
         ("FOUR", "SAMPLED_NOW_LOWER"): 4,
+        ("FOUR", "SAMPLED_NEWLY_LOWER"): 3,
     }
     totals = named_totals(script, changed)
 
@@ -6921,13 +7068,15 @@ def test_the_share_among_all_that_are_converged_is_reported_and_is_no_line(
 
     assert all(is_met for _, is_met in script.lines_met(totals))
     start = "of all the sampled results that are converged now, "
+    newly = "have one now where the result of the revision had none, and for"
+    end = "of them the cost is not shown to rise first on the straight way to it\n"
     assert lines == [
         f"reported, in {script.FOUR}: {start}4 of 40 have a lower point within 1e-4, and of "
-        "those converged at the revision 1 of 10\n",
+        f"those converged at the revision 1 of 10; 3 {newly} 0 {end}",
         f"reported, in {script.OLDER}: {start}9 of 20 have a lower point within 1e-4, and of "
-        "those converged at the revision 1 of 10\n",
+        f"those converged at the revision 1 of 10; 8 {newly} 2 {end}",
         f"reported, in both: {start}13 of 60 have a lower point within 1e-4, and of those "
-        "converged at the revision 2 of 20\n",
+        f"converged at the revision 2 of 20; 11 {newly} 2 {end}",
     ]
     assert len(script.reported({})) == 3
 
