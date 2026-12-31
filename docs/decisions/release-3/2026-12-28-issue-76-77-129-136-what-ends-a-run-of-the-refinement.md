@@ -223,3 +223,36 @@ searches with hundreds of variables, which was not measured, goes to issue 123, 
     lower point within 1e-4 where the result of `b1fc89f` was not converged or had none,
     and counts those for which the cost is not shown to rise first. That is how point 4 is
     held to: it was added before any case of the bar was run.
+- Added 2026-12-30, with the commit that has the results of the bar. The record has each
+  point in full.
+  - The review that point 6 asks for had three rounds. The first found a test of
+    `rise_before` that passed without a part of its formula, a reason for rule 1 that was
+    too strong in three docstrings and in the record, and a docstring that told what a
+    validation found: `757aae3` has the corrections, which change no code of the module. The
+    second found one sentence of that commit too strong, and that its message calls the
+    second run on GitHub the first: the record has both right. The third read the prose of
+    the commit of this entry.
+  - The first two runs of the tests on GitHub, which the branch had on 2026-12-30 with its
+    pull request, failed one test, whose bound was that of before rule 3. `757aae3` has the
+    bound that rule 3 gives, and the record the numbers of GitHub's Linux and of the Mac.
+  - The bar is met in every line, on `757aae3`. 8 of the 25,443 results that were converged
+    are lost, where 127 are allowed, and 792 are gained. The share of converged results
+    with a lower point within 1e-4 is smaller than it was in the four families and in the
+    older ones, so that point 4 above is not called on. No saddle is verified at its start.
+    The refinement of the batteries takes 0.972 times as long as it did.
+  - How the eight lost results were read, by the measure that the maintainer set on
+    2026-12-28. Five of `saddle` are lost with rule 3 and end where the module of `b1fc89f`
+    stops as well. Three are lost with rule 5, by which the run goes another way: two of
+    `coupled` then end by the count of steps that get nowhere, which `b1fc89f` has, and one
+    of `tangled` ends 0.24 lower than before, where either module stops. None was taken for
+    a fault.
+  - Reported with the bar, and asked by none of its lines. Four sampled results of `saddle`
+    are converged with a lower point within 1e-4 to which the cost is not shown to rise
+    first on the straight way, in a group whose share is not larger: on that way a margin
+    is below zero. And 29 of the 85 results of the families that moved end converged at a
+    point that is higher than the one before by more than 1e-9, as 15 of the 42 calls of
+    the batteries that moved do, by 0.081 to 1.7.
+  - What was found outside the plan got an issue each and no rule, as the maintainer set on
+    2026-12-26. The trace of the lost results found a run that the count of steps which get
+    nowhere ends where a fresh start goes on (issue 145). The review found the two bounds of
+    rule 1 that the record has (issue 146).

@@ -1289,7 +1289,7 @@ def test_the_step_to_the_least_of_a_model_is_a_way_down_however_little_the_model
 
 
 @pytest.mark.parametrize(("curvature", "is_verified"), [(1.1e-13, True), (1.2e-13, False)])
-def test_a_refused_move_that_the_quantity_could_not_confirm_says_nothing_against_a_point(
+def test_a_refused_move_within_what_the_quantity_is_known_to_says_nothing_against_a_point(
     curvature: float, is_verified: bool
 ) -> None:
     # Issue 77, with the cost of `level_but_for_rounding` from the middle. Both moves are

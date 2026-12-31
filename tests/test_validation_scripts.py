@@ -6514,7 +6514,8 @@ def test_the_rise_before_a_lower_point_is_that_of_the_cost_along_the_straight_wa
 ) -> None:
     # The cost of `falling_three_ways`, from the origin and from two places beside it, where
     # the second derivatives take part in the slope, and the same counted from a centre with
-    # the two points moved by it: the values are those of its docstring, to the letter.
+    # the two points moved by it: the values are those of its docstring and, for the two
+    # other places, of the comments beside their cases, to the letter.
     centre = np.array([0.25, 0.5, 0.125])
     plain = falling_three_ways(left_results)
     centred = falling_three_ways(left_results, centre)
