@@ -103,7 +103,8 @@ is beside those that the bar reports on, before a change is made.
 
 ``examples`` in the place of a revision runs the examples of
 validation-saddles-verified-as-minima, whose least values are known in closed form, with the
-module that is checked out, and says which of its two minima the last one ends at::
+module that is checked out, and says which of their two minima the second and the last end
+at::
 
     uv run python -W ignore validation/optimizer_left_results.py examples
 
@@ -1422,9 +1423,17 @@ EXAMPLES = [
         },
         {"u": WIDE, "v": WIDE, "w": WIDE},
         ("margin",),
-        None,
+        SMALL / 2 - (LACKING + COUPLING**2) / (2 * BEND),
+        -1.09e-8,
+        (((LACKING + COUPLING**2) / BEND,),),
         0.0,
-        (),
+        (
+            ("the least", (-(BEND**-0.5), 0.5, COUPLING * BEND**-0.5 - 0.5)),
+            (
+                "the second minimum, 1.4e-14 higher",
+                (second_minimum()[0], second_minimum()[1], -0.5),
+            ),
+        ),
     ),
     Example(
         "a slope along a level direction",
@@ -1466,11 +1475,12 @@ EXAMPLES = [
         -4.4e-8,
         ((1.5, 0.0),),
     ),
-    # The second with every variable from 0 to 1 and 1/2 at the saddle. The least is where v
-    # meets its limit, with u**2 = 1 / BEND and w = -v - COUPLING u. For u above zero w is
-    # stopped by its limit and v ends 6.4e-7 short of its own: that minimum is 1.4e-14 higher
-    # and its multiplier 3.3e-8 of itself lower, which the tolerances of `examples` take. The
-    # two are told apart by their variables, and `examples` says which one a result is.
+    # The second with every variable from 0 to 1 and 1/2 at the saddle. The least of both is
+    # where v meets its limit, with u**2 = 1 / BEND and w = -v - COUPLING u. For u above zero
+    # w is stopped by its limit and v ends 6.4e-7 short of its own: that minimum is 1.4e-14
+    # higher and its multiplier 3.3e-8 of itself lower, which the tolerances of `examples`
+    # take. The two are told apart by their variables, and `examples` says which one a
+    # result is.
     Example(
         "a bound with a small multiplier, with every variable from 0 to 1",
         {
@@ -1518,8 +1528,11 @@ def examples() -> None:
     """Run the examples of the bar through ``optimize`` and compare each with what is known.
 
     They are the examples of validation-saddles-verified-as-minima in ``docs/validation.md``.
-    The last has two minima that the tolerances on the cost and on the multiplier do not tell
-    apart. A result of it must be at one of the two by its variables, and the line says which.
+    The second is the example of issue 129, which converges since the change of
+    validation-what-ends-a-run-of-the-refinement. It and the last, which is the second with
+    every variable from 0 to 1, have two minima that the tolerances on the cost and on the
+    multiplier do not tell apart. A result of either must be at one of the two by its
+    variables, and the line says which.
     """
     failed = 0
     for example in EXAMPLES:

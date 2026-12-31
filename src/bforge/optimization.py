@@ -421,9 +421,17 @@ def optimize(
       that are followed, or begins past a rise along them. A point that is left may
       also be one that a limit or a constraint holds with a very small multiplier,
       and the result then ends lower without being converged where rounding stops
-      the moves from there.
+      the moves from there. A point that does not pass, and for which the proof
+      of the item on small multipliers, below, does not hold either, is searched in
+      the same way, for each set of limits and constraints by which that proof was
+      tried, and is left for the first lower point that is found: a move of the
+      model that the minimized quantity refused can be all that keeps a point from
+      passing. Those steps count among the 30, and where nothing lower is found the
+      result is not converged, as before.
       :ref:`The validation record <validation-saddles-verified-as-minima>` has the
-      rule and what it leaves;
+      rule and what it leaves, and
+      :ref:`that record <validation-what-ends-a-run-of-the-refinement>` the search
+      beside a point that does not pass;
     - along a direction with neither slope nor curvature the minimized quantity is
       level to second order, and the point passes although it may be a point of
       inflection or a maximum of higher order, such as the origin for ``x**3`` or for

@@ -192,6 +192,16 @@ It keeps the result of the revision for every start, and what the judge found, i
 (`optimizer_kept.py`): a second run reads them and asks the judge only of what has changed,
 and a run against the revision that is checked out keeps that state before a change is made.
 Deleting the folder makes the next run compute everything again.
+`optimizer_gained_and_lost.py` compares it so on the same families for a change after which
+many runs end elsewhere: it counts the results that are gained and lost, judges those that
+are lost or that moved by more than 1e-7 and every converged result of its first seeds, and
+keeps what it computed in a folder of its own beside those. Of those first seeds it lists
+each result that has a lower point within 1e-4 where the result of the revision had none,
+with what the cost first rises by on the straight way to it. Its mode `total` adds up the
+outputs of the families, and the table of a `moved:` comparison of
+`optimizer_before_after.py`, and fails if they do not meet the lines that their counts decide
+of the bar of
+[`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement).
 `optimizer_coil_size.py` is no battery: it runs `optimize` once on a set of coils, with
 their coefficients as one array of variables, and takes minutes.
 `optimizer_range_ends.py` runs no optimization: it calls the search for an end of the
@@ -239,7 +249,7 @@ functions of `src/bforge/_active_set.py`. A run takes about half a minute.
 | `optimizer_generic.py` | `optimize` on random quadratic problems, one family with a steep variable | 13.2 |
 | `optimizer_end_to_end.py` | `optimize` on convex problems in physical units, against an enumeration of the conditions for a minimum | 13.2 |
 | `optimizer_stress.py` | `optimize` on convex, nonconvex, degenerate and larger nonlinear problems | 13.2 |
-| `optimizer_before_after.py` | The batteries with every call made two ways, and the table of the pairs | 13.2, 13.5, 13.6 |
+| `optimizer_before_after.py` | The batteries with every call made two ways, and the table of the pairs | 13.2, 13.5, 13.6, [`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement) |
 | `optimizer_further_starts.py` | `optimize` where a constraint has no value past an edge, the starts from which SciPy's search raises, the results reported infeasible where a feasible point exists, and the bar of the change for issues 53, 109 and 122 | [`validation-further-starts-and-undefined-constraints`](#validation-further-starts-and-undefined-constraints) |
 | `optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, at the size of a coil set | 13.6 |
 | `stage_two_optimization.py` | `optimize` on the published stage-two case of Wechsung et al., with the time and the memory of its two stages | 19.2 |
@@ -250,6 +260,7 @@ functions of `src/bforge/_active_set.py`. A run takes about half a minute.
 | `optimizer_turned_results.py` | The refinement against itself at a revision, with every result that turns to converged judged | 13.7 |
 | `optimizer_left_results.py` | The refinement against itself at a revision, with every result that leaves its point judged, and the examples of issue 101 | [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima), [`validation-the-judge-after-issue-101`](#validation-the-judge-after-issue-101) |
 | `optimizer_kept.py` | What a bar keeps between its runs | [`validation-the-judge-after-issue-101`](#validation-the-judge-after-issue-101) |
+| `optimizer_gained_and_lost.py` | The refinement against itself at a revision, with the results that are gained and lost counted and those that are lost or moved judged | [`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement) |
 | `optimizer_differential.py` | The refinement against itself with one rule changed, or as at a revision | 13.4, 13.5 |
 | `optimizer_oracle.py` | The judges of a result, with and without feasibility slack | 13.1 |
 | `optimizer_exact_bound.py` | The proof in rational arithmetic that nothing feasible near a point is much lower than it | 13.7 |

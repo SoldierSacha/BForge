@@ -105,8 +105,8 @@ _SEARCH_TOLERANCE = 8.0 * _EPSILON
 _UNDEFINED_MARGIN = 1.0e100
 # Every combination of weakly held limits and constraints is tried up to this many.
 _RELEASE_LIMIT = 10
-# A move from a point that is verified without a proof is tried in this many parts, each
-# twice the one before and the last the whole move.
+# A move of the search for a lower point beside a point that no move leaves is tried in this
+# many parts, each twice the one before and the last the whole move.
 _SEARCH_PARTS = 31
 # A refinement takes this many steps that such a search gives, and no more: steps that
 # each gain next to nothing would otherwise go on to the limit on the number of steps.
@@ -247,6 +247,12 @@ class _Record:
     """Whether the model then has any move at all."""
     is_ambiguous: bool
     """Whether the multipliers of the remaining members are one choice among several."""
+    has_unseen_way: bool = False
+    """Whether the model then falls along a move by no more than the quantity is known to.
+
+    Such a move is not the step to the stationary point of the model. It is tried as a
+    landing is, and is no way down (see `_ways_down`).
+    """
 
 
 @dataclass(frozen=True)
@@ -322,7 +328,12 @@ class _Release:
     ways: list[_Way]
     """The moves along which the model falls without leaving the feasible set."""
     landings: list[_Way]
-    """The short steps that put the point on a limit or on a constraint that holds it."""
+    """The steps that are worth trying and are no ways down.
+
+    They are the short steps that put the point on a limit or on a constraint that holds
+    it, and the moves along which the model falls by no more than the minimized quantity
+    is known to (see `_ways_down`).
+    """
     settlings: list[_Way]
     """The steps that put on its limit a variable that stops a way down at once."""
     rescues: list[_Way]
@@ -442,9 +453,20 @@ class _Trial(NamedTuple):
     """How far restoring the constraints moved the point, at the most in one scaled variable."""
 
 
+class _Taken(NamedTuple):
+    """The part of a move that was taken (see `_try_move`)."""
+
+    point: NDArray[np.float64]
+    """The point that it reaches, in scaled variables."""
+    is_whole: bool
+    """Whether it is the whole move, or as much of it as the linearized constraints allow."""
+    value: float
+    """The minimized quantity at that point, over its scale."""
+
+
 _MoveTrial = Callable[
     [NDArray[np.float64], float, _Solution, NDArray[np.bool_], NDArray[np.bool_], bool],
-    tuple[NDArray[np.float64], bool] | None,
+    _Taken | None,
 ]
 _LowerSearch = Callable[[_Descent], NDArray[np.float64] | None]
 
@@ -467,7 +489,7 @@ def refine(
         The scale of the minimized quantity, in its units.
     step_limit : int
         Largest number of steps. With none, the point is only tested. Of the steps that the
-        search for a lower point beside one that passes the test gives, no more than
+        search for a lower point beside one that no move leaves gives, no more than
         `_SEARCH_STEP_LIMIT` are taken, whatever this limit is.
 
     Returns
@@ -498,7 +520,13 @@ def refine(
     stops is rescued if, followed to second order on the members the model follows,
     it keeps that member feasible for further than `POINT_TOLERANCE` (see `_rescue`).
     A rescued move counts as a way down, but is tried only once no other move is
-    taken, so that it leads the point nowhere the others would not.
+    taken, so that it leads the point nowhere the others would not. Of the moves
+    that take each released member into its feasible side, one that is not the step
+    to the stationary point of the model, and along which the model falls over its
+    whole length within the limits by no more than the minimized quantity is known
+    to, 64 rounding errors of its value and of its terms, is tried and is no way
+    down: a trial need not show a fall that small, and a refusal of the move says
+    nothing against the point (see `_ways_down`).
 
     Constraints whose gradients depend on one another, as far as can be told within
     `POINT_TOLERANCE`, are not all followed (see `_factor_gradients`). And a working
@@ -529,7 +557,9 @@ def refine(
     that are within tolerance of each other, or equally low to within rounding,
     which the point would otherwise go back and forth between. A step counts among
     them unless it is longer than `POINT_TOLERANCE` and ends lower, by more than the
-    rounding error, than every feasible point before it.
+    rounding error, than every feasible point before it. A move that can be taken
+    whole goes before a part of another, unless the part moves a variable by more
+    than `POINT_TOLERANCE` and ends lower than the whole move does (see `_assess`).
 
     If none of those moves is taken, two kinds of step that leave the minimized
     quantity where it is are tried: one that puts on its limit a variable that is
@@ -559,7 +589,12 @@ def refine(
     multipliers is negative, and if the Lagrangian cannot fall along any direction that
     is open once its weakly held members are released, whatever way down the model
     without them has (see `_multipliers_once_held`). Its multipliers are those of the
-    stationary point of the model, which is closer than that tolerance.
+    stationary point of the model, which is closer than that tolerance. Where the
+    point is not converged so either, the search for a lower point is made for every
+    group that balances the gradient with no wrong sign, and the first lower point
+    found is the next step: a move of the model that was refused can be all that
+    keeps a point from passing, and a point is left only with a lower one in hand
+    (see `_conclusion`).
 
     A curvature, a slope or a change of value is taken as zero when it is smaller
     than the rounding error of the terms it is computed from.
@@ -1100,7 +1135,7 @@ def _try_move(
     is_free: NDArray[np.bool_],
     is_held: NDArray[np.bool_],
     is_whole_only: bool,
-) -> tuple[NDArray[np.float64], bool] | None:
+) -> _Taken | None:
     """Take as much of a move as lowers the minimized quantity with the constraints kept.
 
     Parameters
@@ -1131,11 +1166,12 @@ def _try_move(
 
     Returns
     -------
-    tuple[NDArray[np.float64], bool] or None
+    _Taken or None
         The point reached by the whole move, or by the part of it that the
         linearized constraints allow, half of that, a quarter of it and so on, with
-        whether it is one of the first two: a move counts as taken whole when it
-        goes as far as the constraints let it. None if no part of the move is taken.
+        whether it is one of the first two, and the minimized quantity there over its
+        scale: a move counts as taken whole when it goes as far as the constraints let
+        it. None if no part of the move is taken.
         Once the constraints are restored, a part is taken in three cases:
 
         - the minimized quantity is lower there by at least `_DECREASE_FRACTION` of
@@ -1164,7 +1200,9 @@ def _try_move(
     at second order. No constraint is let out of the range it has been kept in: an
     equality stays between its margin and zero, and an inequality is kept from being
     violated by more than it has been. All are met to within the rounding error of
-    the margin, so that a fall bought by a violation does not count.
+    the margin, so that a fall bought by a violation does not count. That error is the
+    one of the terms of the margin (see `_margin_allowances`) and the one that the
+    rounding of the scaled variables leaves of it (see `_variable_allowances`).
     """
     linear = float(solution.slope @ move)
     quadratic = float(move @ solution.hessian @ move)
@@ -1180,7 +1218,7 @@ def _try_move(
         # The rounding errors of the margins and of the value are those of their terms
         # at the point and along the part of the move that is tried.
         size = fraction * np.abs(move)
-        allowances = _margin_allowances(expansion, size)
+        allowances = _variable_allowances(expansion) + _margin_allowances(expansion, size)
         value_terms = _value_terms(expansion, size)
         levels = np.clip(margins + fraction * rates, lowest, highest)
         # A variable that the move puts on a limit stays there while the constraints
@@ -1222,7 +1260,7 @@ def _try_move(
         within_tolerance = POINT_TOLERANCE * float(shift @ np.sum(np.abs(solution.hessian), axis=1))
         is_settled = is_short and is_reaching and change <= noise + within_tolerance
         if is_fall or is_trusted or is_settled:
-            return (trial, fraction in (1.0, reach)) if is_allowed else None
+            return _Taken(trial, fraction in (1.0, reach), value) if is_allowed else None
         if is_unseen:
             return None
         # A rise where the model predicts a fall contradicts the model, unless
@@ -1230,6 +1268,34 @@ def _try_move(
         is_faithful = bool(np.max(np.abs(trial - reached)) <= 0.5 * fraction * np.max(np.abs(move)))
         is_contradicted = is_contradicted or (is_faithful and change > noise)
     return None
+
+
+def _variable_allowances(expansion: _Expansion) -> NDArray[np.float64]:
+    """Bound what the rounding of the scaled variables changes each margin by.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at a point.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        For each constraint, the sum over the scaled variables of one rounding error of the
+        variable at the point times the magnitude of the gradient of the margin along it,
+        dimensionless.
+
+    Notes
+    -----
+    A scaled variable is stored to one rounding error of itself, whatever its value is in
+    its unit. A variable that is zero in its unit and 1/2 as a scaled variable is stored to
+    1.1e-16, and a margin with a gradient of 1 along it takes values that far apart: no
+    float can be counted on to bring it nearer to zero than that, however small the terms
+    of the margin are (issue 129 of the repository).
+    """
+    return np.asarray(
+        _EPSILON * (np.abs(expansion.jacobian) @ np.abs(expansion.point)), dtype=np.float64
+    )
 
 
 def _margin_allowances(expansion: _Expansion, size: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1540,9 +1606,7 @@ def _restored(
     A constraint that the descent keeps to is brought to zero. Any other inequality is met
     from inside, by `_INSIDE_FACTOR` times what its margin may be off, so that it is met
     whatever the rounding. A margin may be off by the rounding error of its terms and by
-    that of the scaled variables: each is stored to one rounding error of itself, which
-    its unit does not see where its value there is zero, and which changes the margin
-    by its gradient times that.
+    that of the scaled variables (see `_variable_allowances`).
 
     The rounding of a constraint that is kept may leave it violated, and the minimized
     quantity lower by that times its multiplier, which is the multiplier at the origin
@@ -1550,7 +1614,7 @@ def _restored(
     quantity, so that a fall which is only bought does not count.
     """
     origin, solution, is_equality = descent.origin, descent.solution, expansion.is_equality
-    of_the_variables = _EPSILON * (np.abs(expansion.jacobian) @ np.abs(expansion.point))
+    of_the_variables = _variable_allowances(expansion)
     of_the_terms = _margin_allowances(expansion, size)
     allowances = of_the_variables + of_the_terms
     is_put_on_limit = (origin > 0.0) & (origin < 1.0) & ((reached <= 0.0) | (reached >= 1.0))
@@ -1659,7 +1723,7 @@ def _assess(
         model it comes from, the variables that model lets move, the constraints it
         holds and whether to try only the whole move. Returns the point the move
         leads to if the minimized quantity is lower there, with whether the move was
-        taken whole, or None.
+        taken whole and the quantity there, or None (see `_try_move`).
     find_lower : Callable
         Takes the moves along which a Lagrangian falls, with what holds the point.
         Returns the lowest feasible point that it finds along them where the minimized
@@ -1676,7 +1740,8 @@ def _assess(
         of steps keeps such a point from being left. If no move was taken, the
         multipliers of the constraints and `MESSAGE_VERIFIED` where the point
         passed the test for a minimum, `MESSAGE_NO_DECREASE` where the model has a way down
-        that the minimized quantity does not confirm, and `MESSAGE_UNVERIFIED`
+        that the minimized quantity does not confirm, or falls along a move by no more
+        than that quantity is known to (see `_ways_down`), and `MESSAGE_UNVERIFIED`
         otherwise.
 
     Notes
@@ -1687,7 +1752,13 @@ def _assess(
     comes from: where constraints nearly touch, the model that follows the wrong one
     of them still gets a little way at each step. Once a move has been taken in part
     only, the moves after it are tried whole and no shorter, and if none of them
-    can be, the first part found is the step. If none is taken, the rescued moves are
+    can be, the first part found is the step. A move that is taken whole after a part
+    is the step unless the part is a real step that ends lower: one that moves a
+    variable by more than `POINT_TOLERANCE` to where the minimized quantity is below
+    what it is at the end of the whole move. A whole move that gains less than a part
+    at every step can otherwise use up the steps
+    (:ref:`the validation record <validation-what-ends-a-run-of-the-refinement>` has
+    a case). If none is taken, the rescued moves are
     tried (see `_rescue`), then the steps that put on its limit a variable that stops
     a move at once, then the moves along which the model does not change. If none of
     those is taken either, `_conclusion` says whether the point is verified, or
@@ -1702,7 +1773,7 @@ def _assess(
     candidates: list[_Candidate] = []
     settlings: list[_Way] = []
     rescued: list[tuple[_Way, _Release]] = []
-    parts: list[NDArray[np.float64]] = []
+    parts: list[_Taken] = []
     for group in _release_groups(member_count, is_exhaustive):
         release = _release(expansion, working, group)
         rescued += [(way, release) for way in release.rescues]
@@ -1710,25 +1781,31 @@ def _assess(
             trial = try_move(
                 move, allowed, release.solution, release.is_free, release.is_active, bool(parts)
             )
-            if trial is not None and trial[1]:
-                return _Assessment(trial[0], nothing, MESSAGE_LIMIT)
-            parts += [] if trial is None else [trial[0]]
+            if trial is not None and trial.is_whole:
+                takes_part = (
+                    bool(parts)
+                    and parts[0].value < trial.value
+                    and _length(parts[0].point - expansion.point) > POINT_TOLERANCE
+                )
+                step = parts[0] if takes_part else trial
+                return _Assessment(step.point, nothing, MESSAGE_LIMIT)
+            parts += [] if trial is None else [trial]
         settlings += release.settlings
         candidates += release.candidates
         records[group] = release.record
     if parts:
-        return _Assessment(parts[0], nothing, MESSAGE_LIMIT)
+        return _Assessment(parts[0].point, nothing, MESSAGE_LIMIT)
     for (move, allowed), rescuing in rescued:
         trial = try_move(
             move, allowed, rescuing.solution, rescuing.is_free, rescuing.is_active, False
         )
         if trial is not None:
-            return _Assessment(trial[0], nothing, MESSAGE_LIMIT)
+            return _Assessment(trial.point, nothing, MESSAGE_LIMIT)
 
     for move, allowed in settlings + (_level_moves(expansion, working) if is_exploring else []):
         trial = try_move(move, allowed, working.base, working.is_free, working.is_active, False)
         if trial is not None:
-            return _Assessment(trial[0], nothing, MESSAGE_LIMIT, True)
+            return _Assessment(trial.point, nothing, MESSAGE_LIMIT, True)
 
     return _conclusion(expansion, working, candidates, records, find_lower)
 
@@ -1765,8 +1842,21 @@ def _conclusion(
         second-order conditions passes, and `_point_below` a lower point beside the given
         one, that point with `MESSAGE_LIMIT`. Otherwise the multipliers of the constraints
         and `MESSAGE_VERIFIED` where the test passed or `_multipliers_of_a_minimum`
-        proves the point, `MESSAGE_NO_DECREASE` where the model has a way down that the
-        minimized quantity does not confirm, and `MESSAGE_UNVERIFIED` otherwise.
+        proves the point. Where neither is so, the first lower point that `_point_below`
+        finds for a candidate, in their order, with `MESSAGE_LIMIT`. Where it finds none,
+        `MESSAGE_NO_DECREASE` where the model has a way down that the minimized quantity
+        does not confirm, or falls along a move by no more than that quantity is known to
+        (see `_ways_down`), and `MESSAGE_UNVERIFIED` otherwise.
+
+    Notes
+    -----
+    A point that the test does not pass can be one that only a refused move keeps from
+    passing: with a weakly held member released, the model has a way down along which it
+    first rises, the minimized quantity refuses the move, and the refusal counts against
+    the point. The search that is made beside a point that passes is therefore made
+    beside such a point as well. It verifies nothing: a point is left with a lower one in
+    hand, and is reported as it was where the search finds none
+    (:ref:`the validation record <validation-what-ends-a-run-of-the-refinement>`).
     """
     nothing = np.zeros(expansion.margins.size)
     member_count = working.member_limits.size + working.member_constraints.size
@@ -1777,7 +1867,13 @@ def _conclusion(
             return _Assessment(lower, nothing, MESSAGE_LIMIT, is_searched=True)
     multipliers = _multipliers_of_a_minimum(expansion, working.limit_sign, candidates, verifying)
     if multipliers is None:
-        was_refused = any(record.has_way_down for record in records.values())
+        for candidate in candidates:
+            lower = _point_below(expansion, working.limit_sign, candidate, find_lower)
+            if lower is not None:
+                return _Assessment(lower, nothing, MESSAGE_LIMIT, is_searched=True)
+        was_refused = any(
+            record.has_way_down or record.has_unseen_way for record in records.values()
+        )
         return _Assessment(
             None, nothing, MESSAGE_NO_DECREASE if was_refused else MESSAGE_UNVERIFIED
         )
@@ -1881,7 +1977,7 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
     is_active = working.is_active & ~released_constraints
     solution = working.base if group == 0 else _solve(expansion, is_free, is_active)
 
-    ways, landings, settlings, rescues = _ways_down(
+    ways, landings, settlings, rescues, unseen = _ways_down(
         expansion,
         solution,
         is_free,
@@ -1890,6 +1986,7 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
         released_constraints,
         working.is_guide and group != 0,
     )
+    landings = [*landings, *unseen]
     # The step onto the members that pull the point, as far as the limits allow, is
     # worth taking unless the point is as good as on them already.
     closing = _closing_step(expansion, solution, is_free, is_active)
@@ -1912,7 +2009,9 @@ def _release(expansion: _Expansion, working: _WorkingSet, group: int) -> _Releas
         )
         weakly_held = sum(1 << int(member) for member in np.flatnonzero(is_weak))
         candidates.append(_Candidate(group, weakly_held, solution.multipliers, is_free, is_active))
-    record = _Record(bool(ways or rescues), bool(solution.moves), solution.is_ambiguous)
+    record = _Record(
+        bool(ways or rescues), bool(solution.moves), solution.is_ambiguous, bool(unseen)
+    )
     return _Release(
         solution, is_free, is_active, ways, landings, settlings, rescues, candidates, record
     )
@@ -2067,7 +2166,7 @@ def _ways_down(
     released_limits: NDArray[np.float64],
     released_constraints: NDArray[np.bool_],
     is_either_way: bool,
-) -> tuple[list[_Way], list[_Way], list[_Way], list[_Way]]:
+) -> tuple[list[_Way], list[_Way], list[_Way], list[_Way], list[_Way]]:
     """Find the moves of a model that lower it without leaving the feasible set.
 
     Parameters
@@ -2096,7 +2195,8 @@ def _ways_down(
         rounding error before a constraint outside the working set stops them to
         first order. Each is given at its length within the limits, since a curved
         constraint may be further than its linearization says, with the fraction of
-        it at which such a constraint stops it.
+        it at which such a constraint stops it. A move that is a landing or an unseen
+        move, below, is none of them.
     landings : list of tuple[NDArray[np.float64], float]
         Those of such moves that a limit stops within `POINT_TOLERANCE`: the limit
         counts as reached, so they are worth taking but are no ways down. Also the
@@ -2115,11 +2215,31 @@ def _ways_down(
         rate that is zero within doubt, and that are ways down once that member is
         followed to second order (see `_rescue`), with the fraction of each at which a
         constraint stops it.
+    unseen : list of tuple[NDArray[np.float64], float]
+        Those of such moves, longer than `POINT_TOLERANCE` and other than the step to the
+        stationary point of the model, along which the model falls by no more than the
+        minimized quantity is known to (see `_is_within_rounding`). They are worth trying,
+        as landings are, and are no ways down: a trial need not show such a fall, so
+        that a refusal of the move says nothing against the point. The step to the
+        stationary point stays a way down however little the model falls along it (see
+        the notes).
+
+    Notes
+    -----
+    A move along a direction of negative curvature, or of no curvature and a slope, runs
+    to the limits, and the model can fall over the whole of it by less than the minimized
+    quantity is known to: a trial may then refuse the move, and a point with no other
+    way down would not be verified for that (issue 77 of the repository). The step to the
+    stationary point of the model is another matter: where it is among the moves, that
+    point is further than `POINT_TOLERANCE` from the given one.
+    :ref:`The validation record <validation-what-ends-a-run-of-the-refinement>` has what
+    setting that step aside as well was found to do.
     """
     ways: list[_Way] = []
     landings: list[_Way] = []
     settlings: list[_Way] = []
     rescues: list[_Way] = []
+    unseen: list[_Way] = []
     dependent_limits, dependent_constraints = _dependent_members(
         expansion, solution, is_free, is_active, released_limits != 0.0, released_constraints
     )
@@ -2147,7 +2267,12 @@ def _ways_down(
         if _lowers_model(solution, within * allowed, is_free):
             # A limit that stops a move within tolerance counts as reached: the part
             # of the move before it is worth taking, but is no way down if it is not.
-            (landings if _length(within) <= POINT_TOLERANCE else ways).append((within, allowed))
+            if _length(within) <= POINT_TOLERANCE:
+                landings.append((within, allowed))
+            elif move is not solution.step and _is_within_rounding(expansion, solution, within):
+                unseen.append((within, allowed))
+            else:
+                ways.append((within, allowed))
         elif _lowers_model(solution, move, is_free):
             settling = _settling_step(expansion, solution, is_free, is_active, move)
             settlings += [(settling, 1.0)] if settling.any() else []
@@ -2155,7 +2280,40 @@ def _ways_down(
     is_whole_set = not (np.any(released_limits) or np.any(released_constraints))
     if is_whole_set and not solution.moves and landing_fraction < 1.0:
         landings.append((solution.step * landing_fraction, 1.0))
-    return ways, landings, settlings, rescues
+    return ways, landings, settlings, rescues, unseen
+
+
+def _is_within_rounding(
+    expansion: _Expansion, solution: _Solution, move: NDArray[np.float64]
+) -> bool:
+    """Tell whether a model falls along a move by no more than the quantity is known to.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    solution : _Solution
+        The model.
+    move : NDArray[np.float64]
+        The move, in scaled variables, at its whole length within the limits.
+
+    Returns
+    -------
+    bool
+        Whether the change of the model at the end of the move is a fall of no more than
+        `_CURVATURE_NOISE` times the sum of the magnitudes of the minimized quantity and of
+        its terms at the point, over its scale. A model that rises there gives True.
+
+    Notes
+    -----
+    The curvature along a move says nothing of how long the move is. Where a bound on a
+    variable makes a move short, the model can fall by more than its own rounding error
+    over the whole of it and still by less than the minimized quantity is known to: a
+    trial may then refuse the move (issue 77 of the repository;
+    :ref:`the validation record <validation-what-ends-a-run-of-the-refinement>`).
+    """
+    change = float(solution.slope @ move + 0.5 * move @ solution.hessian @ move)
+    return -change <= _CURVATURE_NOISE * (abs(expansion.value) + expansion.value_terms)
 
 
 def _rescue(
@@ -2615,7 +2773,7 @@ def _point_below(
     candidate: _Candidate,
     find_lower: _LowerSearch,
 ) -> NDArray[np.float64] | None:
-    """Look for a lower point beside one that passes the test of the second-order conditions.
+    """Look for a lower point beside one at which a working set balances the gradient.
 
     Parameters
     ----------
@@ -2624,7 +2782,8 @@ def _point_below(
     limit_sign : NDArray[np.float64]
         For each variable, +1 if it is on its lower limit and -1 otherwise.
     candidate : _Candidate
-        The working set with which the test passes.
+        The working set: that with which the test of the second-order conditions passes,
+        or any that is stationary with no wrong sign where the test does not pass.
     find_lower : Callable
         Takes the moves of `_falling_moves` with what holds the point, and returns the
         lowest feasible point that it finds along them, or None.
@@ -5083,7 +5242,7 @@ def _solve(
         is_followed=np.isin(np.arange(is_active.size), active[independent]),
         is_ambiguous=_has_other_curvature(
             curvatures[order],
-            solve_triangular(corner, triangle[:rank, rank:]),
+            *_combinations(corner, triangle[:, rank:]),
             tangent,
         ),
         multipliers=settled_multipliers,
@@ -5245,9 +5404,52 @@ def _distinct_count(
     return int(np.argmin(np.append(is_beyond_doubt, False)))
 
 
+def _combinations(
+    corner: NDArray[np.float64], dependent: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Solve for the combinations that give the dependent gradients, with their rounding.
+
+    Parameters
+    ----------
+    corner : NDArray[np.float64]
+        The triangular factor of the independent gradients, square and upper triangular.
+    dependent : NDArray[np.float64]
+        The columns of the triangular factor for the dependent gradients, with every row:
+        those of ``corner`` first.
+
+    Returns
+    -------
+    coefficients : NDArray[np.float64]
+        One column per dependent gradient: the combination of the independent gradients
+        that gives it, which is the solution of ``corner @ coefficients = dependent`` on
+        the rows of ``corner``.
+    doubts : NDArray[np.float64]
+        What each coefficient may be off by rounding, of the same shape: `_CURVATURE_NOISE`
+        times the terms of its solve. Those are the magnitudes of the inverse of ``corner``
+        applied to the magnitudes of ``corner`` times those of the coefficients, and to the
+        length of the dependent column, to a rounding of which each of its entries is
+        known.
+
+    Notes
+    -----
+    A coefficient that is zero to the letter, as that of a constraint which is given
+    again for another one, comes out of the solve as a rounding error. Times second
+    derivatives of 1e3 it is more than the rounding of the sums of `_has_other_curvature`,
+    which then takes copies of one constraint for another curvature (issue 76 of the
+    repository).
+    """
+    rank = corner.shape[0]
+    coefficients = solve_triangular(corner, dependent[:rank])
+    inverse = np.abs(solve_triangular(corner, np.eye(rank)))
+    lengths = np.sqrt(np.sum(dependent**2, axis=0))
+    doubts = _CURVATURE_NOISE * (inverse @ (np.abs(corner) @ np.abs(coefficients) + lengths))
+    return coefficients, doubts
+
+
 def _has_other_curvature(
     curvatures: NDArray[np.float64],
     coefficients: NDArray[np.float64],
+    coefficient_doubts: NDArray[np.float64],
     tangent: NDArray[np.float64],
 ) -> bool:
     """Tell whether other multipliers of a working set would give another curvature.
@@ -5260,6 +5462,8 @@ def _has_other_curvature(
     coefficients : NDArray[np.float64]
         One column per dependent constraint: the combination of the independent
         gradients that gives its gradient.
+    coefficient_doubts : NDArray[np.float64]
+        What each of those coefficients may be off by rounding (see `_combinations`).
     tangent : NDArray[np.float64]
         Orthonormal directions, one per column, that leave the constraints unchanged
         to first order.
@@ -5268,10 +5472,11 @@ def _has_other_curvature(
     -------
     bool
         Whether the second derivatives of some dependent constraint differ, along the
-        tangent directions and by more than their rounding error, from the same
-        combination of those of the independent ones. The multipliers that balance
-        the gradient are then not the only ones, and the others give the Lagrangian
-        another curvature. The same constraint given twice does not.
+        tangent directions, from the same combination of those of the independent ones
+        by more than the rounding error of the sums and the doubts of the coefficients
+        times the second derivatives that they multiply. The multipliers that balance the
+        gradient are then not the only ones, and the others give the Lagrangian another
+        curvature. The same constraint given twice does not.
     """
     rank = coefficients.shape[0]
     combined = np.einsum("jd,jkl->dkl", coefficients, curvatures[:rank])
@@ -5283,7 +5488,9 @@ def _has_other_curvature(
     # count times that of the tangent directions.
     along = tangent.T @ (curvatures[rank:] - combined) @ tangent
     along_terms = np.abs(tangent).T @ terms @ np.abs(tangent)
-    return bool(np.any(np.abs(along) > _CURVATURE_NOISE * along_terms))
+    doubted = np.einsum("jd,jkl->dkl", coefficient_doubts, np.abs(curvatures[:rank]))
+    along_doubts = np.abs(tangent).T @ doubted @ np.abs(tangent)
+    return bool(np.any(np.abs(along) > _CURVATURE_NOISE * along_terms + along_doubts))
 
 
 def _tangent_moves(

@@ -3421,12 +3421,14 @@ def test_a_slope_past_a_bound_that_holds_with_the_wrong_sign_is_followed(is_limi
     assert is_limit or result.multipliers[1] == 0.0
 
 
-def test_the_saddle_under_a_bound_with_a_small_multiplier_is_left() -> None:
-    # The second example of issue 101: on the bound v >= K u**2 / 2, with w = -v - H u, the
-    # cost is (M K - C - H**2) u**2 / 2 = -2.5e-4 u**2, and `optimize` reported u = v = w = 0
-    # as converged. It now ends lower, at a point that meets the bound. Where that is, and
-    # whether it is converged, is left open: every variable is zero in its own unit there, and
-    # how far the moves get before rounding stops them differs from one machine to another.
+def test_the_saddle_under_a_bound_with_a_small_multiplier_is_left_for_a_minimum() -> None:
+    # The second example of issue 101, and the example of issue 129: on the bound
+    # v >= K u**2 / 2, with w = -v - H u, the cost is (M K - C - H**2) u**2 / 2, which is
+    # -2.5e-4 u**2, and `optimize` reported u = v = w = 0 as converged. It leaves that point
+    # along the bound and ends where v meets its limit, 1/2, with u**2 = 1 / K: the cost is
+    # M / 2 - (C + H**2) / (2 K) there, -1.105e-8, and the multiplier of the bound
+    # (C + H**2) / K. For u above zero the limit of w stops it 6.6e-7 short, and v ends short
+    # of its own, at a minimum that is 1.4e-14 higher: the tolerances take both.
     small, lacking, coupling = 4.2e-7, 1.0e-2, 1.0e-4
     bend = 0.95 * lacking / small
     saddle = assemble(
@@ -3446,8 +3448,13 @@ def test_the_saddle_under_a_bound_with_a_small_multiplier_is_left() -> None:
         start={"u": 0.0, "v": 0.0, "w": 0.0},
     )
 
-    assert float(result.values["cost"]) < 0.0
-    assert float(result.values["u"]) != 0.0
+    least = small / 2 - (lacking + coupling**2) / (2 * bend)
+    assert_allclose(least, -1.10528526e-8, rtol=1e-8)
+    assert result.converged
+    assert_allclose(float(result.values["cost"]), least, rtol=1e-5)
+    assert_allclose(abs(float(result.values["u"])), bend**-0.5, rtol=1e-4)
+    assert_allclose(float(result.values["v"]), 0.5, rtol=0.0, atol=1e-6)
+    assert_allclose(result.multipliers, [(lacking + coupling**2) / bend], rtol=1e-6)
     assert float(result.values["margin"]) >= -1.0e-7
 
 

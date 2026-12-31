@@ -23,6 +23,20 @@ A comparison is one of:
     itself, is made with ``src/bforge/_active_set.py`` as it was at that revision and
     again with the module that is checked out.
 
+``moved:`` and a revision
+    As ``refinement:``, for a change after which the refinement ends elsewhere on many
+    calls (validation-what-ends-a-run-of-the-refinement of ``docs/validation.md``). A call
+    is judged only where it was converged at the revision and is not now, or is converged
+    more than 1e-7 away in a scaled variable (`is_lost_or_moved`). Every other call is
+    made with the module that is checked out first, so that neither module is always the
+    one that pays for what the first call of a problem compiles, and each call is timed:
+    the table gives the time of all calls with each module. It lists how each was judged and
+    does not fail for it: ``optimizer_gained_and_lost.py total`` adds its last row to the
+    counts of that bar::
+
+        uv run python -W ignore validation/optimizer_before_after.py all moved:5123edc
+        uv run python -W ignore validation/optimizer_before_after.py table moved:5123edc
+
 ``package:`` and a revision
     Each call of ``optimize`` is made with the package ``bforge`` as it was at that
     revision, which ``git archive`` writes below ``output/optimizer_before_after/``,
@@ -113,6 +127,9 @@ PARALLEL_JOBS = 6
 # Two converged results are at the same point if no variable differs by more than this
 # fraction of the distance between its limits.
 SAME_POINT = 1.0e-6
+# A converged result promises a minimum within this of it, in a scaled variable: two
+# converged results that are further apart are at two places.
+MOVED_BEYOND = 1.0e-7
 # The last line of the calls of a job whose battery returned.
 FINISHED = {"finished": True}
 # The message of a verified result at the revisions before the change for issue 101, which
@@ -553,8 +570,14 @@ def _derivatives(handle: Any, comparison: str) -> None:
     bforge.optimize = both
 
 
-def _refinement(handle: Any, revision: str) -> None:
-    """Make every call of ``refine`` with the module of a revision, then with the current one."""
+def _refinement(handle: Any, revision: str, is_only_moved: bool = False) -> None:
+    """Make every call of ``refine`` with the module of a revision, then with the current one.
+
+    A call that was converged and is not the same in every number is judged, or with
+    ``is_only_moved`` one that was converged and is not now or is converged more than 1e-7
+    away. With ``is_only_moved`` every other call is made with the current module first.
+    Each record has the time of the two calls, in s, that of the revision first.
+    """
     sys.path.insert(0, str(ROOT / "validation"))
     # Imported once validation/ is on the path, as the batteries are.
     from optimizer_differential import load
@@ -565,23 +588,33 @@ def _refinement(handle: Any, revision: str) -> None:
     calls = {"count": 0}
 
     def both(problem: Any, point: Any, objective_scale: float, step_limit: int) -> Any:
-        before = before_refine(
-            problem, np.array(point, dtype=np.float64), objective_scale, step_limit
-        )
-        after = after_refine(
-            problem, np.array(point, dtype=np.float64), objective_scale, step_limit
-        )
+        modules = [("before", before_refine), ("after", after_refine)]
+        if is_only_moved and calls["count"] % 2:
+            modules.reverse()
+        results, seconds = {}, {}
+        for name, refine in modules:
+            began = time.perf_counter()
+            results[name] = refine(
+                problem, np.array(point, dtype=np.float64), objective_scale, step_limit
+            )
+            seconds[name] = time.perf_counter() - began
+        before, after = results["before"], results["after"]
         record = {
             "call": calls["count"],
             "limits": [[0.0, 1.0]] * int(np.asarray(point).size),
             "iteration_limit": step_limit,
             "before": _refinement_summary(before),
             "after": _refinement_summary(after),
+            "seconds": [seconds["before"], seconds["after"]],
         }
         # A call that was converged and is no more the same has left its point: it is judged
         # as validation-saddles-verified-as-minima of docs/validation.md has it, on the
         # quadratic model of its problem.
-        if before.converged and not is_the_same(before, after):
+        if is_only_moved:
+            is_judged = is_lost_or_moved(before, after)
+        else:
+            is_judged = before.converged and not is_the_same(before, after)
+        if is_judged:
             kind, detail = judged_call(problem, before, after, objective_scale, calls["count"])
             record["left"] = {"kind": kind, "detail": detail}
         handle.write(json.dumps(record) + "\n")
@@ -591,6 +624,22 @@ def _refinement(handle: Any, revision: str) -> None:
 
     _active_set.refine = both
     optimization.refine = both
+
+
+def distance(before: Any, after: Any) -> float:
+    """Return how far apart two results are, by the scaled variable that differs most."""
+    return float(np.max(np.abs(np.asarray(after.point) - np.asarray(before.point)), initial=0.0))
+
+
+def is_lost_or_moved(before: Any, after: Any) -> bool:
+    """Tell whether a result of ``refine`` that was converged is lost or has moved.
+
+    ``before`` is the result that was and ``after`` the one that is. A result is lost if it
+    was converged and is not, and has moved if it is converged both times at points that
+    differ by more than `MOVED_BEYOND` in a scaled variable.
+    """
+    is_far = distance(before, after) > MOVED_BEYOND
+    return bool(before.converged) and (not after.converged or is_far)
 
 
 def run(comparison: str, job: str) -> None:
@@ -605,6 +654,8 @@ def run(comparison: str, job: str) -> None:
             _package(handle, comparison.removeprefix("package:"))
         elif compares_derivatives(comparison):
             _derivatives(handle, comparison)
+        elif comparison.startswith("moved:"):
+            _refinement(handle, comparison.removeprefix("moved:"), is_only_moved=True)
         else:
             _refinement(handle, comparison.removeprefix("refinement:"))
         path = ROOT / "validation" / script
@@ -630,7 +681,7 @@ def jobs_of(comparison: str) -> list[str]:
     batteries = [
         job
         for job, _, _, calls_optimize in JOBS
-        if calls_optimize or comparison.startswith("refinement:")
+        if calls_optimize or comparison.startswith(("refinement:", "moved:"))
     ]
     if comparison.startswith("derivatives:"):
         return batteries + [job for job, _, _, _ in COIL_JOBS]
@@ -690,13 +741,16 @@ def table(comparison: str, jobs: list[str]) -> None:
     Without jobs named, the jobs are those that ``all`` runs. A job whose battery did
     not finish, or did not start, is left out, and the table then fails naming it. A call
     of ``refine`` that left its point comes last, with how it was judged as it was made,
-    and the table fails if one of them fails that. The last line says how many of them are of
-    kind C of line 3 of the bar of validation-saddles-verified-as-minima, which that bar counts
-    over all its cases: ``optimizer_left_results.py refused`` adds them up.
+    and the table fails if one of them fails that, unless the comparison is one of
+    ``moved:``, whose bar asks nothing of a single call. The line after them says how many of
+    them are of kind C of line 3 of the bar of validation-saddles-verified-as-minima, which that
+    bar counts over all its cases: ``optimizer_left_results.py refused`` adds them up. A table
+    of a comparison of ``moved:`` ends with the time of the calls with each module.
     """
     folder = output_folder(comparison)
     jobs = jobs or jobs_of(comparison)
     total: collections.Counter[str] = collections.Counter()
+    seconds = np.zeros(2)
     sys.stdout.write("| Job | Calls | " + " | ".join(kind.strip() for kind in KINDS) + " |\n")
     changes = []
     left = []
@@ -717,6 +771,7 @@ def table(comparison: str, jobs: list[str]) -> None:
                 counts[KINDS[3]] += 1
             if _as_text(record["before"]) == _as_text(record["after"]):
                 counts[KINDS[8]] += 1
+            seconds += record.get("seconds", [0.0, 0.0])
             if "left" in record:
                 judged = record["left"]
                 left.append(f"{job} call {record['call']}: {judged['kind']}: {judged['detail']}\n")
@@ -732,13 +787,31 @@ def table(comparison: str, jobs: list[str]) -> None:
     sys.stdout.write("".join(changes))
     sys.stdout.write("".join(left))
     sys.stdout.write(f"{_refused(left)} calls that left are of kind C of line 3\n")
+    sys.stdout.write(_time_line(comparison, seconds))
     if unfinished:
         raise SystemExit(
             "not counted, they did not finish or did not start: " + ", ".join(unfinished)
         )
     failed = sum(": FAILS" in line for line in left)
-    if failed:
+    if failed and not comparison.startswith("moved:"):
         raise SystemExit(f"{failed} calls that left their point fail the bar")
+
+
+def _time_line(comparison: str, seconds: Any) -> str:
+    """Return the line of a table of what moved that gives the time of the calls, or nothing.
+
+    ``seconds`` has the time of all calls with the module of the revision and with the one
+    that is checked out, in s. Where no call was timed, the line gives no ratio.
+    """
+    if not comparison.startswith("moved:"):
+        return ""
+    times = (
+        f"the calls took {seconds[0]:.1f} s with the module of the revision and "
+        f"{seconds[1]:.1f} s with the one that is checked out"
+    )
+    if seconds[0] <= 0.0:
+        return f"{times}\n"
+    return f"{times}, {seconds[1] / seconds[0]:.3f} times as long\n"
 
 
 def _refused(left: list[str]) -> int:
