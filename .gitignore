@@ -37,3 +37,9 @@ output/
 
 # Reference codes and sources (see validation/README.md)
 .reference/
+
+# Pages that the build of the site writes into docs/ (see docs/conf.py)
+docs/reference/*.rst
+docs/reference/api/
+docs/quickstart.ipynb
+docs/tutorials/*.ipynb

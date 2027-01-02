@@ -1,0 +1,29 @@
+/* The title of a card is its link. The link keeps the look of a title and covers the
+   whole card, so a click anywhere on the card opens the page. */
+.yue .sd-card-title a {
+  color: inherit;
+  font-weight: inherit;
+  text-decoration: none;
+}
+
+.yue .sd-card-title a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.yue .sd-card:has(.sd-card-title a):hover {
+  border-color: var(--sd-color-card-border-hover);
+}
+
+.yue .sd-card:has(.sd-card-title a):hover .sd-card-title {
+  color: var(--sy-c-link-hover);
+}
+
+/* An entry of the sidebar that opens has an arrow at its right edge. Its text stops short
+   of the arrow and wraps before it, so the arrow never covers a letter. */
+.globaltoc li:has(> ul) > a {
+  display: block;
+  margin-right: 1.5rem;
+}
