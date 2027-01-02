@@ -23,6 +23,7 @@ the model. The far-field limit does not apply: the field is given only inside th
 conductor and on its surface.
 """
 
+import math
 from collections.abc import Callable
 from fractions import Fraction
 
@@ -571,7 +572,24 @@ def test_frame_is_nan_where_its_numerator_is_within_the_bound_of_the_docstring()
     # curves and beyond it for others. The right-hand side is that of the Notes, written
     # out term by term. The left-hand side is the numerator, formed as the frame forms it.
     # Where the frame is nan, so are the strain of a tape and the bend radius of a winding
-    # pack, which take the frame with its bound.
+    # pack, which take the frame with its bound. Just beyond the bound the bend radius is
+    # a number, and it is held to its value too, by point 10 of issue 134: the part of
+    # the vector from the centroid across the tangent passes within a few of its rounding
+    # errors of zero there, so the frame turns about the tangent by half a turn within
+    # that distance, and each corner of the winding pack moves on a circle about the
+    # centre line far faster than along it. The radius of curvature of its path is then
+    # its distance from the centre line, half the diagonal D = hypot(0.005, 0.005 / 1.5)
+    # m of the winding pack of 0.01 m with a ratio of 1.5, at each of the four corners.
+    # The smooth minimum of values of which four are D and the others are many lengths l
+    # above D is D - l ln(4), which is 4.623e-3 m with the length l = 1e-3 m. The bend
+    # radius of the curves that are just beyond the bound is compared with it to a
+    # relative 1e-2. On the machine that ran it first there were 26 such curves, and it
+    # was below that value by a relative 1.3e-3 at the most and above it by 6.2e-6. A
+    # bend radius that took the rate of the frame along the curve with ten times the
+    # bound would have the rate of a frame that is nan there, which is zero, and another
+    # radius: 0.26 m at the first of these curves.
+    spinning_corner_radius = math.hypot(0.005, 0.005 / 1.5) - 1.0e-3 * math.log(4.0)
+    assert_allclose(spinning_corner_radius, 4.623e-3, rtol=1e-4)
     rng = np.random.default_rng(118)
     just_within = just_beyond = 0
     for _ in range(300):
@@ -606,6 +624,8 @@ def test_frame_is_nan_where_its_numerator_is_within_the_bound_of_the_docstring()
             assert bool(np.isnan(np.asarray(strain)[place])) == is_within
             radius = winding_pack_bend_radius(curve, point_count, 0.01, 1.5, 0.3, 1.0e-3)
             assert bool(np.isnan(np.asarray(radius))) == is_within
+            if not is_within:
+                assert_allclose(radius, spinning_corner_radius, rtol=1e-2)
             just_within += int(is_within)
             just_beyond += int(not is_within)
     # The comparison is made on both sides of the bound, within a factor of two of it.

@@ -67,3 +67,16 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
   finite and without meaning. It said that the area was zero with derivatives of zero. A
   test holds the flat ring of the issue: 0 at its outer edge, 1.2e-15 m^2 at its inner
   edge, with derivatives of 6.0e-16 m there.
+- **Point 10.** `test_frame_is_nan_where_its_numerator_is_within_the_bound_of_the_docstring`
+  now holds the value of `winding_pack_bend_radius` just beyond the bound too. There the
+  frame turns about the tangent so fast that each corner of the winding pack moves on a
+  circle about the centre line. The four corners of that cross-section then have half the
+  diagonal for their radius, the other cross-sections have radii many smoothing lengths
+  above it, and the smooth minimum is half the diagonal less `l ln 4`, 4.623e-3 m in the
+  test. The test compares with it to a relative 1e-2. On the machine that ran it first,
+  26 of its curves were just beyond the bound, and the result was below that value by a
+  relative 1.3e-3 at the most and above it by 6.2e-6. With ten times the bound handed to
+  `_frame_rate` alone the test fails, with 0.26 m at the first of those curves, and the
+  289 other tests of `tests/test_winding_pack.py`, `tests/test_bend_radius.py`,
+  `tests/test_tape.py` and `tests/test_coils.py` pass. The issue had found that every
+  test of five files passed with it, on the curves that the test drew then.
