@@ -170,10 +170,10 @@ def poincare_section(
         finite, or where the field is not finite, is known not to be followed before
         its first step: the field is asked at the starts once, for its value alone.
         Where ``steps_per_turn`` is 1 or more and another line starts at a finite
-        place and can be followed, the steps ask the field for it at the start of
-        the first such line and not at its own, and it leaves the derivatives of the
-        other lines finite whatever derivative ``field_function`` returns at its
-        start.
+        place and can be followed, every step asks the field for it at the start of
+        the first such line and at no place of its own, and it leaves the derivatives
+        of the other lines finite whatever derivative ``field_function`` returns at
+        its start.
 
     Raises
     ------
@@ -252,9 +252,11 @@ def poincare_section(
     # is known before the first step: from the start, and from the field there, which
     # is asked once for its value alone. Where `steps_per_turn` is 1 or more and a line
     # that can be followed starts at a finite place, the steps ask the field for such a
-    # line at the start of the first line that does, so that no derivative of the field
-    # at its own start reaches the other lines. Its points are those of its own start,
-    # as they were: nan from its first step, and throughout on the z axis.
+    # line at the start of the first line that does, at every place of every step, so
+    # that such a line brings to the other lines no derivative of the field from its own
+    # start, or from a place at which no line that is followed asks the field. Its points
+    # are those of its own start, as they were: nan from its first step, and throughout
+    # on the z axis.
     given_angle, given_state, off_axis = _cylindrical_start(given_start)
     field_at_start = stop_gradient(field_function(given_start))
     has_field = jnp.all(jnp.isfinite(field_at_start), axis=-1, keepdims=True)
@@ -263,16 +265,20 @@ def poincare_section(
     is_stand_in = can_stand_in & (jnp.cumsum(can_stand_in, axis=0) == 1)
     stand_in = jnp.sum(jnp.where(is_stand_in, stop_gradient(given_start), 0.0), axis=0)
     has_a_stand_in = jnp.any(can_stand_in) & (steps_per_turn >= 1)
-    start = jnp.where(is_followed | ~has_a_stand_in, given_start, stand_in)
+    asks_on_its_way = is_followed | ~has_a_stand_in
+    start = jnp.where(asks_on_its_way, given_start, stand_in)
     start_angle, start_state, _ = _cylindrical_start(start)
     goes_on_at_first = jnp.where(has_a_stand_in, is_followed, off_axis)
     angle_step = 2.0 * jnp.pi / jnp.maximum(steps_per_turn, 1)
 
     def _field_on_lines(angle_offset: Array, radius_and_height: Array) -> tuple[Array, ...]:
         """Return each line's radius, the field on it, and the cosine and sine of its angle."""
+        # A line that has another's start for its own stays there, in its angle too.
+        angle = start_angle + jnp.where(asks_on_its_way, angle_offset, 0.0)
+        radius_and_height = jnp.where(asks_on_its_way, radius_and_height, start_state)
         radius, height = radius_and_height[:, :1], radius_and_height[:, 1:]
-        cosine = jnp.cos(start_angle + angle_offset)
-        sine = jnp.sin(start_angle + angle_offset)
+        cosine = jnp.cos(angle)
+        sine = jnp.sin(angle)
         field = field_function(jnp.concatenate([radius * cosine, radius * sine, height], axis=-1))
         return radius, field, cosine, sine
 

@@ -108,9 +108,21 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
   the starts, which is asked once for its value alone, where it was asked once before
   for the sense of its toroidal part. Where `steps_per_turn` is 1 or more and another
   line can be followed from a finite place, the steps ask the field for such a line at
-  the start of the first line that does, and not at its own. Its points are those that
+  the start of the first line that does, and not at its own: at that one place in every
+  step, where the line that starts there asks the field in its first step. As the point
+  was first built, such a line began every step at the distance from the axis and the
+  height of that start, at the toroidal angle of the step, and the field was asked at the
+  four places of a step from there. The first of the four is on the circle about the z
+  axis through that start. The first review round of the pull request found a field whose
+  derivative in a parameter is not finite on a part of that circle to which no line that
+  is followed comes: reverse mode then gave `nan` for the derivative of the other line,
+  where it had given zero before the point. Its points are those that
   its own start gave before: `nan` throughout on the z axis, and otherwise `nan` from its
-  first step, with its first point as it was. No value changes: a start whose height
-  alone is not finite is still followed by a field that does not read the height. In the
+  first step, with its first point as it was. No value changes by more than a rounding
+  error: a start whose height alone is not finite is still followed by a field that does
+  not read the height. In a comparison made for that review round, of 280 sections of five
+  fields with one to eleven lines, of which some cannot be followed, the points were
+  those of `main` in every bit as the point was first built. With the line held at that
+  one place they are in 270, and within 4.4e-16 m of them in the ten others. In the
   case of the issue the derivative of the second line in the current is zero to rounding
   in both modes, where reverse mode gave `nan`.
