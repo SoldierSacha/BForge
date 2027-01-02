@@ -3637,11 +3637,13 @@ def test_wrong_shapes_of_the_plasma_and_of_the_rotation_raise() -> None:
         with pytest.raises(ValueError, match="plasma_surface_position must have shape"):
             winding_pack_set_plasma_clearance(THREE_COILS, 8, 0.1, 1.0, 0.0, wrong_plasma, 1.0e-3)
     # A rotation is one angle, or one for each point of each coil: it is broadcast to
-    # the shape (C, N), as `winding_pack_set_peak_field` does.
+    # the shape (C, N), as `winding_pack_set_peak_field` does, and the error names it
+    # since issue 134.
+    rotation_error = r"winding_pack_rotation must be a scalar or have a shape that broadcasts to"
     for wrong_rotation in [np.zeros(5), np.zeros((2, 8)), np.zeros((3, 8, 1))]:
-        with pytest.raises(ValueError, match="broadcast"):
+        with pytest.raises(ValueError, match=rotation_error):
             winding_pack_set_coil_clearance(THREE_COILS, 8, 0.1, 1.0, wrong_rotation, 2, 1.0e-3)
-        with pytest.raises(ValueError, match="broadcast"):
+        with pytest.raises(ValueError, match=rotation_error):
             winding_pack_set_plasma_clearance(
                 THREE_COILS, 8, 0.1, 1.0, wrong_rotation, PLASMA_POINTS, 1.0e-3
             )

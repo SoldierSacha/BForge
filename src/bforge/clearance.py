@@ -13,7 +13,7 @@ from numpy.typing import ArrayLike
 
 from bforge._guard import guarded
 from bforge._smooth import smooth_minimum
-from bforge._validation import as_vector_sets, as_vectors
+from bforge._validation import as_scalar_grid, as_vector_sets, as_vectors
 from bforge.coil_set import _coil_set_derivative
 from bforge.curve import _ROUNDING_UNIT, _norm, _unit_vectors
 from bforge.winding_pack import _frame, _surface_fractions, _surface_places
@@ -1075,8 +1075,8 @@ def _winding_pack(
     ValueError
         If ``winding_pack_rotation`` does not broadcast to the shape ``(C, N)``.
     """
-    rotation = jnp.broadcast_to(
-        jnp.asarray(winding_pack_rotation, dtype=jnp.float64), (coil_count, max(point_count, 0))
+    rotation = as_scalar_grid(
+        winding_pack_rotation, (coil_count, max(point_count, 0)), "winding_pack_rotation"
     )
     return (
         jnp.asarray(winding_pack_width, dtype=jnp.float64),

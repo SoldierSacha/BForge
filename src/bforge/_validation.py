@@ -150,6 +150,48 @@ def as_scalar_or_scalar_set(values: ArrayLike, count: int, name: str) -> Array:
     return jnp.broadcast_to(scalars, (count,))
 
 
+def as_scalar_grid(values: ArrayLike, shape: tuple[int, int], name: str) -> Array:
+    """Convert an argument to a ``float64`` array of one scalar for each item of each set.
+
+    Parameters
+    ----------
+    values : ArrayLike
+        The argument to check: a scalar, which stands for every item of every set, or
+        an array of a shape that broadcasts to ``shape``, as one value for each item
+        that stands for every set does. Its units are the caller's and are left
+        unchanged.
+    shape : tuple[int, int]
+        The number of sets and the number of items in each, such as the coils of a
+        coil set and the points of each coil.
+    name : str
+        The name of the argument, used in the error message.
+
+    Returns
+    -------
+    Array
+        The argument as a ``float64`` JAX array of the shape ``shape``, in the units it
+        was given in. A value that stands for several items is repeated for each.
+
+    Raises
+    ------
+    ValueError
+        If ``values`` is neither a scalar nor of a shape that broadcasts to ``shape``.
+    """
+    scalars = jnp.asarray(values, dtype=jnp.float64)
+    # A shape broadcasts to another where it has no more axes, and each of its axes,
+    # counted from the last, has a length of one or that of the other.
+    broadcasts = scalars.ndim <= len(shape) and all(
+        given in (1, wanted)
+        for given, wanted in zip(reversed(scalars.shape), reversed(shape), strict=False)
+    )
+    if not broadcasts:
+        raise ValueError(
+            f"{name} must be a scalar or have a shape that broadcasts to {shape}, "
+            f"got {scalars.shape}"
+        )
+    return jnp.broadcast_to(scalars, shape)
+
+
 def as_scalars(values: ArrayLike, name: str) -> Array:
     """Convert an argument to a ``float64`` array of one scalar for each item of a set.
 

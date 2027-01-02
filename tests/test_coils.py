@@ -1423,7 +1423,7 @@ def test_currents_that_are_not_one_for_each_coil_raise(wrong_shape: tuple[int, .
 def test_rotation_that_is_not_one_for_each_point_of_each_coil_raises() -> None:
     assembly = stellarator_coils(1, 16, 2, TORUS, 4, 2)
 
-    with pytest.raises(ValueError, match="broadcast"):
+    with pytest.raises(ValueError, match="winding_pack_rotation must be a scalar or have a shape"):
         assembly.evaluate({**LOOP_INPUTS, "winding_pack_rotation": np.zeros((1, 15))})
 
 

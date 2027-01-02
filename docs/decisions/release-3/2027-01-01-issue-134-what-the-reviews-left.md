@@ -80,3 +80,10 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
   289 other tests of `tests/test_winding_pack.py`, `tests/test_bend_radius.py`,
   `tests/test_tape.py` and `tests/test_coils.py` pass. The issue had found that every
   test of five files passed with it, on the curves that the test drew then.
+- **Point 11.** `as_scalar_grid` of `_validation.py` takes a scalar, or an array of a
+  shape that broadcasts to one value for each point of each coil, and raises a
+  `ValueError` that names the argument otherwise. `winding_pack_set_coil_clearance`,
+  `winding_pack_set_plasma_clearance` and `winding_pack_set_peak_field` take their
+  `winding_pack_rotation` through it, and so does `stellarator_coils`, which broadcast it
+  in the same way and raised the same error of JAX. What a rotation may be is not
+  changed: a shape that broadcast before does now.
