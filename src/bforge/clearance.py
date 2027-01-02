@@ -582,7 +582,9 @@ def winding_pack_set_coil_clearance(
 
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_coil_distance`, half the spacing of
-    the points from them: the two lengths differ in the third order of the step. Each
+    the points from them: the two lengths differ in the second order of the step where
+    the speed along the centre line changes, and in the third where it is even, as on a
+    circle. Each
     place and each line of `curve_set_coil_distance` is then counted :math:`4 S` times,
     and the result is near that distance less :math:`\ell \ln(4 S)`.
 
@@ -660,7 +662,7 @@ def winding_pack_set_plasma_clearance(
         Length of the side of every cross-section along `winding_pack_normal`, in m, a
         scalar. The pieces stand for the winding pack where both sides are small
         compared with the radius of curvature of the centre line. Zero gives
-        `curve_set_plasma_distance` to the third order of the step along a coil, as
+        `curve_set_plasma_distance` to the second order of the step along a coil, as
         the Notes say. The derivative at zero is the slope from above: a piece is
         given sides of 2e-30 m there. A negative value has no meaning.
     winding_pack_ratio : ArrayLike
@@ -763,8 +765,9 @@ def winding_pack_set_plasma_clearance(
 
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_plasma_distance`, half the spacing
-    of the points from them. The two lengths differ in the third order of the step,
-    and the result is `curve_set_plasma_distance` to that difference.
+    of the points from them. The two lengths differ in the second order of the step
+    where the speed along the centre line changes, and in the third where it is even, as
+    on a circle, and the result is `curve_set_plasma_distance` to that difference.
 
     The gap is that to the winding pack. The layers of `required_coil_distance` between
     the plasma and the winding pack are not in it: a design asks for a clearance that

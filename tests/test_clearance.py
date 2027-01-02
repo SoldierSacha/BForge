@@ -2149,7 +2149,7 @@ def circles_crossing_at_a_point(
     in a plane through the x axis that is turned from the plane z = 0 by ``angle``, so
     that the two centre lines cross at that angle. The crossing lies ``first_offset``
     steps of the grid after the first point of the first coil and ``second_offset``
-    steps after that of the second: at 0.5 it is midway between two points.
+    steps before that of the second: at 0.5 it is midway between two points.
     """
     first_phase = 2.0 * math.pi / point_count * first_offset
     second_phase = 2.0 * math.pi / point_count * second_offset

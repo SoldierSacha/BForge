@@ -3268,10 +3268,19 @@ section 19.2, 0.23779 m where it was 0.23777 m, which no section records.
   repository prints these jumps and no test holds them.
 - *A width of zero* does not give the distance of the centre lines exactly, as it did:
   the pieces end in planes and the tangent segments at half the spacing of the points,
-  which differ in the third order of the step, and where a line is lower than its ends
-  the clearance between coils is lower by up to `ds^2 / (8 g)`, of the second order. The
-  plan said the third order for both. Since issue 128 the distance of the centre lines
-  counts its lines too, and that second part is gone:
+  which differ in the second order of the step where the speed along a coil changes and
+  in the third where it is even, and where a line is lower than its ends the clearance
+  between coils is lower by up to `ds^2 / (8 g)`, of the second order. The plan said the
+  third order for both, and this record said it of the two lengths until issue 152. With
+  `s` the speed along the curve and `delta` half a step of its parameter, a piece reaches
+  `s delta + s' delta^2 / 2` after its cross-section and `s delta - s' delta^2 / 2` before
+  it, to the third order, and a tangent segment `s delta` either way. The physics reviewer
+  of pull request 150 measured the largest difference of the two lengths: 6.33e-4, 7.89e-5
+  and 9.86e-6 m on circles of 2 m with 32, 64 and 128 points, which is `R (tan(x) - x)`
+  with `x` half a step and falls to an eighth with twice the points, and 1.259e-2,
+  3.079e-3, 7.490e-4 and 1.847e-4 m with 24, 48, 96 and 192 points on the three coils of
+  the tests, which falls to a quarter. Since issue 128 the distance of the centre lines
+  counts its lines too, and the lowering through a line is gone:
   [`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line).
 - *One or two points on a coil* give `nan`, where the boxes gave a number.
 

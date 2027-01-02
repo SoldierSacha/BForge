@@ -51,3 +51,17 @@ Added 2027-01-01, with the pull request of issue 152: the statement as it was co
   that with 128. Three tests hold it. The measurements are closed forms that the tests
   hold the library to, and not runs of a script: beside the long runs of another session
   the machine ran tests alone.
+
+Added 2027-01-01, with the pull request of issue 152: the maintainer also asked, with the
+same answer, for the three stale sentences that the report of pull request 150 listed
+under "Work to follow".
+
+- The lengths of a piece and of a tangent segment differ in the second order of the step
+  where the speed along the centre line changes, and in the third where it is even, as on
+  a circle. The docstrings of the two clearances and section 12.8 of `docs/validation.md`
+  said the third order.
+- The docstring of the test helper `circles_crossing_at_a_point` says that the crossing
+  lies `second_offset` steps before the first point of the second coil, where it said
+  after.
+- The entry of 2026-12-23 in `docs/decisions/release-3.md` on a width of zero has a dated
+  correction where it stands.
