@@ -3758,7 +3758,7 @@ request for issue 51.
 | `validation/optimizer_turned_results.py` | `refine` against the module of a revision on seven families of problems, with every result that turns from not converged to converged judged (section 13.7) |
 | `validation/optimizer_left_results.py` | `refine` against the module of a revision on those families and on the four of issue 101, with every result that leaves a point at which it was converged judged, on the family `bent` for the record, and the examples of that issue ([`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima)) |
 | `validation/optimizer_kept.py` | What the script above keeps between its runs, below `output/optimizer_kept/`: the result of the revision for every start and what the judge found ([`validation-the-judge-after-issue-101`](#validation-the-judge-after-issue-101)) |
-| `validation/optimizer_gained_and_lost.py` | `refine` against the module of a revision on the same families, for a change after which many runs end elsewhere: the results that are gained and lost are counted, and those that are lost or that moved are judged ([`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement)) |
+| `validation/optimizer_gained_and_lost.py` | `refine` against the module of a revision on the same families, for a change after which many runs end elsewhere: the results that are gained and lost are counted, and those that are lost or that moved are judged ([`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement)). Where a result stayed at its point, the ends of the ranges of its multipliers are compared ([`validation-one-definition-of-balanced`](#validation-one-definition-of-balanced)) |
 | `validation/optimizer_further_starts.py` | `optimize` on problems whose constraint has no value past an edge, the six starts of issue 109, the marked results of issue 53, and the bar of the change for those three issues ([`validation-further-starts-and-undefined-constraints`](#validation-further-starts-and-undefined-constraints)) |
 | `validation/optimizer_coil_size.py` | `optimize` on a stage-two problem of a generic target, with the coefficients of the coils as one array of variables (section 13.6) |
 | `validation/optimizer_range_ends.py` | The search for the ends of the ranges of the multipliers on random linear programs whose function is a sum of their conditions, against exact rational arithmetic (section 13.6) |
@@ -4589,6 +4589,19 @@ a gradient, which need not balance a limit to rounding; and the point in units 2
 apart that the refinement verified with multipliers that leave a seventh of the
 gradient, with those and with the ones that balance it and turn a pull away from its
 limit.
+With the change of
+[`validation-one-definition-of-balanced`](#validation-one-definition-of-balanced) four of
+the cases of this list and of the next have the ends of the program of balance where every
+end was `nan`, and their tests hold those ends, each derived in its comment: the two
+gradients that the refinement takes for one, with the gradient of the cost off by 20
+roundings and through `refine`; the gradients 2**-30 apart with a third 2**-36 off their
+sum; the gradients that cannot be told apart; and the point in units 2**66 apart, with
+either set of multipliers. What this section says elsewhere of ends that are `nan` where
+the multipliers do not balance the gradient or where it cannot be told which gradients
+depend on which, of the three ways in which the test of the ranges asks more than the
+refinement, and of the second case of issue 66, in which each range was the multiplier
+given, is of the code before that change: the ends are those of that program now, where it
+is asked and has a point.
 For the test of dependence: a component off by 160, by 192 and 320, and by 384
 roundings, where a gradient is the other below 171, is not above 341, and cannot be
 told from it between; the same with second derivatives that can change that component
@@ -8866,6 +8879,1035 @@ did by more than 1e-9 and 48 higher.
   nothing else.
 - *Line 8* is met. The calls of `refine` of the batteries took 218.5 s with the module of
   `b1fc89f` and 212.3 s with the one that is checked out, 0.972 times as long.
+
+(validation-one-definition-of-balanced)=
+### 13.12 Issues 66, 67 and 135: one definition of "balanced", asked in exact arithmetic
+
+Three issues were open on whether the multipliers of a converged result balance its gradient.
+`refine` reported multipliers that leave a seventh of the gradient where the variables are in
+units far apart, and counted gradients as independent that depend on one another to the
+letter (issue 66). The ranges of the multipliers were `nan` at three kinds of point that the
+refinement verifies, because the test that guards them asks more than the refinement does
+(issue 67). And a point was reported as converged with a slope left along a constraint, where
+a coupling of rounding size hides it from the ordinary step (issue 135). Each asks in its own
+way what it means that multipliers balance a gradient at a point that is known to a tolerance.
+Rule 4 of the plan of 2026-12-27 gives one definition for the three, and the maintainer
+approved it on 2026-12-28 with changes: the file
+`docs/decisions/release-3/2026-12-28-issue-66-67-135-one-definition-of-balanced.md` has the
+decision. The other five rules of that plan are in
+[`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement).
+
+**The definition.** A point is balanced if some point within the tolerance of it has
+multipliers of the right signs that balance the gradient there. To first order in the move
+that is a linear program (`_balance_program`). Its unknowns are the multipliers `m` of the
+working set and a move `d` of the free variables, in scaled variables:
+
+- no free variable moves by more than 1e-7 or past a limit, and a variable on a limit does
+  not move;
+- the multiplier of an inequality is not negative;
+- along a free variable the pull `g + L d - J^T m` is nothing, and on a variable that a limit
+  holds it points into the limit, each within what the pull is known to.
+
+`g` and `J` are the gradients of the minimized quantity and of the constraints at the point,
+and `L` the second derivatives of the Lagrangian there with the multipliers that the
+refinement has. The move is to a point that need not meet the constraints. A pull is known
+to 64 roundings of the sum of the magnitudes of its terms, the second derivatives times 1e-7
+among them. Where the question is whether the point is balanced, it may also be off by 64
+roundings of the value of the minimized quantity and of its terms, where that is more: over
+the whole range of a variable, a slope below that changes the quantity by less than it is
+known to, which is the measure of rule 1 of
+[`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement). Every rate of the program is a
+derivative as `_expand` gives it, and none comes from a factorization.
+
+**Where it is asked, and what stays as it was.**
+
+1. *The ranges of the multipliers* (`_multiplier_ranges`). Where the multipliers that the
+   refinement reports pass the test that was there (`_balances`), the search that was there
+   gives the ends from them, and every end is the number, or the `nan`, that it was. Where
+   they do not pass, or where it cannot be told which gradients depend on which, every end
+   was `nan`: the ends are now those of the program (`_program_ranges`), the smallest and
+   the largest value of each multiplier over it. The second case of issue 66 is a third
+   place: gradients that the refinement counts as independent are asked in rational
+   arithmetic whether they depend on one another to the letter (`_exact_rank`), and where
+   they do, the ends are those of the program, where each was the multiplier given. A
+   fourth place came with the maintainer's rule of 2027-01-01: where the search meets a set
+   of conditions with a rate that is not finite in the units that it is solved in, it
+   stops, and the ends are those of the program, where `74bb98b` raised an error ("The rule
+   for a set that the search cannot solve", below). In all four places the program is asked
+   for the ends only where no constraint of the working set has a second derivative along a
+   free variable (`_are_ends_asked`): "What the first round of the review found", below, has
+   why. Where it is not asked for them, every end of the working set is `nan` in all four
+   places. Until the maintainer's decision of
+   2027-01-01 the gradients that count as independent were not asked their question beside
+   such a constraint, and each range was the multiplier given there. They are asked it now
+   wherever the program is asked at all (`_is_asked`). Where it is not, each range is the
+   multiplier given, as it was.
+2. *A point that is about to be reported as converged* (`_asked_for_balance`). A point that
+   passed the test and is not balanced is not refused. The shortest move with which the
+   program has a point (`_least_move`) gives two more moves for the refinement to try, each
+   whole or in part, with the constraints restored at its end: a move in its direction as
+   far as the limits of the variables allow, and then the move itself. The refinement goes
+   on from the first of the two at whose end the minimized quantity is lower by more than 8
+   roundings of its two values. The change first tried the shortest move alone, and "The
+   answers of 2027-01-01", below, has why its direction goes first. Where the quantity is
+   lower at neither end, or where no move gives the program a point, the result is converged as it was, and
+   every end of the ranges of the multipliers of its working set is `nan`: no multipliers
+   are known to be those of a minimum within the tolerance of the point. A trial of the
+   refinement also takes a move whose fall its model cannot see, if the quantity does not
+   rise along it: that is not enough here, since a point is left only with a lower one in
+   hand.
+3. *The multipliers that are reported* (`_nearest_multipliers`). Where the ends are those of
+   the program, and the multipliers of the refinement are not of a point of it, the
+   multipliers reported are those of the point of the program for which the largest
+   difference from them is least. Everywhere else they are the multipliers that were
+   reported before, to the last digit.
+
+**How it is computed.** In rational arithmetic, and with no solver of linear programs that
+works in floating point: the decision of 2026-12-06 (`docs/decisions/release-3.md`) took the
+ends of the ranges away from one. Where a point is asked whether it is balanced, which is
+the second use, a check comes first that solves no program: the program is set
+up, and the multipliers at hand, with the move of the free variables that leaves the least
+pull along them (`_balancing_step`, by least squares in floating point), either meet every
+condition to the letter or do not (`_is_met`, one pass over the conditions). The plan had
+named the step to the stationary point of the model for that move. That step keeps the
+constraints, where the move of the program is free of them, and the multipliers at hand pass
+with it less often: at 2,769 of the 3,796 converged results below, against 3,535. Where the
+check fails, the program is solved by the simplex method in two phases on a tableau of
+rationals (`_exact_largest`), with Bland's rule for the pivots, so that it ends. Its answer
+has no rounding: a point or the proof that there is none, and each end as a rational or as
+unbounded. Where the ends of the ranges are those of the program, it is solved for them and
+for the multipliers that are reported, with no check before.
+
+**The size beyond which the program is not asked** is a number of unknowns and of
+conditions, never a time, so that a result does not depend on the machine: 16 unknowns, which
+are the multipliers of the working set and the moves of the free variables, and 64
+conditions (`_is_asked`). The time of a solve grows quickly with both, and so does the length
+of the rationals. With scratch scripts that are not in the repository, on macOS on arm64:
+
+| Program | Unknowns | Conditions | One solve |
+|---|---|---|---|
+| The converged results of the eleven families below | up to 12 | up to 36 | 0.09 to 1.8 ms in the median of a family, 24.5 ms at the most |
+| Made for the timing | 15 | 51 | 0.19 s |
+| Made for the timing | 20 | 68 | 0.88 s |
+| Made for the timing | 25 | 85 | 2.5 s |
+| Made for the timing | 30 | 102 | 7.4 s |
+| A kept expansion of the coil problems of section 13.6, 60 variables | 61 | 241 | stopped after 17 minutes, not ended |
+
+The ranges take one solve for a point and two for each multiplier, and one more for the
+multipliers that are reported. Beyond the size nothing is asked: not the program, not the
+check that comes before it, and not whether gradients that count as independent depend on
+one another to the letter.
+The ranges are what they were, and a converged result is what the second-order test says.
+Nothing would follow from the check alone, since a point is not refused for what it lacks,
+and rational arithmetic has its cost there. On four kept expansions of those coil problems
+the check takes 0.02 to 0.03 s with 60 free variables and 0.11 to 0.12 s with 128, where the
+multipliers of the model of the working set meet the program at all four. The rank of
+gradients made for the timing takes, in rationals, 0.19 s for 20 gradients along 128
+variables, 2.3 s for 30 along 400 and 26 s for 60 along 400. The first commit of the change
+asked that rank of every converged point with independent gradients, at any size, and the
+check as well: the first round of its review found the cost of the rank, and both are now
+asked within the size alone. Nothing is asked either where the working set
+gives another curvature for other multipliers (rule 2 of
+[`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement) says where): the
+second derivatives of the program would then depend on its unknowns.
+
+**The examples of the issues.** The exact ends are by hand, and the tests that hold each
+case have the derivation. The second column is what `74bb98b` gives, which is `main` before
+the change.
+
+| Case | `74bb98b` | Exact ends | With the change |
+|---|---|---|---|
+| Issue 66, case 1: units 2**66 apart, with the multipliers -245760, 0 and 0 that the refinement returned | `nan` for every end | from -204800; up to -5 * 2**-15, which is -1.52587890625e-4; from 0 | -204800.00000001 and no upper end; no lower end and -1.5258789062497e-4; 0 and no upper end. The multipliers reported are -204800.00000001, -1.5258789062497e-4 and 0 |
+| Issue 66, case 2: a gradient that depends on the two others to the letter, with the multipliers -1, 3 and 4 | each range the multiplier given | up to 3; from -1; from 0 | up to 3.00000009; from -1.00000009; from 0. The multipliers are kept |
+| Issue 67, case 1: a point verified with a limit released | `nan` for every end | 1 to 1.001; 0 to 0.999; 0 to 0.999 | those, each within 3e-13 |
+| Issue 67, case 2: a multiplier reported as zero that the model has below zero | `nan` for every end | from 0; from 0.9999999 | 0 and 0.9999998999999716, each without an upper end |
+| Issue 67, case 3: a multiplier of zero that comes out at a rounding above zero | `nan` for every end | 0 to 2; 0 to 2; 1; 0 | 0 to 2.0000000000001 twice; 0.99999999999991 to 1.00000000000009; 0 to 7.9e-30 |
+
+Case 1 of issue 67 has no multipliers of the right signs at the point itself. The balance
+along the first variable asks that the three come to 2. The limit then holds the second
+variable only if the first multiplier is at most 1, and the third only if the two others come
+to at most 0.999: together that is at most 1.999. Its minimum is 5e-8 away along the first
+variable, which is within the tolerance, and the ends of the table are those over every point
+that near. In case 2 of issue 66 the
+ends are wider than the exact ones by 9e-8: the gradient of the third constraint is 2**-19
+of those of the first two, and what the pulls are known to, 64 roundings of their terms, is
+that much of its multiplier. The ends of the
+program are over what the derivatives are known to, and not over the derivatives taken as
+exact.
+
+**The allowance for the ends of the ranges.** The maintainer's answer to question 2 of the
+plan gives a pull the larger of the two allowances. For the ends of the ranges that gives
+wrong numbers where the units are far apart. In case 1 of issue 66 the value of the
+minimized quantity and its terms come to 1.6e10, and 64 roundings of them to 2.3e-4, where
+the terms of the pull along the first variable come to 2.5e-10. With that allowance the
+program gives the first multiplier from -2.58e11 and the second up to 960, where the exact
+ends are -204800 and -1.5e-4. As built, the larger allowance decides whether a point is
+balanced, which is what `refine` asks of a point, and the ends are found with the roundings
+of each pull's own terms alone. Where the ends are those of the program and only the larger
+allowance gives it a point, the point is balanced and those ends are `nan`. On the seeds
+below, 25 converged results have a point with the larger allowance alone, and the ends of
+none of them are those of the program: the search gives the ends of 24, as before, and the
+25th has `nan` for the other curvature of its working set. One argument of
+`_balance_program` holds the difference. This was put to the maintainer on 2026-12-30, who
+confirmed it on 2027-01-01: the answer to question 2 was wrong for the ends. With the larger
+allowance the ends depend on a constant that is added to the cost, and with the roundings of
+each pull's own terms they do not. The first end of that case is -204800 with the second,
+whatever the cost is. With the first it is -2.58e11 as the test writes the case, where the
+cost is -8.05e9 at the point, -1.29e11 for the same case written with a cost that is zero
+there, and -1.6e16 with 1e15 added to that one. The maintainer gives -3.2e16 for a cost of
+1e15, which is what it is where the terms of the cost come to 1e15 as well as its value.
+
+**What was known when the bar was first written**, on seeds that the bar does not use: seeds 0 to
+99 of the seven older families, 4,200 starts, and seeds 100000 to 100099 of `plain`, `box`,
+`saddle` and `two`, 400 starts, refined on macOS on arm64 with scratch scripts that are not in
+the repository. The second use then tried the shortest move alone, and the numbers of this
+part are of the change as it then was. Those of the change as it is are in "What was known
+when the bar was written again", below.
+
+- *What the program says of the results that are converged at `74bb98b`.* Of the 3,796 of
+  the older families, the multipliers at hand pass the check at 3,535 with the larger
+  allowance. The program has a point at 3,787 and none at 9, which are 2 of `coupled` and 7
+  of `tangled`. With the roundings of each pull's own terms alone it has a point at 3,762 and
+  none at 34: 3 of `shared`, 3 of `weak`, 2 of `coupled` and 26 of `tangled`. At 56 of the
+  3,796 the working set gives another curvature for other multipliers, one of the 9 among
+  them. Of the 308 converged results of the four families the program has a point at all
+  but one, of `saddle`, which is of that kind as well.
+- *What the second use changes on those seeds.* Eight results are converged at `74bb98b`,
+  not balanced, and asked. At two no move gives the program a point (`tangled` 9, starts 2
+  and 4). At five the move is tried and does not end lower: `coupled` 6, start 5, and
+  `coupled` 9, start 3, whose moves are 7.2e-7 and 1.5e-7 long, and `tangled` 47, start 3,
+  `tangled` 58, start 2, and `tangled` 92, start 3, whose moves are 1.7e-4, 4.8e-7 and 9.8e-5
+  long. Those seven stay where they were, converged, with ends that were numbers and are
+  `nan`. At one the move is taken: `tangled` 73, start 5, ends converged 4.6e-7 away, lower
+  by 7e-15, at a cost of -0.125, at a point that is not balanced either, so
+  that its ends are `nan` too. No result is lost and none is gained: 3,796 and 308 are
+  converged with the change as before. The steps of the older families are 13,552 in all,
+  where they were 13,551. No result of the four families changes. Start 4 of `tangled` 82,
+  which the maintainer named for a right result that a veto would lose, is balanced as the
+  question is built.
+- *On the seeds of issue 135*, 10000000 to 10000149 of `tangled`, which the plan had tried
+  and the bar does not use: 900 starts, of which 736 are converged at `74bb98b`. Thirteen
+  results change. Seven stay where they were, converged and not balanced, with ends that
+  are `nan`: no move gives the program a point at four of them (starts 2 and 3 of seeds
+  10000065 and 10000131), and the move does not end lower at three (10000100, start 4,
+  10000129, start 5, and 10000130, start 5). Four take the move and end converged
+  elsewhere, each lower: starts 0, 1 and 2 of seed 10000129, by 5e-14, 2.6e-11 and 1.3e-10
+  of the cost, 1.9e-6 to 2.3e-4 away, and start 1 of seed 10000145, by
+  5.8e-8, 0.44 of the range of a variable away, after 120 steps where it took 15. Two are
+  lost.
+- *The two that are lost* are starts 0 and 4 of `tangled` 10000145. At `74bb98b` they
+  converge after 7 and 10 steps. With the change they end after 147 and 161 steps, not
+  converged, with "the iteration limit was reached", 2.9e-3 and 0.33 of the range of a
+  variable away and lower by 3.8e-10 and 4.3e-8. Traced with a scratch script: each run
+  passes the test 9 and 10 times on its way. Each time the point is not balanced and lacks a
+  move 9.2e-7 long, of which the trial takes 3.9e-7, and the cost falls from one such point
+  to the next by 4e-13 to 2e-10. Between them the ordinary step and the search of issue 101
+  take the steps, and the run ends when that search gives its 31st step, which is one more
+  than `_SEARCH_STEP_LIMIT` allows. Start 1 of the seed goes the same way and arrives, with
+  23 steps of the search. The judge finds a lower point within 1e-4 beside each of the three
+  results of `74bb98b`, and none beside the new end of start 1: the three were converged
+  short of a minimum, on a slope that the ordinary step does not see. From the new ends of
+  the two that are lost, the module of `74bb98b` goes on. By the measure of line 2 of the
+  bar below, such a loss is of a run that took another way and stopped at something that the
+  code of `74bb98b` has too. The count of that line does not ask why: it asks ten results
+  gained for each one lost, and the rule gains none, since it verifies no point that the
+  test does not. On these seeds and those above, 5,500 starts in all, 2 results are lost
+  and none is gained. If a result of this kind is among the cases of the bar, line 2 is not
+  met.
+- *A variant that was measured and is not built.* With the direction of the missing move
+  tried first as far as the limits of the variables allow, in the parts in which the
+  refinement tries any move, and the move itself after it, none of the 5,500 starts is lost
+  and none is gained. Ten results end elsewhere, each lower: `coupled` 9, start 3, by 1.0e-9,
+  `tangled` 47, start 3, by 0.033, `tangled` 58, start 2, by 1.6e-8, `tangled` 73, start 5,
+  the three of seed 10000129 that move as built, and the three of seed 10000145, by 4.5e-8,
+  5.8e-8 and 8.5e-8 after 18, 24 and 14 steps. The steps are 25,255 in all, against 25,207 at
+  `74bb98b` and 25,614 with the rule as built, and 12 results have ends that were numbers
+  and are `nan`, against 17. The maintainer's answer to question 3 names the move that the
+  program lacks, and this is another move: it was put to the maintainer, and the change then
+  had the rule as it was approved. The maintainer chose the variant on 2027-01-01.
+- *The ranges*, as they are with the corrections of the first round of the review, which
+  were made after the bar was written. An end was `nan` at 18 of the 4,104 converged
+  results, and is at each of them with the change. At 8 the working set gives another curvature and the program is not
+  asked: `saddle` 100074, start 0, five starts of `tangled` 13, `tangled` 39, start 1, and
+  `tangled` 93, start 2. At 4, the starts 0, 1, 3 and 5 of `weak` 78, a constraint of the
+  working set is curved along the free variable, and the program is not asked for the
+  ends: the first commit of the change gave numbers there, and the first round of its
+  review showed them to be too narrow. At 6 the search does not resolve one end or two and
+  gives the others, as before: starts 2 and 3 of `weak` 31, 3 and 5 of `weak` 48 and 3 and 5
+  of `weak` 77. An end that the search leaves open is not asked of the program. The program takes every rate to the letter, and a rate that is the
+  rounding of a difference bounds, at some very large value, a multiplier that nothing
+  bounds: the search counts such a rate as zero and leaves an end open where it cannot
+  tell, and the program has no such doubt to give. With the 8 results of the second use
+  whose ends are `nan` now, 26 converged results have an end that is `nan`. On these seeds
+  the first use gives no end that was `nan`: what it gives is in the table of examples
+  above and in the battery of the review, below.
+- *The battery of the units.* `optimizer_range_units.py 4242 100` prints the same table
+  with the module of `74bb98b` and with the change: no wrong end, and in every row the same
+  number of corners with an end that is `nan`. Its corners have multipliers that balance to
+  the letter, so that the search gives their ends, as before.
+- *The reported multipliers*, with those corrections as well, are those of `74bb98b` at
+  each of the 4,103 results of those seeds that are converged both times with every
+  variable at the same number: with the first commit they were others at the four results
+  of `weak` 78. The one
+  result whose move was taken has the multipliers of its new end.
+
+**Another curvature for other multipliers.** The plan had every range that is a number stay
+that number, and the maintainer's answer to question 4 had the ranges `nan` where the working
+set gives another curvature for other multipliers. At such a working set the search gives
+every end as a number at `74bb98b`, at 49 of the 56 converged results of the older families
+above that have one. As built those numbers stay, and it is the program that is not asked
+there. The other reading would turn the ends of those 49 results to `nan`. The maintainer
+confirmed what is built on 2027-01-01: a range is over the multipliers that balance the
+gradient, and curvature has no part in that.
+
+**What stays a known limit.**
+
+- A converged result that is not balanced, at which neither move ends lower or there is none,
+  stays converged, by the maintainer's answer to question 3: a point is left only with a
+  lower one in hand. Its ends say so, being `nan`.
+- Beyond 16 unknowns or 64 conditions, and where the working set gives another curvature for
+  other multipliers, nothing is asked, and the ends that were `nan` stay so. The coil problems of sections 13.6 and 19.2 are beyond the
+  size. Gradients that count as independent are not asked there whether they depend on one
+  another to the letter, and each range stays the multiplier given: case 2 of issue 66 with
+  ten more free variables, which is 17 unknowns, has the ranges -1, 3 and 4, where its
+  multipliers go up to 3, from -1 and from 0. That is what is left of issue 66 besides
+  issue 148, and the issue is closed with it by the maintainer's decision of 2027-01-01.
+- Where a constraint of the working set has a second derivative along a free variable, the
+  program is not asked for the ends. They are `nan`, or what the search gives, or the
+  multiplier given where the gradients are independent to the letter as well.
+- An end that the search gives is measured from the multipliers of the refinement, which
+  pass its test where they balance the gradient within a part in a million. With units up
+  to 2**30 either way of 1 such ends are off by 1 to 9 parts in a million at 2 of the 4,200
+  draws of the review's battery, below, with the same numbers at `74bb98b`, and at one
+  draw a multiplier of zero is reported as 1.1e-15. Issue 66 counts such ends as wrong,
+  the plan kept every end of the search as it is, and issue 148 has the three cases. The
+  maintainer accepted them on 2027-01-01, and the docstring of `multiplier_ranges` says
+  where such an end can be off:
+  `docs/decisions/release-3/2027-01-01-issue-148-ends-of-the-search-where-units-are-far-apart.md`.
+- The search for the ends (`_furthest`) stays in this release, by the maintainer's answer to
+  question 7. Its retirement is a line of issue 39.
+- The ordinary step is as it was. Issue 135 asked that it see the slope which a coupling of
+  rounding size hides. The question of balance is asked in its place of a point which that
+  step takes for stationary, where the program is small enough to be asked. On the seeds
+  of the issue it finds 13 such results of 736, as above. Whether each is of the cause that
+  the issue traced was not looked at, and its own case, seed 10000116, converges as it did
+  since the search of issue 101.
+
+**The bar**, as the maintainer set it on 2026-12-28 for both pull requests of the plan. The
+maintainer had it run once more on 2027-01-01, with two lines changed: "The bar, once more, on
+new seeds", below. It was
+written here and committed with the change, its tests and the scripts that hold results to
+it, before any of its seeded cases, its batteries, its recoveries or its run of section
+19.2 was run. What had been run by then, on other seeds, is above, with what the
+corrections of the first round of the review changed of it said where it stands. The examples of line 6
+are no such cases: the tests of the five cases were written with the change, the tests of
+the copies of issue 76 and the seven examples were there before it, and seed 10000116 is
+among the seeds of issue 135 above.
+Every case compares the refinement that is checked out with that of `74bb98b`, start by
+start. A result is *lost* if it was converged at `74bb98b` and is not now, and *gained* the
+other way round.
+
+1. A result is judged only if it is lost, or is converged both times at points that differ by
+   more than 1e-7 in a scaled variable. Every other result is counted.
+2. Of the results that were converged, over all the cases together, at most 1 in 200 is lost,
+   and at least ten are gained for each one that is lost. The five lost results that end
+   highest are traced, and so is every lost result from whose new end the module of `74bb98b`,
+   started there, goes on. A loss is a fault if the rule ends the run there, and none if the
+   run took another way and stopped at something that the code of `74bb98b` has too. A fault
+   fails the bar.
+3. The share of converged results with a lower point within 1e-4 is not larger than it was,
+   taken as line 3 of the bar of
+   [`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement) takes it: on the first 100 seeds of each of
+   the four families and on the first 20 of each of the seven older ones, in the two groups
+   apart, among the results that are gained against those that were converged at `74bb98b`.
+   The share among all the results that are converged now is reported beside it. Where that
+   one comes out larger in a group, the maintainer's answer of 2026-12-30 holds: the change
+   does not wait for it, provided that for each result which makes it larger the quantity
+   first rises on the straight way to the lower point.
+4. No start of the four families that is a saddle by the numbers drawn is verified at the
+   start.
+5. No end of a range that the search gives at `74bb98b` is another number. On the seeded
+   cases that is asked of every result that is converged both times with every scaled
+   variable at the same number (`ends_counted` of `optimizer_gained_and_lost.py`): the ends
+   that were `nan` and are numbers are counted, and so are those that were numbers and are
+   `nan`, which the second use makes. The script fails the line for any end that was a
+   number and is another. Such an end is then traced: where the gradients of its working
+   set depend on one another to the letter, which is the second case of issue 66, each
+   range was the multiplier given and is that of the program by design, and that is no
+   failure. The two batteries of the ranges of section 13.6,
+   `optimizer_range_ends.py` and `optimizer_range_units.py`, print what they print at
+   `74bb98b`, but that an end which was `nan` may be a number: the second judges every end
+   against rational arithmetic of its own, and fails for a wrong one.
+6. The five cases of the table of examples above give the ends of its last column: the tests
+   `test_multipliers_that_are_not_those_of_the_point_have_the_ranges_of_the_program`,
+   `test_gradients_that_depend_on_one_another_to_the_letter_alone_get_the_programs_ranges`,
+   `test_a_point_verified_with_a_limit_released_has_the_ranges_of_the_program`,
+   `test_a_multiplier_reported_as_zero_leaves_the_ranges_of_the_program` and the third case of
+   `test_the_ends_of_the_multipliers_over_the_program_are_those_of_exact_arithmetic` hold
+   them. The seven examples of
+   [`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) are met,
+   the second of them, which is the example of issue 129, at its least. The tests of the
+   copies of issue 76 pass,
+   `test_a_coefficient_that_is_rounding_makes_no_other_curvature_of_a_copy` and
+   `test_copies_of_a_curved_constraint_are_no_other_curvature_and_a_changed_copy_is`.
+   The six starts of `tangled` 10000116, which is the case of issue 135, give what they give
+   at `74bb98b`, in every number: each ends converged at a cost of -0.026920265864603.
+7. The recovery of section 18.2 with `speed_variance` bounded converges, the other recoveries
+   print the digits that they print at `74bb98b`, the case of 60 variables of section 13.6
+   ends at the same digits after the same number of iterations, and the problem of section
+   19.2 keeps the coils that it keeps at `74bb98b`.
+8. The calls of `refine` of the batteries take no more than 1.10 times as long in all as with
+   the module of `74bb98b`, each call timed with both modules in one process.
+
+The first four lines are those that the maintainer put in the place of the first three of the
+plan, and lines 5 to 8 are its lines 4 to 7, with four differences. Line 5 has two things
+that the line of the plan did not name. One is an end that was a number and is `nan`: the
+maintainer's answer to question 3 makes such ends, at a converged result that is not
+balanced, so that the line counts them. The other is an end that is another number where
+the gradients depend on one another to the letter: the plan has that change, for the
+second case of issue 66, beside a line that has no exception for it. In line 6 the copies of issue 76 are
+asked of the tests that hold them, where the bar of that section asked a kept case of a
+scratch script. And line 7 has the case of 60 variables, which the plan did not name and
+that bar added. How the share of line 3 is taken was answered in the maintainer's place for
+the bar of that section, and is taken the same way here.
+
+**The cases.** `optimizer_gained_and_lost.py` is the script of the seeded cases. The rule was
+not tried on the seeds below. The four families were first given the seeds 400000 to 400599:
+`plain`, `box` and `saddle` were started on those with the first commit and stopped, as "What
+the first round of the review found" has it, and the seeds of the four families were then
+moved, so that no seeded case has been run before the bar is. The seeds are off those of the plan, off those of the maintainer's
+runs, off those of the bar and of the rehearsal of
+[`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement), and off every seed that
+[`validation-saddles-verified-as-minima`](#validation-saddles-verified-as-minima) names.
+
+| Cases | Starts or calls | Lines |
+|---|---|---|
+| `optimizer_gained_and_lost.py 74bb98b plain 410000 410600`, and the same with `box`, `saddle` and `two` | 600 each | 1 to 5 |
+| The same with `weak 700000 700200`, and with `coupled`, `sloped`, `tangled`, `shared`, `curved` and `mixed` | 1,200 each | 1 to 3 and 5 |
+| `optimizer_before_after.py all moved:74bb98b`, then `table moved:74bb98b` | The calls of `refine` of the fourteen batteries | 1, 2 and 8 |
+| `optimizer_gained_and_lost.py total` with the outputs of the eleven families and the table | | 2 to 5 |
+| `optimizer_range_ends.py 11 2000` and `optimizer_range_units.py 2026 300`, at `74bb98b` and with the change | | 5 |
+| The seven tests named in line 6, `optimizer_left_results.py examples`, and `optimizer_gained_and_lost.py 74bb98b tangled 10000116 10000117` | | 6 |
+| `coil_recovery.py recover 1`, `recover 2`, `recover 2 1e-6` and `pinned`, `optimizer_coil_size.py 3 3 48 12 800 held`, and the optimization of section 19.2 | | 7 |
+
+The batteries are no seeded cases. Their calls are counted in line 2 with the rest, and the
+ends of their ranges are not compared by `total`. The table of `optimizer_before_after.py`
+says for each battery how many calls are the same in every number, ranges included. A call
+that stays at its point with other ranges or multipliers is not among them, and the table
+does not list it: what differs at such a call, if there is one, is looked at with a scratch
+script and reported.
+
+**What the first round of the review found**, on `e2b9a4e`, the first commit of the change.
+The seeded families of the bar had been started on that commit, and were stopped by hand four
+and a half minutes later, when the first finding came in, with `plain` ended, `box` under
+way and `saddle` begun. None of their outputs was read before the corrections below were made,
+and the seeds of the four families were moved off those that had been started. The bar is
+run on the commit that has the corrections.
+
+- *Ends that depend on the multipliers given, where a constraint is curved.* The program
+  takes the second derivatives of the Lagrangian with the multipliers given, as the plan
+  wrote it. The physics review showed what that leaves out: another multiplier of a curved
+  constraint changes the pull by its curvature times the move, which is of first order in
+  the move as the rest of the program is. Its case by hand has `u0` free at 1/2 and `u1` on
+  its lower limit, the margins `u0 - 1/2` and `u1 + 1e4 (u0 - 1/2)**2 / 2`, and the cost
+  `u0 + u1 + (u0 - 1/2)**2 / 2`. At the point the first multiplier is 1 and the second
+  anything from 0 to 1, and over the points within 1e-7 the first goes from 0.9990001 to
+  1.0009999. The program gave 1 - 1e-7 to 1 + 1e-7 with the multipliers 1 and 0, which
+  balance to the letter, 0.9995001 to 1.0004999 with 1 and 1/2, and the right ends with 1
+  and 1 alone. The four results of `weak` 78 above were of this kind: at start 0 the first
+  commit reported the first multiplier from 0 to 5.0e-10, and the review found it from 0 to
+  2.1e-5 over 401 points within 1e-7 along the free variable. The program is now asked for
+  the ends, and for the multipliers to report, only where no constraint of the working set
+  has a second derivative along a free variable (`_are_ends_asked`). That is the
+  maintainer's answer to question 4 taken further than the test of rule 2 takes it, which
+  looks along the directions that the constraints leave open. Whether a point is balanced
+  is still asked of the program at a curved constraint, with the second derivatives taken
+  with the multipliers at hand: the review asked the eight results of the second use above
+  again with the curvature counted with the multipliers of the moved point, and none became
+  balanced.
+- *Rational arithmetic at any size.* The code review found that the first commit asked the
+  exact rank of the gradients at every converged point with independent gradients, whatever
+  its size, where beyond 16 unknowns the answer changes nothing: 26 s for 60 gradients along
+  400 variables here. The rank is now asked only where the program is, and so is the check
+  of the second use, of which nothing followed beyond the size.
+- *An end beyond the largest float raised an error.* With 11 inequalities in a chain, every
+  number of them between 1e-15 and 1e15, and multipliers that do not balance, the last end
+  is a rational of about 1e330, and its conversion raised `OverflowError`. Such an end is
+  now the largest float, as the other rationals of the module are given.
+- *Faults that no test caught.* Of 64 faults that the physics review made in the new code,
+  60 failed a named test, one did not end, and three passed every test: the magnitude of the value in the larger allowance taken with
+  its sign, which a test with a cost below zero now holds, and two other ways to choose the
+  row that leaves among those that tie in the solver. For those the review found no program
+  on which they do not end, among 6,001 degenerate ones, and none is known here: that half
+  of Bland's rule stands on its proof and on no test. Of 82 faults made here on the tree of
+  the first commit, 79 failed a named test, two did not end within 150 s, and one
+  passed: the least move taken for any move that balances, which has its test now.
+- *The battery of the review through `refine`*, of its own writing: linear costs over
+  linear margins, every number a small whole number times a power of two, with units up to
+  2**20, 2**30 and 2**40 either way of 1, each end judged within 1e-6 against the ranges at
+  the point in rational arithmetic by an elimination of its own. Run here on seeds 0 to
+  1,399 at each of the three, 4,200 draws, with the module of `74bb98b` and with the
+  corrections:
+
+  | | Every end right | An end `nan` | A wrong end | Ended elsewhere |
+  |---|---|---|---|---|
+  | `74bb98b` | 3,822 | 119 | 3 | 256 |
+  | With the corrections | 3,935 | 6 | 3 | 256 |
+
+  At 83 of the 119 the multipliers that `74bb98b` reports are outside the exact ranges, and
+  at none with the corrections. The three wrong ends are ends of the search, the same
+  numbers with both modules: two are off by 1 to 9 parts in a million with units up to
+  2**30, and one is a multiplier of zero that is reported as 1.1e-15, with units up to
+  2**20. Issue 148 has them. The review itself reported 3,073, 113, 2 and 212 at `74bb98b`
+  and 3,182, 4, 2 and 212 on the first commit, for 3,400 draws whose seeds it did not keep.
+- *What else the physics review checked by its own means.* It solved 3,000 programs with
+  an elimination of its own, which could take 2,974 of them, and set up the program of
+  6,000 points from the decision file alone, with either allowance, of which the
+  elimination could take 11,798 of the 12,000. The solver agreed on each of the first, and
+  in the second whether a program has a point and every end agreed. Outside the change it
+  found that `_multiplier_ranges` raises an error of the singular value decomposition for a
+  chain of gradients with entries of 1e-30 and 1e30, at `74bb98b` as well: issue 149.
+
+**What the second round of the review found**, on `68c434f`, the commit of the corrections.
+The physics review confirmed by its own means what that commit computes: the ends beside
+constraints that are not curved along a free variable on 3,780 calls, within 5.3e-12 of
+those of an elimination in rationals and the same for three sets of multipliers given, no
+end from the program on 3,507 calls beside a curved constraint, the counted size of the
+program on 2,700 working sets, and the chain of 11 inequalities, whose last end is now the
+largest float. It failed the commit on its tests: of 30 faults that it made in the code of
+the commit, four passed every test of `tests/test_active_set.py`,
+`tests/test_optimization.py` and `tests/test_validation_scripts.py`. The code review found a
+fifth of the same kind. Each has a test now, written from a case by hand, and no line of
+`src/` is changed by them.
+
+- The question of balance asked beside a curved constraint only where the ends are: 6 of the
+  8 results of the second use above sit beside one, and would have gone back to what they
+  were at `74bb98b` unseen. The corner of the test of the curved program, with the
+  multiplier 2, lacks a move of 1/9.
+- A second derivative between variables on their limits taken for one along a free
+  variable: with the margin `u1 + 1e4 u1**2 / 2` in the case by hand above, the ends are
+  asked and are `1 - 1e-7` to `1 + 1e-7` and 0 to 1, whichever multipliers are given.
+- A constraint outside the working set counted in the size of the program, as an unknown or
+  as a condition: the largest program that is asked, with one more inequality whose margin
+  is 1/4 at the point, is asked all the same.
+- The multipliers at hand checked against the program beyond the size: the result is the
+  same, and the test now holds that the program is not set up there.
+
+The review noted, for the maintainer, that gradients which depend on one another to the
+letter and count as independent keep the multiplier given beside a curved constraint, as at
+`74bb98b`, where the rank could be asked within the size and the ends be `nan`. The
+maintainer decided on 2027-01-01 that they are `nan` there.
+
+**What the bar gave the first time.** It was run on 2026-12-31, on macOS on arm64, on `68c434f`, with the tree
+as committed. The optimization of section 19.2 was run last, with the tests and the record
+of the following commit already in the tree and `src/` as committed. Every line is met.
+
+| Family | Starts | Converged at `74bb98b` | Converged now | Gained | Lost | More than 1e-7 apart | The same in every number | Ends that were numbers and are `nan`, at the same point |
+|---|---|---|---|---|---|---|---|---|
+| `plain` | 600 | 522 | 522 | 0 | 0 | 0 | 599 | 2 |
+| `box` | 600 | 436 | 436 | 0 | 0 | 0 | 599 | 2 |
+| `saddle` | 600 | 440 | 440 | 0 | 0 | 0 | 600 | 0 |
+| `two` | 600 | 469 | 469 | 0 | 0 | 0 | 600 | 0 |
+| `weak` | 1,200 | 1,186 | 1,186 | 0 | 0 | 0 | 1,200 | 0 |
+| `coupled` | 1,200 | 1,071 | 1,071 | 0 | 0 | 0 | 1,197 | 4 |
+| `sloped` | 1,200 | 825 | 825 | 0 | 0 | 0 | 1,200 | 0 |
+| `tangled` | 1,200 | 979 | 979 | 0 | 0 | 0 | 1,182 | 76 |
+| `shared` | 1,200 | 1,183 | 1,183 | 0 | 0 | 0 | 1,200 | 0 |
+| `curved` | 1,200 | 1,196 | 1,196 | 0 | 0 | 0 | 1,200 | 0 |
+| `mixed` | 1,200 | 1,200 | 1,200 | 0 | 0 | 0 | 1,200 | 0 |
+| All eleven | 10,800 | 9,507 | 9,507 | 0 | 0 | 0 | 10,777 | 84 |
+
+- *Lines 1 and 2* are met. No result is lost and none is converged more than 1e-7 away, so
+  that none is judged. Of the 26,194 results that were converged, 9,507 of the families and 16,687
+  calls of the batteries, none is lost, where the bar allows 130, and none is gained, where
+  it asks for none. The steps of the families are 29,828 in all, where they were 29,826.
+- *What changed.* 23 results of the families are not the same in every number. At 22 the
+  result is where it was, with the multipliers that it had, and ends of its ranges that
+  were numbers are `nan`, 84 ends in all: these are converged results that are not balanced,
+  at which the move is not taken or there is none. They are start 0 of seed 410235 of
+  `plain` and of `box`, starts 2 and 5 of `coupled` 700097, and 18 results of `tangled`, on
+  seeds 700012, 700019, 700029, 700102, 700122, 700143, 700157, 700177 and 700179. At one,
+  start 3 of `coupled` 700125, the move is taken: the result ends 8.6e-15 away after two
+  more steps, lower by 1.9e-15 at a cost of -0.0265, and is not balanced there either. Its
+  two ends are `nan` as well, where they were numbers, and the script of the bar does not
+  count them, since the result is not at the same point to the last digit. A scratch
+  script that refines the starts of those four families with both modules says which they
+  are, since the script of the bar counts them. No result of the kind of the two that are
+  lost on the seeds of issue 135, above, is among the cases of the bar.
+- *Line 3* is met, with nothing to compare: no result is gained. Among the sampled results
+  that are converged, 45 of 311 have a lower point within 1e-4 in the four families and 24
+  of 772 in the older ones, at `74bb98b` and now alike, and none has one now where the
+  result of `74bb98b` had none.
+- *Line 4* is met: no start that is a saddle by the numbers drawn is verified at the start,
+  and no start raises an error.
+- *Line 5* is met. No end that was a number is another number, none that was `nan` is a
+  number, and no result that stayed at its point has other multipliers. The 84 ends above
+  are numbers that are `nan`. `optimizer_range_ends.py 11 2000` and
+  `optimizer_range_units.py 2026 300` print with the change what they print with the module
+  and the scripts of `74bb98b`, to the letter. All 16,848 calls of the batteries are the same
+  in every number, ranges and multipliers with them: 16,687 are converged both times at the
+  same point, and 161 neither time, with the same message.
+- *Line 6* is met. The 23 cases of the seven tests pass. None of the seven examples fails,
+  and the second and the last end at the least, -1.105285263e-8, with the multiplier
+  4.421057e-7. The six starts of `tangled` 10000116 are the same in every number.
+- *Line 7* is met. The recovery of section 18.2 with `speed_variance` bounded converges after
+  27 iterations. The three other recoveries print what they print with the module of
+  `74bb98b` but for the times: converged after 22 iterations, not converged after 116, and
+  converged after 25. The case of 60 variables converges after 213 iterations with either,
+  with the same digits. The optimization of section 19.2 converges after 3,001 iterations,
+  with the same numbers of calls of the cost and of its second derivatives as with the code
+  of `74bb98b`, and keeps the same coils: the file of the currents and of the coefficients
+  that the two runs kept is equal byte for byte, and `stage_two_coils.py compare` and
+  `balance` print the same for both. The run with the code of `74bb98b` is the one that the
+  bar of
+  [`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement)
+  made on `757aae3`, whose `src/` is that of `74bb98b` to the letter.
+- *Line 8* is met. The calls of `refine` of the batteries took 279.9 s with the module of
+  `74bb98b` and 282.2 s with the one that is checked out, 1.008 times as long.
+- *The machine.* Six test processes that the mutation runs of this change had left behind,
+  each in a loop without end at a core, ran beside every case of the bar, and were found
+  and stopped 37 minutes into the optimization of section 19.2, which took 2,685 s where
+  the run on `757aae3` took 1,632 s. They change no result. The times of line 8 are of calls
+  that were timed with both modules in turn in one process, under the same load.
+
+**The answers of 2027-01-01.** The maintainer answered what the pull request had put to them,
+and the decision file has each answer. The allowance of the ends and the numbers at another
+curvature stay as built. Two answers change the code, and a third thing is cured in the same
+pull request:
+
+- *The missing move.* The direction of the move that a point lacks is tried first, as far as
+  the limits of the variables allow, in the parts in which the refinement tries any move, and
+  the move itself after it: the variant of "What was known when the bar was first written".
+  The shortest move is a few tolerances long where a slope is slight. A run that takes it at
+  each point of such a slope comes down a little at a time, and the two results that were
+  lost ended by the limit on the steps of the search of issue 101 before they arrived. A
+  point is still left only with a lower one in hand.
+- *Gradients that depend on one another to the letter, beside a curved constraint.* They
+  kept the multiplier given as their range, as at `74bb98b`. They are now asked in rational
+  arithmetic wherever the program is asked (`_is_asked`), and since the program is not asked
+  for the ends there, every end is `nan`. The test that held the old behaviour has case 2 of
+  issue 66 with `1e-9 (u3 - 1/2)**2` added to its first equality: the multipliers of that
+  case go up to 3, from -1 and from 0, and the ranges said that they are -1, 3 and 4 and no
+  others.
+- *Issue 149.* `_multiplier_ranges` raised `LinAlgError: SVD did not converge` for six
+  inequalities in a chain whose gradients have entries of 1e-30 and 1e30: the issue has the
+  case, which the physics review of the first round found. The search for the ends takes
+  each set of conditions in two scalings and keeps the better one (`_first_scaling`), and
+  then in a third, with each unknown in the unit of what its sum is known within
+  (`_solved_in_floats`). For this chain the units of the second scaling are finite, and in
+  one set of 924 the product of the units of an unknown and of a
+  condition underflows to zero: a rate of zero is 0/0 in those units, which is not a number,
+  and the decomposition of `_scaling` raised for it. Sets of the third scaling have rates
+  that are not finite in their units as well, where in two calls a unit itself is zero or
+  infinite. By the maintainer's first cure the decomposition was given zeros for a set with
+  a rate that is not finite in its units, and the set a ratio of 0, so that it counted as not
+  solved in that scaling. The review found ends that are wrong numbers with it, and the rule
+  of "The rule for a set that the search cannot solve", below, took its place the same day.
+  With the first cure the case returned 0 for every lower end, and 1e60, 1e120, 1e180, 1e240,
+  1e300 and `nan` for the upper ones, and with the rule it has the largest float in the place
+  of that `nan`. By hand: the limit holds the first variable where `1e30 - 1e-30 m0` is not negative,
+  and variable `j` after it where `1e30 m(j-1) - 1e-30 m(j)` is not, so that each multiplier
+  goes up to 1e60 times the one before, and the last to 1e360, which no float is. The rates
+  as `_scaling` is given them are finite in this case, and none is infinite in its units,
+  where the maintainer has rates that have overflowed to `inf`. On its way the case also raised
+  NumPy's warnings of an overflow, of a division by zero and of an invalid value, from four
+  functions of the search, and the tests turn a warning into an error: `_multiplier_ranges`
+  now finds which gradients depend on which, and the ends, with those flags ignored. Where
+  every rate is finite in its units the first cure computed what was computed before, and a
+  flag changes no number: on 8,000 calls of `_scaling` with sets drawn by a scratch script,
+  their rates about 1e-30 to 1e30 in size and some of them zero, in the first two scalings
+  and with every rate finite in its units, the module of `74bb98b` and that of the first cure
+  returned the same bits. With the rule, `_scaling` has the lines of `74bb98b` again for such
+  sets.
+
+Three issues were decided the same day without a change of the code, each in a file of its
+own under `docs/decisions/release-3/`: the count of steps that get nowhere stays (issue 145),
+rule 1 stays as it is (issue 146), and the ends of the search that are off by parts in a
+million are accepted (issue 148). The docstring of `converged` now says that `optimize` can
+be called again from a result that is not converged, and that of `multiplier_ranges` where
+an end of the search can be off.
+
+**What was known when the bar was written again**, with the change as it is after those
+answers, on seeds from which neither bar takes its seeded families. Seed 10000116 of
+`tangled`, the case of issue 135 that line 6 of both bars asks, is among them. The
+maintainer's numbers, on Linux: of 7,600 starts,
+3,600 of `tangled` on seeds 10000000 to 10000149, 30000000 to 30000149 and 40000000 to
+40000299 and 4,000 of the other ten families, the rule as it was first built loses two,
+starts 0 and 5 of `tangled` 10000145, and the variant none, and those two converge after 21
+and 23 steps, 9.4e-8 and 3.5e-8 lower than at `74bb98b`. Run again here, on macOS on arm64,
+with scratch scripts that are not in the repository, which refine every start with the
+module of `74bb98b` and with the other and do not ask the judge:
+
+- *The 3,600 starts of `tangled` on the maintainer's seeds.* 736, 721 and 1,419 are converged
+  at `74bb98b`, 2,876 in all. The rule as it was first built loses two, starts 0 and 4 of seed
+  10000145, and no other. With the change as it is none is lost and none is gained. Of 28
+  results that change, 20 stay where they were, converged and not balanced, with ends that
+  were numbers and are `nan`. Eight end converged elsewhere, each lower: starts 0, 1 and 2 of
+  seed 10000129, by 2.0e-13, 2.4e-11 and 1.3e-10 of the cost, starts 0, 1 and 4 of seed
+  10000145, by 4.5e-8, 5.8e-8 and 8.5e-8 after 18, 24 and 14 steps, 0.35 to 0.66 of the range
+  of a variable away, and start 5 of seeds 40000114 and 40000145, by 9.2e-15 and 2.2e-14. The
+  steps are 43,147 in all, where they were 43,112. The six starts of seed 10000116 are the
+  same in every number that the scripts compare. Where the maintainer has starts 0 and 5
+  of seed 10000145, with 21 and 23 steps, this run has starts 0 and 4, with 18 and 14: the
+  runs of the two machines are not step for step the same.
+- *Seeds 0 to 99 of the seven older families and 100000 to 100099 of the four*, which are the
+  4,600 starts of "What was known when the bar was first written": 3,796 and 308 are
+  converged at `74bb98b` and with the change, and none is lost or gained. Eight results of
+  the older families change. Four stay where they were with ends that are `nan`: `coupled`
+  6, start 5, and `tangled` 9, starts 2 and 4, and 92, start 3. Four end converged elsewhere,
+  each lower: `coupled` 9, start 3, by 1.0e-9, `tangled` 47, start 3, by 0.033, `tangled` 58,
+  start 2, by 1.6e-8, and `tangled` 73, start 5, by 3.4e-14. The steps of the older families
+  are 13,567, where they were 13,551. No result of the four families changes.
+- *In all*, of 8,200 starts, 6,980 are converged at `74bb98b` and with the change, none is lost
+  and none is gained, 12 end elsewhere, each lower, and 24 stay where they were with ends
+  that are `nan`.
+
+**The bar, once more, on new seeds**, as the maintainer set it on 2027-01-01. It was written
+here and committed with the change as it is after those answers, before any of its seeded
+cases, its batteries or its recoveries was run with that change. The examples of line 6 are
+no such cases: their tests are among the tests of the change, and seed 10000116 was refined
+with the change as it is, as above. Lines 1, 3, 4, 5, 6 and 8 are
+those of the bar above, word for word, and every case compares the refinement that is checked
+out with that of `74bb98b`, as there. Two lines are others:
+
+2. Of the results that were converged, over all the cases together, at most 1 in 1,000 is
+   lost. Each lost run ends lower than it ended at `74bb98b`, and the judge finds a lower
+   point within 1e-4 beside each old result. The first form of the line asked ten results
+   gained for each one lost, which a rule that gains none by its design cannot meet.
+7. The recovery of section 18.2 with `speed_variance` bounded converges, and the other
+   recoveries print the digits that they print at `74bb98b`. The case of 60 variables of
+   section 13.6 and the optimization of section 19.2 are not run again. Both are beyond the
+   size at which the program is asked, with 61 unknowns and 395 variables where 16 unknowns
+   are the most: neither the moves of the second use nor the rank of the gradients is asked
+   there, before or after the answers. And the cure of issue 149 changes nothing where the
+   rates are finite in their units, as above.
+
+In line 5, a range that was the multiplier given and is `nan`, where gradients depend on one
+another to the letter beside a curved constraint, is an end that was a number and is `nan`:
+the script counts it, as it counts those of the second use.
+
+`optimizer_gained_and_lost.py total` decides line 2 in its first form and is not changed: it
+fails for any loss while none is gained. Where it counts a loss, the new form is read from
+its output: the count against the results that were converged, and for each lost result the
+line that the script prints, which has what the cost changes by and what the judge finds
+beside the old result.
+
+The change as it is was not tried on the seeds of the families below, which are off those
+of both bars above, of their rehearsals, of the plan and of the maintainer's runs that are
+named in this section and in
+[`validation-what-ends-a-run-of-the-refinement`](#validation-what-ends-a-run-of-the-refinement).
+Seed 10000116 of line 6 is no such seed: it was refined with the change as it is, as above.
+
+| Cases | Starts or calls | Lines |
+|---|---|---|
+| `optimizer_gained_and_lost.py 74bb98b plain 430000 430600`, and the same with `box`, `saddle` and `two` | 600 each | 1 to 5 |
+| The same with `weak 720000 720200`, and with `coupled`, `sloped`, `tangled`, `shared`, `curved` and `mixed` | 1,200 each | 1 to 3 and 5 |
+| `optimizer_before_after.py all moved:74bb98b`, then `table moved:74bb98b` | The calls of `refine` of the fourteen batteries | 1, 2 and 8 |
+| `optimizer_gained_and_lost.py total` with the outputs of the eleven families and the table | | 2 to 5 |
+| `optimizer_range_ends.py 11 2000` and `optimizer_range_units.py 2026 300`, at `74bb98b` and with the change | | 5 |
+| The seven tests named in line 6, `optimizer_left_results.py examples`, and `optimizer_gained_and_lost.py 74bb98b tangled 10000116 10000117` | | 6 |
+| `coil_recovery.py recover 1`, `recover 2`, `recover 2 1e-6` and `pinned` | | 7 |
+
+**What the review of the answers found**, on `cb8a2c3`, on 2027-01-01, before any case of the
+bar above was run. The code review found nothing to fix. The physics review confirmed by its
+own means the two moves of the second use, by hand at four points and on the three starts of
+`tangled` 10000145 that end lower, the `nan` of gradients that depend on one another to the
+letter beside a curved constraint, the first end of case 1 of issue 66 with either allowance,
+and the ends of the case of issue 149, which it found by an enumeration in rationals of its
+own. It failed the commit on four findings. Three were fixed in `84d788b`, the commit that
+first recorded this, and the first was put to the maintainer, who answered it the same day
+with the rule below.
+
+- *A wrong end, in chains of equalities that raised an error before.* The chain of issue
+  149 with equalities in the place of its inequalities: no multiplier has a sign, each may
+  fall without end, and every lower end is `-inf`. The program of balance gives that in
+  rationals (`_balanced_ranges`), and for chains of up to 9 equalities the review gave
+  multipliers in floats, the first of them -1e-200, that meet every condition of that program
+  to the letter. With 6 and with 7
+  equalities the search gives `-inf` for every lower end. With more it gives 0 for the first
+  ones:
+
+  | Entries | Equalities | Lower ends given as 0, where the exact end is `-inf` |
+  |---|---|---|
+  | 1e-30 and 1e30 | 8 | the first |
+  | 1e-30 and 1e30 | 9 | the first two |
+  | 1e-30 and 1e30 | 10 | the first four |
+  | 1e-25 and 1e25 | 9 | the first |
+  | 1e-25 and 1e25 | 10 | the first two |
+  | 1e-20 and 1e20 | 10 | the first |
+
+  The follow-up round found the same where the first margin is an inequality and the others
+  are equalities: 0 for the second lower end with 9 margins and entries of 1e-30 and 1e30,
+  for the second to the fourth with 10, and for the second with 10 margins and entries of
+  1e-25 and 1e25. Each of these chains raised the error of the decomposition at `74bb98b` and
+  returned with the cure. With entries of 1e-20 and 1e20 the eighth upper end is also `inf`, which reads
+  as an end that nothing bounds, where the exact end is 1e320, beyond the floats: with 8, 9
+  and 10 equalities, and with 8 inequalities, each of which raised that error at `74bb98b`
+  as well. The case of the issue has `nan` for such an end. The review found no chain
+  that returned at `74bb98b` and gives another number now. Run again here with a script of
+  this session's own, against the program in rationals: the same ends. The review traced the
+  first row: a set of conditions whose rates are not finite in the units of the second
+  scaling counts as not solved there, as the cure has it, and is then solved in the first
+  scaling and again in the third, whose shares are kept. Two of them underflow, so that the
+  set seems to bound the fall at nothing. It tried two variants, which count a subnormal rate as not finite, or leave a set
+  unsolved in floating point where either of the first two scalings is not finite, and both
+  still give 0. It also notes what the wrong end comes to: in the first row, multipliers
+  whose first is below about -1.8e-112 need a last one beyond the largest float. The end is
+  wrong all the same, and the maintainer had asked to be told of a wrong end before the
+  change merges.
+- *The same warnings by another way.* Which gradients depend on which is found from sets of
+  conditions in the same units as the ends are (`_dependence`), outside the two calls that
+  the commit had put under the ignored flags. With the six margins of the case of issue 149
+  along seven free variables and the last margin given twice, NumPy's warnings of a
+  division by zero and of an invalid value were raised on the way, which `refine` passed on.
+  The flags are now ignored from where the dependence is found to the last end. A test
+  holds the case, with the multipliers 1, 0, 1, 0 and 1 and 0 for the two copies, with which
+  the gradient of the cost is the sum of the gradients to the letter in floats.
+- *Two faults without a test.* A rate that is infinite in its units, taken for finite, passed
+  every test, since the test of `_scaling` had only a rate that is not a number: it has one
+  of each now. And a direction that is cut for each variable at its own limit, in the place
+  of the first limit along it, passed every test, since the two are the same move at the
+  point of the test: the test now has a point at which they differ, (3/4, 0, -21/38) against
+  (3/4, 0, -0.6).
+- *A remark of the code review, below its threshold*: the warning of the second finding,
+  which it did not reproduce. Nor did 3,000 sets of gradients drawn here with entries from
+  1e-30 to 1e30, none of which warns or raises with the commit, and one of which warns at
+  `74bb98b`.
+- *Outside the change*, the physics review found ends of the search that are wrong numbers
+  for chains with a cross term and entries of 1e-30 and 1e30, in 2 of 200 draws, with the
+  same numbers at `74bb98b`: an end of 1e-60 where the exact one is 1, 2e60 for 1e60, and
+  `inf` for 1e60. Issue 153 has the two cases.
+
+**What the follow-up round found**, on `84d788b`, the commit of those three fixes. The code
+review found nothing to fix. Two remarks of it were below its threshold: a comment of the new
+test along free variables said more than the test shows, and a sentence of this record on that
+test was unclear. The test has another comment since the rule below, and the sentence is
+rewritten above. The physics review passed the commit: by the syntax tree it changes the flags
+alone, and the tests hold what they say. Its notes: the wrong lower end of the first finding
+is also there where the first margin is an inequality, as written above since, the multipliers
+of its example reach no further than 9 equalities, as written above since, and the test along
+free variables had only ranges of a single number, which the ends of the rule below no longer
+are. Outside the change it found two more ends that are wrong numbers at `74bb98b` as well,
+which issue 153 has.
+
+**The rule for a set that the search cannot solve.** Decided by the maintainer on 2027-01-01,
+in answer to the wrong ends above, which are its reason: the cure of issue 149 let the search
+go on without a set that it could not solve. Where a set of conditions has a rate that is not
+finite in the units that it is solved in, the search stops, and the ranges are those of the
+program of balance (`_program_ranges`), as they are where the gradients cannot be told apart.
+`_scaling` raises a private error for such a set, in the place of the zeros and the ratio of 0
+of the cure, and `_multiplier_ranges` catches it where the dependence of the gradients and
+the ends are found. The flags stay ignored there. By the maintainer, the decomposition of
+`74bb98b` raises its error for every such set, so that no result that `74bb98b` gives changes
+with the rule. What was tried of that here is below.
+
+The maintainer's numbers, on a copy of `84d788b` and judged by an exact elimination of their
+own: of 72 chains like that of issue 149, with 3 to 10 margins, entries of 1e-20 and
+1e20, 1e-25 and 1e25 or 1e-30 and 1e30, and all equalities, all inequalities or an inequality
+before equalities, `84d788b` has a wrong lower end in 9 and `inf` for an end beyond the floats
+in 7. With the rule 66 chains have every end right, and the 6 with 9 or 10 inequalities have
+`nan` as at `74bb98b`, since they have too many sets to try. And 236 random chains that return
+at `74bb98b` have the same ends with the rule as at `84d788b`, in every bit.
+
+Run again here, on macOS on arm64, with scratch scripts that are not in the repository. The
+judge is an elimination in rationals of this session's own (Fourier-Motzkin), from the numbers
+of each case alone. An end is right where it is within 1e-9 of the exact end of the ranges as
+the docstring of `multiplier_ranges` defines them in exact arithmetic, each pull within 64
+roundings of its terms, or where it is the largest float for an exact end beyond the floats.
+
+- *The decomposition.* Of 9,504 stacks of matrices of 1 to 11 rows and columns, each with an
+  entry that is infinite or not a number, `numpy.linalg.svd` of NumPy 2.5.5 on Accelerate
+  raises `LinAlgError` for every one.
+- *The 72 chains.* The same counts: at `84d788b` a wrong lower end in 9 chains and `inf` for an
+  end beyond the floats in 7. 35 chains raise the error at `74bb98b`, and with the rule every
+  end of each is right. 37 return at `74bb98b`, and with the rule they have the bits of
+  `74bb98b` and of `84d788b`: every end is right in 31 of them, and every end is `nan` in the
+  6 with 9 or 10 inequalities.
+- *560 chains drawn here*, each entry drawn on its own within six decades, from 10^(s-5) to
+  10^(s+1) and the reciprocals of those, for `s` of 8, 15, 20, 25 or 30, and each margin an
+  equality or an inequality at random: 240 of 3 to 10 margins along variables on their lower
+  limits (seeds 5100000 to 5100239), 160 of 3 to 8 margins drawn the same way, 90 of them
+  with an entry added off the chain, where the place drawn for it is free, that entry of
+  either sign and from 10^-s to 10^(s+1) in size (5200000 to 5200159), and 160 of 3 to 7 margins along free variables with one margin given again,
+  times a power of two (5300000 to 5300159). 84 raise the error at `74bb98b`, 55, 23 and 6 of the three kinds, and with the
+  rule every end of each is right. At `84d788b`, of the 78 along variables on their limits, 3
+  have a wrong lower end and 61 `inf` for an end beyond the floats. Of the 6 along free
+  variables, two had the ends of the program at `84d788b` already, and four had ends of the
+  search, which are narrower than those of the program. The 476 others return at `74bb98b`,
+  and with the rule each has the bits of `84d788b`. Those are the bits of `74bb98b` in all but
+  two, whose ends were `nan` and are those of the program since this pull request.
+- *Ends of the search that are wrong at `74bb98b` too*, among the 476, which the rule does
+  not act on. Three chains have an end outside the range of the program, which is the wider
+  of the two definitions: `inf` for an upper end that is 1.19e7, in a chain of eight
+  equalities with an entry off it, `-inf` for a lower end that is 0, in a chain of six
+  equalities and an inequality with entries of about 1e-15 and 1e15, and `inf` for six upper
+  ends that are finite, the first of them 3, in a chain along free variables. Four chains,
+  the last of those three among them, have `inf` for an upper end that is finite and beyond
+  the floats, where the program gives the largest float. Issue 153 has them. Ends of the search along free variables that are
+  narrower than those of the program are not counted as wrong: the two are not one
+  definition, as the test along free variables shows.
+
+Three tests held the cure and have other expectations. The test of `_scaling` expects the
+error, for a rate that is not a number and for one that is infinite. The chain of issue 149
+has the largest float for its last upper end, which `_balanced_ranges` gives for an end beyond
+the floats, where the search left `nan`. It is now one of three cases of that test: a chain
+of ten equalities, whose lower ends are all `-inf` and whose upper ends are 1e60, 1e120,
+1e180, 1e240, 1e300 and then the largest float, and a chain of an inequality before eight
+equalities, whose lower ends are 0 and then `-inf`. At `84d788b` the first four lower ends of
+the ten and the second of the nine were 0. And the chain along free variables has the ends of
+the program, which knows each pull within 64 roundings of its terms: the second multiplier,
+which is 0 to the letter, goes from 0 to 5.7e46.
+
+**What the bar gave the second time.** It was run on 2027-01-01, on macOS on arm64, on
+`84d788b`, the commit before that of the rule, with the tree as committed, and its last
+recovery ended after midnight. Every line is met.
+By the maintainer's answer it was not run again for the rule: what shows that it holds for
+the commit of the rule is at the end.
+
+| Family | Starts | Converged at `74bb98b` | Converged now | Gained | Lost | More than 1e-7 apart | The same in every number | Ends that were numbers and are `nan`, at the same point |
+|---|---|---|---|---|---|---|---|---|
+| `plain` | 600 | 519 | 519 | 0 | 0 | 0 | 599 | 2 |
+| `box` | 600 | 417 | 417 | 0 | 0 | 0 | 600 | 0 |
+| `saddle` | 600 | 441 | 441 | 0 | 0 | 0 | 600 | 0 |
+| `two` | 600 | 466 | 466 | 0 | 0 | 0 | 600 | 0 |
+| `weak` | 1,200 | 1,193 | 1,193 | 0 | 0 | 0 | 1,197 | 12 |
+| `coupled` | 1,200 | 1,035 | 1,035 | 0 | 0 | 1 | 1,194 | 18 |
+| `sloped` | 1,200 | 795 | 795 | 0 | 0 | 0 | 1,200 | 0 |
+| `tangled` | 1,200 | 1,026 | 1,026 | 0 | 0 | 3 | 1,193 | 28 |
+| `shared` | 1,200 | 1,186 | 1,186 | 0 | 0 | 0 | 1,200 | 0 |
+| `curved` | 1,200 | 1,193 | 1,193 | 0 | 0 | 0 | 1,200 | 0 |
+| `mixed` | 1,200 | 1,200 | 1,200 | 0 | 0 | 0 | 1,200 | 0 |
+| All eleven | 10,800 | 9,471 | 9,471 | 0 | 0 | 4 | 10,783 | 60 |
+
+- *Lines 1 and 2* are met. Of the 26,158 results that were converged, 9,471 of the families
+  and 16,687 calls of the batteries, none is lost, where line 2 allows 26, and none is
+  gained. `optimizer_gained_and_lost.py total` has every line met in the first form of line 2
+  as well, since nothing is lost. Four results are converged both times at points more than
+  1e-7 apart, and were judged. Each ends lower than at `74bb98b`:
+
+  | Start | The cost changes by | Away, in a scaled variable | Steps, before and now | A lower point within 1e-4 beside the old result | Beside the new end |
+  |---|---|---|---|---|---|
+  | `coupled` 720170, start 2 | -8.5e-3 | 0.50 | 2 and 5 | yes | no |
+  | `tangled` 720060, start 4 | -1.4e-14 | 1.7e-7 | 1 and 2 | no | no |
+  | `tangled` 720126, start 5 | -1.5e-14 | 1.9e-6 | 1 and 3 | yes | yes |
+  | `tangled` 720168, start 5 | -3.4e-7 | 2.4e-4 | 7 and 10 | yes | no |
+
+  The first, the third and the fourth are balanced where they end. The second is not, and
+  its six ends are `nan` as well, which the script of the bar does not count, since the
+  result is not at the same point. The steps of the families are 30,721 in all, where they
+  were 30,712.
+- *What changed.* 17 results of the families are not the same in every number: the four of
+  the table, and 13 that are where they were, with the multipliers that they had, and ends
+  of their ranges that were numbers and are `nan`, 60 ends in all. These are converged results
+  that are not balanced, four that lack no move that exists and nine at which the two moves
+  are not taken: start 0 of
+  `plain` 430538, starts 4, 2 and 2 of `weak` 720100, 720152 and 720176, starts 0, 2, 4 and 5
+  of `coupled` 720030 and start 2 of `coupled` 720042, and of `tangled` start 3 of 720080,
+  start 4 of 720086, start 3 of 720144 and start 0 of 720162. A scratch script that refines
+  every start with both modules says which they are, since the script of the bar counts
+  them.
+- *Line 3* is met, with nothing to compare: no result is gained. Among the sampled results
+  that are converged, 44 of 298 have a lower point within 1e-4 in the four families and 29
+  of 767 in the older ones, at `74bb98b` and now alike, and none has one now where the
+  result of `74bb98b` had none.
+- *Line 4* is met: no start that is a saddle by the numbers drawn is verified at the start,
+  and no start raises an error, with either module.
+- *Line 5* is met. No end that was a number is another number, none that was `nan` is a
+  number, and no result that stayed at its point has other multipliers. The 60 ends above
+  are numbers that are `nan`. `optimizer_range_ends.py 11 2000` and
+  `optimizer_range_units.py 2026 300` print with the change what they print with the module
+  and the scripts of `74bb98b`, to the letter. All 16,848 calls of the batteries are the same
+  in every number, ranges and multipliers with them: 16,687 are converged both times at the
+  same point, and 161 neither time, with the same message.
+- *Line 6* is met. The 23 cases of the seven tests pass. None of the seven examples fails,
+  and the second and the last end at the least, -1.105285263e-8, with the multiplier
+  4.421057e-7. The six starts of `tangled` 10000116 are the same in every number.
+- *Line 7* is met. The recovery of section 18.2 with `speed_variance` bounded converges after
+  27 iterations. The three other recoveries print what they print with the module of
+  `74bb98b` but for the times: converged after 22 iterations, not converged after 116, and
+  converged after 25.
+- *Line 8* is met. The calls of `refine` of the batteries took 220.7 s with the module of
+  `74bb98b` and 223.5 s with the one that is checked out, 1.013 times as long.
+- *The machine.* Another session ran its own checks on the same machine that evening, and
+  the runner of the bar began each family, the batteries, the batteries of the ranges and
+  each recovery only while none of them ran: the parts ran between 19:27 and 00:08 of the
+  next day. Scratch runs of this session for the rule and runs of its reviewers, at times
+  several at once, ran beside the families from `coupled` on, beside the first minute and a
+  half of the batteries, and beside the recoveries. The times of line 8 are of calls that
+  were timed with both modules in turn in one process.
+- *That it holds for the commit of the rule.* The rule acts only where a set of conditions
+  has a rate that is not finite in its units, for which the decomposition of `74bb98b` raises
+  its error. The script of the bar counts each start at which the module of `74bb98b` raises,
+  and counted none: the module of `74bb98b` returned a result at every one of the 10,800
+  starts, and the 16,848 calls of the batteries are the same in every number with both
+  modules. So no call of the bar reached such a set at a point where the two runs agree.
+  Beyond that, and for
+  the results that moved, a scratch script refined every start of the eleven families once
+  more, with the module of `74bb98b`, with that of `84d788b` and with that of the rule. At no
+  start does the module of `74bb98b` raise, at none does the rule stop a search, and at all
+  10,800, the 17 that changed and the four that moved among them, the module of the rule
+  returns what that of `84d788b` returns, in every number: the point, the multipliers, the
+  ranges, the steps and the message. And with the rule in the tree, as it was committed,
+  `optimizer_range_ends.py 11 2000` and `optimizer_range_units.py 2026 300` print what they
+  print at `84d788b`, to the letter, the four recoveries print what they print there but for
+  the times, and the 23 cases of the tests of line 6 pass among the tests of the commit.
+
+**What the review of the rule found**, on 2027-01-01 and in the night after it. The reviewers
+read the rule as a diff on a copy of the tree, while the bar still held the worktree, and
+`a2e0048` has that code to the letter, with notes in six docstrings that were added after
+the code review had read it.
+
+The code review found nothing to fix. One remark of it was below its threshold: the
+docstrings of `_dependence` and `_combination` said what they return where floating point
+cannot solve for the coefficients, and a set with a rate that is not finite now raises
+there. The six functions between `_scaling` and `_multiplier_ranges` that let the error
+through say so since, and a reading of those notes corrected two of them and two older
+sentences that the rule had left incomplete.
+
+The physics review found nothing wrong in what the rule computes, and failed the commit on
+one finding, in a test.
+
+- *What it confirmed,* by its report. Its judge is an exact simplex in rationals of its own,
+  with the program set up from the text of the docstring of `multiplier_ranges`. Of 2,878
+  inputs of thirteen kinds, 663 raised the error at `74bb98b`. Among the kinds are the 72
+  chains, the same with other patterns of equalities, on upper limits and with other
+  multipliers given, chains with entries drawn from 1e-30 to 1e30, chains along free
+  variables with a margin given twice, chains partly on limits, corners and chains drawn at
+  random, chains under a cost that curves between a held variable and the free one, and free
+  chains under a cost that is off by 1e-8 to 1e-13. With the rule, 628 of the 663 have every
+  end right and 35 every end `nan`: 16 with more than 16 unknowns, at which the program is
+  not asked, and 19 for which no multipliers balance the gradient by its exact program
+  either. None has an end that is a wrong number. The rule acted on the inputs on which
+  `74bb98b` raised and on no other. In runs of their own, on 2,187 inputs on which `74bb98b`
+  returned, the rule has the ends and the multipliers of `84d788b` in every bit. And the
+  decomposition raised its error for each of 17,280 stacks
+  with an entry that is not finite, with NumPy 2.5.5 on Accelerate and on OpenBLAS 0.3.34,
+  both on macOS on arm64.
+- *The finding.* The test of the chain along free variables compared ends of `1 - d` and
+  `1 + d`, with `d` of 2.8e-14, at a relative tolerance of 1e-12, which cannot tell them from
+  1: a fault of the program that allows the pull along a free variable on one side alone
+  passed the three changed tests, and was caught by earlier tests of the program only. Those
+  ends are now compared by their distance from 1, which is exact in floats, and that fault
+  fails the test. A second fault of the review, twice the allowance on one side, leaves every
+  end of this chain where it is, since the pull along the next variable gives each lower end
+  beside 1 as well: the earlier tests catch it, as the review found. A comment of the test of
+  the chains on limits now says that the program knows the pull along the first variable
+  within 64 roundings of its term, which is why its upper ends are not those by hand to the
+  last digit.
+- *Right by the definition, and surprising,* in the review's words. Along free variables the
+  ends of the program are wide, as the test has them. And under a cost that curves between
+  a held variable and the free one, the search gives 1.0e60 for an end that the program has
+  at 1.1e60, since the program lets the free variable move by 1e-7: which of the two a user
+  is given depends on whether a unit underflows.
+- *Outside the change.* The review names three more inputs with ends that are wrong at
+  `74bb98b` too: two chains that are partly on a limit, whose upper ends are given as `inf`
+  where they are 1e60 and so on, and whose first multiplier, which goes from 1 to 2, has an
+  upper end of `inf` in one and of 1 in the other, and one chain drawn at random with `inf`
+  for an end of 1e30. Issue 153 has them. Its judge flagged more ends of the search where
+  `74bb98b` returned, each the same with the rule, which it did not go through one by one:
+  by its report many of them are within the tolerances of the search, which its judge does
+  not have. And the docstring of `multiplier_ranges` does not say that an end beyond the floats
+  is given as the largest float: issue 154.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 

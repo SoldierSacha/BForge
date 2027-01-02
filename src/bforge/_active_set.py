@@ -105,6 +105,12 @@ _SEARCH_TOLERANCE = 8.0 * _EPSILON
 _UNDEFINED_MARGIN = 1.0e100
 # Every combination of weakly held limits and constraints is tried up to this many.
 _RELEASE_LIMIT = 10
+# The largest program of balance that is solved in rational arithmetic: its unknowns, which
+# are the multipliers of the working set and the moves of the free variables, and its
+# conditions. The time of that solve grows quickly with both, and a size is the same on
+# every machine where a time is not.
+_PROGRAM_UNKNOWN_LIMIT = 16
+_PROGRAM_CONDITION_LIMIT = 64
 # A move of the search for a lower point beside a point that no move leaves is tried in this
 # many parts, each twice the one before and the last the whole move.
 _SEARCH_PARTS = 31
@@ -152,12 +158,19 @@ class Refinement:
     point: NDArray[np.float64]
     """The scaled variables after the last step, dimensionless."""
     multipliers: NDArray[np.float64]
-    """The multiplier of each constraint, for the scaled problem: zeros if not converged."""
+    """The multiplier of each constraint, for the scaled problem: zeros if not converged.
+
+    They are those that the point was verified with, or, where the ranges are those of
+    the program of balance, those of the point of that program that is nearest to them
+    (see `_multiplier_ranges`).
+    """
     multiplier_ranges: NDArray[np.float64]
     """The smallest and the largest multiplier of each constraint, one row for each.
 
     They are taken over the sets of multipliers that balance the gradient at the point
-    (see `_multiplier_ranges`), for the scaled problem: zeros if not converged.
+    (see `_multiplier_ranges`), for the scaled problem: zeros if not converged. Every end
+    of a constraint that holds at the point is ``nan`` where the point passed the test
+    and is not balanced (see `_asked_for_balance`).
     """
     converged: bool
     """Whether the point is feasible and passed the second-order test."""
@@ -364,6 +377,8 @@ class _Assessment:
     """The working set of the point, if the point is verified."""
     is_searched: bool = False
     """Whether the point to move to was found by the search of `_point_below`."""
+    is_balanced: bool = True
+    """Whether a verified point is balanced, as far as that is asked (see `_missing_move`)."""
 
 
 @dataclass(frozen=True)
@@ -596,6 +611,20 @@ def refine(
     keeps a point from passing, and a point is left only with a lower one in hand
     (see `_conclusion`).
 
+    A point that is converged by either paragraph is then asked whether it is
+    balanced: whether some point within `POINT_TOLERANCE` of it has multipliers of the
+    right signs that balance the gradient there, to first order and in rational
+    arithmetic (see `_missing_move`). A slope that the moves of the model did not show
+    leaves a point that is not. Where a move would balance it, the direction of the
+    shortest such move is tried as far as the limits of the variables allow, and then
+    that move itself, and the refinement goes on from the first of the two along which
+    the minimized quantity is lower (see `_asked_for_balance`). Where it is lower along
+    neither, the point is converged as
+    it would be without the question, and every end of the ranges of the multipliers of
+    its working set is ``nan``: no multipliers are known to be those of a minimum within
+    the tolerance, and those given are no derivatives of it. The question is asked only
+    of a small problem (see `_is_asked`).
+
     A curvature, a slope or a change of value is taken as zero when it is smaller
     than the rounding error of the terms it is computed from.
 
@@ -642,14 +671,11 @@ def refine(
             )
         if assessment.moved_to is None:
             is_verified = assessment.message == MESSAGE_VERIFIED
+            reported = _reported(expansion, assessment)
             return Refinement(
                 point=point,
-                multipliers=assessment.multipliers,
-                multiplier_ranges=(
-                    _multiplier_ranges(expansion, assessment.multipliers, assessment.working)
-                    if is_verified
-                    else np.zeros((expansion.margins.size, 2))
-                ),
+                multipliers=reported.multipliers,
+                multiplier_ranges=reported.ends,
                 converged=is_verified,
                 step_count=step_count,
                 message=assessment.message,
@@ -1807,7 +1833,75 @@ def _assess(
         if trial is not None:
             return _Assessment(trial.point, nothing, MESSAGE_LIMIT, True)
 
-    return _conclusion(expansion, working, candidates, records, find_lower)
+    assessment = _conclusion(expansion, working, candidates, records, find_lower)
+    return _asked_for_balance(expansion, working, try_move, assessment)
+
+
+def _asked_for_balance(
+    expansion: _Expansion, working: _WorkingSet, try_move: _MoveTrial, assessment: _Assessment
+) -> _Assessment:
+    """Try the moves towards where a verified point that is not balanced would be.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    working : _WorkingSet
+        The working set of the point.
+    try_move : Callable
+        Takes a move of a model, the fraction of it that the linearized constraints
+        allow, the model, the variables and constraints of its working set and whether to
+        try the whole move only, and returns what `_try_move` does.
+    assessment : _Assessment
+        What `_conclusion` says of the point.
+
+    Returns
+    -------
+    _Assessment
+        The assessment given where the point is not verified, or is balanced as far as
+        that is asked (see `_missing_move`). Otherwise the point that one of two moves
+        leads to, with `MESSAGE_LIMIT`: the first of them that `try_move` takes, whole or
+        in part, to where the minimized quantity is lower by more than `_VALUE_NOISE` of
+        its magnitudes at the two points. The first move has the direction of the move
+        that the point lacks and goes as far as the limits of the variables allow (see
+        `_within_limits`), and the second is the move that it lacks. Where neither is
+        taken so, or the point lacks no move that exists, the assessment given, marked as
+        not balanced.
+
+    Notes
+    -----
+    A point that passes the test and is not balanced has no multipliers that are those of
+    a minimum within the tolerance of it. Where a longer move leads to a point that has, to
+    first order, that move is one more for the refinement to try. That it is not balanced
+    is no reason to refuse the point. A point is left only with a lower one in hand, and
+    one that stays is reported as converged, with ranges of its multipliers that are
+    ``nan`` (see `_reported`).
+
+    The move that a point lacks is the shortest that would balance it, and can be a few
+    tolerances long. A run that takes it from each point of a slope which the moves of the
+    model do not show comes down that slope a little at a time, and can end by the limit on
+    the steps of the search for a lower point before it arrives
+    (:ref:`the validation record <validation-one-definition-of-balanced>` has two such
+    runs). Its direction is therefore tried first over as much of the range of the
+    variables as their limits leave, in the parts in which `try_move` tries any move.
+    """
+    if assessment.working is None:
+        return assessment
+    missing = _missing_move(expansion, working, assessment.multipliers)
+    if missing is None:
+        return assessment
+    if missing.any():
+        for move in (_within_limits(expansion.point, missing, None), missing):
+            allowed = _constraint_fraction(expansion, move, ~working.is_active)
+            trial = try_move(move, allowed, working.base, working.is_free, working.is_active, False)
+            # A trial also takes a move whose fall is too small to be seen. A verified point is
+            # left only for one that is lower by more than the rounding of the two values.
+            if trial is not None and trial.value < expansion.value - _VALUE_NOISE * (
+                abs(trial.value) + abs(expansion.value)
+            ):
+                nothing = np.zeros(expansion.margins.size)
+                return _Assessment(trial.point, nothing, MESSAGE_LIMIT)
+    return replace(assessment, is_balanced=False)
 
 
 def _conclusion(
@@ -3523,9 +3617,18 @@ def _has_slope(expansion: _Expansion, is_free: NDArray[np.bool_], solution: _Sol
     return bool(np.any(slopes > noise + ACTIVE_TOLERANCE * np.maximum(curvatures, 0.0)))
 
 
+class _Ranges(NamedTuple):
+    """How far each multiplier of a point can go, and the multipliers that are reported."""
+
+    multipliers: NDArray[np.float64]
+    """One multiplier for each constraint, for the scaled problem."""
+    ends: NDArray[np.float64]
+    """The smallest and the largest multiplier of each constraint, one row for each."""
+
+
 def _multiplier_ranges(
     expansion: _Expansion, multipliers: NDArray[np.float64], working: _WorkingSet | None = None
-) -> NDArray[np.float64]:
+) -> _Ranges:
     """Find how far each multiplier of a verified point can go with the gradient still balanced.
 
     Parameters
@@ -3540,7 +3643,7 @@ def _multiplier_ranges(
 
     Returns
     -------
-    NDArray[np.float64]
+    _Ranges
         For each constraint, in one row, the smallest and the largest value of its
         multiplier among the sets of multipliers that balance the gradient of the
         minimized quantity at the point. Both are the multiplier given where it is
@@ -3548,8 +3651,14 @@ def _multiplier_ranges(
         side, and ``nan`` where it is not resolved: where the search does not
         resolve it (see `_furthest`), and for every constraint of the working set
         where the gradients cannot be told apart or from combinations of one
-        another, or the multipliers given do not balance the gradient (see the
-        notes).
+        another, the multipliers given do not balance the gradient, or a set of
+        conditions cannot be solved in its units, and the
+        program of balance has no point or is not asked for the ends, and where
+        gradients that count as independent depend on one another to the letter and
+        that program has no point or is not asked for the ends (see the notes). With them,
+        the multipliers to report: those given, or, where the ends are those of the
+        program of balance and the multipliers given are not of a point of it, those
+        of the point of it that is nearest to them (see `_nearest_multipliers`).
 
     Notes
     -----
@@ -3575,16 +3684,36 @@ def _multiplier_ranges(
     independent of the ones followed along variables that they hardly depend on is
     one that the first step takes for dependent and the second does not. It joins
     the ones followed. Where the second step cannot tell the gradients followed
-    apart, or whether a gradient is a combination of the others, every end of a
-    constraint of the working set is ``nan``.
+    apart, or whether a gradient is a combination of the others, the ranges are
+    those of the program of balance (see `_program_ranges`), which takes every
+    derivative as it is and asks nothing of a factorization.
 
-    The ranges are measured from the multipliers given, and they are found only
-    where those balance the gradient as far as the point is known (see `_balances`).
-    Otherwise they are not multipliers of the point, as those that the refinement
-    returns need not be where the variables are in units very far apart, and every
-    end of a constraint of the working set is ``nan``. Where a gradient joined the
-    ones followed, the multipliers given were found without it, and they must
-    balance the gradient for every free variable to rounding.
+    The second step and the search for the ends solve sets of conditions, each in
+    units of its own. Where the rates of a set are very far apart, one of them can be
+    not finite in those units, and the set cannot be solved in them (see `_scaling`).
+    Neither goes on without such a set, and the ranges are those of the program of
+    balance as well
+    (:ref:`the validation record <validation-one-definition-of-balanced>` has ends
+    that were wrong numbers when the search went on without one).
+
+    The ranges of the search are measured from the multipliers given, and they are
+    found so only where those balance the gradient as far as the point is known (see
+    `_balances`). Otherwise they are not multipliers of the point, as those that the
+    refinement returns need not be where the variables are in units very far apart,
+    and the ranges are those of the program of balance as well. Where a gradient
+    joined the ones followed, the multipliers given were found without it, and they
+    must balance the gradient for every free variable to rounding. Every end of a
+    constraint of the working set is ``nan`` where that program has no point, or is
+    not asked for the ends (see `_are_ends_asked`).
+
+    Gradients that the first step takes for independent can be combinations of one
+    another to the letter, where rounding leaves a pivot just above its tolerance.
+    That is asked in rational arithmetic (see `_exact_rank`), where the program of
+    balance is asked (see `_is_asked`). Each multiplier is then one among others, and
+    the ranges are those of that program, ``nan`` where it has no point or is not asked
+    for the ends (see `_are_ends_asked`): a range of the multiplier given alone would
+    say that it is the only one. Where the program is not asked, the rank is not asked
+    either, and each range is the multiplier given.
 
     Every rate of those programs goes to the search with how far it may be from the
     number given (see `_range_programs`). One that comes from a solve in floating
@@ -3620,34 +3749,48 @@ def _multiplier_ranges(
         gradients / scales[:, None], bends / scales[:, None], expansion.is_equality[active]
     )
     if rank == active.size:
-        return ranges
-    dependence = _dependence((gradients, bends, scales), order[:rank], order[rank:])
-    if dependence is None or not _balances(
-        expansion, working, multipliers, dependence.is_as_followed
-    ):
-        ranges[active] = np.nan
-        return ranges
+        # Gradients that rounding keeps apart can still be combinations of one another to
+        # the letter, and each multiplier is then one among others.
+        is_asked = _is_asked(expansion, working)
+        if not is_asked or _exact_rank(_fractions(gradients)) == rank:
+            return _Ranges(multipliers, ranges)
+        return _program_ranges(expansion, working, multipliers)
+    # Where the rates of a set of conditions are very far apart, so are the units that it is
+    # solved in, and a rate can be not finite in them. The flags that NumPy raises on the way
+    # to such a set are no warnings of the result: they are ignored from here on, where the
+    # dependence of the gradients and the ends are found from sets of conditions. The set
+    # itself cannot be solved (see `_scaling`): the ranges are then those of the program of
+    # balance.
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        try:
+            dependence = _dependence((gradients, bends, scales), order[:rank], order[rank:])
+            if dependence is None or not _balances(
+                expansion, working, multipliers, dependence.is_as_followed
+            ):
+                return _program_ranges(expansion, working, multipliers)
 
-    programs = _range_programs(expansion, working, multipliers, dependence, scales)
-    doubts = programs.condition_doubts
-    shared = _SharedWork()
-    for shift, shift_doubts, constraint, tolerance in zip(
-        programs.shifts, programs.shift_doubts, active, programs.tolerances, strict=True
-    ):
-        ends = programs.conditions, programs.room, tolerance, (shift_doubts, doubts), shared
-        fall = _furthest(-shift, *ends)
-        rise = _furthest(shift, *ends)
-        # A fall or a rise that is not resolved is not a number, and no comparison
-        # with it holds: the ends are then given apart, with the one not resolved.
-        if not fall + rise <= 2.0 * tolerance:
-            lowest = multipliers[constraint] - fall
-            # The multiplier of an inequality falls by no more than itself: its own
-            # condition says so. A fall that is the multiplier within the accuracy of
-            # the search leaves a lower end of zero.
-            if not expansion.is_equality[constraint] and lowest <= _END_ACCURACY * fall:
-                lowest = 0.0
-            ranges[constraint] = lowest, multipliers[constraint] + rise
-    return ranges
+            programs = _range_programs(expansion, working, multipliers, dependence, scales)
+            doubts = programs.condition_doubts
+            shared = _SharedWork()
+            for shift, shift_doubts, constraint, tolerance in zip(
+                programs.shifts, programs.shift_doubts, active, programs.tolerances, strict=True
+            ):
+                ends = programs.conditions, programs.room, tolerance, (shift_doubts, doubts), shared
+                fall = _furthest(-shift, *ends)
+                rise = _furthest(shift, *ends)
+                # A fall or a rise that is not resolved is not a number, and no comparison
+                # with it holds: the ends are then given apart, with the one not resolved.
+                if not fall + rise <= 2.0 * tolerance:
+                    lowest = multipliers[constraint] - fall
+                    # The multiplier of an inequality falls by no more than itself: its own
+                    # condition says so. A fall that is the multiplier within the accuracy of
+                    # the search leaves a lower end of zero.
+                    if not expansion.is_equality[constraint] and lowest <= _END_ACCURACY * fall:
+                        lowest = 0.0
+                    ranges[constraint] = lowest, multipliers[constraint] + rise
+        except _RateNotFiniteError:
+            return _program_ranges(expansion, working, multipliers)
+    return _Ranges(multipliers, ranges)
 
 
 def _balances(
@@ -3694,8 +3837,10 @@ def _balances(
     the model of the whole working set gives it (see `_multiplier_tolerances`).
 
     This asks more than the refinement does in three cases, in which the ranges of
-    a point that it verifies are ``nan`` (section 13.6 of ``docs/validation.md`` has
-    counts). The refinement can verify a point with the model of what is left of
+    a point that it verifies are not found from the multipliers given, and are those
+    of the program of balance (see `_program_ranges`; section 13.6 of
+    ``docs/validation.md`` has counts). The refinement can verify a point with the
+    model of what is left of
     the working set once a limit is released, and that model can give another limit
     a larger tolerance than the model of the whole set does. `refine` reports as
     zero the multiplier of an inequality that its model has below zero within its
@@ -3727,6 +3872,537 @@ def _balances(
     if not is_as_followed:
         allowed = np.where(working.is_free, _SLOPE_NOISE * terms, allowed)
     return bool(np.all(astray <= allowed))
+
+
+def _exact_rank(rows: NDArray[np.object_]) -> int:
+    """Count the rows of rationals that are no combination of the others, without rounding.
+
+    Parameters
+    ----------
+    rows : NDArray[np.object_]
+        A `fractions.Fraction` for each entry, one row for each vector.
+
+    Returns
+    -------
+    int
+        The rank of the rows, by elimination in rational arithmetic.
+    """
+    left = [list(row) for row in rows.tolist()]
+    rank = 0
+    for column in range(rows.shape[1]):
+        pivot = next((row for row in range(rank, len(left)) if left[row][column] != 0), None)
+        if pivot is None:
+            continue
+        left[rank], left[pivot] = left[pivot], left[rank]
+        for row in range(rank + 1, len(left)):
+            factor = left[row][column] / left[rank][column]
+            left[row] = [
+                entry - factor * pivoted
+                for entry, pivoted in zip(left[row], left[rank], strict=True)
+            ]
+        rank += 1
+    return rank
+
+
+def _program_ranges(
+    expansion: _Expansion, working: _WorkingSet, multipliers: NDArray[np.float64]
+) -> _Ranges:
+    """Find the ranges of the multipliers of a point from its program of balance.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    working : _WorkingSet
+        The working set of the point.
+    multipliers : NDArray[np.float64]
+        One multiplier for each constraint.
+
+    Returns
+    -------
+    _Ranges
+        For each constraint, in one row, the smallest and the largest value of its
+        multiplier over the program of `_balance_program`, with every pull allowed the
+        rounding of its own terms (see `_balanced_ranges`). The move of the program
+        widens each range by what a move of `POINT_TOLERANCE` changes the multiplier by.
+        Every end of a constraint of the working set is ``nan`` where the program has no
+        point, and where the program is not asked for the ends (see `_are_ends_asked`).
+        A constraint outside the working set has the multiplier given at both ends. With
+        them, the multipliers to report: those of `_nearest_multipliers` where the ends
+        are those of the program, and those given otherwise.
+    """
+    ranges = np.stack([multipliers, multipliers], axis=1)
+    active = np.flatnonzero(working.is_active)
+    balance = None
+    if _are_ends_asked(expansion, working):
+        balance = _balance_program(expansion, working, multipliers, False)
+    found = None if balance is None else _balanced_ranges(balance, multipliers.size)
+    if balance is None or found is None:
+        ranges[active] = np.nan
+        return _Ranges(multipliers, ranges)
+    ranges[active] = found[active]
+    return _Ranges(_nearest_multipliers(balance, multipliers), ranges)
+
+
+class _Balance(NamedTuple):
+    """The conditions under which multipliers balance the gradient beside a point."""
+
+    rates: list[list[Fraction]]
+    """One row for each condition: its rate for the multiplier of each constraint of the
+    working set, then for the move of each free variable. The last two for each free variable
+    are those that bound its move."""
+    room: list[Fraction]
+    """The most that the quantity of each condition may be."""
+    active: NDArray[np.intp]
+    """The constraints of the working set, whose multipliers are the first unknowns."""
+    free: NDArray[np.intp]
+    """The free variables, whose moves are the last unknowns."""
+
+
+def _row_with(entries: dict[int, int], count: int) -> list[Fraction]:
+    """Give a row of rationals that is zero but for a few entries.
+
+    Parameters
+    ----------
+    entries : dict of int to int
+        The value of each entry that is not zero, by its place in the row.
+    count : int
+        The number of entries of the row.
+
+    Returns
+    -------
+    list of Fraction
+        The row.
+    """
+    return [Fraction(entries.get(place, 0)) for place in range(count)]
+
+
+def _balance_program(
+    expansion: _Expansion,
+    working: _WorkingSet,
+    multipliers: NDArray[np.float64],
+    is_value_counted: bool,
+) -> _Balance:
+    """Set up the program of the multipliers that balance the gradient beside a point.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    working : _WorkingSet
+        The working set of the point.
+    multipliers : NDArray[np.float64]
+        One multiplier for each constraint, with which the second derivatives of the
+        Lagrangian are taken.
+    is_value_counted : bool
+        Whether a pull may also be off by what the minimized quantity cannot show (see the
+        notes).
+
+    Returns
+    -------
+    _Balance
+        The conditions on the multipliers ``m`` of the working set and on a move ``d`` of
+        the free variables, in rationals with the derivatives as they are:
+
+        - no variable moves by more than `POINT_TOLERANCE`, or past a limit;
+        - no multiplier of an inequality is negative;
+        - the pull ``g + L d - J^T m`` is nothing along a free variable, and points
+          into the limit of a variable that is on one, each within what the notes allow.
+
+        Here ``g`` and ``J`` are the gradients of the minimized quantity and of the
+        constraints at the point, and ``L`` the second derivatives of the Lagrangian there
+        with the multipliers given.
+
+    Notes
+    -----
+    A point is balanced if some point within the tolerance of it has multipliers of the
+    right signs that balance the gradient there, which is the first-order condition of a
+    minimum ([1]_, Theorem 12.1) asked beside the point. The move is to a point that need
+    not meet the constraints, and it leaves the variables on their limits there. To first
+    order in the move the conditions are linear in the multipliers and the move together.
+    They hold where a move of `POINT_TOLERANCE` does not change the second derivatives,
+    and the second derivatives of the constraints count with the multipliers given and
+    not with the unknown ones.
+
+    A pull is allowed `_CURVATURE_NOISE` of the sum of the magnitudes of its terms, with
+    the second derivatives times `POINT_TOLERANCE` among them. Where the value is counted
+    it is allowed, if that is more, the same of the minimized quantity and of its terms:
+    over the whole range of a variable, a slope below that changes the quantity by less
+    than it is known to. No rate of the program comes from a factorization.
+
+    References
+    ----------
+    .. [1] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
+       (2006), Theorem 12.1. DOI 10.1007/978-0-387-40065-5
+    """
+    active = np.flatnonzero(working.is_active)
+    free = np.flatnonzero(working.is_free)
+    lagrangian = expansion.hessian - np.einsum("i,ijk->jk", multipliers, expansion.margins_hessian)
+    jacobian = expansion.jacobian[active]
+    terms = (
+        np.abs(expansion.gradient)
+        + np.abs(multipliers[active]) @ np.abs(jacobian)
+        + POINT_TOLERANCE * np.sum(np.abs(lagrangian[:, free]), axis=1)
+    )
+    allowed = _CURVATURE_NOISE * terms
+    if is_value_counted:
+        known = _CURVATURE_NOISE * (abs(expansion.value) + expansion.value_terms)
+        allowed = np.maximum(allowed, known)
+    # Along each variable: the pull as rates of the unknowns, and what the gradient has of it.
+    pulls = _fractions(np.hstack([-jacobian.T, lagrangian[:, free]]))
+    gradient, slack = _fractions(expansion.gradient), _fractions(allowed)
+    count = active.size + free.size
+    rates: list[list[Fraction]] = []
+    room: list[Fraction] = []
+    for variable in range(expansion.point.size):
+        # A pull on a limit points into it: only one sign of it is bounded.
+        signs = (1, -1) if working.is_free[variable] else (-int(working.limit_sign[variable]),)
+        for sign in signs:
+            rates.append((sign * pulls[variable]).tolist())
+            room.append(slack[variable] - sign * gradient[variable])
+    for inequality in np.flatnonzero(~expansion.is_equality[active]).tolist():
+        rates.append(_row_with({inequality: -1}, count))
+        room.append(Fraction(0))
+    reach = np.minimum(
+        POINT_TOLERANCE, np.stack([expansion.point[free], 1.0 - expansion.point[free]])
+    )
+    for place, (down, up) in enumerate(_fractions(reach).T.tolist(), start=active.size):
+        rates += [_row_with({place: 1}, count), _row_with({place: -1}, count)]
+        room += [up, down]
+    return _Balance(rates, room, active, free)
+
+
+def _is_asked(expansion: _Expansion, working: _WorkingSet) -> bool:
+    """Tell whether the program of balance of a working set is asked in rational arithmetic.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    working : _WorkingSet
+        The working set of the point.
+
+    Returns
+    -------
+    bool
+        Whether the program of `_balance_program` has no more than
+        `_PROGRAM_UNKNOWN_LIMIT` unknowns and no more than `_PROGRAM_CONDITION_LIMIT`
+        conditions, and the working set does not give another curvature for other
+        multipliers (see `_has_other_curvature`).
+
+    Notes
+    -----
+    The time of rational arithmetic grows quickly with the size of the program, and the
+    limits are sizes so that a result is the same on every machine. The sizes are counted
+    without the program being set up: one unknown for each constraint of the working set
+    and for each free variable, and four conditions for each free variable, two for its
+    pull and two for its move, one for each variable on a limit and one for each inequality
+    of the working set. Where other multipliers give another curvature, the second
+    derivatives of the program depend on its unknowns, and it is not the linear program
+    that is solved.
+    """
+    free_count = int(np.count_nonzero(working.is_free))
+    active_count = int(np.count_nonzero(working.is_active))
+    inequality_count = int(np.count_nonzero(working.is_active & ~expansion.is_equality))
+    condition_count = 4 * free_count + (working.is_free.size - free_count) + inequality_count
+    return (
+        active_count + free_count <= _PROGRAM_UNKNOWN_LIMIT
+        and condition_count <= _PROGRAM_CONDITION_LIMIT
+        and not working.base.is_ambiguous
+    )
+
+
+def _are_ends_asked(expansion: _Expansion, working: _WorkingSet) -> bool:
+    """Tell whether the ends of the multipliers are asked of the program of balance.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    working : _WorkingSet
+        The working set of the point.
+
+    Returns
+    -------
+    bool
+        Whether the program is asked (see `_is_asked`) and no constraint of the working
+        set has a second derivative along a free variable.
+
+    Notes
+    -----
+    The program takes the second derivatives of the Lagrangian with the multipliers given.
+    Where a constraint of the working set curves along a free variable, another multiplier
+    of it changes the pull by that curvature times the move, which is of first order in the
+    move as the rest of the program is. The ends over the program then depend on which
+    multipliers were given, and need not be those over the points within the tolerance:
+    with a curvature of 1e4 they can be 1e4 times too narrow
+    (:ref:`the validation record <validation-one-definition-of-balanced>` has the case).
+    Whether a point is balanced is asked of such a program all the same (see
+    `_missing_move`): a point is not refused for the answer.
+    """
+    free = np.flatnonzero(working.is_free)
+    curved = expansion.margins_hessian[working.is_active][:, :, free]
+    return _is_asked(expansion, working) and not np.any(curved)
+
+
+def _is_met(balance: _Balance, multipliers: NDArray[np.float64], move: NDArray[np.float64]) -> bool:
+    """Tell whether given multipliers and a given move meet a program of balance.
+
+    Parameters
+    ----------
+    balance : _Balance
+        The program (see `_balance_program`).
+    multipliers : NDArray[np.float64]
+        One multiplier for each constraint of the problem.
+    move : NDArray[np.float64]
+        A move of the point, in scaled variables.
+
+    Returns
+    -------
+    bool
+        Whether the multipliers of the working set, with the move of the free variables,
+        meet every condition of the program, in rational arithmetic.
+    """
+    unknowns = _fractions(
+        np.concatenate([multipliers[balance.active], move[balance.free]])
+    ).tolist()
+    return all(
+        sum(rate * unknown for rate, unknown in zip(row, unknowns, strict=True)) <= bound
+        for row, bound in zip(balance.rates, balance.room, strict=True)
+    )
+
+
+def _balancing_step(
+    expansion: _Expansion, balance: _Balance, multipliers: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Find the move with which given multipliers come nearest to balancing the gradient.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    balance : _Balance
+        The program of balance of the point (see `_balance_program`).
+    multipliers : NDArray[np.float64]
+        One multiplier for each constraint.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The move of the free variables, in scaled variables and zero for the others, for
+        which the pull ``g + L d - J^T m`` along the free variables is least in the sum of
+        its squares, and of those the shortest. It is found in floating point, and is a
+        move to try the conditions of the program with, which decide (see `_is_met`).
+    """
+    free, active = balance.free, balance.active
+    step = np.zeros(expansion.point.size)
+    if free.size:
+        lagrangian = expansion.hessian - np.einsum(
+            "i,ijk->jk", multipliers, expansion.margins_hessian
+        )
+        left = multipliers[active] @ expansion.jacobian[active][:, free] - expansion.gradient[free]
+        step[free] = np.linalg.lstsq(lagrangian[np.ix_(free, free)], left, rcond=None)[0]
+    return step
+
+
+def _nearest_multipliers(
+    balance: _Balance, multipliers: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Give the multipliers of the point of a program of balance nearest to given ones.
+
+    Parameters
+    ----------
+    balance : _Balance
+        The program (see `_balance_program`), which has a point and at least one
+        multiplier.
+    multipliers : NDArray[np.float64]
+        One multiplier for each constraint.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The multipliers of a point of the program for which the largest difference from
+        the multipliers given, over the constraints of the working set, is the least that
+        any point of the program has: the multipliers given, to the last digit, where they
+        are those of a point of it. Where several points are that near, they are those of
+        the one that the solve ends at, and a multiplier that need not differ from the
+        one given can differ by up to that least. One beyond the floats is given as the
+        largest float. A constraint outside the working set keeps its multiplier.
+
+    Notes
+    -----
+    The largest difference is one more unknown of the program: no multiplier differs from
+    the one given by more than it, and `_exact_largest` makes it least. Multipliers that
+    are not of a point of the program do not balance the gradient within the tolerance of
+    the point, and are no derivatives of the minimum: those nearest to them that do are
+    reported in their place.
+    """
+    count = len(balance.rates[0])
+    given = _fractions(multipliers[balance.active]).tolist()
+    rates = [[*row, Fraction(0)] for row in balance.rates]
+    room = list(balance.room)
+    for place, multiplier in enumerate(given):
+        for sign in (1, -1):
+            rates.append(_row_with({place: sign, count: -1}, count + 1))
+            room.append(sign * multiplier)
+    nearest = _exact_largest(_row_with({count: -1}, count + 1), rates, room)
+    found = multipliers.copy()
+    # The program has a point, so that there is a nearest one.
+    kept = given if nearest is None else nearest.point[: balance.active.size]
+    found[balance.active] = _floats(np.array(kept, dtype=np.object_))
+    return found
+
+
+def _least_move(balance: _Balance, point: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Find the shortest move with which a program of balance has a point.
+
+    Parameters
+    ----------
+    balance : _Balance
+        The program (see `_balance_program`).
+    point : NDArray[np.float64]
+        The point of the program, in scaled variables.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The move of the point, zero for the variables that are not free, with which some
+        multipliers meet the conditions of the program other than those that bound the
+        move, and whose largest component is the least that any such move has. It stays
+        within the limits. Zero for every variable where no move does that.
+
+    Notes
+    -----
+    The reach of the move is one more unknown of the program: no component of the move is
+    larger than it, and `_exact_largest` makes it least.
+    """
+    count = len(balance.rates[0])
+    kept = len(balance.rates) - 2 * balance.free.size
+    rates = [[*row, Fraction(0)] for row in balance.rates[:kept]]
+    room = balance.room[:kept]
+    to_limits = _fractions(np.stack([1.0 - point[balance.free], point[balance.free]], axis=1))
+    for place, (up, down) in enumerate(to_limits.tolist(), start=balance.active.size):
+        for sign, to_limit in ((1, up), (-1, down)):
+            rates.append(_row_with({place: sign, count: -1}, count + 1))
+            room.append(Fraction(0))
+            rates.append(_row_with({place: sign}, count + 1))
+            room.append(to_limit)
+    least = _exact_largest(_row_with({count: -1}, count + 1), rates, room)
+    move = np.zeros(point.size)
+    if least is not None:
+        move[balance.free] = [float(part) for part in least.point[balance.active.size : count]]
+    return move
+
+
+def _missing_move(
+    expansion: _Expansion, working: _WorkingSet, multipliers: NDArray[np.float64]
+) -> NDArray[np.float64] | None:
+    """Find the move that a verified point lacks to be balanced.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    working : _WorkingSet
+        The working set of the point.
+    multipliers : NDArray[np.float64]
+        The multipliers that the point is verified with, one for each constraint.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        None where the program is not asked (see `_is_asked`): nothing is then known of
+        the balance of the point. None where the point is balanced: where the multipliers
+        given, with the move that they ask for (see `_balancing_step`), meet the program of
+        `_balance_program`, in which a pull may also be off by what the minimized quantity
+        cannot show, or where that program has a point. The program has the second
+        derivatives of the constraints with the multipliers given, also where a
+        constraint of the working set curves (see `_are_ends_asked`). Otherwise the move
+        of `_least_move`, which is longer than `POINT_TOLERANCE` along some variable, or
+        zero where there is none.
+
+    Notes
+    -----
+    The first check solves no program: it solves once by least squares in floating point
+    for the move, and passes once over the conditions. The second is the solve of
+    `_exact_largest`, whose time grows quickly with the size. Neither is made where the
+    program is not asked, since nothing would follow from the first alone: a point is not
+    refused for what it lacks.
+    """
+    if not _is_asked(expansion, working):
+        return None
+    balance = _balance_program(expansion, working, multipliers, True)
+    if _is_met(balance, multipliers, _balancing_step(expansion, balance, multipliers)):
+        return None
+    nothing = [Fraction(0)] * len(balance.rates[0])
+    if _exact_largest(nothing, balance.rates, balance.room) is not None:
+        return None
+    return _least_move(balance, expansion.point)
+
+
+def _reported(expansion: _Expansion, assessment: _Assessment) -> _Ranges:
+    """Give the multipliers of the point that the refinement ends at, with their ranges.
+
+    Parameters
+    ----------
+    expansion : _Expansion
+        The problem at the point.
+    assessment : _Assessment
+        What the test says of the point, with its working set where it verified it.
+
+    Returns
+    -------
+    _Ranges
+        Where the point is not verified, the multipliers of the assessment, with zero for
+        every end. Where it is verified and balanced, what `_multiplier_ranges` gives.
+        Where it is verified and not balanced (see `_missing_move`), no multipliers are
+        those of a minimum within the tolerance of the point: the multipliers are those
+        of the assessment, every end of a constraint of its working set is ``nan``, and a
+        constraint outside it has its multiplier at both ends.
+    """
+    multipliers = assessment.multipliers
+    if assessment.message != MESSAGE_VERIFIED:
+        return _Ranges(multipliers, np.zeros((expansion.margins.size, 2)))
+    if assessment.is_balanced:
+        return _multiplier_ranges(expansion, multipliers, assessment.working)
+    working = _working_set(expansion) if assessment.working is None else assessment.working
+    ranges = np.stack([multipliers, multipliers], axis=1)
+    ranges[working.is_active] = np.nan
+    return _Ranges(multipliers, ranges)
+
+
+def _balanced_ranges(balance: _Balance, constraint_count: int) -> NDArray[np.float64] | None:
+    """Find how far each multiplier goes over the points of a program of balance.
+
+    Parameters
+    ----------
+    balance : _Balance
+        The program (see `_balance_program`), with at least one unknown.
+    constraint_count : int
+        The number of constraints of the problem.
+
+    Returns
+    -------
+    NDArray[np.float64] or None
+        For each constraint, in one row, the smallest and the largest value of its
+        multiplier over the program, each the float nearest to the rational that
+        `_exact_largest` finds, the largest float for one beyond it, and infinite where
+        nothing bounds the multiplier on that side. Both are zero for a constraint outside
+        the working set. None where the program has no point.
+    """
+    count = len(balance.rates[0])
+    if _exact_largest([Fraction(0)] * count, balance.rates, balance.room) is None:
+        return None
+    ranges = np.zeros((constraint_count, 2))
+    for place, constraint in enumerate(balance.active):
+        for side, sign in enumerate((-1, 1)):
+            end = _exact_largest(_row_with({place: sign}, count), balance.rates, balance.room)
+            # The program has a point, so that each end is a value or has none.
+            value = None if end is None else end.value
+            reached = np.inf if value is None else _floats(np.array([value], dtype=np.object_))[0]
+            ranges[constraint, side] = sign * reached
+    # An end of zero is given without a sign.
+    return ranges + 0.0
 
 
 class _Dependence(NamedTuple):
@@ -3780,6 +4456,13 @@ def _dependence(
         None where floating point cannot solve for the coefficients of one of them,
         because the gradients it is to be a combination of cannot be told apart, and
         where it cannot be told whether one of them is a combination of the others.
+
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a component of one of the gradients that another is to be a combination
+        of is not finite in the units that the coefficients are solved in (see
+        `_scaling`).
 
     Notes
     -----
@@ -3897,7 +4580,14 @@ def _combination(
         are larger than their doubts give it within what its components and theirs
         are known within, false where no coefficients within their doubts do, and
         None where that cannot be told. The coefficients are empty with no rows. The
-        whole is None where floating point cannot solve for them.
+        whole is None where floating point cannot solve for them, because it cannot
+        tell the rows apart.
+
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a component of ``rows`` is not finite in the units that the coefficients
+        are solved in (see `_scaling`).
 
     Notes
     -----
@@ -4201,6 +4891,12 @@ def _furthest(
         `_PART_LIMIT` choices of unknowns to solve in rational arithmetic. A value is
         never below zero.
 
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a set of conditions has a rate that is not finite in the units that it is
+        solved in (see `_scaling`).
+
     Notes
     -----
     Give each condition a share, none negative, such that the rates of the conditions,
@@ -4469,6 +5165,12 @@ def _solved_sets(
         The shares of every set, their doubts, and whether they give the gains. None
         where a set would take more than `_PART_LIMIT` choices of unknowns to solve.
 
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a set has a rate that is not finite in the units that it is solved in
+        (see `_scaling`).
+
     Notes
     -----
     The sets are solved in floating point (see `_solved_in_floats`). A set that this
@@ -4575,6 +5277,12 @@ def _solved_in_floats(
         For each set, whether floating point solves it. The shares of a set that it
         does not solve are zero and give nothing.
 
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a set has a rate that is not finite in the units of the second solve
+        (see `_scaling`).
+
     Notes
     -----
     The shares of a set are the ones for which its rates times the shares add up to
@@ -4589,7 +5297,9 @@ def _solved_in_floats(
       `_SHARE_NOISE` of each rate and gain allowed, that is the unit of the terms of
       the sum and of the gain. The shares of that second solve are the ones kept
       wherever it can be made. Least squares otherwise gives up a sum of small
-      terms for sums of large ones, and a sum that is well known for one that is not;
+      terms for sums of large ones, and a sum that is well known for one that is not.
+      Where a rate of a set is not finite in the units of that second solve, the
+      function raises, and the first shares are not kept;
     - the shares give the gains to rounding where, for every unknown, the sum misses
       the gain by no more than `_SHARE_NOISE` of the magnitudes of its terms and of
       the gain, whatever the doubts: a set of fewer conditions than unknowns bounds
@@ -4825,6 +5535,236 @@ def _exact_inverse(square: NDArray[np.object_]) -> NDArray[np.object_] | None:
     return work[:, size:]
 
 
+class _Optimum(NamedTuple):
+    """The largest value of a linear function under linear conditions, in rational arithmetic."""
+
+    value: Fraction | None
+    """The largest value, or None where nothing bounds the function."""
+    point: list[Fraction]
+    """Unknowns that meet every condition: where the value is a number, ones that give it."""
+
+
+def _pivot(tableau: list[list[Fraction]], basis: list[int], row: int, column: int) -> None:
+    """Make one column of a tableau the unit column of one row, by row operations.
+
+    Parameters
+    ----------
+    tableau : list of list of Fraction
+        The rows of the tableau, which are changed in place.
+    basis : list of int
+        The column that each row but the last stands for, changed in place.
+    row : int
+        The row whose entry in ``column`` is made 1. That entry must not be zero.
+    column : int
+        The column that is made zero in every other row.
+    """
+    pivot = tableau[row][column]
+    tableau[row] = [entry / pivot for entry in tableau[row]]
+    for other, line in enumerate(tableau):
+        factor = line[column]
+        if other != row and factor != 0:
+            tableau[other] = [
+                entry - factor * pivoted for entry, pivoted in zip(line, tableau[row], strict=True)
+            ]
+    basis[row] = column
+
+
+def _is_raised(tableau: list[list[Fraction]], basis: list[int], column_count: int) -> bool:
+    """Raise the function of the last row of a tableau as far as its conditions allow.
+
+    Parameters
+    ----------
+    tableau : list of list of Fraction
+        One row for each condition, with what is left of its room in the last column, and
+        a last row with the rate at which each column still raises the function. Changed in
+        place.
+    basis : list of int
+        The column that each row but the last stands for, changed in place.
+    column_count : int
+        How many of the first columns may enter the basis.
+
+    Returns
+    -------
+    bool
+        False where a column raises the function and no condition stops it: nothing bounds
+        the function. True once no column raises it.
+
+    Notes
+    -----
+    The column that enters is the first that raises the function, and the row that leaves
+    is the one that stops it first, the one of the lowest column among those that tie: with
+    that rule the method cannot return to a basis that it has left [1]_.
+
+    References
+    ----------
+    .. [1] R. G. Bland, "New finite pivoting rules for the simplex method", Mathematics of
+       Operations Research 2 (1977) 103-107. DOI 10.1287/moor.2.2.103
+    """
+    while True:
+        rates = tableau[-1]
+        entering = next((column for column in range(column_count) if rates[column] > 0), None)
+        if entering is None:
+            return True
+        stopping = [
+            (line[-1] / line[entering], basis[row], row)
+            for row, line in enumerate(tableau[:-1])
+            if line[entering] > 0
+        ]
+        if not stopping:
+            return False
+        _pivot(tableau, basis, min(stopping)[2], entering)
+
+
+def _starting_tableau(
+    rates: list[list[Fraction]], room: list[Fraction]
+) -> tuple[list[list[Fraction]], list[int], int]:
+    """Set up the tableau of some conditions, with a basis that meets them.
+
+    Parameters
+    ----------
+    rates : list of list of Fraction
+        One row for each condition: the rate at which each unknown raises a quantity.
+    room : list of Fraction
+        The most that each of those quantities may be, of either sign.
+
+    Returns
+    -------
+    tableau : list of list of Fraction
+        One row for each condition. Its columns are the unknowns, each as the difference
+        of two that are not negative, the slack of each condition, an artificial unknown
+        for each condition whose room is below zero, and what is left of the room. A row
+        of such a condition is taken with the other sign, so that no last entry is
+        negative.
+    basis : list of int
+        The column that each row stands for: its artificial unknown where it has one, and
+        its slack otherwise.
+    real_count : int
+        The number of columns before the artificial unknowns.
+    """
+    count, row_count = len(rates[0]), len(rates)
+    reversed_rows = [row for row, bound in enumerate(room) if bound < 0]
+    artificial_of = {row: place for place, row in enumerate(reversed_rows)}
+    real_count = 2 * count + row_count
+    width = real_count + len(reversed_rows) + 1
+    zero, one = Fraction(0), Fraction(1)
+    tableau, basis = [], []
+    for row, (line, bound) in enumerate(zip(rates, room, strict=True)):
+        sign = -one if row in artificial_of else one
+        entries = [zero] * width
+        for column, rate in enumerate(line):
+            entries[column], entries[count + column] = sign * rate, -sign * rate
+        entries[2 * count + row] = sign
+        entries[-1] = sign * bound
+        basis.append(2 * count + row)
+        if row in artificial_of:
+            entries[real_count + artificial_of[row]] = one
+            basis[-1] = real_count + artificial_of[row]
+        tableau.append(entries)
+    return tableau, basis, real_count
+
+
+def _has_point(tableau: list[list[Fraction]], basis: list[int], real_count: int) -> bool:
+    """Take the artificial unknowns of a tableau to zero, where a point exists.
+
+    Parameters
+    ----------
+    tableau : list of list of Fraction
+        The tableau of `_starting_tableau`, changed in place.
+    basis : list of int
+        The column that each row stands for, changed in place.
+    real_count : int
+        The number of columns before the artificial unknowns.
+
+    Returns
+    -------
+    bool
+        Whether some unknowns meet every condition. The basis then stands for such
+        unknowns, with no artificial unknown in it.
+
+    Notes
+    -----
+    The first phase of the method lowers the sum of the artificial unknowns as far as it
+    goes: a point exists where that is zero ([1]_, section 13.5). An artificial unknown
+    that is still in the basis is zero then, and a real column takes its place. Its row
+    has one: each row began with a slack of its own, so that no combination of the rows
+    is zero in every real column.
+
+    References
+    ----------
+    .. [1] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
+       (2006). DOI 10.1007/978-0-387-40065-5
+    """
+    falling = [Fraction(0)] * len(tableau[0])
+    for row, line in enumerate(tableau):
+        if basis[row] >= real_count:
+            falling = [total + entry for total, entry in zip(falling, line, strict=True)]
+    tableau.append(falling)
+    _is_raised(tableau, basis, real_count)
+    left = tableau.pop()[-1]
+    for row, line in enumerate(tableau):
+        if basis[row] >= real_count:
+            entering = next(place for place, entry in enumerate(line[:real_count]) if entry)
+            _pivot(tableau, basis, row, entering)
+    return left == 0
+
+
+def _exact_largest(
+    gains: list[Fraction], rates: list[list[Fraction]], room: list[Fraction]
+) -> _Optimum | None:
+    """Find the largest value of a linear function under linear conditions, without rounding.
+
+    Parameters
+    ----------
+    gains : list of Fraction
+        The rate at which each unknown raises the function.
+    rates : list of list of Fraction
+        One row for each condition, and at least one: the rate at which each unknown
+        raises a quantity.
+    room : list of Fraction
+        The most that each of those quantities may be, of either sign.
+
+    Returns
+    -------
+    _Optimum or None
+        The largest value of ``gains @ x`` over the ``x``, of either sign, with
+        ``rates @ x <= room``, and such an ``x``. None where no ``x`` meets every
+        condition.
+
+    Notes
+    -----
+    The simplex method in two phases ([1]_, sections 13.3 and 13.5), on a tableau of
+    rationals (see `_starting_tableau`). The first phase finds a point (see `_has_point`),
+    and the second raises the function from there. The pivots are chosen by the rule of
+    `_is_raised`, so that the method ends. The answer has no rounding error. The time
+    grows quickly with the number of unknowns and of conditions, and so does the length
+    of the rationals: it is for programs of a few tens of them.
+
+    References
+    ----------
+    .. [1] J. Nocedal and S. J. Wright, "Numerical Optimization", 2nd ed., Springer
+       (2006). DOI 10.1007/978-0-387-40065-5
+    """
+    count = len(gains)
+    tableau, basis, real_count = _starting_tableau(rates, room)
+    if not _has_point(tableau, basis, real_count):
+        return None
+    zero = Fraction(0)
+    rising = [zero] * len(tableau[0])
+    for column, gain in enumerate(gains):
+        rising[column], rising[count + column] = gain, -gain
+    for row, line in enumerate(tableau):
+        factor = rising[basis[row]]
+        if factor != 0:
+            rising = [entry - factor * held for entry, held in zip(rising, line, strict=True)]
+    tableau.append(rising)
+    is_bounded = _is_raised(tableau, basis, real_count)
+    values = [zero] * real_count
+    for row, line in enumerate(tableau[:-1]):
+        values[basis[row]] = line[-1]
+    point = [values[column] - values[count + column] for column in range(count)]
+    return _Optimum(-tableau[-1][-1] if is_bounded else None, point)
+
+
 def _fractions(values: NDArray[np.float64]) -> NDArray[np.object_]:
     """Give floats as the rationals that they are.
 
@@ -4883,6 +5823,10 @@ class _Solve(NamedTuple):
     missed: NDArray[np.float64]
 
 
+class _RateNotFiniteError(ArithmeticError):
+    """A set of conditions has a rate that is not finite in the units that it is solved in."""
+
+
 def _first_scaling(rates: NDArray[np.float64]) -> _Scaling:
     """Put sets of conditions in the units that they are first solved in.
 
@@ -4901,6 +5845,12 @@ def _first_scaling(rates: NDArray[np.float64]) -> _Scaling:
         the units are far apart, and the second where the rates themselves are
         (section 13.6 of ``docs/validation.md`` has a program of each kind). The
         function that the sets are to give has no part in it.
+
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a set has a rate that is not finite in the units of either scaling (see
+        `_scaling`).
     """
     largest = _scaling(rates, *_set_scales(rates))
     logarithm = _scaling(rates, *_logarithm_scales(rates))
@@ -4930,8 +5880,17 @@ def _scaling(
         The units, the pseudo-inverse of the rates in them, and the smallest singular
         value of those rates over the largest. Where that ratio is no more than
         `_SINGULAR_NOISE` the pseudo-inverse means nothing.
+
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a set has a rate that is not finite in those units, as where the product
+        of the units of an unknown and of a condition underflows to zero. The
+        decomposition cannot take such a set.
     """
     scaled = rates / (unknown_scales[:, :, None] * condition_scales[:, None, :])
+    if not np.all(np.isfinite(scaled)):
+        raise _RateNotFiniteError
     left, lengths, right = np.linalg.svd(scaled, full_matrices=False)
     ratio = lengths[:, -1] / lengths[:, 0]
     lengths = np.where((ratio > _SINGULAR_NOISE)[:, None], lengths, 1.0)
