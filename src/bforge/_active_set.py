@@ -3746,36 +3746,37 @@ def _multiplier_ranges(
         if not is_asked or _exact_rank(_fractions(gradients)) == rank:
             return _Ranges(multipliers, ranges)
         return _program_ranges(expansion, working, multipliers)
-    dependence = _dependence((gradients, bends, scales), order[:rank], order[rank:])
-    if dependence is None or not _balances(
-        expansion, working, multipliers, dependence.is_as_followed
-    ):
-        return _program_ranges(expansion, working, multipliers)
+    # Where the rates of a set of conditions are very far apart, so are the units that it is
+    # solved in, and a rate can be not finite in them. Such a set counts as not solved there
+    # (see `_scaling`), which says nothing against what the other sets give, and the flags
+    # that it raises on the way are no warnings of the result: they are ignored from here on,
+    # where the dependence of the gradients and the ends are found from such sets.
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        dependence = _dependence((gradients, bends, scales), order[:rank], order[rank:])
+        if dependence is None or not _balances(
+            expansion, working, multipliers, dependence.is_as_followed
+        ):
+            return _program_ranges(expansion, working, multipliers)
 
-    programs = _range_programs(expansion, working, multipliers, dependence, scales)
-    doubts = programs.condition_doubts
-    shared = _SharedWork()
-    for shift, shift_doubts, constraint, tolerance in zip(
-        programs.shifts, programs.shift_doubts, active, programs.tolerances, strict=True
-    ):
-        ends = programs.conditions, programs.room, tolerance, (shift_doubts, doubts), shared
-        # Where the rates of a set of conditions are very far apart, so are the units that
-        # it is solved in, and a rate can be not finite in them. Such a set counts as not
-        # solved there (see `_scaling`), which says nothing against the ends that the other
-        # sets give, and the flags that it raises on the way are no warnings of those ends.
-        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        programs = _range_programs(expansion, working, multipliers, dependence, scales)
+        doubts = programs.condition_doubts
+        shared = _SharedWork()
+        for shift, shift_doubts, constraint, tolerance in zip(
+            programs.shifts, programs.shift_doubts, active, programs.tolerances, strict=True
+        ):
+            ends = programs.conditions, programs.room, tolerance, (shift_doubts, doubts), shared
             fall = _furthest(-shift, *ends)
             rise = _furthest(shift, *ends)
-        # A fall or a rise that is not resolved is not a number, and no comparison
-        # with it holds: the ends are then given apart, with the one not resolved.
-        if not fall + rise <= 2.0 * tolerance:
-            lowest = multipliers[constraint] - fall
-            # The multiplier of an inequality falls by no more than itself: its own
-            # condition says so. A fall that is the multiplier within the accuracy of
-            # the search leaves a lower end of zero.
-            if not expansion.is_equality[constraint] and lowest <= _END_ACCURACY * fall:
-                lowest = 0.0
-            ranges[constraint] = lowest, multipliers[constraint] + rise
+            # A fall or a rise that is not resolved is not a number, and no comparison
+            # with it holds: the ends are then given apart, with the one not resolved.
+            if not fall + rise <= 2.0 * tolerance:
+                lowest = multipliers[constraint] - fall
+                # The multiplier of an inequality falls by no more than itself: its own
+                # condition says so. A fall that is the multiplier within the accuracy of
+                # the search leaves a lower end of zero.
+                if not expansion.is_equality[constraint] and lowest <= _END_ACCURACY * fall:
+                    lowest = 0.0
+                ranges[constraint] = lowest, multipliers[constraint] + rise
     return _Ranges(multipliers, ranges)
 
 

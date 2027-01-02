@@ -10126,12 +10126,15 @@ def test_a_constraint_outside_the_working_set_adds_nothing_to_the_size_of_the_pr
 
 def test_the_direction_of_a_missing_move_is_tried_up_to_the_first_limit_along_it() -> None:
     # The cost 5 (u0 - 1/2)**2 + 5 (u2 - 1/2)**2 + 4 u0 + 7 u1 + 6 u2 over
-    # 2 u0 + 3 u1 + 2 u2 >= 5, with u1 on its upper limit, at (1/4, 1, 3/4): the gradient
-    # along u0 and u2 is 3/2 and 17/2 there, and the multiplier m balances them with the moves
-    # (2 m - 3/2) / 10 and (2 m - 17/2) / 10, whose longer one is least with m = 5/2: 0.35
-    # upward along u0 and downward along u2. The limit holds u1 from m = 7/3 on. Both
-    # variables are three quarters of their range from the limit that the move leads to, and
-    # its direction is first tried as far as that: (3/4, 0, -3/4).
+    # 2 u0 + 3 u1 + 2 u2 >= 4.7, with u1 on its upper limit, at (1/4, 1, 0.6): the gradient
+    # along u0 and u2 is 3/2 and 7 there, and the multiplier m balances them with the moves
+    # (2 m - 3/2) / 10 and (2 m - 7) / 10. The limit holds u1 from m = 7/3 on, and from there
+    # the first move is the longer one and grows with m: the move that the point lacks has
+    # m = 7/3, and is (19/60, 0, -7/30). Along its direction u0 meets its upper limit after
+    # 3/4, when u2 has fallen by 3/4 * 14/19 = 21/38 and is still above its lower limit: the
+    # direction is first tried as far as that, and not with each variable at its own limit,
+    # which would be (3/4, 0, -0.6).
+    place = jnp.array([0.25, 1.0, 0.6])
     problem = scaled_problem(
         3,
         lambda point: (
@@ -10141,10 +10144,10 @@ def test_the_direction_of_a_missing_move_is_tried_up_to_the_first_limit_along_it
             + 7.0 * point[1]
             + 6.0 * point[2]
         ),
-        [lambda point: 2.0 * point[0] + 3.0 * point[1] + 2.0 * point[2] - 5.0],
+        [lambda point: jnp.array([2.0, 3.0, 2.0]) @ (point - place)],
         [False],
     )
-    expansion = _expand(problem, np.array([0.25, 1.0, 0.75]), 1.0)
+    expansion = _expand(problem, np.asarray(place), 1.0)
     working = _working_set(expansion)
     verified = _Assessment(None, np.array([2.0]), MESSAGE_VERIFIED, working=working)
     tried: list[Any] = []
@@ -10156,27 +10159,34 @@ def test_the_direction_of_a_missing_move_is_tried_up_to_the_first_limit_along_it
     active_set._asked_for_balance(expansion, working, try_move, verified)
 
     assert expansion.margins.tolist() == [0.0]
-    assert_allclose(tried, [[0.75, 0.0, -0.75], [0.35, 0.0, -0.35]], rtol=1e-12, atol=0.0)
+    assert_allclose(
+        tried,
+        [[0.75, 0.0, -21.0 / 38.0], [19.0 / 60.0, 0.0, -7.0 / 30.0]],
+        rtol=1e-12,
+        atol=0.0,
+    )
 
 
 def test_a_set_of_conditions_with_a_rate_that_is_not_finite_in_its_units_is_not_solved() -> None:
-    # Two sets of two conditions in two unknowns. The first has the rates of the identity in
+    # Three sets of two conditions in two unknowns. The first has the rates of the identity in
     # units of 1: its singular values are both 1, and the matrix that gives its shares is the
-    # identity. The second has a rate of 1 from each unknown to the other condition and none
-    # to its own, with a unit of 1e-200 for its first unknown and for its first condition:
-    # their product underflows to zero, and the rate of zero between the two is 0/0 in those
-    # units, which is not a number and which the decomposition cannot take. Its ratio is zero,
-    # so that it counts as not solved, and the first set is as it is without it.
-    rates = np.stack([np.eye(2), np.eye(2)[::-1]])
-    unknown_scales = np.array([[1.0, 1.0], [1.0e-200, 1.0]])
-    condition_scales = np.array([[1.0, 1.0], [1.0e-200, 1.0]])
+    # identity. The two others have a unit of 1e-200 for their first unknown and for their
+    # first condition, whose product underflows to zero. The second has a rate of 1 from each
+    # unknown to the other condition and none to its own: the rate of zero between the two is
+    # 0/0 in those units, which is not a number. The third has the rates of the identity: its
+    # rate of 1 between the two is 1/0, which is infinite. The decomposition can take neither.
+    # The ratio of each is zero, so that it counts as not solved, and the first set is as it
+    # is without them.
+    rates = np.stack([np.eye(2), np.eye(2)[::-1], np.eye(2)])
+    unknown_scales = np.array([[1.0, 1.0], [1.0e-200, 1.0], [1.0e-200, 1.0]])
+    condition_scales = np.array([[1.0, 1.0], [1.0e-200, 1.0], [1.0e-200, 1.0]])
 
-    with np.errstate(invalid="ignore"):
+    with np.errstate(divide="ignore", invalid="ignore"):
         scaling = active_set._scaling(rates, unknown_scales, condition_scales)
 
-    assert scaling.ratio.tolist() == [1.0, 0.0]
+    assert scaling.ratio.tolist() == [1.0, 0.0, 0.0]
     assert_allclose(scaling.inverse[0], np.eye(2), rtol=1e-15, atol=1e-15)
-    assert np.all(np.isfinite(scaling.inverse[1]))
+    assert np.all(np.isfinite(scaling.inverse[1:]))
 
 
 def test_a_chain_of_gradients_with_entries_of_1e30_and_1e_minus_30_has_its_ends() -> None:
@@ -10211,3 +10221,29 @@ def test_a_chain_of_gradients_with_entries_of_1e30_and_1e_minus_30_has_its_ends(
     assert ranges[:, 0].tolist() == [0.0] * count
     assert_allclose(ranges[:-1, 1], [1.0e60, 1.0e120, 1.0e180, 1.0e240, 1.0e300], rtol=1e-12)
     assert math.isnan(ranges[-1, 1])
+
+
+def test_a_chain_of_such_gradients_along_free_variables_raises_no_warning() -> None:
+    # The six margins of the chain above along seven variables that are all free at 1/2, with
+    # the last margin given twice, and the multipliers 1, 0, 1, 0, 1 for the first five and 0
+    # for the two copies. Along each variable one of the two gradients that have an entry
+    # there then has a multiplier of zero, so that the gradient of the cost is their sum to
+    # the letter in floats. The six gradients that differ are independent, since each has an
+    # entry along a variable that no later one has: the first five multipliers are those
+    # given and no others, and the two of the copies come to 0 together with neither below
+    # zero, so that each is 0. Which gradients depend on which is found from sets of
+    # conditions in the same units as the ends are, and a rate that is not finite in them
+    # raised a warning there, which the tests take for an error.
+    big, count = 1.0e30, 6
+    rows = np.zeros((count + 1, count + 1))
+    rows[np.arange(count), np.arange(count)] = 1.0 / big
+    rows[np.arange(count - 1), np.arange(1, count)] = -big
+    rows[count] = rows[count - 1]
+    multipliers = np.array([1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0])
+    expansion = linear_corner(rows, multipliers, [False] * (count + 1), [0.5] * (count + 1))
+
+    ranges = _multiplier_ranges(expansion, multipliers).ends
+
+    assert _working_set(expansion).is_free.tolist() == [True] * (count + 1)
+    assert expansion.gradient.tolist() == [1.0 / big, -big, 1.0 / big, -big, 1.0 / big, -big, 0.0]
+    assert_allclose(ranges, np.stack([multipliers, multipliers], axis=1), rtol=1e-12, atol=1e-12)

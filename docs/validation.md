@@ -9289,8 +9289,8 @@ pull request:
   as `_scaling` is given them are finite in this case, and none is infinite in its units,
   where the maintainer has rates that have overflowed to `inf`. On its way the case also raised
   NumPy's warnings of an overflow, of a division by zero and of an invalid value, from four
-  functions of the search, and the tests turn a warning into an error: the two calls of the
-  search in `_multiplier_ranges` now run with those flags ignored. Where every rate is finite
+  functions of the search, and the tests turn a warning into an error: `_multiplier_ranges`
+  now finds which gradients depend on which, and the ends, with those flags ignored. Where every rate is finite
   in its units the cure computes what was computed before, and a flag changes no number: on
   8,000 calls of `_scaling` with sets drawn by a scratch script, their rates about 1e-30 to
   1e30 in size and some of them zero, in the first two scalings and with every rate finite
@@ -9383,6 +9383,73 @@ Seed 10000116 of line 6 is no such seed: it was refined with the change as it is
 | `optimizer_range_ends.py 11 2000` and `optimizer_range_units.py 2026 300`, at `74bb98b` and with the change | | 5 |
 | The seven tests named in line 6, `optimizer_left_results.py examples`, and `optimizer_gained_and_lost.py 74bb98b tangled 10000116 10000117` | | 6 |
 | `coil_recovery.py recover 1`, `recover 2`, `recover 2 1e-6` and `pinned` | | 7 |
+
+**What the review of the answers found**, on `cb8a2c3`, on 2027-01-01, before any case of the
+bar above was run. The code review found nothing to fix. The physics review confirmed by its
+own means the two moves of the second use, by hand at four points and on the three starts of
+`tangled` 10000145 that end lower, the `nan` of gradients that depend on one another to the
+letter beside a curved constraint, the first end of case 1 of issue 66 with either allowance,
+and the ends of the case of issue 149, which it found by an enumeration in rationals of its
+own. It failed the commit on four findings. Three are fixed in the commit that records this,
+and the first is put to the maintainer: the change waits for the answer, and the bar above
+has not been run.
+
+- *A wrong end, in chains of equalities that raised an error before.* The chain of issue
+  149 with equalities in the place of its inequalities: no multiplier has a sign, each may
+  fall without end, and every lower end is `-inf`. The program of balance gives that in
+  rationals (`_balanced_ranges`), and the review gave multipliers in floats, the first of
+  them -1e-200, that meet every condition of that program to the letter. With 6 and with 7
+  equalities the search gives `-inf` for every lower end. With more it gives 0 for the first
+  ones:
+
+  | Entries | Equalities | Lower ends given as 0, where the exact end is `-inf` |
+  |---|---|---|
+  | 1e-30 and 1e30 | 8 | the first |
+  | 1e-30 and 1e30 | 9 | the first two |
+  | 1e-30 and 1e30 | 10 | the first four |
+  | 1e-25 and 1e25 | 9 | the first |
+  | 1e-25 and 1e25 | 10 | the first two |
+  | 1e-20 and 1e20 | 10 | the first |
+
+  Each of these chains raised the error of the decomposition at `74bb98b` and returns with
+  the cure. With entries of 1e-20 and 1e20 the eighth upper end is also `inf`, which reads
+  as an end that nothing bounds, where the exact end is 1e320, beyond the floats: with 8, 9
+  and 10 equalities, and with 8 inequalities, each of which raised that error at `74bb98b`
+  as well. The case of the issue has `nan` for such an end. The review found no chain
+  that returned at `74bb98b` and gives another number now. Run again here with a script of
+  this session's own, against the program in rationals: the same ends. The review traced the
+  first row: a set of conditions whose rates are not finite in the units of the second
+  scaling counts as not solved there, as the cure has it, and is then solved in the first
+  scaling and again in the third, whose shares are kept. Two of them underflow, so that the
+  set seems to bound the fall at nothing. It tried two variants, which count a subnormal rate as not finite, or leave a set
+  unsolved in floating point where either of the first two scalings is not finite, and both
+  still give 0. It also notes what the wrong end comes to: in the first row, multipliers
+  whose first is below about -1.8e-112 need a last one beyond the largest float. The end is
+  wrong all the same, and the maintainer had asked to be told of a wrong end before the
+  change merges.
+- *The same warnings by another way.* Which gradients depend on which is found from sets of
+  conditions in the same units as the ends are (`_dependence`), outside the two calls that
+  the commit had put under the ignored flags. With the six margins of the case of issue 149
+  along seven free variables and the last margin given twice, NumPy's warnings of a
+  division by zero and of an invalid value were raised on the way, which `refine` passed on.
+  The flags are now ignored from where the dependence is found to the last end. A test
+  holds the case, with the multipliers 1, 0, 1, 0 and 1 and 0 for the two copies, which a
+  cost in floats has to the letter, where the sum of seven gradients with a multiplier of 1
+  each loses the part of the copies to rounding: each of the seven is then the only one.
+- *Two faults without a test.* A rate that is infinite in its units, taken for finite, passed
+  every test, since the test of `_scaling` had only a rate that is not a number: it has one
+  of each now. And a direction that is cut for each variable at its own limit, in the place
+  of the first limit along it, passed every test, since the two are the same move at the
+  point of the test: the test now has a point at which they differ, (3/4, 0, -21/38) against
+  (3/4, 0, -0.6).
+- *A remark of the code review, below its threshold*: the warning of the second finding,
+  which it did not reproduce. Nor did 3,000 sets of gradients drawn here with entries from
+  1e-30 to 1e30, none of which warns or raises with the commit, and one of which warns at
+  `74bb98b`.
+- *Outside the change*, the physics review found ends of the search that are wrong numbers
+  for chains with a cross term and entries of 1e-30 and 1e30, in 2 of 200 draws, with the
+  same numbers at `74bb98b`: an end of 1e-60 where the exact one is 1, 2e60 for 1e60, and
+  `inf` for 1e60. Issue 153 has the two cases.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 

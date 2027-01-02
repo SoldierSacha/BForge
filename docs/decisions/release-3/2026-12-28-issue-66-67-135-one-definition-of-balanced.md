@@ -219,12 +219,25 @@ own in this folder: 145, 146 and 148.
   this case.
 - *The warnings of that case.* On its way the case raised NumPy's warnings of an overflow,
   of a division by zero and of an invalid value from four functions of the search, which
-  the tests turn into errors. The two calls of the search for the ends in
-  `_multiplier_ranges` now run with those three flags ignored, as the search of
-  `feasible_point` does. A flag changes no number.
+  the tests turn into errors. `_multiplier_ranges` now finds which gradients depend on
+  which, and the ends, with those three flags ignored, as the search of `feasible_point`
+  runs. A flag changes no number. The first commit of the answers had the two calls of the
+  search for the ends under them alone: the review found the same warnings where the
+  dependence is found.
 - *How line 2 of the bar is read.* `optimizer_gained_and_lost.py total` decides line 2 in
   its first form, 1 in 200 and ten gained for each one lost, and is not changed: it fails
   for any loss while none is gained. Where it counts a loss, the three things of the new
   form are read from its output: the count, and for each lost result the line that the
   script prints, which has what the cost changes by and what the judge finds beside the old
   result.
+
+**Put to the maintainer on 2027-01-01, after the review of those answers.** The maintainer
+had asked to be told, before the pull request merges, if the end of a range is a wrong
+number. The physics review of the commit of the answers found one. Chains of 8 to 10
+equalities with entries of 1e-30 and 1e30, of 9 and 10 with 1e-25 and 1e25, and of 10 with
+1e-20 and 1e20 raised the error of issue 149 at `74bb98b`. With the cure they return, with a
+lower end of 0 for the first multipliers, where nothing bounds them from below. With entries
+of 1e-20 and 1e20, chains of 8 to 10 equalities and of 8 inequalities that raised it as well
+return with an upper end of `inf` where the exact one is 1e320, beyond the floats. The
+validation record has the table, the trace and the two variants that the review tried
+without curing it. The pull request waits for the answer, and the bar has not been run again.
