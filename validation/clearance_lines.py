@@ -961,13 +961,15 @@ def print_in_plane() -> None:
                     expected = scale * lowest_gap - length * np.log(
                         4 * IN_PLANE_SIDE_POINT_COUNT * chord_count
                     )
-                    relative = abs(float(clear(coil_set, rotation, length)) / expected - 1.0)
+                    relative_difference = abs(
+                        float(clear(coil_set, rotation, length)) / expected - 1.0
+                    )
                     # A chord that is not counted leaves the closed form by l ln 2, which
                     # is 1e-9 to 1.4e-8 of it, or by 2.4 mm at the size as given.
-                    if relative > 1.0e-10:
+                    if relative_difference > 1.0e-10:
                         count += 1
                     else:
-                        furthest = max(furthest, relative)
+                        furthest = max(furthest, relative_difference)
                 counts.append(count)
             sys.stdout.write(
                 f"radii {radii[0]:g} m and {radii[1]:g} m, {name}: off the closed form at "

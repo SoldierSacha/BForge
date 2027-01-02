@@ -2266,18 +2266,6 @@ def test_clearance_without_sides_of_crossing_circles_does_not_change_with_the_ro
             assert_allclose(clearance(coil_set, rotation), expected, rtol=1e-12)
 
 
-def end_planes(
-    after: tuple[float, float, float], before: tuple[float, float, float]
-) -> tuple[jax.Array, ...]:
-    """The numbers of the two planes in which one piece ends, as `_part_between_ends` takes them.
-
-    Each plane is the length of the piece from its cross-section to that end, in m, and
-    the slopes of that length along the normal and the binormal: the piece ends at
-    ``w = h_0 + k_u u + k_v v`` after its cross-section and at ``-w`` of that before it.
-    """
-    return tuple(jnp.asarray([number]) for number in (*after, *before))
-
-
 def places(
     along: ArrayLike, across_normal: ArrayLike, across_binormal: ArrayLike
 ) -> tuple[jax.Array, jax.Array, jax.Array]:
@@ -2301,7 +2289,7 @@ def test_line_in_the_plane_of_an_end_is_not_cut_where_its_ends_differ_by_roundin
     first, last = _part_between_ends(
         places(along[0], across[0, 0], across[0, 1]),
         places(along[1], across[1, 0], across[1, 1]),
-        end_planes((0.1, 0.3, -0.2), (0.4, -0.1, 0.25)),
+        numbers_of_a_piece([0.1, 0.3, -0.2, 0.4, -0.1, 0.25], NO_TURN),
     )
     assert_allclose(first, np.zeros((2000, 1)), atol=0.0)
     assert_allclose(last, np.ones((2000, 1)), rtol=0.0)
@@ -2337,7 +2325,7 @@ def test_line_is_in_the_plane_of_an_end_up_to_64_roundings_of_the_terms_of_its_d
         first, last = _part_between_ends(
             places([[along]], [[across[0]]], [[across[1]]]),
             places([[along + math.copysign(count * unit, along)]], [[across[0]]], [[across[1]]]),
-            end_planes(after, before),
+            numbers_of_a_piece([*after, *before], NO_TURN),
         )
         assert_allclose(first, np.zeros((1, 1)), atol=0.0)
         assert_allclose(last, np.full((1, 1), last_fraction), rtol=0.0, atol=0.0)
@@ -3422,9 +3410,9 @@ def test_derivatives_of_a_result_of_infinity_are_zero_but_in_the_smoothing_lengt
 # no point on the coils and no point of the plasma. Each is the coil set, the number of
 # points on a coil and the points of the plasma.
 NO_GAPS = [
-    (np.zeros((0, 5, 3)), 8, "the plasma"),
-    ("the coils", 0, "the plasma"),
-    ("the coils", 8, np.zeros((0, 3))),
+    (np.zeros((0, 5, 3)), 8, PLASMA_POINTS),
+    (THREE_COILS, 0, PLASMA_POINTS),
+    (THREE_COILS, 8, np.zeros((0, 3))),
 ]
 
 
@@ -3432,17 +3420,17 @@ NO_GAPS = [
 @pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
 def test_plasma_clearance_without_a_gap_is_a_constant_infinity(
     differentiate: Callable[..., Callable[..., tuple[jax.Array, ...]]],
-    coil_set: FloatArray | str,
+    coil_set: FloatArray,
     point_count: int,
-    plasma: FloatArray | str,
+    plasma: FloatArray,
 ) -> None:
     # Point 2 of issue 134. Without a coil, without a point on the coils or without a
     # point of the plasma there is no gap, which the shapes say, and the result is a
     # constant: its derivatives are zero in every argument, in both modes. Up to that
     # issue some of them were nan or inf, in forward mode and in the smoothing length,
     # as the issue has it: each of the three cases fails in both modes without the change.
-    coils = jnp.asarray(THREE_COILS if isinstance(coil_set, str) else coil_set)
-    points = jnp.asarray(PLASMA_POINTS if isinstance(plasma, str) else plasma)
+    coils = jnp.asarray(coil_set)
+    points = jnp.asarray(plasma)
 
     def clearance(*arguments: ArrayLike) -> jax.Array:
         centre_lines, width, ratio, rotation, places, length = arguments
