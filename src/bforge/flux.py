@@ -1,12 +1,10 @@
 """The squared flux of a magnetic field through a surface, which coils are to make small."""
 
-from functools import reduce
-
 import jax.numpy as jnp
 from jax import Array
 from numpy.typing import ArrayLike
 
-from bforge._guard import guarded
+from bforge._guard import every_entry_is_finite, guarded
 from bforge._validation import as_counted_vectors, as_scalar_set, as_vectors
 
 
@@ -114,7 +112,7 @@ def squared_flux(
             0.5
             * jnp.sum((jnp.sum(held_field * held_normal, axis=1) - held_target) ** 2 * held_area)
         ),
-        _is_finite(field, normal, area, target),
+        every_entry_is_finite(field, normal, area, target),
         field,
         normal,
         area,
@@ -227,7 +225,7 @@ def relative_squared_flux(
                 * held_area
             )
         ),
-        has_field & _is_finite(field, normal, area),
+        has_field & every_entry_is_finite(field, normal, area),
         field,
         normal,
         area,
@@ -265,19 +263,3 @@ def _normal_and_area(
     normal = as_counted_vectors(plasma_surface_normal, point_count, "plasma_surface_normal")
     area = as_scalar_set(surface_element_area, point_count, "surface_element_area")
     return normal, area
-
-
-def _is_finite(*quantities: Array) -> Array:
-    """Find whether every entry of some quantities is finite.
-
-    Parameters
-    ----------
-    *quantities : Array
-        The quantities, in any units and of any shapes.
-
-    Returns
-    -------
-    Array
-        True where no entry of a quantity is ``nan`` or infinite, a scalar.
-    """
-    return reduce(jnp.logical_and, (jnp.all(jnp.isfinite(quantity)) for quantity in quantities))

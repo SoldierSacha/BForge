@@ -87,3 +87,6 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
   `winding_pack_rotation` through it, and so does `stellarator_coils`, which broadcast it
   in the same way and raised the same error of JAX. What a rotation may be is not
   changed: a shape that broadcast before does now.
+- **Point 12.** `every_entry_is_finite` of `_guard.py` is the reduction that
+  `flux._is_finite` and `clearance._has_a_result` both wrote. The first is gone, and the
+  second calls it beside its own condition on the smoothing length.

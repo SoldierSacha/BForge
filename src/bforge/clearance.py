@@ -1,7 +1,7 @@
 """Clearances between the coils of a set and from the coils to the plasma."""
 
 from collections.abc import Callable
-from functools import partial, reduce
+from functools import partial
 from typing import Any
 
 import jax
@@ -11,7 +11,7 @@ from jax.lax import stop_gradient
 from jax.scipy.special import logsumexp
 from numpy.typing import ArrayLike
 
-from bforge._guard import guarded
+from bforge._guard import every_entry_is_finite, guarded
 from bforge._smooth import smooth_minimum
 from bforge._validation import as_scalar_grid, as_vector_sets, as_vectors
 from bforge.coil_set import _coil_set_derivative
@@ -1038,7 +1038,7 @@ def _has_a_result(smoothing_length: ArrayLike, *arrays: Array) -> Array:
         or infinite, a scalar.
     """
     is_smoothed = jnp.asarray(smoothing_length, dtype=jnp.float64) != 0.0
-    return reduce(jnp.logical_and, (jnp.all(jnp.isfinite(array)) for array in arrays), is_smoothed)
+    return is_smoothed & every_entry_is_finite(*arrays)
 
 
 def _winding_pack(
