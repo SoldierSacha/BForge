@@ -8713,11 +8713,15 @@ derivative as `_expand` gives it, and none comes from a factorization.
    the largest value of each multiplier over it. The second case of issue 66 is a third
    place: gradients that the refinement counts as independent are asked in rational
    arithmetic whether they depend on one another to the letter (`_exact_rank`), and where
-   they do, the ends are those of the program, where each was the multiplier given. In all
-   three places the program is asked for the ends only where no constraint of the working
-   set has a second derivative along a free variable (`_are_ends_asked`): "What the first
-   round of the review found", below, has why. Where it is not asked for them, every end
-   of the working set is `nan` in all three places. Until the maintainer's decision of
+   they do, the ends are those of the program, where each was the multiplier given. A
+   fourth place came with the maintainer's rule of 2027-01-01: where the search meets a set
+   of conditions with a rate that is not finite in the units that it is solved in, it
+   stops, and the ends are those of the program, where `74bb98b` raised an error ("The rule
+   for a set that the search cannot solve", below). In all four places the program is asked
+   for the ends only where no constraint of the working set has a second derivative along a
+   free variable (`_are_ends_asked`): "What the first round of the review found", below, has
+   why. Where it is not asked for them, every end of the working set is `nan` in all four
+   places. Until the maintainer's decision of
    2027-01-01 the gradients that count as independent were not asked their question beside
    such a constraint, and each range was the multiplier given there. They are asked it now
    wherever the program is asked at all (`_is_asked`). Where it is not, each range is the
@@ -9279,22 +9283,26 @@ pull request:
   condition underflows to zero: a rate of zero is 0/0 in those units, which is not a number,
   and the decomposition of `_scaling` raised for it. Sets of the third scaling have rates
   that are not finite in their units as well, where in two calls a unit itself is zero or
-  infinite. By the maintainer's cure the decomposition is given zeros for a set with a rate
-  that is not finite in its units,
-  and the set a ratio of 0, so that it counts as not solved in that scaling. The case then
-  returns 0 for every lower end, and 1e60, 1e120, 1e180, 1e240, 1e300 and `nan` for the upper
-  ones. By hand: the limit holds the first variable where `1e30 - 1e-30 m0` is not negative,
+  infinite. By the maintainer's first cure the decomposition was given zeros for a set with
+  a rate that is not finite in its units, and the set a ratio of 0, so that it counted as not
+  solved in that scaling. The review found ends that are wrong numbers with it, and the rule
+  of "The rule for a set that the search cannot solve", below, took its place the same day.
+  With the first cure the case returned 0 for every lower end, and 1e60, 1e120, 1e180, 1e240,
+  1e300 and `nan` for the upper ones, and with the rule it has the largest float in the place
+  of that `nan`. By hand: the limit holds the first variable where `1e30 - 1e-30 m0` is not negative,
   and variable `j` after it where `1e30 m(j-1) - 1e-30 m(j)` is not, so that each multiplier
   goes up to 1e60 times the one before, and the last to 1e360, which no float is. The rates
   as `_scaling` is given them are finite in this case, and none is infinite in its units,
   where the maintainer has rates that have overflowed to `inf`. On its way the case also raised
   NumPy's warnings of an overflow, of a division by zero and of an invalid value, from four
   functions of the search, and the tests turn a warning into an error: `_multiplier_ranges`
-  now finds which gradients depend on which, and the ends, with those flags ignored. Where every rate is finite
-  in its units the cure computes what was computed before, and a flag changes no number: on
-  8,000 calls of `_scaling` with sets drawn by a scratch script, their rates about 1e-30 to
-  1e30 in size and some of them zero, in the first two scalings and with every rate finite
-  in its units, the module of `74bb98b` and the change return the same bits.
+  now finds which gradients depend on which, and the ends, with those flags ignored. Where
+  every rate is finite in its units the first cure computed what was computed before, and a
+  flag changes no number: on 8,000 calls of `_scaling` with sets drawn by a scratch script,
+  their rates about 1e-30 to 1e30 in size and some of them zero, in the first two scalings
+  and with every rate finite in its units, the module of `74bb98b` and that of the first cure
+  returned the same bits. With the rule, `_scaling` has the lines of `74bb98b` again for such
+  sets.
 
 Three issues were decided the same day without a change of the code, each in a file of its
 own under `docs/decisions/release-3/`: the count of steps that get nowhere stays (issue 145),
@@ -9390,15 +9398,16 @@ own means the two moves of the second use, by hand at four points and on the thr
 `tangled` 10000145 that end lower, the `nan` of gradients that depend on one another to the
 letter beside a curved constraint, the first end of case 1 of issue 66 with either allowance,
 and the ends of the case of issue 149, which it found by an enumeration in rationals of its
-own. It failed the commit on four findings. Three are fixed in the commit that records this,
-and the first is put to the maintainer: the change waits for the answer, and the bar above
-has not been run.
+own. It failed the commit on four findings. Three were fixed in `84d788b`, the commit that
+first recorded this, and the first was put to the maintainer, who answered it the same day
+with the rule below.
 
 - *A wrong end, in chains of equalities that raised an error before.* The chain of issue
   149 with equalities in the place of its inequalities: no multiplier has a sign, each may
   fall without end, and every lower end is `-inf`. The program of balance gives that in
-  rationals (`_balanced_ranges`), and the review gave multipliers in floats, the first of
-  them -1e-200, that meet every condition of that program to the letter. With 6 and with 7
+  rationals (`_balanced_ranges`), and for chains of up to 9 equalities the review gave
+  multipliers in floats, the first of them -1e-200, that meet every condition of that program
+  to the letter. With 6 and with 7
   equalities the search gives `-inf` for every lower end. With more it gives 0 for the first
   ones:
 
@@ -9411,8 +9420,11 @@ has not been run.
   | 1e-25 and 1e25 | 10 | the first two |
   | 1e-20 and 1e20 | 10 | the first |
 
-  Each of these chains raised the error of the decomposition at `74bb98b` and returns with
-  the cure. With entries of 1e-20 and 1e20 the eighth upper end is also `inf`, which reads
+  The follow-up round found the same where the first margin is an inequality and the others
+  are equalities: 0 for the second lower end with 9 margins and entries of 1e-30 and 1e30,
+  for the second to the fourth with 10, and for the second with 10 margins and entries of
+  1e-25 and 1e25. Each of these chains raised the error of the decomposition at `74bb98b` and
+  returned with the cure. With entries of 1e-20 and 1e20 the eighth upper end is also `inf`, which reads
   as an end that nothing bounds, where the exact end is 1e320, beyond the floats: with 8, 9
   and 10 equalities, and with 8 inequalities, each of which raised that error at `74bb98b`
   as well. The case of the issue has `nan` for such an end. The review found no chain
@@ -9433,9 +9445,8 @@ has not been run.
   along seven free variables and the last margin given twice, NumPy's warnings of a
   division by zero and of an invalid value were raised on the way, which `refine` passed on.
   The flags are now ignored from where the dependence is found to the last end. A test
-  holds the case, with the multipliers 1, 0, 1, 0 and 1 and 0 for the two copies, which a
-  cost in floats has to the letter, where the sum of seven gradients with a multiplier of 1
-  each loses the part of the copies to rounding: each of the seven is then the only one.
+  holds the case, with the multipliers 1, 0, 1, 0 and 1 and 0 for the two copies, with which
+  the gradient of the cost is the sum of the gradients to the letter in floats.
 - *Two faults without a test.* A rate that is infinite in its units, taken for finite, passed
   every test, since the test of `_scaling` had only a rate that is not a number: it has one
   of each now. And a direction that is cut for each variable at its own limit, in the place
@@ -9450,6 +9461,237 @@ has not been run.
   for chains with a cross term and entries of 1e-30 and 1e30, in 2 of 200 draws, with the
   same numbers at `74bb98b`: an end of 1e-60 where the exact one is 1, 2e60 for 1e60, and
   `inf` for 1e60. Issue 153 has the two cases.
+
+**What the follow-up round found**, on `84d788b`, the commit of those three fixes. The code
+review found nothing to fix. Two remarks of it were below its threshold: a comment of the new
+test along free variables said more than the test shows, and a sentence of this record on that
+test was unclear. The test has another comment since the rule below, and the sentence is
+rewritten above. The physics review passed the commit: by the syntax tree it changes the flags
+alone, and the tests hold what they say. Its notes: the wrong lower end of the first finding
+is also there where the first margin is an inequality, as written above since, the multipliers
+of its example reach no further than 9 equalities, as written above since, and the test along
+free variables had only ranges of a single number, which the ends of the rule below no longer
+are. Outside the change it found two more ends that are wrong numbers at `74bb98b` as well,
+which issue 153 has.
+
+**The rule for a set that the search cannot solve.** Decided by the maintainer on 2027-01-01,
+in answer to the wrong ends above, which are its reason: the cure of issue 149 let the search
+go on without a set that it could not solve. Where a set of conditions has a rate that is not
+finite in the units that it is solved in, the search stops, and the ranges are those of the
+program of balance (`_program_ranges`), as they are where the gradients cannot be told apart.
+`_scaling` raises a private error for such a set, in the place of the zeros and the ratio of 0
+of the cure, and `_multiplier_ranges` catches it where the dependence of the gradients and
+the ends are found. The flags stay ignored there. By the maintainer, the decomposition of
+`74bb98b` raises its error for every such set, so that no result that `74bb98b` gives changes
+with the rule. What was tried of that here is below.
+
+The maintainer's numbers, on a copy of `84d788b` and judged by an exact elimination of their
+own: of 72 chains like that of issue 149, with 3 to 10 margins, entries of 1e-20 and
+1e20, 1e-25 and 1e25 or 1e-30 and 1e30, and all equalities, all inequalities or an inequality
+before equalities, `84d788b` has a wrong lower end in 9 and `inf` for an end beyond the floats
+in 7. With the rule 66 chains have every end right, and the 6 with 9 or 10 inequalities have
+`nan` as at `74bb98b`, since they have too many sets to try. And 236 random chains that return
+at `74bb98b` have the same ends with the rule as at `84d788b`, in every bit.
+
+Run again here, on macOS on arm64, with scratch scripts that are not in the repository. The
+judge is an elimination in rationals of this session's own (Fourier-Motzkin), from the numbers
+of each case alone. An end is right where it is within 1e-9 of the exact end of the ranges as
+the docstring of `multiplier_ranges` defines them in exact arithmetic, each pull within 64
+roundings of its terms, or where it is the largest float for an exact end beyond the floats.
+
+- *The decomposition.* Of 9,504 stacks of matrices of 1 to 11 rows and columns, each with an
+  entry that is infinite or not a number, `numpy.linalg.svd` of NumPy 2.5.5 on Accelerate
+  raises `LinAlgError` for every one.
+- *The 72 chains.* The same counts: at `84d788b` a wrong lower end in 9 chains and `inf` for an
+  end beyond the floats in 7. 35 chains raise the error at `74bb98b`, and with the rule every
+  end of each is right. 37 return at `74bb98b`, and with the rule they have the bits of
+  `74bb98b` and of `84d788b`: every end is right in 31 of them, and every end is `nan` in the
+  6 with 9 or 10 inequalities.
+- *560 chains drawn here*, each entry drawn on its own within six decades, from 10^(s-5) to
+  10^(s+1) and the reciprocals of those, for `s` of 8, 15, 20, 25 or 30, and each margin an
+  equality or an inequality at random: 240 of 3 to 10 margins along variables on their lower
+  limits (seeds 5100000 to 5100239), 160 of 3 to 8 margins drawn the same way, 90 of them
+  with an entry added off the chain, where the place drawn for it is free, that entry of
+  either sign and from 10^-s to 10^(s+1) in size (5200000 to 5200159), and 160 of 3 to 7 margins along free variables with one margin given again,
+  times a power of two (5300000 to 5300159). 84 raise the error at `74bb98b`, 55, 23 and 6 of the three kinds, and with the
+  rule every end of each is right. At `84d788b`, of the 78 along variables on their limits, 3
+  have a wrong lower end and 61 `inf` for an end beyond the floats. Of the 6 along free
+  variables, two had the ends of the program at `84d788b` already, and four had ends of the
+  search, which are narrower than those of the program. The 476 others return at `74bb98b`,
+  and with the rule each has the bits of `84d788b`. Those are the bits of `74bb98b` in all but
+  two, whose ends were `nan` and are those of the program since this pull request.
+- *Ends of the search that are wrong at `74bb98b` too*, among the 476, which the rule does
+  not act on. Three chains have an end outside the range of the program, which is the wider
+  of the two definitions: `inf` for an upper end that is 1.19e7, in a chain of eight
+  equalities with an entry off it, `-inf` for a lower end that is 0, in a chain of six
+  equalities and an inequality with entries of about 1e-15 and 1e15, and `inf` for six upper
+  ends that are finite, the first of them 3, in a chain along free variables. Four chains,
+  the last of those three among them, have `inf` for an upper end that is finite and beyond
+  the floats, where the program gives the largest float. Issue 153 has them. Ends of the search along free variables that are
+  narrower than those of the program are not counted as wrong: the two are not one
+  definition, as the test along free variables shows.
+
+Three tests held the cure and have other expectations. The test of `_scaling` expects the
+error, for a rate that is not a number and for one that is infinite. The chain of issue 149
+has the largest float for its last upper end, which `_balanced_ranges` gives for an end beyond
+the floats, where the search left `nan`. It is now one of three cases of that test: a chain
+of ten equalities, whose lower ends are all `-inf` and whose upper ends are 1e60, 1e120,
+1e180, 1e240, 1e300 and then the largest float, and a chain of an inequality before eight
+equalities, whose lower ends are 0 and then `-inf`. At `84d788b` the first four lower ends of
+the ten and the second of the nine were 0. And the chain along free variables has the ends of
+the program, which knows each pull within 64 roundings of its terms: the second multiplier,
+which is 0 to the letter, goes from 0 to 5.7e46.
+
+**What the bar gave the second time.** It was run on 2027-01-01, on macOS on arm64, on
+`84d788b`, the commit before that of the rule, with the tree as committed, and its last
+recovery ended after midnight. Every line is met.
+By the maintainer's answer it was not run again for the rule: what shows that it holds for
+the commit of the rule is at the end.
+
+| Family | Starts | Converged at `74bb98b` | Converged now | Gained | Lost | More than 1e-7 apart | The same in every number | Ends that were numbers and are `nan`, at the same point |
+|---|---|---|---|---|---|---|---|---|
+| `plain` | 600 | 519 | 519 | 0 | 0 | 0 | 599 | 2 |
+| `box` | 600 | 417 | 417 | 0 | 0 | 0 | 600 | 0 |
+| `saddle` | 600 | 441 | 441 | 0 | 0 | 0 | 600 | 0 |
+| `two` | 600 | 466 | 466 | 0 | 0 | 0 | 600 | 0 |
+| `weak` | 1,200 | 1,193 | 1,193 | 0 | 0 | 0 | 1,197 | 12 |
+| `coupled` | 1,200 | 1,035 | 1,035 | 0 | 0 | 1 | 1,194 | 18 |
+| `sloped` | 1,200 | 795 | 795 | 0 | 0 | 0 | 1,200 | 0 |
+| `tangled` | 1,200 | 1,026 | 1,026 | 0 | 0 | 3 | 1,193 | 28 |
+| `shared` | 1,200 | 1,186 | 1,186 | 0 | 0 | 0 | 1,200 | 0 |
+| `curved` | 1,200 | 1,193 | 1,193 | 0 | 0 | 0 | 1,200 | 0 |
+| `mixed` | 1,200 | 1,200 | 1,200 | 0 | 0 | 0 | 1,200 | 0 |
+| All eleven | 10,800 | 9,471 | 9,471 | 0 | 0 | 4 | 10,783 | 60 |
+
+- *Lines 1 and 2* are met. Of the 26,158 results that were converged, 9,471 of the families
+  and 16,687 calls of the batteries, none is lost, where line 2 allows 26, and none is
+  gained. `optimizer_gained_and_lost.py total` has every line met in the first form of line 2
+  as well, since nothing is lost. Four results are converged both times at points more than
+  1e-7 apart, and were judged. Each ends lower than at `74bb98b`:
+
+  | Start | The cost changes by | Away, in a scaled variable | Steps, before and now | A lower point within 1e-4 beside the old result | Beside the new end |
+  |---|---|---|---|---|---|
+  | `coupled` 720170, start 2 | -8.5e-3 | 0.50 | 2 and 5 | yes | no |
+  | `tangled` 720060, start 4 | -1.4e-14 | 1.7e-7 | 1 and 2 | no | no |
+  | `tangled` 720126, start 5 | -1.5e-14 | 1.9e-6 | 1 and 3 | yes | yes |
+  | `tangled` 720168, start 5 | -3.4e-7 | 2.4e-4 | 7 and 10 | yes | no |
+
+  The first, the third and the fourth are balanced where they end. The second is not, and
+  its six ends are `nan` as well, which the script of the bar does not count, since the
+  result is not at the same point. The steps of the families are 30,721 in all, where they
+  were 30,712.
+- *What changed.* 17 results of the families are not the same in every number: the four of
+  the table, and 13 that are where they were, with the multipliers that they had, and ends
+  of their ranges that were numbers and are `nan`, 60 ends in all. These are converged results
+  that are not balanced, four that lack no move that exists and nine at which the two moves
+  are not taken: start 0 of
+  `plain` 430538, starts 4, 2 and 2 of `weak` 720100, 720152 and 720176, starts 0, 2, 4 and 5
+  of `coupled` 720030 and start 2 of `coupled` 720042, and of `tangled` start 3 of 720080,
+  start 4 of 720086, start 3 of 720144 and start 0 of 720162. A scratch script that refines
+  every start with both modules says which they are, since the script of the bar counts
+  them.
+- *Line 3* is met, with nothing to compare: no result is gained. Among the sampled results
+  that are converged, 44 of 298 have a lower point within 1e-4 in the four families and 29
+  of 767 in the older ones, at `74bb98b` and now alike, and none has one now where the
+  result of `74bb98b` had none.
+- *Line 4* is met: no start that is a saddle by the numbers drawn is verified at the start,
+  and no start raises an error, with either module.
+- *Line 5* is met. No end that was a number is another number, none that was `nan` is a
+  number, and no result that stayed at its point has other multipliers. The 60 ends above
+  are numbers that are `nan`. `optimizer_range_ends.py 11 2000` and
+  `optimizer_range_units.py 2026 300` print with the change what they print with the module
+  and the scripts of `74bb98b`, to the letter. All 16,848 calls of the batteries are the same
+  in every number, ranges and multipliers with them: 16,687 are converged both times at the
+  same point, and 161 neither time, with the same message.
+- *Line 6* is met. The 23 cases of the seven tests pass. None of the seven examples fails,
+  and the second and the last end at the least, -1.105285263e-8, with the multiplier
+  4.421057e-7. The six starts of `tangled` 10000116 are the same in every number.
+- *Line 7* is met. The recovery of section 18.2 with `speed_variance` bounded converges after
+  27 iterations. The three other recoveries print what they print with the module of
+  `74bb98b` but for the times: converged after 22 iterations, not converged after 116, and
+  converged after 25.
+- *Line 8* is met. The calls of `refine` of the batteries took 220.7 s with the module of
+  `74bb98b` and 223.5 s with the one that is checked out, 1.013 times as long.
+- *The machine.* Another session ran its own checks on the same machine that evening, and
+  the runner of the bar began each family, the batteries, the batteries of the ranges and
+  each recovery only while none of them ran: the parts ran between 19:27 and 00:08 of the
+  next day. Scratch runs of this session for the rule and runs of its reviewers, at times
+  several at once, ran beside the families from `coupled` on, beside the first minute and a
+  half of the batteries, and beside the recoveries. The times of line 8 are of calls that
+  were timed with both modules in turn in one process.
+- *That it holds for the commit of the rule.* The rule acts only where a set of conditions
+  has a rate that is not finite in its units, for which the decomposition of `74bb98b` raises
+  its error. The script of the bar counts each start at which the module of `74bb98b` raises,
+  and counted none: the module of `74bb98b` returned a result at every one of the 10,800
+  starts, and the 16,848 calls of the batteries are the same in every number with both
+  modules. So no call of the bar reached such a set at a point where the two runs agree.
+  Beyond that, and for
+  the results that moved, a scratch script refined every start of the eleven families once
+  more, with the module of `74bb98b`, with that of `84d788b` and with that of the rule. At no
+  start does the module of `74bb98b` raise, at none does the rule stop a search, and at all
+  10,800, the 17 that changed and the four that moved among them, the module of the rule
+  returns what that of `84d788b` returns, in every number: the point, the multipliers, the
+  ranges, the steps and the message. And with the rule in the tree, as it was committed,
+  `optimizer_range_ends.py 11 2000` and `optimizer_range_units.py 2026 300` print what they
+  print at `84d788b`, to the letter, the four recoveries print what they print there but for
+  the times, and the 23 cases of the tests of line 6 pass among the tests of the commit.
+
+**What the review of the rule found**, on 2027-01-01 and in the night after it. The reviewers
+read the rule as a diff on a copy of the tree, while the bar still held the worktree, and
+`a2e0048` has that code to the letter, with notes in six docstrings that were added after
+the code review had read it.
+
+The code review found nothing to fix. One remark of it was below its threshold: the
+docstrings of `_dependence` and `_combination` said what they return where floating point
+cannot solve for the coefficients, and a set with a rate that is not finite now raises
+there. The six functions between `_scaling` and `_multiplier_ranges` that let the error
+through say so since, and a reading of those notes corrected two of them and two older
+sentences that the rule had left incomplete.
+
+The physics review found nothing wrong in what the rule computes, and failed the commit on
+one finding, in a test.
+
+- *What it confirmed,* by its report. Its judge is an exact simplex in rationals of its own,
+  with the program set up from the text of the docstring of `multiplier_ranges`. Of 2,878
+  inputs of thirteen kinds, 663 raised the error at `74bb98b`. Among the kinds are the 72
+  chains, the same with other patterns of equalities, on upper limits and with other
+  multipliers given, chains with entries drawn from 1e-30 to 1e30, chains along free
+  variables with a margin given twice, chains partly on limits, corners and chains drawn at
+  random, chains under a cost that curves between a held variable and the free one, and free
+  chains under a cost that is off by 1e-8 to 1e-13. With the rule, 628 of the 663 have every
+  end right and 35 every end `nan`: 16 with more than 16 unknowns, at which the program is
+  not asked, and 19 for which no multipliers balance the gradient by its exact program
+  either. None has an end that is a wrong number. The rule acted on the inputs on which
+  `74bb98b` raised and on no other. In runs of their own, on 2,187 inputs on which `74bb98b`
+  returned, the rule has the ends and the multipliers of `84d788b` in every bit. And the
+  decomposition raised its error for each of 17,280 stacks
+  with an entry that is not finite, with NumPy 2.5.5 on Accelerate and on OpenBLAS 0.3.34,
+  both on macOS on arm64.
+- *The finding.* The test of the chain along free variables compared ends of `1 - d` and
+  `1 + d`, with `d` of 2.8e-14, at a relative tolerance of 1e-12, which cannot tell them from
+  1: a fault of the program that allows the pull along a free variable on one side alone
+  passed the three changed tests, and was caught by earlier tests of the program only. Those
+  ends are now compared by their distance from 1, which is exact in floats, and that fault
+  fails the test. A second fault of the review, twice the allowance on one side, leaves every
+  end of this chain where it is, since the pull along the next variable gives each lower end
+  beside 1 as well: the earlier tests catch it, as the review found. A comment of the test of
+  the chains on limits now says that the program knows the pull along the first variable
+  within 64 roundings of its term, which is why its upper ends are not those by hand to the
+  last digit.
+- *Right by the definition, and surprising,* in the review's words. Along free variables the
+  ends of the program are wide, as the test has them. And under a cost that curves between
+  a held variable and the free one, the search gives 1.0e60 for an end that the program has
+  at 1.1e60, since the program lets the free variable move by 1e-7: which of the two a user
+  is given depends on whether a unit underflows.
+- *Outside the change.* The review names three more inputs with ends that are wrong at
+  `74bb98b` too: two chains that are partly on a limit, whose upper ends are given as `inf`
+  where they are 1e60 and so on, and whose first multiplier, which goes from 1 to 2, has an
+  upper end of `inf` in one and of 1 in the other, and one chain drawn at random with `inf`
+  for an end of 1e30. Issue 153 has them. Its judge flagged more ends of the search where
+  `74bb98b` returned, each the same with the rule, which it did not go through one by one:
+  by its report many of them are within the tolerances of the search, which its judge does
+  not have. And the docstring of `multiplier_ranges` does not say that an end beyond the floats
+  is given as the largest float: issue 154.
 
 ## 14. The plasma boundary, the symmetry of a stellarator, the field of a coil set and the squared flux: closed forms and SIMSOPT
 

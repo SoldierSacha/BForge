@@ -10215,6 +10215,8 @@ def test_a_chain_of_gradients_with_entries_of_1e30_and_1e_minus_30_has_its_ends(
     # is beyond the floats from the sixth on. Nothing else bounds a multiplier but its sign:
     # that of an inequality is not negative, and that of an equality has no lower end, since
     # the conditions hold with every multiplier as far below zero as the one before it asks.
+    # The program of balance knows the pull along u0 within 64 roundings of its one term,
+    # 1e30, and the multipliers given, which are zero, leave no other pull a term.
     #
     # On its way the search for the ends meets a set of conditions in units so far apart that
     # the product of two of them underflows to zero, and a rate of zero is then not a number
@@ -10282,14 +10284,10 @@ def test_a_chain_of_such_gradients_along_free_variables_has_the_ends_of_the_prog
 
     assert _working_set(expansion).is_free.tolist() == [True] * (count + 1)
     assert expansion.gradient.tolist() == [1.0 / big, -big, 1.0 / big, -big, 1.0 / big, -big, 0.0]
+    # An end beside 1 is compared by its distance from 1, which is exact in floats.
+    assert_allclose(1.0 - ranges[[0, 2, 4], 0], allowed, rtol=1e-12)
+    assert ranges[[1, 3, 5, 6], 0].tolist() == [0.0] * 4
+    assert_allclose(ranges[0, 1] - 1.0, allowed, rtol=1e-12)
     assert_allclose(
-        ranges[:, 0],
-        [1.0 - allowed, 0.0, 1.0 - allowed, 0.0, 1.0 - allowed, 0.0, 0.0],
-        rtol=1e-12,
-        atol=0.0,
-    )
-    assert_allclose(
-        ranges[:, 1],
-        [1.0 + allowed, *(2.0 * allowed * 1.0e60**power for power in (1, 2, 3, 4, 5, 5))],
-        rtol=1e-12,
+        ranges[1:, 1], [2.0 * allowed * 1.0e60**power for power in (1, 2, 3, 4, 5, 5)], rtol=1e-12
     )

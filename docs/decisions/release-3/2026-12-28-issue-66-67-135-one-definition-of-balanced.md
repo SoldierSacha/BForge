@@ -241,3 +241,80 @@ of 1e-20 and 1e20, chains of 8 to 10 equalities and of 8 inequalities that raise
 return with an upper end of `inf` where the exact one is 1e320, beyond the floats. The
 validation record has the table, the trace and the two variants that the review tried
 without curing it. The pull request waits for the answer, and the bar has not been run again.
+
+**Decided 2027-01-01, by the maintainer**, on those wrong ends, in a second answer of the
+day. The cure of item 6 above was wrong: it let the search go on without a set that it
+could not solve, and the search then trusted shares that had underflowed to zero.
+
+1. *The rule.* Where a set of conditions has a rate that is not finite in the units that it
+   is solved in, the search stops, and the ranges are those of `_program_ranges`, as they are
+   where the gradients cannot be told apart. The cure is taken out of `_scaling`, which
+   raises a private error for such a set in its place. `_multiplier_ranges` catches it around
+   the dependence and the ends, and returns the ranges of the program. The flags of NumPy
+   stay ignored. `74bb98b` raises `LinAlgError` for every such set, so that no result that
+   `main` gives can change.
+2. *What the maintainer tried*, on a copy of `84d788b`, judged by an exact elimination of
+   their own. 72 chains like that of issue 149, with 3 to 10 margins and entries of 1e-20
+   and 1e20, 1e-25 and 1e25, and 1e-30 and 1e30: all equalities, all inequalities, or a first
+   inequality with equalities after it. `84d788b` has the wrong lower ends in 9 of them, and
+   `inf` for an end beyond the floats in 7. With the rule no end is wrong: 66 chains have
+   every end right, and the 6 with 9 or 10 inequalities are `nan` as on `main`, because they
+   have too many sets to try. And 236 random chains that return on `main` have the same ends
+   as at `84d788b` in every bit.
+3. *The tests.* Three tests held the cure and get other expectations: such a set raises the
+   private error, the last upper end of the chain of issue 149 is the largest float, which
+   `_balanced_ranges` gives for an end beyond it, and the chain along free variables has the
+   ends of the program, which knows each pull within 64 roundings, so that its second
+   multiplier goes from 0 to 5.7e46. A test of the chain of 10 equalities with entries of
+   1e-30 and 1e30 is added: every lower end is `-inf`, and the upper ends are 1e60, 1e120,
+   1e180, 1e240, 1e300 and then the largest float.
+4. *The bar is not run again.* The run on `84d788b` is let finish, and it holds for the
+   commit of the rule too. The rule acts only where `74bb98b` raises an error, and the script
+   of the bar lists each start at which that module raises. If it lists none, every result
+   that stays where it was has the same ranges by construction. For the results that moved,
+   the new module is called at their new ends and compared. The record has both.
+5. *What stays as recorded.* The ignored flags, and the size limit that leaves case 2 of
+   issue 66 with ranges of a single number. Where the maintainer's numbers differ from those
+   of the pull request, those of the pull request stand. The seeds of the bar do not collide
+   with the maintainer's: their other 4,000 starts were on seeds 30000000 to 30000099, and
+   the trial for issue 145 within 50000000 to 50000299.
+6. *Issue 153 stays open and gets no rule here.* It joins the line of issue 39 on the
+   retirement of `_furthest`. The maintainer: it can wait, since 1,350 random chains of 4 to
+   6 margins, with entries from 1e-2 and 1e2 to 1e-30 and 1e30, showed no wrong end on
+   `main`.
+7. *How it ends.* The rule is a commit of its own, and the open corrections are in the
+   commit that records the bar. One review round on these commits, and one more if a finding
+   must be fixed. A wrong end that `74bb98b` gives as well goes into issue 153 and does not
+   stop the merge. The session merges when the bar holds, the review is through and the
+   checks are green, and stops for the maintainer only if line 2 of the bar fails, or if a
+   call that raised on `74bb98b` now gives a wrong end.
+
+**Added 2027-01-02, with pull request 147.** What the build of the rule settled itself, and
+what it found, on 2027-01-01 and the night after it. The validation record has the numbers.
+
+- *The error of the decomposition, on macOS.* The rule changes no result of `74bb98b` where
+  the decomposition raises its error for every set with a rate that is not finite, which
+  item 1 has from the maintainer. With NumPy 2.5.5 on Accelerate it raised for each of 9,504
+  stacks of matrices with such an entry that were tried here.
+- *The chains, run again.* The 72 chains give the maintainer's counts on macOS, judged by an
+  elimination in rationals of the session's own. Of 560 chains drawn here, the 84 that raise
+  the error at `74bb98b` have every end right with the rule, and the 476 others have the
+  bits of `84d788b`.
+- *Along free variables the ends of the program are wide.* Of six chains along free
+  variables that raised the error at `74bb98b`, four had ends of the search at `84d788b`
+  and have the ends of the program with the rule, as the test has them: a multiplier that
+  was given as 0, with 0 to 0 as its range, goes from 0 to 1e38 or more there, since a pull
+  is known within 64 roundings of its terms. They are the ends of the ranges as the
+  docstring of `multiplier_ranges` defines them in exact arithmetic.
+- *Ends that are wrong at `74bb98b` too* were found among the chains that return there. In
+  three chains an end of the search is outside the range of the program: `inf` for an upper
+  end that is 1.19e7, `-inf` for a lower end that is 0, and `inf` for six upper ends that are
+  finite. In four an upper end that is finite and beyond the floats is given as `inf`. Issue
+  153 has them, by item 7.
+- *The review of the rule* found nothing wrong in what the rule computes: of 663 inputs of
+  its own that raised the error at `74bb98b`, none has an end that is a wrong number. Its one
+  finding was in the test of the chain along free variables, whose tolerance could not tell
+  four of its values from 1, and which compares them by their distance from 1 now. It found
+  three more inputs with ends that are wrong at `74bb98b` too, which issue 153 has, and that
+  the docstring of `multiplier_ranges` does not say what an end beyond the floats is given
+  as, which is issue 154.
