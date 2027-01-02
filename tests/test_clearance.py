@@ -4,7 +4,9 @@ Each result is the smooth minimum of G. A. Wrenn, NASA Contractor Report 4220 (1
 Eqs. (3) and (6), over the gaps from sampled points to pieces with a straight
 axis, one for each cross-section of a coil, which turn about that axis with the winding
 pack, and for the winding packs of two coils also over the lowest gap of the straight
-line from each sampled place to the same place of the next cross-section. Section 12 of
+line from each sampled place to the same place of the next cross-section. For the centre
+lines of two coils the pieces are the tangent segments, and the straight line from each
+point to the next is counted in the same way. Section 12 of
 ``docs/validation.md`` defines the gap, the pieces and the lines. Its sections 12.2 to
 12.4 fix the cases and the tolerances of the tests that cite them, and were committed
 before this file and the functions existed. The tests that its sections 12.5, 12.6 and
@@ -13,7 +15,10 @@ before this file and the functions existed. The tests that its sections 12.5, 12
 of zero, of a flat coil and of a twisting winding pack, which were written before the
 pieces and the lines were built, with what a prototype gave already known, and those of
 the tests of the turn of a piece, of the share of a line and of its search, which were
-written before those were built.
+written before those were built. Its part
+validation-lines-between-the-points-of-a-centre-line has the cases of the tests of the
+lines between the points of a centre line: two closed forms and two bounds that were
+written before the function was changed, and the rest with the tests or after them.
 
 Expected values come from closed forms that are stated beside each test, from NumPy
 over the points, the pieces and the lines that is written here from the definitions of
@@ -56,7 +61,14 @@ from bforge import (
     winding_pack_set_coil_clearance,
     winding_pack_set_plasma_clearance,
 )
-from bforge.clearance import _in_frames, _lowest_gaps_of_lines, _piece_gaps, _smallest_pack_gap
+from bforge.clearance import (
+    _in_frames,
+    _line_segment_gaps,
+    _lowest_gaps_of_lines,
+    _lowest_segment_gap_of_lines,
+    _piece_gaps,
+    _smallest_pack_gap,
+)
 
 FloatArray = NDArray[np.float64]
 
@@ -557,20 +569,37 @@ def lowest_gaps_of_lines(
     return gaps_in_frames((along, across_normal, across_binormal), pieces, half_width, half_height)
 
 
+def tangent_segments(
+    curve_coefficients: FloatArray, point_count: int
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+    """Centre, unit tangent and half-length of each tangent segment of a centre line."""
+    parameter = angles(point_count)
+    velocity = series(curve_coefficients, parameter, 1)
+    speed = np.linalg.norm(velocity, axis=-1)
+    centre: FloatArray = series(curve_coefficients, parameter, 0)
+    return centre, velocity / speed[:, None], np.pi * speed / point_count
+
+
+def gaps_from_segments(
+    separation: FloatArray, tangent: FloatArray, half_length: FloatArray
+) -> FloatArray:
+    """Distance to each tangent segment from the places that are apart from its centre as given.
+
+    The separation has the shape (P, N, 3) for P places and the N segments: section 12.1.
+    """
+    along = np.einsum("pbi,bi->pb", separation, tangent)
+    perpendicular = separation - along[:, :, None] * tangent[None, :, :]
+    excess_along = np.maximum(np.abs(along) - half_length, 0.0)
+    gaps: FloatArray = np.sqrt(np.sum(perpendicular**2, axis=-1) + excess_along**2)
+    return gaps
+
+
 def segment_gaps(
     points: FloatArray, curve_coefficients: FloatArray, point_count: int
 ) -> FloatArray:
     """Distance from each point to each tangent segment of a centre line: section 12.1."""
-    parameter = angles(point_count)
-    velocity = series(curve_coefficients, parameter, 1)
-    speed = np.linalg.norm(velocity, axis=-1)
-    tangent = velocity / speed[:, None]
-    separation = points[:, None, :] - series(curve_coefficients, parameter, 0)[None, :, :]
-    along = np.einsum("pbi,bi->pb", separation, tangent)
-    perpendicular = separation - along[:, :, None] * tangent[None, :, :]
-    excess_along = np.maximum(np.abs(along) - np.pi * speed / point_count, 0.0)
-    gaps: FloatArray = np.sqrt(np.sum(perpendicular**2, axis=-1) + excess_along**2)
-    return gaps
+    centre, tangent, half_length = tangent_segments(curve_coefficients, point_count)
+    return gaps_from_segments(points[:, None, :] - centre[None, :, :], tangent, half_length)
 
 
 def surface_places(
@@ -1389,18 +1418,25 @@ def test_bounds_of_the_twisting_winding_pack_on_a_circle_are_those_of_the_table(
 # The exact minimum on the same samples: section 12.4 of docs/validation.md.
 
 
-def centre_line_gaps(coil_set: FloatArray, point_count: int) -> FloatArray:
-    """Every gap that `curve_set_coil_distance` samples on a set of three coils."""
+def centre_line_gaps(coil_set: FloatArray, point_count: int, with_lines: bool = True) -> FloatArray:
+    """Every gap that `curve_set_coil_distance` samples on a set of three coils.
+
+    For each coil and each other coil these are the gap from every point to every
+    tangent segment, and the lowest gap to a segment of the line from every point to
+    the next. Without the lines they are the gaps of the points alone.
+    """
     points = [np.asarray(curve_position(curve, point_count)) for curve in coil_set]
-    gaps: FloatArray = np.concatenate(
-        [
-            segment_gaps(points[first], coil_set[second], point_count).ravel()
-            for first in range(3)
-            for second in range(3)
-            if first != second
-        ]
-    )
-    return gaps
+    gaps = []
+    for first in range(3):
+        for second in range(3):
+            if first != second:
+                gaps.append(segment_gaps(points[first], coil_set[second], point_count).ravel())
+                if with_lines:
+                    gaps.append(
+                        lowest_gaps_of_centre_lines(points[first], coil_set[second], point_count)
+                    )
+    sampled: FloatArray = np.concatenate(gaps)
+    return sampled
 
 
 def centre_line_plasma_gaps() -> FloatArray:
@@ -1513,7 +1549,7 @@ def results_on_three_coils(smoothing_length: float) -> list[tuple[float, FloatAr
 def test_number_of_sampled_gaps_is_that_of_the_table() -> None:
     # The table of K of section 12.1, for C = 3 coils, N = 24 points, S = 3 places on a
     # side and P = 60 points of the plasma.
-    assert centre_line_gaps(THREE_COILS, SMALL_POINT_COUNT).size == 3 * 2 * 24**2
+    assert centre_line_gaps(THREE_COILS, SMALL_POINT_COUNT).size == 3 * 2 * 24 * 25
     assert centre_line_plasma_gaps().size == 60 * 3 * 24
     assert winding_pack_gaps(SIDE_POINT_COUNT).size == 4 * 3 * 3 * 2 * 24 * 25
     assert winding_pack_plasma_gaps().size == 60 * 3 * 24
@@ -1527,23 +1563,27 @@ def test_results_lie_below_the_smallest_sampled_gap_by_the_bound_at_most(
     smoothing_length: float,
 ) -> None:
     # Eq. (6) of Wrenn: 0 <= g_min - result <= l ln K, to a rounding of 1e-12 m. Between
-    # winding packs a line enters the sum otherwise than a gap, section 12.1: the result
-    # is not above the smallest gap of a place, and above the gap of the place that is
-    # found on a line by l ln(4 / 3) at the most.
+    # coils a line enters the sum otherwise than a gap, section 12.1: the result is not
+    # above the smallest gap of a point or a place, and above the lowest gap of a line
+    # by l ln(4 / 3) at the most.
     results = results_on_three_coils(smoothing_length)
     for result, gaps in results:
         below = float(np.min(gaps)) - result
         assert below <= smoothing_length * math.log(gaps.size) + 1.0e-12
-    for index in (0, 1, 3):
+    for index in (1, 3):
         result, gaps = results[index]
         assert result <= float(np.min(gaps)) + 1.0e-12
-    between_packs, gaps_and_lines = results[2]
-    of_places = winding_pack_gaps(SIDE_POINT_COUNT, with_lines=False)
-    assert between_packs <= float(np.min(of_places)) + 1.0e-12
-    assert (
-        between_packs
-        <= float(np.min(gaps_and_lines)) + smoothing_length * math.log(4.0 / 3.0) + 1.0e-12
+    without_lines = (
+        centre_line_gaps(THREE_COILS, SMALL_POINT_COUNT, with_lines=False),
+        winding_pack_gaps(SIDE_POINT_COUNT, with_lines=False),
     )
+    for index, of_points in zip((0, 2), without_lines, strict=True):
+        between_coils, gaps_and_lines = results[index]
+        assert between_coils <= float(np.min(of_points)) + 1.0e-12
+        assert (
+            between_coils
+            <= float(np.min(gaps_and_lines)) + smoothing_length * math.log(4.0 / 3.0) + 1.0e-12
+        )
 
 
 def test_small_smoothing_length_gives_the_smallest_sampled_gap() -> None:
@@ -1571,16 +1611,16 @@ def test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_b
     )
     assert longest < 0.05 * float(plasma_distance)
     assert abs(float(to_the_plasma - plasma_distance)) <= longest
-    # Between two coils each gap of the centre lines is sampled 4 S times, which lowers
-    # the smooth minimum by l ln(4 S), and the line between two points of a centre line
-    # of length L passes a place at the gap g at g at the least where its nearer end is
-    # sqrt(g^2 + L^2 / 4) from it, which is less than L^2 / (8 g) farther. The K gaps and
-    # lines lower the result by l ln K at most.
+    # Between two coils each gap of the centre lines is sampled 4 S times, and so is each
+    # line between two points, which lowers the smooth minimum by l ln(4 S). Since issue
+    # 128 the distance of the centre lines counts those lines too. The gap of a point
+    # differs by no more than the largest difference of the two lengths. The gap of a
+    # line has no such bound, because the clearance takes it at one place for each
+    # piece: the test allows that difference either way, 1.26 cm, as a consistency
+    # check. That is more than the offset, 2.08 and 2.48 mm, which
+    # test_clearance_without_sides_of_turned_circles_is_their_distance_less_the_offset
+    # holds.
     distance = float(curve_set_coil_distance(THREE_COILS, SMALL_POINT_COUNT, 1.0e-3))
-    spacing = max(
-        float(np.max(np.linalg.norm(series(curve, angles(SMALL_POINT_COUNT), 1), axis=-1)))
-        for curve in THREE_COILS
-    ) * (2.0 * math.pi / SMALL_POINT_COUNT)
     for side_point_count in (2, 3):
         clearance = float(
             winding_pack_set_coil_clearance(
@@ -1588,10 +1628,7 @@ def test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_b
             )
         )
         offset = 1.0e-3 * math.log(4 * side_point_count)
-        count = 4 * side_point_count * 3 * 2 * SMALL_POINT_COUNT * (SMALL_POINT_COUNT + 1)
-        nearer_between_points = spacing**2 / (8.0 * clearance)
-        assert clearance <= distance - offset + longest
-        assert clearance >= (distance - longest - nearer_between_points - 1.0e-3 * math.log(count))
+        assert abs(clearance - (distance - offset)) <= longest
 
 
 def test_winding_pack_is_nearer_than_its_centre_line() -> None:
@@ -1632,16 +1669,339 @@ def crossing_circles(gap: float, point_count: int) -> FloatArray:
     return coil_set
 
 
+def offset_to_tangent_segment(gap: float, point_count: int) -> tuple[float, float]:
+    """Offsets in x and z from a line of one crossing circle to the nearest tangent segment.
+
+    With R = 2 m and theta = pi / N, the two points of the first circle beside its
+    nearest place are (R cos(theta), -+R sin(theta), 0), and the line between them is
+    along y at x = R cos(theta) and z = 0. The two points of the second circle beside
+    its nearest place are R sin(theta) above and below the plane z = 0. The tangent at
+    such a point meets that plane on the x axis, R / cos(theta) from the centre of the
+    circle and R tan(theta) from the point, and runs from there along
+    (sin(theta), 0, cos(theta)). The tangent segment has the half-length R theta, so it
+    stops w = R (tan(theta) - theta) short of the plane, at
+    (4 + gap - R / cos(theta) + w sin(theta), 0, w cos(theta)). Farther along the segment
+    the distance to the line grows, so this end is its nearest place, and it faces the
+    middle of the line.
+    """
+    half_step = math.pi / point_count
+    short = 2.0 * (math.tan(half_step) - half_step)
+    offset_x = (
+        gap
+        + 4.0
+        - 2.0 / math.cos(half_step)
+        - 2.0 * math.cos(half_step)
+        + short * math.sin(half_step)
+    )
+    return offset_x, short * math.cos(half_step)
+
+
+def line_to_tangent_segments(gap: float, point_count: int) -> float:
+    """Lowest gap of a line of one crossing circle to the tangent segments of the other."""
+    return math.hypot(*offset_to_tangent_segment(gap, point_count))
+
+
 @pytest.mark.parametrize("gap", [0.1, 0.3, 1.0])
-def test_distance_of_crossing_centre_lines_is_too_large_by_the_sampling_at_most(gap: float) -> None:
-    # The points of a coil miss its nearest place by up to half their spacing ds, which
-    # for a straight line at the distance g adds up to ds^2 / (8 g), and the curve bends
-    # away from the other by up to ds^2 kappa / 8 more. Section 12.6: the bound was
-    # written after the result was known.
+def test_distance_of_crossing_centre_lines_is_that_of_a_line_and_a_tangent_segment(
+    gap: float,
+) -> None:
+    # The nearest place of each circle is midway between two of its points, so the points
+    # miss it: they are too far by 4.01e-2, 1.56e-2 and 4.80e-3 m, which was the result up
+    # to issue 128. The line between the two points passes the place. One line of each
+    # circle is lower than its ends, by far more than the smoothing length, and the two
+    # have the same lowest gap, so the result is that gap less l ln 2:
+    # validation-lines-between-the-points-of-a-centre-line.
+    point_count, length = 64, 1.0e-9
+    distance = curve_set_coil_distance(crossing_circles(gap, point_count), point_count, length)
+    expected = line_to_tangent_segments(gap, point_count) - length * math.log(2.0)
+    assert_allclose(distance, expected, rtol=1e-12)
+    assert_allclose(distance, gap, rtol=0.0, atol=1.1e-6)
+
+
+@pytest.mark.parametrize("point_count", [64, 128, 256])
+def test_distance_of_centre_lines_that_touch_between_their_points_is_small(
+    point_count: int,
+) -> None:
+    # The two circles of issue 128, which touch midway between two points of each. The
+    # points alone gave half their spacing: 0.0981, 0.0491 and 0.0245 m. The lines give
+    # the closed form above with a gap of zero. That is, to 1e-4 of itself, the
+    # w cos(theta) by which the tangent segments of one circle stop short of the plane
+    # of the other, 7.88e-5, 9.86e-6 and 1.23e-6 m, and the result is below it by
+    # l ln 2 = 6.9e-7 m: 7.81e-5, 9.16e-6 and 5.4e-7 m. The result is a difference of
+    # coordinates of 2 to 4 m, which rounding holds to some 1e-16 m: that is 2e-10 of
+    # the smallest of the three.
+    length = 1.0e-6
+    distance = curve_set_coil_distance(crossing_circles(0.0, point_count), point_count, length)
+    expected = line_to_tangent_segments(0.0, point_count) - length * math.log(2.0)
+    assert_allclose(distance, expected, rtol=1e-8)
+    assert float(distance) < 2.0e-3 * (2.0 * math.pi * 2.0 / point_count)
+
+
+def line_and_segment(start: ArrayLike, step: ArrayLike, centre: ArrayLike) -> jax.Array:
+    """Lowest gap of `_line_segment_gaps` from a line to a segment along x of 1 m either way."""
+    return _line_segment_gaps(
+        jnp.asarray(start, dtype=jnp.float64),
+        jnp.asarray(step, dtype=jnp.float64),
+        jnp.asarray(centre, dtype=jnp.float64),
+        jnp.asarray([1.0, 0.0, 0.0]),
+        jnp.asarray(1.0),
+    )
+
+
+def test_lowest_gap_of_a_line_and_a_segment_that_pass_each_other_is_between_them() -> None:
+    # The segment runs along x through the origin, 1 m either way. The line runs from
+    # (-0.25, -0.5, 2) along (1, 1, 0), level and 2 m above it. Seen from above the two
+    # meet at (0.25, 0): halfway along the line and 0.25 m from the centre of the
+    # segment, inside both, so the lowest gap is the 2 m between the levels. With the
+    # wrong sign between the two terms of either place, the place on the line is at -1
+    # of its length or that on the segment 1.25 m from its centre, outside, and the
+    # ends are farther.
+    gap = line_and_segment([-0.25, -0.5, 2.0], [1.0, 1.0, 0.0], [0.0, 0.0, 0.0])
+    assert_allclose(gap, 2.0, rtol=1e-15)
+
+
+@pytest.mark.parametrize("centre", [3.0, -3.0])
+def test_lowest_gap_of_a_line_beyond_an_end_of_a_segment_is_from_that_end(centre: float) -> None:
+    # The line runs along y from (0, -1, 1) to (0, 1, 1), and the segment along x from
+    # 2 m to 4 m, or from -4 m to -2 m. The end of the segment at 2 m, or at -2 m, faces
+    # the middle of the line, 2 m away in x and 1 m in z.
+    gap = line_and_segment([0.0, -1.0, 1.0], [0.0, 2.0, 0.0], [centre, 0.0, 0.0])
+    assert_allclose(gap, math.sqrt(5.0), rtol=1e-15)
+
+
+def test_lowest_gap_of_a_line_whose_end_is_nearest_is_not_below_the_gap_of_that_end() -> None:
+    # The line runs along y from (0.5, 2, 0) to (0.5, 4, 0), and the segment along x from
+    # -1 m to 1 m. The nearest place of the line is its first end, which is 2 m from the
+    # segment: that is the gap of a point, which the points have. The function leaves
+    # the ends of a line out and takes its first end against the nearer end of the
+    # segment, hypot(0.5, 2) m, which is not below those 2 m. Taken along the whole of
+    # the line, the place nearest to that end of the segment would be 2 m before the
+    # line begins, and 0.5 m from it.
+    gap = line_and_segment([0.5, 2.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 0.0])
+    assert_allclose(gap, math.hypot(0.5, 2.0), rtol=1e-15)
+    assert float(gap) >= 2.0
+
+
+def test_lowest_gap_of_a_line_and_a_segment_that_are_parallel_is_between_their_ends() -> None:
+    # Both run along x: the line from 0 to 2 m at the height 1 m, and the segment from
+    # 4 m to 6 m at the height zero. The two equations for the place have no single
+    # solution. The end of the line at 2 m and the end of the segment at 4 m are
+    # nearest: hypot(2, 1) m.
+    gap = line_and_segment([0.0, 0.0, 1.0], [2.0, 0.0, 0.0], [5.0, 0.0, 0.0])
+    assert_allclose(gap, math.sqrt(5.0), rtol=1e-15)
+
+
+def test_lowest_gap_of_a_line_along_the_middle_of_a_segment_is_from_the_ends_of_the_segment() -> (
+    None
+):
+    # Both run along x: the segment from -1 m to 1 m at the height zero, and the line
+    # from -0.125 m to 0.125 m at the height 1 m, above its middle. The two are 1 m apart
+    # all along the line, at its two ends as well, and that is the gap of a point, which
+    # the points have. For parallel lines the function takes the ends of the segment
+    # alone: each is hypot(0.875, 1) m from the nearer end of the line, which is not
+    # below that 1 m. The two equations for the place have no single solution, and a
+    # quotient by zero is returned as zero: taken as a place, that would be the first
+    # end of the line against the centre of the segment, hypot(0.125, 1) m apart.
+    gap = line_and_segment([-0.125, 0.0, 1.0], [0.25, 0.0, 0.0], [0.0, 0.0, 0.0])
+    assert_allclose(gap, math.hypot(0.875, 1.0), rtol=1e-15)
+    assert float(gap) >= 1.0
+
+
+@pytest.mark.parametrize("centre", [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]])
+def test_lowest_gap_of_a_line_that_meets_a_segment_is_zero_with_a_slope_of_zero(
+    centre: list[float],
+) -> None:
+    # The line runs along y from (0, -1, 0) to (0, 1, 0) and meets the segment along x
+    # at the origin: in its middle, and at each of its ends. The gap is zero there, and
+    # its slope has no finite value, so it is returned as zero and not as nan.
+    start, step = jnp.asarray([0.0, -1.0, 0.0]), [0.0, 2.0, 0.0]
+    assert_allclose(line_and_segment(start, step, centre), 0.0, atol=1e-300)
+    slopes = jax.grad(lambda moved: line_and_segment(moved, step, centre))(start)
+    assert_allclose(slopes, np.zeros(3), atol=1e-300)
+
+
+@pytest.mark.parametrize(("last_height", "slope"), [(-1.0, 1.0), (1.0, -1.0)])
+def test_slope_of_the_lowest_gap_of_a_line_between_two_segments_is_through_the_last(
+    last_height: float, slope: float
+) -> None:
+    # The line runs along x from (-0.5, 0, 0) to (0.5, 0, 0). Two segments run along y,
+    # 1 m either way, one through (0, 0, 1) and one through (0, 0, -1): each passes the
+    # middle of the line at 1 m, so both hold its lowest gap. Raising the line takes it
+    # from the lower segment, with a slope of +1, and towards the upper one, with a
+    # slope of -1. The slope of the smallest is taken through the last of the segments
+    # that hold it: +1 with the lower segment last, and -1 with the upper one last.
+    start, end = jnp.asarray([[-0.5, 0.0, 0.0]]), jnp.asarray([[0.5, 0.0, 0.0]])
+    segments = (
+        jnp.asarray([[0.0, 0.0, -last_height], [0.0, 0.0, last_height]]),
+        jnp.asarray([[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]]),
+        jnp.asarray([1.0, 1.0]),
+    )
+    upwards = jnp.asarray([0.0, 0.0, 1.0])
+
+    def lowest_gap(raised: jax.Array) -> jax.Array:
+        """Lowest gap of the line, raised by a height, to the two segments."""
+        moved = raised * upwards
+        return _lowest_segment_gap_of_lines(start + moved, end + moved, segments)[0]
+
+    assert_allclose(lowest_gap(jnp.asarray(0.0)), 1.0, rtol=1e-15)
+    assert_allclose(jax.grad(lowest_gap)(jnp.asarray(0.0)), slope, rtol=1e-15)
+
+
+def lowest_gaps_of_centre_lines(
+    points: FloatArray, curve_coefficients: FloatArray, point_count: int
+) -> FloatArray:
+    """Lowest gap of the line from each point to the next, to the tangent segments of a curve.
+
+    Found by a search along each line, and not by the closed form of the package. The
+    gap from a place to one segment, by the definition of section 12.1, is the distance
+    to a convex set, so along a line it is a convex function of the place. A search by
+    thirds therefore finds its smallest value for each segment by itself, and the lowest
+    gap of a line is the smallest of those over the segments. The gap to the nearest
+    segment has more than one lowest place along several of the 144 lines of the three
+    coils of section 12.4, so one search along a line for all the segments at once would
+    not do.
+    """
+    centre, tangent, half_length = tangent_segments(curve_coefficients, point_count)
+    steps = np.roll(points, -1, axis=0) - points
+
+    def gaps(fraction: FloatArray) -> FloatArray:
+        """Gap from one place of each line, for each segment, to that segment."""
+        places = points[:, None, :] + fraction[:, :, None] * steps[:, None, :]
+        return gaps_from_segments(places - centre[None, :, :], tangent, half_length)
+
+    lower = np.zeros((len(points), point_count))
+    upper = np.ones_like(lower)
+    for _ in range(60):
+        third = (upper - lower) / 3.0
+        is_before = gaps(lower + third) < gaps(upper - third)
+        lower, upper = (
+            np.where(is_before, lower, lower + third),
+            np.where(is_before, upper - third, upper),
+        )
+    # The interval is 3e-11 of the line by now. A lowest place at an end is taken there.
+    found = np.minimum(
+        gaps(0.5 * (lower + upper)), np.minimum(gaps(lower * 0.0), gaps(upper * 0.0 + 1.0))
+    )
+    lowest: FloatArray = np.min(found, axis=1)
+    return lowest
+
+
+def distance_with_lines(
+    coil_set: FloatArray, point_count: int, smoothing_length: float
+) -> tuple[float, int, float]:
+    """The distance from its definition, the number of lines that count, and the lowest gap.
+
+    The definition is that of validation-lines-between-the-points-of-a-centre-line. For
+    each coil and each other coil, the gaps g of the points enter the sum of the smooth
+    minimum as exp(-g / l), and the line from each point to the next adds
+    max(X - E, 0)**2 / X, with X = exp(-g* / l) for its lowest gap g* and E the sum of
+    the exponentials of its two ends.
+    """
+    points = [np.asarray(curve_position(curve, point_count)) for curve in coil_set]
+    pairs = [
+        (
+            segment_gaps(points[first], coil_set[second], point_count),
+            lowest_gaps_of_centre_lines(points[first], coil_set[second], point_count),
+        )
+        for first in range(len(coil_set))
+        for second in range(len(coil_set))
+        if first != second
+    ]
+    lowest_gap = min(min(float(gaps.min()), float(lowest.min())) for gaps, lowest in pairs)
+    total, counted = 0.0, 0
+    for gaps, lowest in pairs:
+        of_point = np.exp(-(gaps - lowest_gap) / smoothing_length).sum(axis=1)
+        of_ends = of_point + np.roll(of_point, -1)
+        of_line = np.exp(-(lowest - lowest_gap) / smoothing_length)
+        is_lower = of_line > of_ends
+        share = np.where(is_lower, (of_line - of_ends) ** 2 / np.where(is_lower, of_line, 1.0), 0.0)
+        total += float(of_point.sum() + share.sum())
+        counted += int(np.sum(share > 0.0))
+    return lowest_gap - smoothing_length * math.log(total), counted, lowest_gap
+
+
+@pytest.mark.parametrize(
+    ("smoothing_length", "expected_count"), [(1.0e-4, 1), (1.0e-3, 3), (1.0e-2, 0)]
+)
+def test_distance_is_the_sum_over_points_and_lines_of_its_definition(
+    smoothing_length: float, expected_count: int
+) -> None:
+    # The three coils of section 12.4, whose nearest place is at a point. One line and
+    # three lines elsewhere count at the two shorter lengths, and none at the longest,
+    # where the result is that of the points alone.
+    expected, counted, _ = distance_with_lines(THREE_COILS, SMALL_POINT_COUNT, smoothing_length)
+    distance = curve_set_coil_distance(THREE_COILS, SMALL_POINT_COUNT, smoothing_length)
+    assert counted == expected_count
+    assert_allclose(distance, expected, rtol=1e-13)
+
+
+@pytest.mark.parametrize("smoothing_length", [1.0e-3, 1.0e-2, 3.0e-2, 0.1])
+def test_distance_with_lines_is_within_its_two_bounds(smoothing_length: float) -> None:
+    # A line with its two ends adds 3 X / 4 to the sum at the least, where E = X / 2, so
+    # the result is at most g* + l ln(4 / 3) for the lowest line. A line adds X at the
+    # most, so the K = C (C - 1) N**2 gaps of the points and the C (C - 1) N lines lower
+    # the result by l ln(K + C (C - 1) N) at the most below the lowest of them all. The
+    # circles pass each other at 0.1 m, where the points are 4.0e-2 m too far, and the
+    # lengths go from far below that to above it.
     point_count = 64
+    coil_set = crossing_circles(0.1, point_count)
+    distance = float(curve_set_coil_distance(coil_set, point_count, smoothing_length))
+    lowest_line = line_to_tangent_segments(0.1, point_count)
+    assert distance <= lowest_line + smoothing_length * math.log(4.0 / 3.0)
+    count = 2 * point_count**2 + 2 * point_count
+    assert distance >= lowest_line - smoothing_length * math.log(count)
+    expected, _, lowest_gap = distance_with_lines(coil_set, point_count, smoothing_length)
+    assert_allclose(lowest_gap, lowest_line, rtol=1e-10)
+    assert_allclose(distance, expected, rtol=1e-12)
+
+
+def test_slopes_of_the_distance_where_a_line_holds_it_are_those_of_the_closed_form() -> None:
+    # The crossing circles at 0.1 m with a length of 1e-6 m: the result is the closed
+    # form less l ln 2. Moving the second circle along x changes the gap alone, so the
+    # slope in the x of its centre is that of hypot(gap + c, d) in the gap, which is the
+    # offset in x over the result, and the slope in the length is -ln 2. The slope
+    # through a segment that is not one of the two nearest fails both.
+    point_count, length = 64, 1.0e-6
+    coil_set = jnp.asarray(crossing_circles(0.1, point_count))
+    slopes = jax.grad(curve_set_coil_distance, argnums=(0, 2))(coil_set, point_count, length)
+    offset_x, _ = offset_to_tangent_segment(0.1, point_count)
+    lowest_line = line_to_tangent_segments(0.1, point_count)
+    assert_allclose(slopes[0][1, 0, 0], offset_x / lowest_line, rtol=1e-9)
+    assert_allclose(slopes[1], -math.log(2.0), rtol=1e-9)
+
+
+def test_slope_of_the_distance_has_no_jump_where_a_line_begins_to_count() -> None:
+    # A line begins to count at the smoothing length at which X = E. Its share is
+    # (X - E)**2 / X, which rises from zero with a slope of zero, so the slope of the
+    # result in the length is the same just below and just above that length. On the
+    # crossing circles at 0.1 m the length is found here by halving, between 0.02 m,
+    # where two lines count, and 0.2 m, where none does.
+    point_count = 64
+    coil_set = crossing_circles(0.1, point_count)
+    counts, longer = 0.02, 0.2
+    assert distance_with_lines(coil_set, point_count, counts)[1] == 2
+    assert distance_with_lines(coil_set, point_count, longer)[1] == 0
+    for _ in range(40):
+        middle = 0.5 * (counts + longer)
+        if distance_with_lines(coil_set, point_count, middle)[1] > 0:
+            counts = middle
+        else:
+            longer = middle
+    slope = jax.grad(lambda length: curve_set_coil_distance(coil_set, point_count, length))
+    below, above = float(slope(counts * (1.0 - 1.0e-6))), float(slope(longer * (1.0 + 1.0e-6)))
+    assert_allclose(below, above, rtol=1e-5)
+    # A line counts only where its lowest gap is more than l ln 2 below the mean of the
+    # smallest gaps of its ends, which are about hypot(g, ds / 2) from the other circle,
+    # less than ds^2 / (8 g) farther than the line: the length is below
+    # ds^2 / (8 g ln 2), 0.070 m. Each end is as near to two tangent segments as to one,
+    # so that E has four such terms and the length is near
+    # (hypot(g, ds / 2) - g) / ln 4 = 0.0290 m. It is 0.0284 m: the 3% were set after that
+    # was seen.
     spacing = 2.0 * math.pi * 2.0 / point_count
-    distance = float(curve_set_coil_distance(crossing_circles(gap, point_count), point_count, 1e-9))
-    assert 0.0 <= distance - gap <= spacing**2 / (8.0 * gap) + spacing**2 * 0.5 / 8.0
+    assert counts < spacing**2 / (8.0 * 0.1 * math.log(2.0))
+    assert_allclose(counts, (math.hypot(0.1, 0.5 * spacing) - 0.1) / math.log(4.0), rtol=0.03)
+    # Well below that length the lines hold the result, and the slope is another.
+    assert abs(float(slope(0.02)) - above) > 0.1 * abs(above)
 
 
 @pytest.mark.parametrize("gap", [0.05, 0.1, 0.3])
@@ -1813,6 +2173,36 @@ def test_winding_packs_that_cross_between_their_cross_sections_overlap(point_cou
     )
     assert clearance < 0.0
     assert_allclose(clearance, -0.025, rtol=2.0 * sagitta / 0.025)
+
+
+@pytest.mark.parametrize("gap", [0.1, 0.3])
+@pytest.mark.parametrize("side_point_count", [2, 3])
+def test_clearance_without_sides_of_turned_circles_is_their_distance_less_the_offset(
+    gap: float, side_point_count: int
+) -> None:
+    # Two circles of radius 2 m that pass each other at a right angle at the gap, with 64
+    # points on each. Each is turned so that its nearest place lies 0.3 of a step from
+    # one of its points, and one line of each then holds the smallest gap: 0.29 and 0.27
+    # of its length from one of its ends, and 0.062 and 0.068 m from the middle of a
+    # tangent segment of the other circle, which reaches 0.098 m either way. The points
+    # are 15 and 4.6 mm farther. That part of the tangent is in the piece as well, so the
+    # lowest gap of the
+    # line to the pieces is the same, and neither line is in a plane in which two pieces
+    # end. With a width of zero every place of a cross-section is its centre, so each of
+    # the two lines is in the clearance 4 S times, and with a length of 1e-9 m nothing
+    # else counts: the clearance is the distance less l ln(4 S), 2.08e-9 m for two
+    # places on a side and 2.48e-9 m for three. The distance is that of its definition,
+    # in NumPy, and the places and the gaps above are those of a scan along the two
+    # lines.
+    point_count, length = 64, 1.0e-9
+    coil_set = circles_crossing_at_a_point(point_count, 0.3, 0.3, 0.5 * math.pi)
+    coil_set[1, 0, 0] += gap
+    distance, line_count, _ = distance_with_lines(coil_set, point_count, length)
+    assert line_count == 2
+    clearance = winding_pack_set_coil_clearance(
+        coil_set, point_count, 0.0, 1.0, 0.3, side_point_count, length
+    )
+    assert_allclose(clearance, distance - length * math.log(4 * side_point_count), rtol=1e-12)
 
 
 def test_no_winding_packs_that_cross_have_a_positive_clearance() -> None:
@@ -2557,8 +2947,9 @@ def test_derivative_of_the_distance_in_the_smoothing_length_is_that_of_its_gaps(
     # The derivative of the smooth minimum of Wrenn's Eq. (3) in its length is
     # (g_smooth - sum(w_k g_k)) / l, with w_k the weight of the gap g_k. The gaps are
     # those of the 64 points of each of the three circles to the 64 tangent segments of
-    # each other circle, taken here from the definition of section 12.1.
-    gaps = centre_line_gaps(THREE_CIRCLES, 64)
+    # each other circle, taken here from the definition of section 12.1. No line between
+    # two points is lower than its ends by l ln 2 here, with l = 0.1 m, so none counts.
+    gaps = centre_line_gaps(THREE_CIRCLES, 64, with_lines=False)
     exponential = np.exp(-(gaps - np.min(gaps)) / 0.1)
     smooth = float(np.min(gaps)) - 0.1 * math.log(float(np.sum(exponential)))
     expected = (smooth - float(np.sum(gaps * exponential) / np.sum(exponential))) / 0.1

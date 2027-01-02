@@ -2336,6 +2336,9 @@ the sampled points. Section 12.7 has what issue 50 corrected where a side has fe
 two places. Section 12.8 has what issues 112 and 115 corrected: the derivative in the
 smoothing length, and the pieces and the lines of the two clearances of winding packs,
 which stood as straight boxes until then.
+[`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line)
+has what issue 128 corrected: the lines between the points of a centre line, which
+`curve_set_coil_distance` counts since then.
 
 The tolerances of sections 12.2 and 12.4 were fixed in the plan of pull request 8, which
 the maintainer approved on 2026-12-02, and were committed here before the functions and
@@ -2366,12 +2369,14 @@ and by Eq. (6) of that report it lies between `g_min - l ln K` and `g_min`. It i
 therefore never above the smallest sampled gap, and below it by at most `l ln K`, which
 is reached where all the gaps are equal. For `winding_pack_set_coil_clearance` the lines
 below enter the sum otherwise than a gap, and its result can be above the gap of the
-place that is found on a line by up to `l ln(4 / 3)`. `K` is the number of samples, so
+place that is found on a line by up to `l ln(4 / 3)`. Since issue 128
+`curve_set_coil_distance` has lines too, between the points of a centre line, and its
+result can be above the lowest gap of one of them by as much. `K` is the number of samples, so
 this offset grows with the number of coils `C`, of points and of places:
 
 | Function | `K` |
 |---|---|
-| `curve_set_coil_distance` | `C (C - 1) N^2` |
+| `curve_set_coil_distance` | `C (C - 1) N (N + 1)`, of which `C (C - 1) N` are lines |
 | `winding_pack_set_coil_clearance`, with `S` places on a side | `4 S C (C - 1) N (N + 1)`, of which `4 S C (C - 1) N` are lines |
 | `curve_set_plasma_distance`, `winding_pack_set_plasma_clearance`, with `P` points of the plasma | `P C N` |
 | `curve_bend_radius` | `N` |
@@ -2482,7 +2487,11 @@ a line begins to count: section 12.8 has the case in which `optimize` stopped at
 kink. The `K` of the table counts one value for each line and each other coil, and the
 result is not below the smallest of the gaps of the places and of the `g*` by more than
 `l ln K`. The plasma is known at its points alone, so no lines are drawn for
-`winding_pack_set_plasma_clearance`.
+`winding_pack_set_plasma_clearance`. Since issue 128 the same rule holds between two
+centre lines, for the straight line from each point of one to the next and the tangent
+segments of the other. The lowest gap of such a line is the closest approach of two
+straight segments, and
+[`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line) has it.
 
 The derivative of the smallest gap `g*` of a line over the pieces is that of the gap to
 the one piece that holds it. It is taken through that piece alone, which is found
@@ -2560,7 +2569,9 @@ length:
   what a scan of lines past the corner of a twisting pack found with it.
 - *A centre line* lies inside its tangent segments, which are outside the curve by up
   to `ds^2 kappa / 8` at their ends: a distance to something on the inside of the bend
-  is too large by up to that.
+  is too large by up to that. The straight line between two of its points, which
+  `curve_set_coil_distance` counts since issue 128, lies inside the curve by as much: a
+  distance from it to something on the inside of the bend is too small by up to that.
 
 So a result is not a lower bound of the gap between the winding packs themselves, only
 of the smallest gap of the sampled places to the pieces, and the clearance between
@@ -2576,7 +2587,10 @@ above the smallest gap over the whole surface. Where the two surfaces run side b
 the difference is of the square of the spacing of the points over the radius of
 curvature of the gap, and where an edge of one crosses the other it is up to the square
 of the spacing over eight times the gap. For two winding packs the spacing is that of
-the places across a side: along a coil the lines leave their sagitta alone.
+the places across a side: along a coil the lines leave their sagitta alone. Since issue
+128 the straight line between two points of a centre line is sampled too, between two
+coils. It is no part of the curve: it lies inside the bend by its sagitta, up to
+`ds^2 kappa / 8`, and can be nearer to another coil than the curve is by that.
 
 ### 12.2 Closed forms: the validation
 
@@ -2716,7 +2730,10 @@ hand where the function takes it by `jax.jvp`. For each of the six functions and
 which is Eq. (6) of Wrenn and has no tolerance but rounding, taken as 1e-12 m. For the
 clearance between winding packs the first inequality is that of section 12.1: the
 result is not above the smallest gap of a place, and above the smallest of the gaps of
-the places and of the places found on the lines by `l ln(4 / 3)` at the most. With
+the places and of the places found on the lines by `l ln(4 / 3)` at the most. Since issue
+128 the same holds of the distance between centre lines, with its points and the lowest
+gaps of the lines between them, which the tests find by a search along each line for each
+tangent segment by itself, and not by the closed form of the function. With
 `l = 1e-9 m` the result equals `g_min`
 to 1e-7.
 
@@ -2852,22 +2869,29 @@ is `sqrt(g^2 + ds^2 / 4)` away, by up to `ds^2 kappa / 8` more where the line cu
 away, and by up to `s^2 / (4 g)` for points `s` apart in both directions of a flat
 surface.
 These follow from the geometry. They were also measured, after the functions existed, so
-the comparisons below are consistency checks and not validations. Each case has two
+the comparisons below are consistency checks and not validations. Since issue 128 the
+points of a centre line miss its nearest place only where the smoothing length is too
+long for the line between them to count, as
+[`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line) says. Each case has two
 circles of radius 2 m that pass each other at a right angle, each turned by half a step,
 so that its nearest point lies midway between two points of its grid, and `l = 1e-9 m`.
 
 | Case | Result less the gap, m | Bound of the docstring, m |
 |---|---|---|
-| Centre lines, 64 points, 0.1 m apart | 4.01e-2 | 4.82e-2 + 2.4e-3 |
-| Centre lines, 64 points, 0.3 m apart | 1.56e-2 | 1.61e-2 + 2.4e-3 |
-| Centre lines, 64 points, 1 m apart | 4.81e-3 | 4.82e-3 + 2.4e-3 |
+| Centre lines, 64 points, 0.1 m apart | 9.98e-7 | none: it is the closed form of [`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line), to 1e-12 |
+| Centre lines, 64 points, 0.3 m apart | 9.77e-7 | the same |
+| Centre lines, 64 points, 1 m apart | 9.70e-7 | the same |
 | Winding packs of 0.1 m by 0.1 m, 64 points, 3 places on a side, 0.05 m apart | -3.0e-6 | below the gap, by 2.5e-3 at most |
 | The same, 0.1 m apart | -3.0e-6 | the same |
 | The same, 0.3 m apart | -3.0e-6 | the same |
 
-The tests `test_distance_of_crossing_centre_lines_is_too_large_by_the_sampling_at_most`
+The tests `test_distance_of_crossing_centre_lines_is_that_of_a_line_and_a_tangent_segment`
 and `test_clearance_of_crossing_winding_packs_is_that_of_a_line_and_an_edge` assert
-these. The rows of the winding packs are those of the lines of section 12.8. The places
+these. The rows of the centre lines are those of the lines of
+[`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line): the points
+alone were too far by 4.01e-2, 1.56e-2 and 4.80e-3 m, of the 4.82e-2, 1.61e-2 and 4.82e-3 m,
+each with 2.4e-3 m more, that the docstring then allowed. The rows of the winding packs
+are those of the lines of section 12.8. The places
 alone were too far by 2.11e-2, 1.21e-2 and 4.2e-3 m, of the 1.08e-1, 5.4e-2 and 1.8e-2 m
 that the docstring then allowed. The nearest places lie midway between two
 cross-sections of each coil, half a step `x = pi / 64` from them, where the line between
@@ -2878,13 +2902,16 @@ from the centre of theirs. The chord and the edge run side by side, the gap less
 1e-9. The bound is that of the outside of a bend in section 12.1,
 `(1 / kappa + D) (sec(ds kappa / 2) - 1)`, which is 2.50e-3 m here.
 
-Reported only: with 128 and with 256 points the centre lines are too far by 1.14e-2
-and 2.97e-3 m at 0.1 m, 0.28 and 0.07 times as much, and on the torus of section 12.2
+Reported only: with 128 and with 256 points the centre lines are too far by 6.0e-8
+and 3.1e-9 m at 0.1 m, where the points alone were too far by 1.14e-2 and 2.97e-3 m, and
+on the torus of section 12.2
 with `l = 1e-9 m` the distance of the centre lines is too large by 1.20e-3, 3.0e-4 and
-7.5e-5 m for points of the plasma 0.098, 0.049 and 0.025 m apart. A distance between
-centre lines that cross is therefore known to an eighth of itself only where the points
-along the coils are no farther apart than the distance: `curve_set_coil_distance` has
-no lines.
+7.5e-5 m for points of the plasma 0.098, 0.049 and 0.025 m apart. With a smoothing length
+as short as here the distance between centre lines no longer has this error of its points,
+since the lines of
+[`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line). With one too long for a line to count it keeps it.
+`curve_set_plasma_distance` keeps it at every length: the plasma is known at its points
+alone, and has no lines.
 
 ### 12.7 Fewer than two places on a side: the four corners
 
@@ -3029,7 +3056,7 @@ set: where an expected value is not a closed form, the comparison is a consisten
 | `test_optimizer_converges_where_the_optimum_is_a_flat_coil_at_a_rotation_of_zero` | The least distance of the two coils for a clearance of 0.3 m at `l = 1 cm` | Converged with the rotation free and with it held at zero, at the same distance and a rotation of zero | 1e-6, and 1e-4 rad |
 | `test_gap_to_a_twisting_winding_pack_is_within_the_stated_bounds` | The six cases of part 4: a circle of radius 1 m with a winding pack turned by `0.3 sin(3 phi)` rad, of 0.6 m by 0.3 m and of 0.3 m by 0.2 m, with 128, 512 and 2048 points | The smallest distance to 32,768 cross-sections of the winding pack itself, taken in NumPy | Too small by the bounds of section 12.1 for the bend and the twist at most, and too large by its factor beside a twisting pack, with the bend and the twist, at most |
 | `test_fewer_than_three_points_give_a_distance_but_no_clearance`, `test_three_points_on_a_circle_give_a_clearance`, `test_coil_that_turns_by_a_right_angle_within_half_a_step_gives_nan` | One, two and three points on a coil, and an ellipse of three points whose tangent turns by more than a right angle in half a step | `nan` for one and two points and for the ellipse, and 0.35 m from a point to the inner face of a circle of three points | 1e-12 |
-| `test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_bounds` | The three coils of section 12.4 with a width of zero | `curve_set_plasma_distance`, and `curve_set_coil_distance` less `l ln(4 S)`, to the bounds of the docstrings | The bounds |
+| `test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_bounds` | The three coils of section 12.4 with a width of zero | `curve_set_plasma_distance`, to the bound of the docstring, and `curve_set_coil_distance` less `l ln(4 S)`, to the same length | The bound |
 
 **Results.** Every test passes, and the scripts of the issues print, after the change:
 
@@ -3059,7 +3086,10 @@ multiplier 0.2255, and the least costs at bounds of 0.0155 and 0.0165 m, 0.03266
 multiplier compared with that difference to 1e-3.
 
 **What stays the same.** `curve_set_coil_distance`, `curve_set_plasma_distance`,
-`curve_bend_radius` and `winding_pack_bend_radius` compute as before. On the starting
+`curve_bend_radius` and `winding_pack_bend_radius` compute as before. That was so with the
+pull request of issues 112 and 115: since issue 128 `curve_set_coil_distance` counts lines
+too, as
+[`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line) says. On the starting
 coils of section 19.2 and on those coils moved by a random 2% of their harmonics,
 `coil_coil_distance` and `bend_radius` of `stellarator_coils` and their gradients in the
 coefficients of the coils are the same in every bit before and after the change, with
@@ -3203,7 +3233,9 @@ section 19.2, 0.23779 m where it was 0.23777 m, which no section records.
   the pieces end in planes and the tangent segments at half the spacing of the points,
   which differ in the third order of the step, and where a line is lower than its ends
   the clearance between coils is lower by up to `ds^2 / (8 g)`, of the second order. The
-  plan said the third order for both.
+  plan said the third order for both. Since issue 128 the distance of the centre lines
+  counts its lines too, and that second part is gone:
+  [`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line).
 - *One or two points on a coil* give `nan`, where the boxes gave a number.
 
 **The cost.** The lines are about as many gaps again as the places, each with a place
@@ -3316,6 +3348,162 @@ two rows of NCSX with 128 points, with the distances, the width and the bounds a
 two scripts printed them. It reads the coils from `validation/data/NCSX.dat`, the file
 of SIMSOPT, unchanged. The coils of HSX and of W7-X are not committed, and no test holds
 their rows.
+
+(validation-lines-between-the-points-of-a-centre-line)=
+### 12.9 The lines between the points of a centre line: issue 128
+
+Up to issue 128 `curve_set_coil_distance` took the distances from the points of a centre
+line alone, and two centre lines that cross between their points were missed by the points
+of both: the two circles of the issue, which touch midway between two points of each, were
+half the spacing of their points apart, 0.0981, 0.0491 and 0.0245 m with 64, 128 and 256
+points. The straight line from each point to the next is now counted, by the rule that
+`winding_pack_set_coil_clearance` has for the lines between its cross-sections (section
+12.8). With `g*` the lowest gap of a line to the tangent segments of another coil,
+`X = exp(-g* / l)` and `E` the sum of the same exponentials of its two ends, the line adds
+`max(X - E, 0)^2 / X` to the sum of the smooth minimum. The lowest gap is the closest
+approach of two straight segments, in closed form: the place where both derivatives of
+the squared distance vanish, where that lies on both, and the ends of the one against the
+other elsewhere. `curve_set_plasma_distance` stays as it is.
+
+The closed forms of the first two rows below and the two bounds were written into the plan
+of the issue before the function of the library was changed. A prototype of the rule in
+NumPy, outside the repository, existed beside the plan, and the tolerances were set with
+the tests, after the function. The other rows were written with the tests. By the standard
+of section 12.6 the comparisons are therefore consistency checks, with expected values
+that do not come from the function.
+
+| Case | Expected | From | Result | Tolerance |
+|---|---|---|---|---|
+| The crossing circles of section 12.6 at 0.1, 0.3 and 1 m, 64 points, `l = 1e-9 m` | the gap and 9.98e-7, 9.77e-7 and 9.70e-7 m | `hypot(g + 2 R - R / cos(x) - R cos(x) + w sin(x), w cos(x)) - l ln 2`, with `x = pi / N` and `w = R (tan(x) - x)`: the line between the two points of one circle beside its nearest place is `R cos(x)` from its centre, and the tangent segments of the other beside its nearest place stop `w` short of the plane of the first. One line of each circle counts, which is the `l ln 2` | as expected | 1e-12 |
+| The two circles of the issue, which touch: the same with `g = 0`, 64, 128 and 256 points, `l = 1e-6 m` | 7.815e-5, 9.163e-6 and 5.39e-7 m | the same form. It is `w cos(x)`, to 1e-4 of itself, less `l ln 2` | as expected | 1e-8, since rounding holds a difference of coordinates of 4 m to some 1e-16 m |
+| The three coils of section 12.4, 24 points, `l` of 1e-4, 1e-3 and 1e-2 m | 0.730298, 0.729838 and 0.719475 m | the sum of the definition over the points and the lines, with the lowest gap of each line found by a search along it and not by the closed form. One line counts at the first length, three at the second and none at the third | as expected | 1e-13 |
+| The crossing circles at 0.1 m, `l` of 1e-3, 1e-2, 3e-2 and 0.1 m | within the two bounds | at most `g* + l ln(4 / 3)`, since a line and its two ends add `3 X / 4` at the least, and at least `g* - l ln(K)` with `K = C (C - 1) N (N + 1)` | within them | none |
+| The slopes of the first case at `l = 1e-6 m` | the first argument of the `hypot` over its value, and `-ln 2` | the derivative of the closed form in the gap, which a move of the second circle along x changes alone, and in the length | as expected | 1e-9 |
+| The slope in the length where a line begins to count, on the crossing circles at 0.1 m | the same just below and just above | the share `(X - E)^2 / X` rises from zero with a slope of zero | the same | 1e-5 over a step of 1e-6 of the length |
+
+`tests/test_clearance.py` holds these, from
+`test_distance_of_crossing_centre_lines_is_that_of_a_line_and_a_tangent_segment` to
+`test_slope_of_the_distance_has_no_jump_where_a_line_begins_to_count`. The closed forms of
+sections 12.2 and 12.5, in which no line counts, are as they were.
+
+**Without sides, the clearance is near the distance less its offset.** Added in the review
+of the pull request, after the function. With a width of zero every place of a
+cross-section is its centre, so each point and each line of the centre lines is in the
+clearance between two coils `4 S` times, with `S` places on a side: were the pieces the
+tangent segments and the gap of a line taken alike, the clearance would be the distance
+less `l ln(4 S)`. They are not. A piece is longer or shorter than its tangent segment, which
+moves the gap of a point by that difference at the most. And the clearance takes the gap
+of a line at one place for each piece (section 12.8), which need not be its lowest. No
+bound for the lines is derived here.
+
+`test_clearance_without_sides_of_turned_circles_is_their_distance_less_the_offset` holds the
+offset where the two agree. Two circles of radius 2 m pass each other at a right angle,
+0.1 and 0.3 m apart, with 64 points, each turned so that its nearest place lies 0.3 of a
+step from one of its points. One line of each holds the smallest gap, 0.062 and 0.068 m
+from the middle of a tangent segment of the other circle, which reaches 0.098 m either
+way, and that part of the tangent is in the piece too. With `l = 1e-9 m` nothing else
+counts, and the clearance is the distance of the definition, in NumPy, less `l ln(4 S)`,
+2.08e-9 and 2.48e-9 m for 2 and 3 places on a side, to 1e-12 of itself.
+`test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_bounds` has
+the three coils of section 12.4 with 24 points and `l = 1e-3 m`: the two differ by 1.3e-4 m
+there, where the lengths differ by 1.26 cm at the most, which is what that test allows.
+
+**Where a line counts.** `E` is at least twice the exponential of the mean of the smallest
+distances of the two ends of a line, so a line counts only where its lowest gap is more
+than `l ln 2` below that mean. Where two coils pass each other at the distance `g`, halfway
+between two points `ds` apart, the ends are about `ds^2 / (8 g)` farther than the line, so
+that needs `l` below about `ds^2 / (8 g ln 2)`. With a longer `l` the result there is that
+of the points. The bound is needed and not enough. On the crossing circles at 0.1 m it is
+0.070 m, and a line begins to count at 0.0284 m: each end of the line is as near to two
+tangent segments as to one, so that `E` has four such terms, and the ends are about
+`hypot(g, ds / 2) - g` farther than the line, 0.040 m, which gives
+`(hypot(g, ds / 2) - g) / ln 4 = 0.0290 m`.
+`test_slope_of_the_distance_has_no_jump_where_a_line_begins_to_count` finds the length and
+holds it to 3% of that, a tolerance that was set after the 0.0284 m was seen.
+
+**The closest approach of a line and a segment.** The closed form, `_line_segment_gaps`, is
+also held by itself, in cases whose numbers are exact. They were written after the function,
+so they are consistency checks. Each is derived in its test, `test_lowest_gap_of_a_line_...`
+of `tests/test_clearance.py`, and holds to 1e-15: a line and a segment that pass each other
+2 m apart, at a place inside both; a segment that ends before the line, at either of its
+ends, `sqrt(5)` m; a line whose own end is nearest, 2 m from the segment, for which the
+function returns `hypot(0.5, 2)` m, since it leaves the ends of a line to the points; two
+that are parallel, `sqrt(5)` m between their ends; a line above the middle of a parallel
+segment, 1 m from it all along, for which the function returns the `hypot(0.875, 1)` m
+from an end of the segment to the nearer end of the line, since it takes the ends of the
+segment alone where the two are parallel; and a line that meets a segment, in its middle
+and at each of its ends, where the gap is zero and its slope is returned as zero.
+`test_slope_of_the_lowest_gap_of_a_line_between_two_segments_is_through_the_last` has a
+line midway between two segments, 1 m from each, and holds the slope of its lowest gap to
+that through the last of the two: +1 or -1, with the order of the segments.
+
+**Tests that changed.** Tests of before the issue say more now.
+`test_distance_of_crossing_centre_lines_is_too_large_by_the_sampling_at_most`, which held
+the distance of the crossing circles between the gap and
+`ds^2 / (8 g) + ds^2 kappa / 8` above it, holds it to the closed form of the first row of
+the table, as
+`test_distance_of_crossing_centre_lines_is_that_of_a_line_and_a_tangent_segment`.
+`test_number_of_sampled_gaps_is_that_of_the_table` counts the lines in `K`, as the table of
+section 12.1 does, and so does
+`test_gaps_of_the_loop_are_those_to_its_image_and_to_the_torus` of `tests/test_coils.py`.
+`test_results_lie_below_the_smallest_sampled_gap_by_the_bound_at_most`
+asks of the distance what it asked of the clearance between winding packs: not above the
+smallest gap of a point, above the lowest gap of a line by `l ln(4 / 3)` at the most, and
+below the smallest of both by `l ln K` at the most, with the lowest gap of each line found
+by a search along it for each tangent segment by itself. And
+`test_winding_pack_without_sides_is_as_far_as_its_centre_line_to_the_stated_bounds` no
+longer allows the `ds^2 / (8 g)` by which a clearance with lines was below a distance
+without them: it allows the largest difference between the lengths of the pieces and of
+the tangent segments, either way, as the paragraph on the clearance without sides says.
+`test_derivative_of_the_distance_in_the_smoothing_length_is_that_of_its_gaps` asserts what
+it did, with the gaps of the points alone: no line counts in its case.
+
+**A trial on coils drawn at random.** The maintainer had the change tried on another
+machine while it was half built, and reported the trial on 2026-12-30, before the runs
+below were made. No script of the repository repeats it. On 400 pairs of coils drawn at
+random, with 32 points each and `l` from 1e-5
+to 1e-2 m, the result was never above `g* + l ln(4 / 3)` and never below the lower bound of
+the docstring, and on 60 of the pairs the derivative agreed with finite differences.
+
+**What ran again.** In the night from 2026-12-30 to 2026-12-31 the scripts below, each of
+which evaluates the distance or bounds it, ran on `main` at `b1fc89f` and with the change
+on that commit, one run at a time on one machine. The lines that each prints were compared
+whole, but for the times and the memory.
+
+- *The same lines.* `validation/clearance_lines.py pinned`, which prints the distance of
+  the starting coils of section 19.2 and of coils moved from them in every bit, with and
+  without compilation (0x1.8678f5188d4a1p-3 and 0x1.07aad94873494p-3 m), and a digest of
+  its gradient. `validation/stage_two_optimization.py start`, with 0.1906603954427384 m
+  at the start, and `validation/stage_two_coils.py published`, `compare` and `balance`, with
+  0.13145312052480973 m on the published coils. The four runs of
+  `validation/coil_recovery.py`, which hold the distance at 1 m at the least. And
+  `validation/optimizer_coil_size.py 3 3 48 12 800 held` and `4 5 64 16 3000 held`, of 60
+  and 128 variables, which hold it at 0.8 times what it is at the start.
+- *The case of 63 variables,* `validation/optimizer_coil_size.py 3 3 48 12 800 free`, is
+  not converged on either, with the same message, after 231 iterations with the lines and
+  234 on `main`. It ends at the same squared flux in the seven digits that the script
+  prints, 4.027391e-05 T² m², and at the same other quantities in the six that it prints
+  of them, but for the bend radius, 0.250997 m against 0.251073 m. The distance at the end
+  is 0.24862 m on both, above its bound of 0.204137 m.
+- *Section 20.7,* `validation/axis_from_circles.py`, which holds the distance at 0.08 m at
+  the least and prints it since this change. Its first two calls print the same lines. The
+  third ends with the distance at its bound, 0.080000 m, and converges after 99 iterations
+  with the lines where it took 97 on `main`: the relative squared flux is 0.0004693 m²
+  against 0.0004692 m², and the residue 0.3707 against 0.3706.
+- *Section 20.4,* `validation/w7x_plant.py numbers`: `coil_coil_distance` of the coils of
+  W7-X is 0.27879 m with the lines and 0.279112 m on `main`, and every other line is the
+  same. The "0.28 m" of that section stands.
+- *Section 19.2.* The optimization, its refinement alone, its cost and its footprint are
+  recorded there.
+
+Pull request 144, which changes the refinement of `optimize`, merged in that night. On
+2026-12-31 the same scripts therefore ran once more, on `main` at `74bb98b`, the merge of
+that pull request, and with the change carried onto it. On that `main` each prints what it
+printed at `b1fc89f`, but for the times and the memory and for one line: the recovery of
+section 18.2 with the variance bounded converges after its 27 iterations, which that pull
+request records. With the change each prints what it printed with the change at `b1fc89f`,
+with the same exception. So the comparison above holds on `main` as it is now, in every
+number of it.
 
 ## 13. The optimizer: its batteries, a judge without feasibility slack, and what they settle
 
@@ -3733,7 +3921,8 @@ In the first case the sum of the lengths holds the optimum, with a multiplier of
 -3.86e-5 T² m. In the third the sum of the lengths and the bend radius hold it, with
 -7.71e-6 T² m and 1.91e-7 T² m. The two ends of the range of every multiplier are the
 same number. The second case ends with "no step that the derivatives point to lowers
-the minimized quantity".
+the minimized quantity". Since issue 128 it ends so after 231 iterations:
+[`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line).
 
 **Why one coefficient of each coil is held.** Shifting the origin of the curve
 parameter of a coil by an angle turns each pair of its sine and cosine coefficients of
@@ -7558,9 +7747,9 @@ finite, SLSQP was seen to use its iterations there: for `log(1.5 - x)` held at 1
 returned `nan` for `x` after two
 (`test_a_start_where_a_constraint_has_no_value_is_returned_as_it_is`). The strength of the field
 of coils without a magnetic axis is such a quantity: `nan`, with derivatives of zero. With the
-change `validation/axis_from_circles.py` prints the results of the table of section 20.7 as
-they stand there: the first call returns the circles after no iteration, and the third, with
-`equal_to` on the strength, converges after 97 iterations.
+change `validation/axis_from_circles.py` printed the results of the table of section 20.7 as
+they stood then: the first call returns the circles after no iteration, and the third, with
+`equal_to` on the strength, converged after 97 iterations. It takes 99 since issue 128.
 
 What it does not do. A search can still end where a constraint has no value, since the
 eleventh trial of a step is taken whatever it meets. Minimizing `(x - 5)**2` with
@@ -10897,7 +11086,9 @@ starting coils of the published optimization.
 - *The other inputs.* `smoothing_length` is 1e-3 m. The smooth minima of the bend radius
   and of the distance between coils then lie below their least samples by at most
   `l ln K`, 6.5 mm for the 640 radii and 14 mm for the 1,536,000 distances, so that the
-  two bounds ask at most that much more than the plan's numbers. The flux and the four
+  two bounds ask at most that much more than the plan's numbers. Since issue 128 the
+  distance counts 9,600 lines between the points too, which leave the 14 mm as they are.
+  The flux and the four
   constrained quantities depend on no other input. The winding packs are those of
   section 19.3, the tape is 4 mm wide, and the three other scales are 1 kN/m, 1 mT and
   1e-6.
@@ -10913,9 +11104,11 @@ sum as the bound here, so that the two have the same length. Four things remain.
   two points of different coils at 0.1 m. Its optimum has 4.47 1/m at most, a radius of
   0.224 m, and 0.133 m. The bounds here are on smooth minima, which are up to 6.5 mm
   and 14 mm lower, and the distance is taken from the points of a coil to segments of
-  the tangents of the others, which is about a millimetre less again. At the published
-  optimum the two smooth minima are therefore 0.217 m and 0.117 m or more, and neither
-  bound holds it.
+  the tangents of the others, which is about a millimetre less again. Since issue 128 it
+  is also taken from the straight lines between those points, none of which counts at
+  the published optimum or at the one found here: "The case again with the lines of
+  issue 128", below, says how they were counted. At the published optimum the two smooth
+  minima are therefore 0.217 m and 0.117 m or more, and neither bound holds it.
 - It bounds the mean squared curvature of each coil at 5 1/m², and its optimum has
   4.56 to 4.98 1/m². There is no such constraint here, and the plan has none: the mean
   squared curvature is reported.
@@ -11426,6 +11619,110 @@ largest footprint is 8.20 GB to the end of the first stage and 8.99 GB to the en
 refinement. The load of the machine averaged 3 to 7 processes before the run and at its end.
 On 2026-12-18 the run took 1,756 s, on a machine that other work loaded to an average of 23
 to 26 processes.
+
+**The case again with the lines of issue 128.** Since issue 128 `coil_coil_distance` counts
+the straight lines between the points of a centre line
+([`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line)), and this run reads
+that margin more than twenty thousand times. `validation/stage_two_optimization.py
+optimize 6000 40` was therefore run twice on 2026-12-30, from 17:58 to 18:31 and from 18:33
+to 19:13: with `main` at `b1fc89f`, where the maintainer left that run on 2026-12-30, and
+with the change on that commit. Of `src/bforge`, pull requests 141 and 143, which merged
+after that commit, change `field_line.py` alone. Pull request 144 merged after the two runs
+and changes the refinement: the run with the change on `main` after it is at the end of
+this passage. The two runs are compared with each other and not with the table above,
+whose run was made at `0c73c4c`: the multipliers of the length and of the variance of the
+run on `main` differ from those of that table by 4e-10 and 6e-8 of themselves.
+
+Asked of the run with the change, by the maintainer's decisions of 2026-12-28 and
+2026-12-30: the three tolerances of this section hold, and `optimize` reports the result
+as converged. Both are met. The run with the change ends where the run on `main` ends, in
+every number that the two keep and print but the times, the memory and two counts.
+
+| | On `main` at `b1fc89f` | With the lines |
+|---|---|---|
+| `converged` and the message | True, "the test of the second-order conditions for a local minimum passed" | The same |
+| `relative_squared_flux` | 4.761221923370766e-06 m², 4.7e-5 from the log's, where 5% is allowed | The same number |
+| Length of each coil | 4.741011087544877, 4.61146337468461, 4.409101710219849 and 4.248152827550987 m, within 6.4e-4 of the log's, where 1% is allowed | The same numbers |
+| Current of each of the three coils that vary | 99563.29325692882, 97619.13683948238 and 94105.8920441427 A, within 2.2e-3 of the log's, where 1% is allowed | The same numbers |
+| `coil_set_length`, and its multiplier with both ends of its range | 18.009729000000323 m, and -4.727798288330403e-06 m² per m | The same numbers |
+| `speed_variance`, and its multiplier with both ends of its range | 1.000000002496143e-06, and -6.737176724327401e-04 m² | The same numbers |
+| `bend_radius` and `coil_coil_distance` | 0.22498234139815415 m and 0.1317023051469328 m, each with a multiplier of 0 | The same numbers |
+| The coils that the run keeps | | The 396 coefficients and the 4 currents are the same in every bit |
+| First stage | 3,000 iterations, with 23,515 evaluations of the flux and its gradient, 23,514 of the margins and 3,001 of their first derivatives | The same |
+| Refinement | 1 step of the 40, with 354 evaluations of the flux, 2 of its second derivatives, 3,887 of the margins, 3,034 of their first derivatives and 2 of their second. Of the 3,887, 352 are the script's own, for its record of the moves that were tried | The same, but for 3,889 of the margins and 3,036 of their first derivatives |
+| The 41 moves refused at the last point, the least curvature, and the point of the proof | The flux rises at all 351 points that were evaluated, by 0.80 to 1.05 of what the model gives; 1.2528069774620735e-06, and -2.912973216967174e-06 with the multiplier of the variance at zero; 1.6e-12 from the result | The same numbers |
+| Time of the call | 1,992 s: 1,558 s of SLSQP and 409 s of the refinement | 2,413 s: 1,924 s and 463 s |
+| The margins in SLSQP | 260 s for the 23,514 evaluations, and 187 s for the 3,001 of their first derivatives | 642 s, and 225 s |
+| Largest footprint | 5.66 GB to the end of the first stage, and 9.24 GB in all | 5.72 GB, and 11.96 GB in all |
+
+No line counts at the end. Counted with a scratch script that is not in the repository,
+which asks the functions of the library for the share of each line: none of the 640 lines
+of the four coils has a share against any of the other fifteen coils, at the coils that
+the two runs keep or at the published optimum. The lowest gap of each line is 0.69 mm or
+more above the gap from which it would count. The distance is therefore the same number
+on both, and the first stage makes the same number of evaluations and ends at the same
+395 numbers.
+
+*The two counts.* Reported only, from a scratch script that is not in the repository. On
+2026-12-30 the refinement alone was made again on `main` at `b1fc89f` and with the change,
+from the end of the first stage that both runs kept, and each evaluation was noted with
+its point and its result. Each ended on the coils that the runs keep, in every bit. The
+one on `main` made 3,535 evaluations of the margins and 3,034 of their first derivatives,
+and the one with the change again two more of each, 3,537 and 3,036. The 352 that the
+script adds for its record are not among them.
+
+- The flux with its gradient is evaluated at the same 353 points by both, with the same
+  results in every bit. So are the second derivatives of the flux and of the four margins,
+  at the end of the first stage and at the result.
+- The margins are evaluated at 3,453 points by both, at one of them twice by each. At 125
+  of them the result differs, in the distance alone, which is lower with the lines at
+  each: by 7.0e-14 m at the least, and by 0.043 m at the most, where it is 0.052 m against
+  0.096 m. Their first derivatives are evaluated at 3,013 points by both and differ at 92,
+  in the row of the distance alone.
+- The first of the 125 is the first point that the refinement tries from the result. There
+  the sum of the lengths is 24.64 m, 37% above its bound, and `coil_coil_distance` is
+  0.11350073 m on `main` and 0.11347977 m with the lines.
+- 81 evaluations of the margins and 21 of their first derivatives on `main` are at points
+  that the other does not visit, and 83 and 23 of the one with the change.
+
+Lines count, then, at points that the refinement tries from the result, and the distance
+is the same in every bit at the two points whose second derivatives it takes.
+
+*The time.* `validation/stage_two_optimization.py cost` was run on both on 2026-12-30. Once
+compiled, an evaluation of the four margins takes 0.029 and 0.028 s with the lines, where
+it takes 0.016 s on `main`, their first derivatives 0.069 s against 0.063 s, their second
+derivatives 16.4 s against 12.7 and 12.6 s, and one expansion of the refinement 44.1 s
+against 38.7 s. The flux, whose function is as it was, takes 0.040 s against 0.039 s. In
+the two runs of the table an evaluation of the margins in SLSQP comes to 27 ms with the
+lines and 11 ms on `main`.
+
+*The footprint.* The two runs of the table are 2.7 GB apart in their largest footprint.
+The other runs of that day do not bear a difference out:
+
+| | On `main` at `b1fc89f` | With the lines |
+|---|---|---|
+| The two runs of the table | 9.24 GB | 11.96 GB |
+| The refinement alone, with the scratch script | 11.47 GB | 10.31 GB |
+| `cost` | 11.26 GB | 11.59 GB |
+
+On `main` alone the largest footprint differs by 2.2 GB between these runs.
+
+*On `main` after pull request 144.* The change was carried onto `main` at `74bb98b`, the
+merge of pull request 144, and the run was made a third time there, on 2026-12-31 from
+06:39 to 07:16. It prints what the run with the change at `b1fc89f` printed, in every line
+but for the times and the memory, and it keeps the same coils in every bit. So the three
+tolerances hold with the numbers of the table, and `optimize` reports the result as
+converged, with the same message. The call took 2,193 s: 1,735 s of SLSQP, of which 615 s
+for the 23,514 evaluations of the margins and 200 s for the 3,001 of their first
+derivatives, and 435 s of the refinement. The largest footprint was 5.69 GB to the end of
+the first stage, and 11.40 GB in all.
+
+`cost` was run on that `main` and with the change on it, on the same day. An evaluation of
+the four margins takes 0.026 s with the lines, where it takes 0.009 s on `main`, their
+first derivatives 0.065 and 0.066 s against 0.049 s, their second derivatives 16.1 and
+16.0 s against 13.5 and 13.3 s, and one expansion of the refinement 44.8 s against 42.7 s.
+The flux takes 0.039 s on both. The largest footprint of `cost` was 10.90 GB with the
+lines and 11.31 GB on `main`.
 
 ### 19.3 The field of the other coils as bundles of filaments: a consistency check
 
@@ -12375,10 +12672,17 @@ the axis, and the second converged after 51 iterations.
 |---|---|---|---|---|---|
 | From the circles, with a field strength of 0.25 T asked for at once | At the circles, not converged: "a quantity or one of its derivatives is not finite" | 0.242 m² | `nan` | | `nan` |
 | From the circles, the flux alone | After its ten iterations, not converged | 2.06e-3 m² | 0.292 | 0.363 | 0.3086 T |
-| From there, with 0.3395 T | Converged after 97 iterations, a local minimum by its second-order conditions | 4.69e-4 m² | 0.371 | 0.417 | 0.3395 T |
+| From there, with 0.3395 T | Converged after 99 iterations, a local minimum by its second-order conditions | 4.69e-4 m² | 0.371 | 0.417 | 0.3395 T |
 
-The three took 41, 28 and 36 s, with a footprint of 3.1 GB. Ten iterations are no rule. What
+The three took 55, 36 and 42 s, with a footprint of 5.0 GB. Ten iterations are no rule. What
 counts is that the coils have an axis then, which `closed_line_residue` tells.
+
+The table is that of 2026-12-31, with `main` at `74bb98b` and the lines of issue 128
+([`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line)),
+since which the script prints the distance between the coils after each call: 0.192 m at
+the circles, 0.122 m after the ten iterations, and 0.080 m, its bound, at the end. Without
+the lines the last call converged after 97 iterations, at the same digits of the table,
+and on that day the three took 51, 30 and 46 s on `main`, with a footprint of 4.6 GB.
 
 ### 20.8 The axis on coil sets drawn at random
 
