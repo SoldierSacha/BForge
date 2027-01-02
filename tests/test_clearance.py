@@ -3202,6 +3202,66 @@ def test_plasma_clearance_at_a_ratio_of_zero_is_its_limit_from_above_with_its_sl
         assert float(by_width) < -0.1
 
 
+# The two coils of point 1 of issue 134, with eight points each.
+KINKED_CURVE: FloatArray = np.array(
+    [[0.1, 0.2, 0.0], [0.0, 1.0, 0.1], [1.3, 0.0, 0.2], [0.05, 0.1, 0.15], [0.1, -0.05, 0.1]]
+)
+KINKED_COILS: FloatArray = np.stack(
+    [
+        KINKED_CURVE,
+        KINKED_CURVE
+        + np.array(
+            [[0.0, 0.0, 0.9], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.02, 0.0, 0.0], [0.0, 0.03, 0.0]]
+        ),
+    ]
+)
+
+
+def slope_from_above(result: Callable[[float], jax.Array]) -> float:
+    """Slope of a result at zero from above, from its values at 0, 1e-7 and 1e-6.
+
+    The difference quotient with the step h is the slope plus a term in h, to the
+    leading order, so ten times the quotient of 1e-7 less that of 1e-6, over nine, is
+    the slope without that term.
+    """
+    at_zero = float(result(0.0))
+    coarse = (float(result(1.0e-6)) - at_zero) / 1.0e-6
+    fine = (float(result(1.0e-7)) - at_zero) / 1.0e-7
+    return (10.0 * fine - coarse) / 9.0
+
+
+@pytest.mark.parametrize(
+    ("smoothing_length", "in_the_issue"), [(1.0e-3, -0.425988), (1.0e-2, -0.431877)]
+)
+def test_slope_of_the_coil_clearance_in_the_width_at_zero_is_the_slope_from_above(
+    smoothing_length: float, in_the_issue: float
+) -> None:
+    # Point 1 of issue 134. A width of zero is an edge of the domain, at which the
+    # clearance is finite, so its derivative in the width is the slope from inside, which
+    # is from above. Up to that issue it was the mean of the slopes on the two sides of
+    # zero, -0.425516 and -0.438478 here, where the slopes from below are -0.425044 and
+    # -0.445080: the place of a piece that is nearest to a point is held between two
+    # bounds, which are equal at a width of zero. The slope from above is taken here from
+    # difference quotients, and the issue has it to six digits.
+    def clearance(width: float) -> jax.Array:
+        return winding_pack_set_coil_clearance(
+            KINKED_COILS, 8, width, 1.5, 0.2, 2, smoothing_length
+        )
+
+    expected = slope_from_above(clearance)
+    assert_allclose(expected, in_the_issue, rtol=2e-6)
+    assert_allclose(jax.grad(clearance)(0.0), expected, rtol=1e-6)
+    assert_allclose(jax.jacfwd(clearance)(0.0), expected, rtol=1e-6)
+    # A winding pack without a width has no other side either, whatever the ratio of the
+    # two is: the clearance at a width of zero does not change with the ratio.
+    for ratio in (1.0e-30, 1.0e30):
+        assert_allclose(
+            winding_pack_set_coil_clearance(KINKED_COILS, 8, 0.0, ratio, 0.2, 2, smoothing_length),
+            clearance(0.0),
+            rtol=1e-12,
+        )
+
+
 @pytest.mark.parametrize(("width", "ratio"), [(0.0, 1.5), (-0.06, 1.5), (0.06, -1.5)])
 def test_slope_of_the_coil_clearance_with_the_coils_at_sides_that_are_not_positive(
     width: float, ratio: float

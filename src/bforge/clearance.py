@@ -29,6 +29,11 @@ _SmallestGap = Callable[[Array, tuple[Array, ...]], Array]
 # plane. The number is this package's choice.
 _IN_PLANE_ROUNDINGS = 64.0
 
+# Half a side, in m, that the clearance between coils gives a piece whose side is zero,
+# so that its derivative in the width at a width of zero is the slope from above. It is
+# below the rounding of the coordinates of any coil set larger than 1e-14 m.
+_SIDE_ABOVE_ZERO = 1.0e-30
+
 
 def curve_set_coil_distance(
     coil_set_coefficients: ArrayLike, point_count: int, smoothing_length: ArrayLike
@@ -311,8 +316,9 @@ def winding_pack_set_coil_clearance(
         scalar. The pieces stand for the winding pack where both sides are small
         compared with the radius of curvature of the centre line. Zero puts every
         place at the centre of its cross-section, and the result is then near
-        `curve_set_coil_distance` less :math:`\ell \ln(4 S)`, as the Notes say. A
-        negative value has no meaning.
+        `curve_set_coil_distance` less :math:`\ell \ln(4 S)`, as the Notes say. The
+        derivative at zero is the slope from above: a piece is given sides of 2e-30 m
+        there. A negative value has no meaning.
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
@@ -952,7 +958,10 @@ def _first_coils_clearance(
                 binormal_fraction,
             )
         )(centre_lines[:first_coil_count], pack_rotation[:first_coil_count])
-        half_sides = (0.5 * pack_width, 0.5 * pack_width / pack_ratio)
+        half_sides = (
+            _side_from_above(0.5 * pack_width),
+            _side_from_above(0.5 * pack_width / pack_ratio),
+        )
         # The gaps between two coils are worked out again where a gradient needs them, so
         # that they are not kept for every pair of coils.
         smallest_gap = jax.checkpoint(
@@ -974,6 +983,27 @@ def _first_coils_clearance(
     return guarded(
         _clearance, is_defined, coefficients, width, ratio, rotation, smoothing_length, hold=True
     )
+
+
+def _side_from_above(half_side: Array) -> Array:
+    """Half a side of a cross-section, with a side of zero taken as one just above zero.
+
+    A side of zero holds a place of a piece between two bounds that are equal, and the
+    derivative that JAX gives for that is the mean of the slopes on the two sides of
+    zero. A negative side has no meaning, so the slope at zero is the one from above.
+
+    Parameters
+    ----------
+    half_side : Array
+        Half the length of a side of a cross-section, in m, a scalar.
+
+    Returns
+    -------
+    Array
+        The same, in m, with a derivative of one everywhere, and `_SIDE_ABOVE_ZERO`
+        where it is zero. Half a side that is ``nan`` or infinite is left as it is.
+    """
+    return half_side + jnp.where(half_side == 0.0, _SIDE_ABOVE_ZERO, 0.0)
 
 
 def _has_a_result(smoothing_length: ArrayLike, *arrays: Array) -> Array:
