@@ -15,13 +15,19 @@ from bforge._guard import guarded
 from bforge._smooth import smooth_minimum
 from bforge._validation import as_vector_sets, as_vectors
 from bforge.coil_set import _coil_set_derivative
-from bforge.curve import _norm, _unit_vectors
+from bforge.curve import _ROUNDING_UNIT, _norm, _unit_vectors
 from bforge.winding_pack import _frame, _surface_fractions, _surface_places
 
 # The smooth minimum of the gaps from points of one coil, or of the plasma, to one
 # coil, a scalar in m, given those points and the arrays that describe the tangent
 # segments or the pieces of that coil.
 _SmallestGap = Callable[[Array, tuple[Array, ...]], Array]
+
+# Number of rounding errors of the terms of the difference by which a straight line
+# goes beyond the plane of an end of a piece, from one of its ends to the other, up to
+# which `_part_between_ends` takes the line as one that keeps its distance from the
+# plane. The number is this package's choice.
+_IN_PLANE_ROUNDINGS = 64.0
 
 
 def curve_set_coil_distance(
@@ -1505,7 +1511,7 @@ def _ratio(numerator: Array, denominator: Array) -> Array:
 def _part_between_ends(
     start: tuple[Array, Array, Array], end: tuple[Array, Array, Array], numbers: tuple[Array, ...]
 ) -> tuple[Array, Array]:
-    """Part of each straight line that lies between the planes of the two ends of each piece.
+    r"""Part of each straight line that lies between the planes of the two ends of each piece.
 
     Parameters
     ----------
@@ -1526,13 +1532,45 @@ def _part_between_ends(
         shape ``(..., N)`` and from 0 to 1: the last at which it enters the side of a
         plane on which the piece lies and the first at which it leaves one, held
         within the line and in rising order. A line that leaves the side of one plane
-        before it enters that of the other has the part between the two crossings.
+        before it enters that of the other has the part between the two crossings. A
+        line whose two ends are equally far beyond a plane, to the rounding of the
+        Notes, is not cut by that plane.
+
+    Notes
+    -----
+    A line crosses a plane at the distance of its first end beyond the plane over the
+    change of that distance to its other end. For a line that lies in the plane both
+    are rounding errors, and their quotient is a place that means nothing. The
+    distance beyond a plane is :math:`\pm w - h_0 - k_u u - k_v v`, with the numbers
+    :math:`h_0`, :math:`k_u` and :math:`k_v` of the plane as `_end_planes` gives them
+    and the offsets :math:`w`, :math:`u` and :math:`v` of the place. The change counts
+    as zero where it is no larger than `_IN_PLANE_ROUNDINGS` rounding errors, each
+    half the machine epsilon, of
+
+    .. math::
+
+        |h_0| + \sum_\mathrm{ends} \bigl( |w| + |k_u u| + |k_v v| \bigr),
+
+    the sum of the sizes of its terms, with the terms of both ends of the line. The
+    rounding of the offsets themselves, which are differences of positions, is not
+    in that sum. :ref:`The validation record <validation-a-line-in-the-plane-of-an-end>`
+    has the cases that it was tried on.
     """
     first = jnp.full_like(start[0], -jnp.inf)
     last = jnp.full_like(start[0], jnp.inf)
     for plane, side in ((numbers[0:3], 1.0), (numbers[3:6], -1.0)):
         beyond_at_start = _beyond_end(start, plane, side)
         change = _beyond_end(end, plane, side) - beyond_at_start
+        size_of_terms = jnp.abs(plane[0])
+        for place in (start, end):
+            size_of_terms = (
+                size_of_terms
+                + jnp.abs(place[0])
+                + jnp.abs(plane[1] * place[1])
+                + jnp.abs(plane[2] * place[2])
+            )
+        keeps_its_distance = jnp.abs(change) <= _IN_PLANE_ROUNDINGS * _ROUNDING_UNIT * size_of_terms
+        change = jnp.where(keeps_its_distance, 0.0, change)
         crossing = -_ratio(beyond_at_start, change)
         first = jnp.where(change < 0.0, jnp.maximum(first, crossing), first)
         last = jnp.where(change > 0.0, jnp.minimum(last, crossing), last)

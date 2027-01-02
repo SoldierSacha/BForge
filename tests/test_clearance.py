@@ -18,7 +18,9 @@ the tests of the turn of a piece, of the share of a line and of its search, whic
 written before those were built. Its part
 validation-lines-between-the-points-of-a-centre-line has the cases of the tests of the
 lines between the points of a centre line: two closed forms and two bounds that were
-written before the function was changed, and the rest with the tests or after them.
+written before the function was changed, and the rest with the tests or after them. Its
+part validation-a-line-in-the-plane-of-an-end has the cases of the tests of a line that
+lies in the plane in which two pieces end, which were written with the change.
 
 Expected values come from closed forms that are stated beside each test, from NumPy
 over the points, the pieces and the lines that is written here from the definitions of
@@ -66,6 +68,7 @@ from bforge.clearance import (
     _line_segment_gaps,
     _lowest_gaps_of_lines,
     _lowest_segment_gap_of_lines,
+    _part_between_ends,
     _piece_gaps,
     _smallest_pack_gap,
 )
@@ -1648,24 +1651,28 @@ def test_winding_pack_is_nearer_than_its_centre_line() -> None:
 # The sampled points: the consistency checks of section 12.6 of docs/validation.md.
 
 
-def crossing_circles(gap: float, point_count: int) -> FloatArray:
-    """Two circles of radius 2 m that pass each other at a right angle, at a distance.
+def crossing_circles(
+    gap: float, point_count: int, radii: tuple[float, float] = (2.0, 2.0)
+) -> FloatArray:
+    """Two circles that pass each other at a right angle, at a distance.
 
-    The first lies in the plane z = 0 about the origin and the second in the plane y = 0
-    about (4 + gap, 0, 0). Their nearest points are (2, 0, 0) and (2 + gap, 0, 0), where
-    the first runs along y and the second along z. Each circle is turned by half a step,
-    so that its nearest point lies midway between two points of its grid.
+    The radii are R1 and R2, both 2 m unless they are given. The first circle lies in
+    the plane z = 0 about the origin and the second in the plane y = 0 about
+    (R1 + R2 + gap, 0, 0). Their nearest points are (R1, 0, 0) and (R1 + gap, 0, 0),
+    where the first runs along y and the second along z. Each circle is turned by half
+    a step, so that its nearest point lies midway between two points of its grid.
     """
+    first_radius, second_radius = radii
     half_step = math.pi / point_count
     phase = math.pi + half_step
     second = np.array(
         [
-            [4.0 + gap, 0.0, 0.0],
-            [-2.0 * np.sin(phase), 0.0, 2.0 * np.cos(phase)],
-            [2.0 * np.cos(phase), 0.0, 2.0 * np.sin(phase)],
+            [first_radius + second_radius + gap, 0.0, 0.0],
+            [-second_radius * np.sin(phase), 0.0, second_radius * np.cos(phase)],
+            [second_radius * np.cos(phase), 0.0, second_radius * np.sin(phase)],
         ]
     )
-    coil_set: FloatArray = np.stack([circle(2.0, phase=half_step), second])
+    coil_set: FloatArray = np.stack([circle(first_radius, phase=half_step), second])
     return coil_set
 
 
@@ -2203,6 +2210,135 @@ def test_clearance_without_sides_of_turned_circles_is_their_distance_less_the_of
         coil_set, point_count, 0.0, 1.0, 0.3, side_point_count, length
     )
     assert_allclose(clearance, distance - length * math.log(4 * side_point_count), rtol=1e-12)
+
+
+# A line in the plane of an end: validation-a-line-in-the-plane-of-an-end (issue 152).
+
+# The sixty-four gaps, in m, at which the clearance without sides was found to change
+# with the rotation of the winding pack.
+IN_PLANE_GAPS = [0.05 + 0.01 * index for index in range(60)] + [
+    0.123456,
+    0.2718281828,
+    0.31415926,
+    0.7071,
+]
+
+
+@pytest.mark.parametrize("radii", [(2.0, 2.0), (3.0, 2.0)])
+def test_clearance_without_sides_of_crossing_circles_does_not_change_with_the_rotation(
+    radii: tuple[float, float],
+) -> None:
+    # Two circles that pass each other at a right angle, with 64 points each and each
+    # turned by half a step of x = pi / 64, so that the line between the two points
+    # beside its nearest place is the chord at R cos(x) from its centre. That chord lies
+    # in the plane in which the two pieces of the other circle beside its nearest place
+    # end, and they end where their axes meet, R' / cos(x) from the centre of that
+    # circle. The lowest gap of the chord of the circle of radius R to the pieces of the
+    # circle of radius R' is therefore g + R (1 - cos(x)) - R' (1 / cos(x) - 1). With
+    # equal radii both chords have it. With 3 m and 2 m the chord of the smaller circle
+    # is lower than that of the larger by 1 m (1 / cos(x) - cos(x)), 2.4 mm, and holds
+    # the smallest gap alone. With a width of zero every place of a cross-section is its
+    # centre, so each chord is in the clearance 4 S times, and with a length of 1e-9 m
+    # nothing else counts: the clearance is the lowest gap less l ln(4 S n), with n the
+    # number of chords that have it. A winding pack without sides has no rotation, so the
+    # result is the same at every rotation. Up to issue 152 it was l ln 2 higher, or
+    # 2.4 mm higher with the two radii, at 5 to 19 of these gaps with each of the three
+    # rotations that are not zero, where the place at which the plane cut the chord was
+    # made of rounding.
+    point_count, side_point_count, length = 64, 2, 1.0e-9
+    half_step = math.pi / point_count
+    smaller, larger = min(radii), max(radii)
+    chord_count = 2 if smaller == larger else 1
+    clearance = jax.jit(
+        lambda coil_set, rotation: winding_pack_set_coil_clearance(
+            coil_set, point_count, 0.0, 1.0, rotation, side_point_count, length
+        )
+    )
+    for gap in IN_PLANE_GAPS:
+        lowest_gap = (
+            gap + smaller * (1.0 - math.cos(half_step)) - larger * (1.0 / math.cos(half_step) - 1.0)
+        )
+        expected = lowest_gap - length * math.log(4 * side_point_count * chord_count)
+        coil_set = crossing_circles(gap, point_count, radii)
+        for rotation in (0.0, 0.3, 1.1, -0.7):
+            assert_allclose(clearance(coil_set, rotation), expected, rtol=1e-12)
+
+
+def end_planes(
+    after: tuple[float, float, float], before: tuple[float, float, float]
+) -> tuple[jax.Array, ...]:
+    """The numbers of the two planes in which one piece ends, as `_part_between_ends` takes them.
+
+    Each plane is the length of the piece from its cross-section to that end, in m, and
+    the slopes of that length along the normal and the binormal: the piece ends at
+    ``w = h_0 + k_u u + k_v v`` after its cross-section and at ``-w`` of that before it.
+    """
+    return tuple(jnp.asarray([number]) for number in (*after, *before))
+
+
+def places(
+    along: ArrayLike, across_normal: ArrayLike, across_binormal: ArrayLike
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Ends of lines by their offsets from a piece, in m, as `_part_between_ends` takes them."""
+    return jnp.asarray(along), jnp.asarray(across_normal), jnp.asarray(across_binormal)
+
+
+def test_line_in_the_plane_of_an_end_is_not_cut_where_its_ends_differ_by_rounding() -> None:
+    # Two thousand lines in the plane w = 0.1 + 0.3 u - 0.2 v, in which a piece ends after
+    # its cross-section. Each end of a line is put in the plane as floating-point numbers
+    # can, and then moved off it by up to three epsilons of its w, which is up to six
+    # units in its last place. Every line lies on the side of the other plane on which the
+    # piece is, so the whole of it is between the two planes, from the fraction 0 to the
+    # fraction 1.
+    random = np.random.default_rng(152)
+    across = random.uniform(-0.5, 0.5, (2, 2, 2000, 1))
+    units = random.integers(-3, 4, (2, 2000, 1))
+    along = (0.1 + 0.3 * across[:, 0] - 0.2 * across[:, 1]) * (
+        1.0 + units * np.finfo(np.float64).eps
+    )
+    first, last = _part_between_ends(
+        places(along[0], across[0, 0], across[0, 1]),
+        places(along[1], across[1, 0], across[1, 1]),
+        end_planes((0.1, 0.3, -0.2), (0.4, -0.1, 0.25)),
+    )
+    assert_allclose(first, np.zeros((2000, 1)), atol=0.0)
+    assert_allclose(last, np.ones((2000, 1)), rtol=0.0)
+
+
+@pytest.mark.parametrize(
+    ("after", "before", "across", "along", "largest_count"),
+    [
+        ((1.0, 0.0, 0.0), (1.0e3, 0.0, 0.0), (0.3, 0.2), 1.0, 96),
+        ((1.0, 0.5, 0.0), (1.0e3, 0.0, 0.0), (2.0, 0.3), 2.0, 112),
+        ((1.0, 0.0, 0.25), (1.0e3, 0.0, 0.0), (0.3, 4.0), 2.0, 112),
+        ((1.0e3, 0.0, 0.0), (1.0, 0.0, 0.0), (0.3, 0.2), -1.0, 96),
+    ],
+)
+def test_line_is_in_the_plane_of_an_end_up_to_64_roundings_of_the_terms_of_its_distance(
+    after: tuple[float, float, float],
+    before: tuple[float, float, float],
+    across: tuple[float, float],
+    along: float,
+    largest_count: int,
+) -> None:
+    # A line starts in the plane of an end, exactly, and ends k units in the last place
+    # of its w beyond it, at the same u and v. The distance beyond the plane changes by
+    # those k units. The rule of validation-a-line-in-the-plane-of-an-end takes the
+    # change as zero up to 64 rounding errors, each half an epsilon, of
+    # |h_0| + |w| + |k_u u| + |k_v v| with the last three of both ends: 32 epsilons of 3,
+    # 7, 7 and 3 here, with one epsilon the unit of a w of 1 and two the unit of a w of
+    # 2. That is 96, 112, 112 and 96 units. Up to there the plane does not cut the line,
+    # which is whole. One unit further it does, at the start of the line, where the line
+    # is in the plane: nothing of it is left. The other plane is 1 km away.
+    unit = float(np.spacing(abs(along)))
+    for count, last_fraction in ((largest_count, 1.0), (largest_count + 1, 0.0)):
+        first, last = _part_between_ends(
+            places([[along]], [[across[0]]], [[across[1]]]),
+            places([[along + math.copysign(count * unit, along)]], [[across[0]]], [[across[1]]]),
+            end_planes(after, before),
+        )
+        assert_allclose(first, np.zeros((1, 1)), atol=0.0)
+        assert_allclose(last, np.full((1, 1), last_fraction), rtol=0.0, atol=0.0)
 
 
 def test_no_winding_packs_that_cross_have_a_positive_clearance() -> None:

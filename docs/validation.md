@@ -2339,6 +2339,8 @@ which stood as straight boxes until then.
 [`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line)
 has what issue 128 corrected: the lines between the points of a centre line, which
 `curve_set_coil_distance` counts since then.
+[`validation-a-line-in-the-plane-of-an-end`](#validation-a-line-in-the-plane-of-an-end)
+has what issue 152 corrected: a line that lies in the plane in which two pieces end.
 
 The tolerances of sections 12.2 and 12.4 were fixed in the plan of pull request 8, which
 the maintainer approved on 2026-12-02, and were committed here before the functions and
@@ -3504,6 +3506,115 @@ section 18.2 with the variance bounded converges after its 27 iterations, which 
 request records. With the change each prints what it printed with the change at `b1fc89f`,
 with the same exception. So the comparison above holds on `main` as it is now, in every
 number of it.
+
+(validation-a-line-in-the-plane-of-an-end)=
+### 12.10 A line in the plane in which two pieces end: issue 152
+
+To a piece, a line of `winding_pack_set_coil_clearance` has the gap of one of its places,
+which is searched on the part of the line between the two planes in which the piece ends
+(section 12.8). That part is cut where the line crosses a plane, at the distance of its
+first end beyond the plane over the change of that distance to its other end. For a line
+that lies in the plane both are rounding errors, and the quotient cut the line at a place
+that meant nothing: a line whose lowest place was then outside the part that was left was
+not counted. The maintainer found that cause on 2027-01-01, for what pull request 150 had
+found: without sides, where a winding pack has no rotation, the result changed with the
+rotation.
+
+**The rule.** The distance of a place beyond a plane is `±w - h_0 - k_u u - k_v v`, with
+the three numbers `h_0`, `k_u` and `k_v` of the plane and the offsets `w`, `u` and `v` of
+the place along the tangent, the normal and the binormal of the piece. The change of
+that distance from one end of a line to the other now counts as zero where it is no larger
+than 64 rounding errors, each half the machine epsilon, of the sum of the sizes of its
+terms, `|h_0|` and `|w| + |k_u u| + |k_v v|` of each of the two ends. A plane does not cut
+such a line, as it does not cut a line whose change is zero. The maintainer set the rule
+and the number with the issue. That a rounding error is half the machine epsilon, as
+`_ROUNDING_UNIT` of the library has it, is how the rule was read here. The sum has the
+rounding of the terms as they are added and not that of the offsets themselves, which are
+differences of positions and are rounded by the size of the positions.
+
+**The crossing circles.** `validation/clearance_lines.py in_plane` takes two circles
+with 64 points each that pass each other at a right angle, each turned by half a step
+`x = π / 64`, so that the chord between the two points beside the nearest place of each
+lies in the plane in which two pieces of the other end. The chord of the circle of radius
+`R` is `g + R (1 - cos x) - R' (1 / cos x - 1)` from the place where those pieces of the
+circle of radius `R'` end, at the gap `g` of the circles. Without sides each chord is in
+the clearance `4 S` times, and with a smoothing length of 1e-9 m nothing else counts: the
+clearance is the smaller of the two gaps less `l ln(4 S n)`, with `n` the number of chords
+that have it, at every rotation of the winding pack. With radii of 3 m and 2 m the chord of
+the smaller circle is 2.4 mm lower than the other and has it alone. The script counts, over 64 gaps
+from 0.05 m to 0.71 m and with two places on a side, the gaps at which the result is not
+within 1e-10 of that closed form: a chord that is not counted leaves it by `l ln 2`, 1e-9
+to 1.4e-8 of it, or by 2.4 mm at the size as given. Each entry has the four counts for the rotations 0, 0.3,
+1.1 and -0.7 rad. The set is taken as it is, moved, turned by the rotation of the tests
+(0.7 rad about z, then 1.1 rad about x) and scaled, the smoothing length with it. It ran
+on `main` at `c8dc959` and with the change, on one machine, on 2027-01-01.
+
+| Radii, in m | The set | Off the closed form on `main` | With the change | Elsewhere within |
+|---|---|---|---|---|
+| 2 and 2 | as it is | 0, 8, 12, 12 | 0, 0, 0, 0 | 9.1e-15 |
+| 2 and 2 | moved by (0.4, -1.3, 2.2) m | 0, 0, 4, 0 | 0, 0, 0, 0 | 7.3e-15 |
+| 2 and 2 | turned | 2, 4, 3, 1 | 0, 0, 0, 0 | 6.9e-15 |
+| 2 and 2 | turned and moved by (0.4, -1.3, 2.2) m | 7, 1, 2, 3 | 0, 0, 0, 0 | 1.0e-14 |
+| 2 and 2 | moved by (30, -20, 10) m | 0, 14, 5, 8 | 0, 0, 0, 0 | 7.7e-14 |
+| 2 and 2 | turned and moved by (30, -20, 10) m | 1, 0, 0, 0 | 1, 0, 0, 0 | 5.7e-14 |
+| 2 and 2 | moved by (1000, 0, 0) m | 0, 7, 13, 15 | 0, 0, 0, 0 | 2.1e-12 |
+| 2 and 2 | a thousandth of the size | 5, 13, 12, 14 | 0, 0, 0, 0 | 1.1e-14 |
+| 2 and 2 | a thousand times the size | 1, 4, 6, 2 | 0, 0, 0, 0 | 1.1e-14 |
+| 3 and 2 | as it is | 0, 5, 19, 19 | 0, 0, 0, 0 | 6.2e-15 |
+| 3 and 2 | moved by (0.4, -1.3, 2.2) m | 0, 3, 8, 21 | 0, 0, 0, 0 | 6.8e-15 |
+| 3 and 2 | turned | 0, 0, 0, 0 | 0, 0, 0, 0 | 5.6e-15 |
+| 3 and 2 | turned and moved by (0.4, -1.3, 2.2) m | 3, 4, 1, 1 | 0, 0, 0, 0 | 9.3e-15 |
+| 3 and 2 | moved by (30, -20, 10) m | 0, 8, 0, 14 | 0, 0, 0, 0 | 8.5e-14 |
+| 3 and 2 | turned and moved by (30, -20, 10) m | 0, 0, 0, 0 | 0, 0, 0, 0 | 6.9e-14 |
+| 3 and 2 | moved by (1000, 0, 0) m | 0, 6, 17, 15 | 0, 0, 0, 0 | 1.3e-12 |
+| 3 and 2 | a thousandth of the size | 9, 15, 10, 20 | 0, 0, 0, 0 | 1.1e-14 |
+| 3 and 2 | a thousand times the size | 1, 5, 8, 5 | 0, 0, 0, 0 | 3.6e-15 |
+
+The last column is the largest relative distance from the closed form at the gaps that
+are on it, with the change. On `main` the result is off the closed form at 396 of the
+4,608 clearances of the table, also with a rotation of zero once the set is turned or
+scaled. With the
+change it is off at one.
+
+**What the rule leaves.** The one is the set of two circles of 2 m, turned and moved by
+(30, -20, 10) m, at the gap of 0.25 m with a rotation of zero: the result is `l ln 2`
+above the closed form, on `main` too. The whole of each circle lies in a plane in which
+two pieces of the other end, so every line of it is in such a plane. A scratch script
+that takes the function apart shows the change of the distance beyond that plane for the
+512 pairs of a line and such a plane there: it is above 64 rounding errors of its terms
+at 29 of them, and up to 103. The set is 37 m from the origin, where a position is rounded
+by 4e-15 m and the sum of the terms of a line is 0.34 to 1.52 m. The rule counts the rounding of the
+terms, as the maintainer set it, and a set that far from the origin can leave it. This
+is recorded and not changed.
+
+**The tests.** `tests/test_clearance.py` has three, written with the change.
+
+| Test | What it holds | Source of the expected value |
+|---|---|---|
+| `test_clearance_without_sides_of_crossing_circles_does_not_change_with_the_rotation` | The first and the tenth row of the table: the closed form to 1e-12 at all 64 gaps and the four rotations | The closed form above |
+| `test_line_in_the_plane_of_an_end_is_not_cut_where_its_ends_differ_by_rounding` | 2,000 lines in the plane of an end, each end moved off it by up to three epsilons of its `w`, are whole | The definition of the part between two planes |
+| `test_line_is_in_the_plane_of_an_end_up_to_64_roundings_of_the_terms_of_its_distance` | A line that starts in a plane and ends `k` units in the last place beyond it is whole up to 96, 112, 112 and 96 units and is cut one unit further, for the two planes and for a plane that slopes along the normal or along the binormal | The rule above, worked out for the four cases in the comment of the test |
+
+On `main` the first fails at both pairs of radii, the second fails, and the third fails in
+its four cases. Twelve changes of the rule were each made in a copy of the function, and
+the three tests were run on it: 63 and 65 rounding errors in place of 64, a whole epsilon
+for each, the sum without `|h|`, without `|w|`, without `|k_u u|` or without `|k_v v|`,
+with the terms of one end alone (either), the rule for one of the two planes alone
+(either), and no rule. Each fails a test. A thirteenth, "smaller than" in place of "no
+larger than", passes them all: no line was found whose change is the bound itself.
+
+**Coil sets drawn at random.** On 120 sets of three coils, with 24 points each, two
+harmonics, a width of zero, of 0.05 m or of 0.2 m, one to three places on a side and a
+smoothing length from 1e-6 to 1e-2 m, the clearance on `main` and with the change is the
+same in every bit at 119. At one it differs by 2.2e-16 m, with a
+value of 0.273 m. The gradients in the coils, the two sizes, the rotation and the
+smoothing length are the same in every bit at the 119 and differ by 6.6e-24 at the most
+at the one. The script is scratch. The maintainer reported a trial of the same kind with
+the issue, on a copy of `14dc3c0`: on 120 random sets of three coils every value the same in
+every bit and the gradients to 2e-44, and on crossing circles of 2 and 2 m, 3 and 2 m and
+2 and 3 m, with 64 and 128 points, 64 gaps and a smoothing length of 1e-6 m, no result
+that changes with the rotation, to 3.3e-16 m, where 4 to 15 of the 64 gaps changed by up
+to 2.4e-3 m wherever it failed before.
 
 ## 13. The optimizer: its batteries, a judge without feasibility slack, and what they settle
 
