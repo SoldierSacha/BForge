@@ -137,7 +137,8 @@ class OptimizationResult:
         The test looks for the first- and second-order conditions of a constrained
         local minimum and cannot prove them: see the notes of `optimize`. It does not
         say how near a lower point can be. If false, ``values`` is the last point
-        tried and has not passed the test.
+        tried and has not passed the test. `optimize` can be called again from such a
+        result, with the values that it has for the variables as the start.
     multipliers : tuple of float
         For each constraint, in the order given, the derivative of the minimized
         quantity at the optimum with respect to that constraint's bound, in the units
@@ -169,7 +170,10 @@ class OptimizationResult:
         of itself, or of the terms that it is the sum of, and gives an end as a number
         where it finds that what this leaves open is no more than the larger of a part
         in a million of the distance from the multiplier to the end and the tolerance
-        within which the multiplier is known. It gives ``nan`` where effects that
+        within which the multiplier is known. The ends are measured from the multipliers
+        that the refinement ended with, and such an end can be off by some parts in a
+        million where the units of the variables are more than 1e10 apart. The search
+        gives ``nan`` where effects that
         nearly depend on one another, that are too far apart in size, or that are the
         difference of far larger terms leave more than that open, where it cannot
         tell whether anything bounds the multiplier, and where the constraints and the
@@ -197,24 +201,29 @@ class OptimizationResult:
         multiplier taken as the optimizer has it, with the minimized quantity and the
         constraint over their scales. The ends are found so as well where gradients
         that the refinement counts as independent depend on one another to the letter.
-        This is asked only where the constraints that hold at the optimum and the
-        variables that are off their limits are no more than 16 together and give no
-        more than 64 conditions, and where no constraint that holds at the optimum has
-        a second derivative along a variable that is off its limits: what the
-        multipliers leave of the gradient beside the optimum would then depend, to
+        Exact arithmetic is asked only where the constraints that hold at the optimum
+        and the variables that are off their limits are no more than 16 together and
+        give no more than 64 conditions, and where other multipliers of those
+        constraints would give no other curvature along the directions that they leave
+        open. Where it is not asked, the ends that it would give are ``nan``, for
+        every constraint that holds at the optimum. Gradients that the refinement
+        counts as independent are then not asked whether they depend on one another
+        to the letter, and each range is the multiplier itself. Where it is asked,
+        the ends are still not found from it where a constraint that holds at the
+        optimum has a second derivative along a variable that is off its limits: what
+        the multipliers leave of the gradient beside the optimum would then depend, to
         first order, on the multipliers that the second derivatives are taken with.
-        Where it is not asked, both ends of every constraint that holds at the
-        optimum are ``nan``, or the multiplier itself in the case of gradients that
-        depend on one another to the letter. Where it is asked and no such set of
-        multipliers exists, they are ``nan``. An optimum within that size is asked one
-        thing more, unless other multipliers of its constraints would give another
-        curvature along the directions that they leave open: whether such a set
+        The ends that it would give are then ``nan`` as well, also for gradients that
+        depend on one another to the letter, and so are they where no such set of
+        multipliers exists. An optimum of which exact arithmetic is asked
+        is asked one thing more: whether such a set
         exists, with the second derivatives of the constraints taken with the
         multipliers that the refinement ended with, if a component of the gradient may
         also be off by what the minimized quantity cannot show, 64 roundings of its
         value and of its terms. Where none does, the move that would balance the
-        gradient was tried, if there is one, and the minimized quantity was not lower
-        along it: the result stays as it is, ``converged`` is true, both ends of every
+        gradient, if there is one, was tried, after a move in its direction as far as
+        the limits of the variables allow, and the minimized quantity was lower along
+        neither: the result stays as it is, ``converged`` is true, both ends of every
         constraint that holds at the optimum are ``nan``, and ``multipliers`` are no
         derivatives of the minimum. Section 13.6 of ``docs/validation.md`` has how the
         ranges were tried and what the search does not see, and

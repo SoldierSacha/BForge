@@ -615,9 +615,11 @@ def refine(
     balanced: whether some point within `POINT_TOLERANCE` of it has multipliers of the
     right signs that balance the gradient there, to first order and in rational
     arithmetic (see `_missing_move`). A slope that the moves of the model did not show
-    leaves a point that is not. The shortest move that would balance it, where there is
-    one, is then one more step to try, and the refinement goes on where the minimized
-    quantity is lower along it. Where it is not, the point is converged as
+    leaves a point that is not. Where a move would balance it, the direction of the
+    shortest such move is tried as far as the limits of the variables allow, and then
+    that move itself, and the refinement goes on from the first of the two along which
+    the minimized quantity is lower (see `_asked_for_balance`). Where it is lower along
+    neither, the point is converged as
     it would be without the question, and every end of the ranges of the multipliers of
     its working set is ``nan``: no multipliers are known to be those of a minimum within
     the tolerance, and those given are no derivatives of it. The question is asked only
@@ -1838,7 +1840,7 @@ def _assess(
 def _asked_for_balance(
     expansion: _Expansion, working: _WorkingSet, try_move: _MoveTrial, assessment: _Assessment
 ) -> _Assessment:
-    """Try the move that a verified point lacks to be balanced.
+    """Try the moves towards where a verified point that is not balanced would be.
 
     Parameters
     ----------
@@ -1857,11 +1859,14 @@ def _asked_for_balance(
     -------
     _Assessment
         The assessment given where the point is not verified, or is balanced as far as
-        that is asked (see `_missing_move`). Otherwise the point that the move which it
-        lacks leads to, with `MESSAGE_LIMIT`, where `try_move` takes that move, whole or
-        in part, and the minimized quantity is lower there by more than `_VALUE_NOISE` of
-        its magnitudes at the two points. Where it is not, or there is no such move, the
-        assessment given, marked as not balanced.
+        that is asked (see `_missing_move`). Otherwise the point that one of two moves
+        leads to, with `MESSAGE_LIMIT`: the first of them that `try_move` takes, whole or
+        in part, to where the minimized quantity is lower by more than `_VALUE_NOISE` of
+        its magnitudes at the two points. The first move has the direction of the move
+        that the point lacks and goes as far as the limits of the variables allow (see
+        `_within_limits`), and the second is the move that it lacks. Where neither is
+        taken so, or the point lacks no move that exists, the assessment given, marked as
+        not balanced.
 
     Notes
     -----
@@ -1871,6 +1876,14 @@ def _asked_for_balance(
     is no reason to refuse the point. A point is left only with a lower one in hand, and
     one that stays is reported as converged, with ranges of its multipliers that are
     ``nan`` (see `_reported`).
+
+    The move that a point lacks is the shortest that would balance it, and can be a few
+    tolerances long. A run that takes it from each point of a slope which the moves of the
+    model do not show comes down that slope a little at a time, and can end by the limit on
+    the steps of the search for a lower point before it arrives
+    (:ref:`the validation record <validation-one-definition-of-balanced>` has two such
+    runs). Its direction is therefore tried first over as much of the range of the
+    variables as their limits leave, in the parts in which `try_move` tries any move.
     """
     if assessment.working is None:
         return assessment
@@ -1878,15 +1891,16 @@ def _asked_for_balance(
     if missing is None:
         return assessment
     if missing.any():
-        allowed = _constraint_fraction(expansion, missing, ~working.is_active)
-        trial = try_move(missing, allowed, working.base, working.is_free, working.is_active, False)
-        # A trial also takes a move whose fall is too small to be seen. A verified point is
-        # left only for one that is lower by more than the rounding of the two values.
-        if trial is not None and trial.value < expansion.value - _VALUE_NOISE * (
-            abs(trial.value) + abs(expansion.value)
-        ):
-            nothing = np.zeros(expansion.margins.size)
-            return _Assessment(trial.point, nothing, MESSAGE_LIMIT)
+        for move in (_within_limits(expansion.point, missing, None), missing):
+            allowed = _constraint_fraction(expansion, move, ~working.is_active)
+            trial = try_move(move, allowed, working.base, working.is_free, working.is_active, False)
+            # A trial also takes a move whose fall is too small to be seen. A verified point is
+            # left only for one that is lower by more than the rounding of the two values.
+            if trial is not None and trial.value < expansion.value - _VALUE_NOISE * (
+                abs(trial.value) + abs(expansion.value)
+            ):
+                nothing = np.zeros(expansion.margins.size)
+                return _Assessment(trial.point, nothing, MESSAGE_LIMIT)
     return replace(assessment, is_balanced=False)
 
 
@@ -3640,7 +3654,7 @@ def _multiplier_ranges(
         another, or the multipliers given do not balance the gradient, and the
         program of balance has no point or is not asked for the ends, and where
         gradients that count as independent depend on one another to the letter and
-        that program has no point (see the notes). With them,
+        that program has no point or is not asked for the ends (see the notes). With them,
         the multipliers to report: those given, or, where the ends are those of the
         program of balance and the multipliers given are not of a point of it, those
         of the point of it that is nearest to them (see `_nearest_multipliers`).
@@ -3686,10 +3700,11 @@ def _multiplier_ranges(
     Gradients that the first step takes for independent can be combinations of one
     another to the letter, where rounding leaves a pivot just above its tolerance.
     That is asked in rational arithmetic (see `_exact_rank`), where the program of
-    balance is asked for the ends (see `_are_ends_asked`). Each multiplier is then
-    one among others, and the ranges are those of that program, ``nan`` where it has
-    no point. Where the program is not asked, the rank is not asked either, and each
-    range is the multiplier given.
+    balance is asked (see `_is_asked`). Each multiplier is then one among others, and
+    the ranges are those of that program, ``nan`` where it has no point or is not asked
+    for the ends (see `_are_ends_asked`): a range of the multiplier given alone would
+    say that it is the only one. Where the program is not asked, the rank is not asked
+    either, and each range is the multiplier given.
 
     Every rate of those programs goes to the search with how far it may be from the
     number given (see `_range_programs`). One that comes from a solve in floating
@@ -3727,7 +3742,7 @@ def _multiplier_ranges(
     if rank == active.size:
         # Gradients that rounding keeps apart can still be combinations of one another to
         # the letter, and each multiplier is then one among others.
-        is_asked = _are_ends_asked(expansion, working)
+        is_asked = _is_asked(expansion, working)
         if not is_asked or _exact_rank(_fractions(gradients)) == rank:
             return _Ranges(multipliers, ranges)
         return _program_ranges(expansion, working, multipliers)
@@ -3744,8 +3759,13 @@ def _multiplier_ranges(
         programs.shifts, programs.shift_doubts, active, programs.tolerances, strict=True
     ):
         ends = programs.conditions, programs.room, tolerance, (shift_doubts, doubts), shared
-        fall = _furthest(-shift, *ends)
-        rise = _furthest(shift, *ends)
+        # Where the rates of a set of conditions are very far apart, so are the units that
+        # it is solved in, and a rate can be not finite in them. Such a set counts as not
+        # solved there (see `_scaling`), which says nothing against the ends that the other
+        # sets give, and the flags that it raises on the way are no warnings of those ends.
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            fall = _furthest(-shift, *ends)
+            rise = _furthest(shift, *ends)
         # A fall or a rise that is not resolved is not a number, and no comparison
         # with it holds: the ends are then given apart, with the one not resolved.
         if not fall + rise <= 2.0 * tolerance:
@@ -5801,11 +5821,17 @@ def _scaling(
     _Scaling
         The units, the pseudo-inverse of the rates in them, and the smallest singular
         value of those rates over the largest. Where that ratio is no more than
-        `_SINGULAR_NOISE` the pseudo-inverse means nothing.
+        `_SINGULAR_NOISE` the pseudo-inverse means nothing. The ratio is zero for a set
+        with a rate that is not finite in those units, as where the product of the units
+        of an unknown and of a condition underflows to zero: the decomposition is given
+        zeros for such a set, which it cannot take as it is.
     """
     scaled = rates / (unknown_scales[:, :, None] * condition_scales[:, None, :])
-    left, lengths, right = np.linalg.svd(scaled, full_matrices=False)
-    ratio = lengths[:, -1] / lengths[:, 0]
+    is_finite = np.all(np.isfinite(scaled), axis=(1, 2))
+    left, lengths, right = np.linalg.svd(
+        np.where(is_finite[:, None, None], scaled, 0.0), full_matrices=False
+    )
+    ratio = np.divide(lengths[:, -1], lengths[:, 0], out=np.zeros(len(rates)), where=is_finite)
     lengths = np.where((ratio > _SINGULAR_NOISE)[:, None], lengths, 1.0)
     inverse = np.einsum("sjc,sj,suj->scu", right, 1.0 / lengths, left)
     return _Scaling(unknown_scales, condition_scales, inverse, ratio)

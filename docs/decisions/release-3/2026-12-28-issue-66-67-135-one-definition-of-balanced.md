@@ -112,45 +112,119 @@ numbers in the validation record.
   stay that number, and the answer to question 4 has the ranges `nan` at such a working
   set. The search gives every end as a number there at `74bb98b`, at 49 of 56 converged
   results on the seeds tried. Those numbers stay, and the program is not asked: the other reading turns
-  them to `nan`. This is put to the maintainer with the pull request.
+  them to `nan`. This was put to the maintainer with the pull request, and the entry of
+  2027-01-01 below has the answer.
 - *A curved constraint.* The program has the second derivatives of the Lagrangian with the
   multipliers that the refinement reports, as the plan wrote it. Where a constraint of the
   working set has a second derivative along a free variable, the ends over that program
   depend on which multipliers were given: the first round of the review of the pull request
   found them 1e4 times too narrow in a case by hand. The program is not asked for the ends
   there, nor for the multipliers to report: the ends are `nan`, or what the search gives, or
-  the multiplier given where gradients count as independent.
+  the multiplier given where gradients count as independent. The entry of 2027-01-01 below
+  changes the last of the three.
   That is the answer to question 4 taken further than the test of rule 2 takes it. Whether a
   point is balanced is still asked of the program there.
 - *Gradients that depend on one another to the letter* where the refinement counts them
   independent, the second case of issue 66: the ranges ask it in rational arithmetic, and are
   those of the program there, where the program is asked for the ends. Elsewhere the
-  question is not asked, and each range is the multiplier given, as before. The refinement
+  question is not asked, and each range is the multiplier given, as before. The entry of
+  2027-01-01 below changes where the question is asked. The refinement
   keeps its own test, as the decision of 2026-12-07 has it.
 
-**A question that is open, put to the maintainer on 2026-12-30.** With the allowance of
-question 2 for every use, the ends of the first case of issue 66 are wrong numbers: the
-value there and its terms come to 1.6e10, where the terms of a row come to 2.5e-10, and the
-first multiplier comes out from -2.58e11 where the exact end is -204800. With the same case
-written so that its cost is zero at the point it comes out from -1.29e11: with that
-allowance the ends depend on a constant that is added to the cost. As built, the larger
-allowance decides whether a point is balanced, which is what `refine` asks, and the ends of
-the ranges are found with the roundings of each row's own terms alone. Where only the larger
-allowance gives the program a
-point, and the ends are those of the program, the point is balanced and those ends are
-`nan`. One argument of `_balance_program`
-holds the difference. The pull request is not merged before the maintainer has answered.
+**Decided 2027-01-01, by the maintainer**, on what pull request 147 put to them. The missing
+move and one case of the curved constraints change, and the rest stays as it was built.
 
-**A second question that is open, found on 2026-12-31.** On the seeds of issue 135, 10000000
-to 10000149 of `tangled`, two results that were converged at `74bb98b` are lost with the rule
-as it was approved, and none is gained there or on the 4,600 other starts that were tried
-before the bar. Each run passes the test nine and ten times, is not balanced each time, and
-takes the missing move. The quantity falls from one such point to the next by 4e-13 to
-2e-10, down a slope that the ordinary step does not see, until the limit on the steps of
-the search of issue 101 ends the run, not converged, lower than where it was converged
-before. The judge finds a lower point beside the old result of each. Line
-2 of the bar asks ten results gained for each one lost, and the rule gains none by its
-design. A variant that tries the direction of the missing move as far as the limits first
-loses none of the 5,500 starts and ends ten of them lower: the validation record has both.
-It is another move than the one that the maintainer's answer to question 3 names, and it
-is not built.
+1. *The allowance for the ends of the ranges: as built.* The larger allowance of question 2
+   decides whether a point is balanced, which is what `refine` asks, and the ends of the
+   ranges are found with the roundings of each pull's own terms alone. Where only the larger
+   allowance gives the program a point, and the ends are those of the program, the point is
+   balanced and those ends are `nan`. One argument of `_balance_program` holds the
+   difference. The maintainer: the answer of 2026-12-28 was wrong for the ends. In the first
+   case of issue 66 the first end is -204800 with each pull's own terms, whatever the cost
+   is, and with the larger allowance it goes from -2.6e11 to -3.2e16 when the cost is 1e15.
+   Computed again with the pull request: the value there and its terms come to 1.6e10, where
+   the terms of a pull come to 2.5e-10, and with the larger allowance the first end is
+   -2.58e11 as the test writes the case, -1.29e11 with a cost that is zero at the point, and
+   -1.6e16 with 1e15 added to the cost. It is -3.2e16 where the terms of the cost come to
+   1e15 as well as its value.
+2. *The missing move: its direction first, as far as the limits allow.* In the place of the
+   answer to question 3 of 2026-12-28, which had the refinement try the move that the program
+   lacks: the direction of that move is first tried as far as the limits of the variables
+   allow, in the parts in which any move is tried, and then the move itself. The rest of that
+   answer stands: it is no veto, a point is left only with a lower one in hand, and one that
+   stays is converged with ranges that are `nan`. With the move alone, two results that were
+   converged at `74bb98b` are lost on the seeds of issue 135, on seed 10000145 of `tangled`.
+   Each run passes the test nine and ten times, is not balanced each time, and takes the
+   missing move. The quantity falls from one such point to the next by 4e-13 to 2e-10, down a
+   slope that the ordinary step does not see, until the limit on the steps of the search of
+   issue 101 ends the run, not converged, lower than where it was converged before. The
+   maintainer built the variant on Linux and ran 7,600 starts: 3,600 of `tangled`, on seeds
+   10000000 to 10000149, 30000000 to 30000149 and 40000000 to 40000299, and 4,000 of the
+   other ten families. The maintainer's numbers: the rule as it was built loses two, starts
+   0 and 5 of `tangled` 10000145, the variant loses none, and those two converge after 21
+   and 23 steps, 9.4e-8 and 3.5e-8 lower than on `main`. Run again with the pull request, on
+   macOS on arm64, on those 3,600 starts of `tangled`: the rule as it was built loses starts
+   0 and 4 of that seed and no other, the variant loses none, and those two converge after
+   18 and 14 steps, 4.5e-8 and 8.5e-8 lower. The validation record has that run.
+3. *Another curvature for other multipliers: as built.* The numbers that the search gives at
+   such a working set stay, in the place of the `nan` of the answer to question 4, and the
+   program is not asked there. The maintainer: a range is over the multipliers that balance
+   the gradient, and curvature has no part in that.
+4. *A curved constraint: as built, and `nan` in the case that was left.* Where a constraint
+   of the working set has a second derivative along a free variable, the program is not
+   asked for the ends. Gradients that count as independent were not asked there whether they
+   depend on one another to the letter, and each range was the multiplier given. They are
+   now asked wherever the program is asked, `_is_asked` in the place of `_are_ends_asked` in
+   `_multiplier_ranges`, and where they depend on one another beside such a constraint every
+   end is `nan`. The maintainer: a range of a single number is wrong there. In the test of
+   the case a curvature of 1e-9 turned "up to 3, from -1, from 0" into "exactly -1, 3 and
+   4".
+5. *Issue 66 is closed with the pull request.* Two things are left of it. Ends of the
+   search that are off by parts in a million are issue 148, which is accepted:
+   `docs/decisions/release-3/2027-01-01-issue-148-ends-of-the-search-where-units-are-far-apart.md`.
+   And beyond the size at which the program is asked, or where the working set gives another
+   curvature for other multipliers, gradients that count as independent are not asked whether
+   they depend on one another to the letter: the second case of the issue keeps the
+   multiplier given as each range there. The validation record has it among the limits that
+   are known.
+6. *Issue 149 is cured in the same pull request.* `_multiplier_ranges` raised an error of
+   the singular value decomposition for a chain of gradients with entries of 1e-30 and 1e30.
+   The maintainer: the cause is in `_scaling`, whose decomposition is given rates that have
+   overflowed. It is given zeros for a set with a rate that is not finite, and that set a
+   ratio of 0, so that it counts as not solved. The case of the issue then returns 0 for
+   every lower end, and 1e60, 1e120, 1e180, 1e240, 1e300 and `nan` for the upper ones.
+7. *The bar is run once more, on new seeds.* Lines 1 to 6 and line 8 are as before. In line 2,
+   "ten gained for each one lost" cannot be met by a rule that gains none by its design. In
+   its place: at most 1 in 1,000 is lost, each lost run ends lower than before, and the
+   judge finds a lower point beside each old result. Line 7 has only the recoveries. The
+   case of 60 variables and the coils of section 19.2 are beyond the size at which the
+   program is asked, and the cure of issue 149 changes nothing where the rates are finite:
+   the record says so in the place of running them.
+8. *How it ends.* One review of the new commits, and up to three more rounds for findings
+   that must be fixed. The session merges the pull request when the bar holds, the review is
+   through and the checks are green, and stops for the maintainer only if line 2 fails in
+   this form, or if the end of a range is a wrong number.
+
+Three issues were decided the same day without a change of the code, each in a file of its
+own in this folder: 145, 146 and 148.
+
+**Added 2027-01-01, with pull request 147.** What the build of those answers settled itself.
+
+- *Where the rates of issue 149 are not finite.* The rates that `_scaling` is given are
+  finite in the case of the issue, and in the call that raised so are the units of each
+  unknown and of each condition. In one set of that call the product of the units of an
+  unknown and of a condition underflows to zero, and a rate of zero over it is not a
+  number. The zeros and the ratio of 0 are
+  for a set with a rate that is not finite in its units. No rate is infinite in its units in
+  this case.
+- *The warnings of that case.* On its way the case raised NumPy's warnings of an overflow,
+  of a division by zero and of an invalid value from four functions of the search, which
+  the tests turn into errors. The two calls of the search for the ends in
+  `_multiplier_ranges` now run with those three flags ignored, as the search of
+  `feasible_point` does. A flag changes no number.
+- *How line 2 of the bar is read.* `optimizer_gained_and_lost.py total` decides line 2 in
+  its first form, 1 in 200 and ten gained for each one lost, and is not changed: it fails
+  for any loss while none is gained. Where it counts a loss, the three things of the new
+  form are read from its output: the count, and for each lost result the line that the
+  script prints, which has what the cost changes by and what the judge finds beside the old
+  result.
