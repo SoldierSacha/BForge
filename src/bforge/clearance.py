@@ -41,9 +41,10 @@ def curve_set_coil_distance(
         of zeros pad a coil of lower order.
     point_count : int
         Number ``N`` of points of `curve_position` on each coil. The distances are
-        taken from these points, and each centre line stands as ``N`` segments about
-        them. A value below 1 gives ``inf``. It must be a Python integer and not a
-        traced value when the function is compiled.
+        taken from these points and from the straight lines between them, and each
+        centre line stands as ``N`` segments about them. A value below 1 gives ``inf``.
+        It must be a Python integer and not a traced value when the function is
+        compiled.
     smoothing_length : ArrayLike
         Length :math:`\ell` of the smooth minimum, in m, a scalar: the distances that
         are within a few :math:`\ell` of the smallest share its weight. Zero gives
@@ -53,10 +54,14 @@ def curve_set_coil_distance(
     -------
     Array
         The smooth minimum of the sampled distances, in m, a scalar. It is at most the
-        smallest of them and below it by at most :math:`\ell \ln K`. A set of fewer
-        than two coils gives ``inf``. A coil with a point at which the derivative of
-        the position is zero gives ``nan``. Where two centre lines touch, the distance
-        is zero and its derivative is returned as zero.
+        smallest distance of a point, and at most :math:`g^* + \ell \ln(4 / 3)` for
+        the lowest gap :math:`g^*` of a line between two points. It is below the
+        smallest of the distances of the points and of the lowest gaps of the lines by
+        at most :math:`\ell \ln(K + C (C - 1) N)`. A set of fewer than two coils
+        gives ``inf``. A coil with a point at which the derivative of the position is
+        zero gives ``nan``. Where a point or a line of one centre line touches a
+        segment of another, that distance is zero and its derivative is returned as
+        zero.
 
     Raises
     ------
@@ -79,35 +84,67 @@ def curve_set_coil_distance(
 
     The :math:`K = C (C - 1) N^2` distances :math:`g_k` from every point of each coil
     to every segment of every other coil enter the smooth minimum of Eq. (3) of [1]_,
-    which Eq. (6) of [1]_ bounds:
+    which Eq. (6) of [1]_ bounds. Of the points alone it is
 
     .. math::
 
-        d = g_\mathrm{min} - \ell \ln \sum_{k=1}^{K}
+        d_\mathrm{p} = g_\mathrm{min} - \ell \ln \sum_{k=1}^{K}
             e^{-(g_k - g_\mathrm{min}) / \ell}, \qquad
-        g_\mathrm{min} - \ell \ln K \le d \le g_\mathrm{min}.
+        g_\mathrm{min} - \ell \ln K \le d_\mathrm{p} \le g_\mathrm{min}.
 
     The offset :math:`\ell \ln K` grows with the number of coils and of points, so a
     finer grid needs a shorter :math:`\ell` to keep it.
 
-    The result is a lower bound of the smallest sampled distance, and not of the
-    distance between the centre lines themselves. A tangent segment lies outside its
-    curve, by up to :math:`\Delta s^2 \kappa / 8` at its ends, with :math:`\kappa` the
-    curvature: the distance to a coil on the inside of the bend is too large by up to
-    that, and the distance to one on the outside too small. The points of a coil also
-    miss its nearest place, which makes the result too large: by up to
-    :math:`\Delta s^2 / (8 g)` where the coil is straight and the distance is
-    :math:`g`, and by up to :math:`\Delta s^2 \kappa / 8` more where it curves away
-    from the other coil. A larger ``point_count`` reduces both, with its square.
+    The points of a coil miss the place where it is nearest to another, so the
+    straight line from each point to the next is counted too. With :math:`g^*` the
+    lowest gap of a line to the segments of another coil, which is the closest
+    approach of two straight segments [2]_, :math:`X = e^{-g^* / \ell}` and :math:`E`
+    the sum of :math:`e^{-g / \ell}` over the distances :math:`g` from its two ends to
+    those segments, the line adds :math:`\max(X - E, 0)^2 / X` to the sum, and the
+    result is
+
+    .. math::
+
+        d = -\ell \ln \left( \sum_{k=1}^{K} e^{-g_k / \ell}
+            + \sum_\mathrm{lines} \frac{\max(X - E, 0)^2}{X} \right).
+
+    A line counts only where it is lower than its two ends, and its share rises from
+    zero without a jump of the derivative. Its lowest gap is that to the nearest of the
+    segments, so the derivative of the result jumps where two segments are equally near
+    a line that counts, and is that through one of them there. A line and its two ends
+    add :math:`3 X / 4` at the least, which gives :math:`d \le g^* + \ell \ln(4 / 3)`,
+    and the line alone adds :math:`X` at the most, which gives the lower bound of the
+    Returns. Since :math:`E` is at least twice the exponential of the mean of the
+    smallest distances of its two ends, a line counts only where :math:`g^*` is more
+    than :math:`\ell \ln 2` below that mean. Where two coils pass each other at the
+    distance :math:`g`, halfway between two points, the ends are about
+    :math:`\Delta s^2 / (8 g)` farther than the line, so that needs :math:`\ell` below
+    about :math:`\Delta s^2 / (8 g \ln 2)`, and a shorter :math:`\ell` still where an
+    end is as near to two segments as to one. With a longer :math:`\ell` the result
+    there is that of the points.
+
+    The result is not above the smallest distance of a point, and it is no bound of
+    the distance between the centre lines themselves. A tangent segment lies outside
+    its curve, by up to :math:`\Delta s^2 \kappa / 8` at its ends, with :math:`\kappa`
+    the curvature: the distance to a coil on the inside of the bend is too large by up
+    to that, and the distance to one on the outside too small. The straight line
+    between two points lies inside its curve by as much, in its middle: the distance
+    from it to a coil on the inside of the bend is too small by up to that. A larger
+    ``point_count`` reduces both, with its square.
 
     Section 12 of ``docs/validation.md`` compares the result with closed forms and with
-    the exact minimum on the same samples.
+    the exact minimum on the same samples, and
+    :ref:`the validation record <validation-lines-between-the-points-of-a-centre-line>`
+    has the closed forms in which a line holds the result.
 
     References
     ----------
     .. [1] G. A. Wrenn, "An indirect method for numerical optimization using the
        Kreisselmeier-Steinhauser function", NASA Contractor Report 4220 (1989),
        Eqs. (3) and (6), https://ntrs.nasa.gov/citations/19890007408.
+    .. [2] V. J. Lumelsky, "On fast computation of distance between line segments",
+       Information Processing Letters 21, 55 (1985),
+       DOI 10.1016/0020-0190(85)90032-8.
 
     Examples
     --------
@@ -521,11 +558,9 @@ def winding_pack_set_coil_clearance(
 
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_coil_distance`, half the spacing of
-    the points from them: the two lengths differ in the third order of the step. The
-    result is then `curve_set_coil_distance` less :math:`\ell \ln(4 S)`, for the
-    places that coincide, to that difference, and lower by up to
-    :math:`\Delta s^2 / (8 g)` where a line passes the other coil at the gap :math:`g`
-    between its ends.
+    the points from them: the two lengths differ in the third order of the step. Each
+    place and each line of `curve_set_coil_distance` is then counted :math:`4 S` times,
+    and the result is near that distance less :math:`\ell \ln(4 S)`.
 
     The gap is that between winding packs. The insulation and the case of the plant's
     `coil_thickness` are not in it: a design asks for a clearance that leaves room for
@@ -821,17 +856,18 @@ def _first_coils_distance(
     -------
     Array
         The smooth minimum of the distances from every point of each of the first
-        ``F`` coils to every tangent segment of every other coil of the set, in m, a
-        scalar. With ``F = C`` it is `curve_set_coil_distance`.
+        ``F`` coils to every tangent segment of every other coil of the set, and of
+        the lines between those points as `_smallest_centre_line_gap` counts them, in
+        m, a scalar. With ``F = C`` it is `curve_set_coil_distance`.
     """
 
     def _distance(centre_lines: Array, length: Array) -> Array:
-        """Smallest gap between the tangent segments of two coils, in m."""
+        """Smallest gap from the points and lines of a coil to the segments of another, in m."""
         segments = _tangent_segments(centre_lines, point_count)
         return _smallest_gap_between_coils(
             segments[0][:first_coil_count],
             segments,
-            partial(_smallest_segment_gap, smoothing_length=length),
+            partial(_smallest_centre_line_gap, smoothing_length=length),
             length,
         )
 
@@ -1698,11 +1734,7 @@ def _lowest_gap_of_lines_derivative(
         The smallest gap of each line and its rate of change, in m, each of shape
         ``(...,)``.
     """
-    lowest = _lowest_gaps_of_lines(*jax.lax.stop_gradient(primals))
-    smallest = jnp.min(lowest, axis=-1, initial=jnp.inf, keepdims=True)
-    piece = jnp.max(
-        jnp.where(lowest == smallest, jnp.arange(lowest.shape[-1]), 0), axis=-1, initial=0
-    )
+    piece = _last_holder(_lowest_gaps_of_lines(*stop_gradient(primals)))
 
     def in_one_piece(
         start: tuple[Array, Array, Array],
@@ -1759,6 +1791,60 @@ def _lowest_gap_of_lines_derivative(
     return gap, gap_rate
 
 
+def _last_holder(lowest: Array) -> Array:
+    """Index of the last entry along the last axis that holds the smallest of them.
+
+    Parameters
+    ----------
+    lowest : Array
+        Values in any units, of shape ``(..., N)``.
+
+    Returns
+    -------
+    Array
+        The index, of shape ``(...,)``, and 0 for no entries.
+    """
+    smallest = jnp.min(lowest, axis=-1, initial=jnp.inf, keepdims=True)
+    return jnp.max(
+        jnp.where(lowest == smallest, jnp.arange(lowest.shape[-1]), 0), axis=-1, initial=0
+    )
+
+
+def _values_of_lines(line_exponent: Array, start_exponent: Array, length: Array) -> Array:
+    r"""Value that each line between two samples adds to a smooth minimum.
+
+    Parameters
+    ----------
+    line_exponent : Array
+        Minus the lowest gap :math:`g^*` of each line over the smoothing length,
+        dimensionless, of shape ``(..., N)`` for the ``N`` lines of a closed row of
+        samples: line ``i`` runs from sample ``i`` to the next, and the last to the
+        first.
+    start_exponent : Array
+        The logarithm of the sum of :math:`e^{-g / \ell}` over the gaps :math:`g` of
+        each sample, dimensionless, of shape ``(..., N)``.
+    length : Array
+        The smoothing length :math:`\ell`, in m, a scalar.
+
+    Returns
+    -------
+    Array
+        For each line the value :math:`v` for which :math:`e^{-v / \ell}` is its
+        share of the sum, in m, of shape ``(..., N)``. With
+        :math:`X = e^{-g^* / \ell}` and :math:`E` the sum of the exponentials of its
+        two ends, the share is :math:`\max(X - E, 0)^2 / X`, and the value is ``inf``
+        where the share is zero.
+    """
+    ends_exponent = jnp.logaddexp(start_exponent, jnp.roll(start_exponent, -1, axis=-1))
+    share = -jnp.expm1(jnp.minimum(ends_exponent - line_exponent, 0.0))
+    is_lower = share > 0.0
+    return jnp.where(
+        is_lower,
+        -length * (line_exponent + 2.0 * jnp.log(jnp.where(is_lower, share, 1.0))),
+        jnp.inf,
+    )
+
+
 def _smallest_pack_gap(
     place: Array,
     pieces: tuple[Array, ...],
@@ -1804,14 +1890,7 @@ def _smallest_pack_gap(
     gap = _piece_gaps(start, numbers, half_sides)
     line_exponent = -_lowest_gap_of_lines(start, end, numbers, half_sides) / length
     start_exponent = logsumexp(-gap / length, axis=-1)
-    ends_exponent = jnp.logaddexp(start_exponent, jnp.roll(start_exponent, -1, axis=1))
-    share = -jnp.expm1(jnp.minimum(ends_exponent - line_exponent, 0.0))
-    is_lower = share > 0.0
-    of_line = jnp.where(
-        is_lower,
-        -length * (line_exponent + 2.0 * jnp.log(jnp.where(is_lower, share, 1.0))),
-        jnp.inf,
-    )
+    of_line = _values_of_lines(line_exponent, start_exponent, length)
     # The smooth minimum of the gaps from one place to the pieces, for every place: the
     # smooth minimum of these is that of all the gaps, with their exponentials taken once.
     of_place = -length * start_exponent
@@ -1893,6 +1972,200 @@ def _smallest_segment_gap(
         scalar.
     """
     return smooth_minimum(_segment_gaps(position, segments), smoothing_length)
+
+
+def _line_segment_gaps(
+    start: Array, step: Array, centre: Array, tangent: Array, half_length: Array
+) -> Array:
+    r"""Closest approach of straight lines to tangent segments, away from the ends of the lines.
+
+    With :math:`\mathbf{P}(s) = \mathbf{x} + s \, \mathbf{d}`, :math:`0 \le s \le 1`,
+    a line and :math:`\mathbf{Q}(u) = \mathbf{c} + u \, \mathbf{t}`,
+    :math:`|u| \le h`, a segment, the squared distance
+    :math:`|\mathbf{P}(s) - \mathbf{Q}(u)|^2` is a convex quadratic of :math:`(s, u)`
+    on a rectangle. It is smallest where both of its derivatives vanish,
+
+    .. math::
+
+        s_0 = \frac{b f - c}{a - b^2}, \qquad u_0 = \frac{a f - b c}{a - b^2},
+        \qquad a = \mathbf{d} \cdot \mathbf{d}, \quad
+        b = \mathbf{d} \cdot \mathbf{t}, \quad
+        c = \mathbf{d} \cdot \mathbf{r}, \quad f = \mathbf{t} \cdot \mathbf{r},
+        \quad \mathbf{r} = \mathbf{x} - \mathbf{c},
+
+    if that place is in the rectangle, and on an edge of the rectangle if not, where it
+    is the distance from an end of the one to the other [1]_. The derivation is that of
+    two linear equations, and needs the reference for nothing else.
+
+    Parameters
+    ----------
+    start : Array
+        The first end :math:`\mathbf{x}` of each line, in m, of shape ``(..., 3)``.
+    step : Array
+        The vector :math:`\mathbf{d}` from the first end of each line to the other, in
+        m, of shape ``(..., 3)``.
+    centre : Array
+        The centre :math:`\mathbf{c}` of each segment, in m, of shape ``(..., 3)``.
+    tangent : Array
+        The unit vector :math:`\mathbf{t}` along each segment, of shape ``(..., 3)``.
+    half_length : Array
+        Half the length :math:`h` of each segment, in m, of shape ``(...,)``.
+
+    Returns
+    -------
+    Array
+        For each line and segment the smallest of three distances, in m, of the
+        broadcast shape ``(...,)``: that at :math:`(s_0, u_0)` where the place is in
+        the rectangle, and those from the two ends of the segment to the line. It is
+        the closest approach of the two unless that is at an end of the line, and then
+        it is not below the distance from that end to the segment, which
+        `_segment_gaps` gives. For parallel lines the two equations have no single
+        solution, and the ends cover them. Its derivative is returned as zero where it
+        is zero.
+
+    References
+    ----------
+    .. [1] V. J. Lumelsky, "On fast computation of distance between line segments",
+       Information Processing Letters 21, 55 (1985),
+       DOI 10.1016/0020-0190(85)90032-8.
+    """
+    separation = start - centre
+    squared_step = _dot(step, step)
+    along = _dot(step, tangent)
+    step_offset = _dot(step, separation)
+    tangent_offset = _dot(tangent, separation)
+    determinant = squared_step - along**2
+    fraction = _ratio(along * tangent_offset - step_offset, determinant)
+    place = _ratio(squared_step * tangent_offset - along * step_offset, determinant)
+    is_inside = (
+        (determinant > 0.0)
+        & (fraction >= 0.0)
+        & (fraction <= 1.0)
+        & (jnp.abs(place) <= half_length)
+    )
+    between = separation + fraction[..., None] * step - place[..., None] * tangent
+    lowest = jnp.where(is_inside, _root(_dot(between, between)), jnp.inf)
+    for end_place in (-half_length, half_length):
+        # The place on the line that is nearest to this end of the segment.
+        from_end = separation - end_place[..., None] * tangent
+        nearest = jnp.clip(_ratio(-_dot(step, from_end), squared_step), 0.0, 1.0)
+        across = from_end + nearest[..., None] * step
+        lowest = jnp.minimum(lowest, _root(_dot(across, across)))
+    return lowest
+
+
+@jax.custom_jvp
+def _lowest_segment_gap_of_lines(start: Array, end: Array, segments: tuple[Array, ...]) -> Array:
+    """Smallest gap from each straight line to the tangent segments of one centre line.
+
+    Parameters
+    ----------
+    start : Array
+        The first end of each line, in m, of shape ``(Q, 3)``.
+    end : Array
+        The other end of each line, in m, of shape ``(Q, 3)``.
+    segments : tuple[Array, ...]
+        The tangent segments of one coil, as `_segment_gaps` takes them.
+
+    Returns
+    -------
+    Array
+        The smallest of the gaps of `_line_segment_gaps` over the segments, in m, of
+        shape ``(Q,)``, and ``inf`` for no segments.
+    """
+    lowest = _line_segment_gaps(start[:, None, :], (end - start)[:, None, :], *segments)
+    return jnp.min(lowest, axis=-1, initial=jnp.inf)
+
+
+@_lowest_segment_gap_of_lines.defjvp
+def _lowest_segment_gap_of_lines_derivative(
+    primals: tuple[Any, ...], tangents: tuple[Any, ...]
+) -> tuple[Array, Array]:
+    """Smallest gap of each line to the segments and its change, for JAX to differentiate it.
+
+    As for `_lowest_gap_of_lines`, the change is taken through the one segment that
+    holds the smallest gap of each line, and the last of them where several do.
+
+    Parameters
+    ----------
+    primals : tuple[Any, ...]
+        The arguments of `_lowest_segment_gap_of_lines`.
+    tangents : tuple[Any, ...]
+        Their rates of change, of the shapes and in the units of ``primals``.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The smallest gap of each line and its rate of change, in m, each of shape
+        ``(Q,)``.
+    """
+    start, end, segments = stop_gradient(primals)
+    segment = _last_holder(
+        _line_segment_gaps(start[:, None, :], (end - start)[:, None, :], *segments)
+    )
+
+    def in_one_segment(start: Array, end: Array, segments: tuple[Array, ...]) -> Array:
+        """Return the gap from each line to the segment that holds its smallest gap.
+
+        Parameters
+        ----------
+        start : Array
+            The first end of each line, in m, of shape ``(Q, 3)``.
+        end : Array
+            The other end of each line, in m, of shape ``(Q, 3)``.
+        segments : tuple[Array, ...]
+            The tangent segments of one coil, as `_segment_gaps` takes them.
+
+        Returns
+        -------
+        Array
+            The gap of `_line_segment_gaps` to that one segment, in m, of shape
+            ``(Q,)``.
+        """
+        return _line_segment_gaps(start, end - start, *(part[segment] for part in segments))
+
+    gap, gap_rate = jax.jvp(in_one_segment, primals, tangents)
+    return gap, gap_rate
+
+
+def _smallest_centre_line_gap(
+    position: Array, segments: tuple[Array, ...], smoothing_length: ArrayLike
+) -> Array:
+    r"""Smooth minimum of the distances from one centre line to the tangent segments of another.
+
+    Parameters
+    ----------
+    position : Array
+        The points of the first centre line in their order around it, in m, of shape
+        ``(N, 3)``.
+    segments : tuple[Array, ...]
+        The tangent segments of the other coil, as `_segment_gaps` takes them.
+    smoothing_length : ArrayLike
+        Length :math:`\ell` of the smooth minimum, in m, a scalar.
+
+    Returns
+    -------
+    Array
+        The smooth minimum, in m, a scalar, of the distances from every point to every
+        segment and of one value for the straight line from each point to the next, and
+        from the last to the first: the value of `_values_of_lines` for the lowest gap
+        :math:`g^*` of that line, as `_lowest_segment_gap_of_lines` gives it. With its
+        two ends a line adds :math:`3 X / 4` at the least to the sum, with
+        :math:`X = e^{-g^* / \ell}`, so that the result is at most
+        :math:`g^* + \ell \ln(4 / 3)`. The result is the smooth minimum of the
+        distances of the points alone, less what the lines lower it by, and it is
+        that smooth minimum in every bit where the lines lower it by less than
+        rounding: where none counts, and where those that do lie many lengths
+        :math:`\ell` above the smallest distance.
+    """
+    length = jnp.asarray(smoothing_length, dtype=jnp.float64)
+    gap = _segment_gaps(position, segments)
+    of_points = smooth_minimum(gap, length)
+    lowest = _lowest_segment_gap_of_lines(position, jnp.roll(position, -1, axis=0), segments)
+    of_line = _values_of_lines(-lowest / length, logsumexp(-gap / length, axis=-1), length)
+    # The smooth minimum of zero and of the heights of the lines above that of the
+    # points is what the lines take off it: exactly zero where they add nothing.
+    return of_points + smooth_minimum(jnp.concatenate([jnp.zeros(1), of_line - of_points]), length)
 
 
 def _root(squared_distance: Array) -> Array:
