@@ -90,3 +90,19 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
 - **Point 12.** `every_entry_is_finite` of `_guard.py` is the reduction that
   `flux._is_finite` and `clearance._has_a_result` both wrote. The first is gone, and the
   second calls it beside its own condition on the smoothing length.
+- **Point 13.** `poincare_section` finds the lines that cannot be followed before their
+  first step: those that start on the z axis, at a distance from it that is not finite,
+  or where the field is not finite, as at a height that is `nan` or `inf` in a field that
+  reads the height. Each of them ended in its first step before: the slope is not finite
+  at a distance that is not finite, and where the field is not finite at the start there
+  is no sense of the toroidal field for the steps to keep. The first two are known from
+  the start, and the third from the field at
+  the starts, which is asked once for its value alone, where it was asked once before
+  for the sense of its toroidal part. Where `steps_per_turn` is 1 or more and another
+  line can be followed from a finite place, the steps ask the field for such a line at
+  the start of the first line that does, and not at its own. Its points are those that
+  its own start gave before: `nan` throughout on the z axis, and otherwise `nan` from its
+  first step, with its first point as it was. No value changes: a start whose height
+  alone is not finite is still followed by a field that does not read the height. In the
+  case of the issue the derivative of the second line in the current is zero to rounding
+  in both modes, where reverse mode gave `nan`.
