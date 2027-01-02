@@ -46,3 +46,11 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
   that the derivative of that `inf` in the smoothing length is `nan` or `inf`, those of
   the two distances say nothing of it, and the point names the clearance to the plasma
   alone.
+- **Point 3.** The docstring of `winding_pack_width` says in both clearances that the
+  derivative at a width of zero is the slope from above. For
+  `winding_pack_set_plasma_clearance` that had to be made so first: it takes the gap to
+  the same pieces and returned the same mean of two slopes, -0.448052 where the slopes
+  from above and from below are -0.444697 and -0.451407 in the case of its test. It
+  gives its pieces the half sides of point 1. The other sentence of the point, on the
+  derivative of a result of `inf` in the smoothing length, went with point 2: a result
+  of `inf` is now a constant there.

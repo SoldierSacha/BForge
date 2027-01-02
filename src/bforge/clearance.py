@@ -29,9 +29,9 @@ _SmallestGap = Callable[[Array, tuple[Array, ...]], Array]
 # plane. The number is this package's choice.
 _IN_PLANE_ROUNDINGS = 64.0
 
-# Half a side, in m, that the clearance between coils gives a piece whose side is zero,
-# so that its derivative in the width at a width of zero is the slope from above. It is
-# below the rounding of the coordinates of any coil set larger than 1e-14 m.
+# Half a side, in m, that the two clearances of winding packs give a piece whose side is
+# zero, so that their derivative in the width at a width of zero is the slope from above.
+# It is below the rounding of the coordinates of any coil set larger than 1e-14 m.
 _SIDE_ABOVE_ZERO = 1.0e-30
 
 
@@ -661,7 +661,8 @@ def winding_pack_set_plasma_clearance(
         scalar. The pieces stand for the winding pack where both sides are small
         compared with the radius of curvature of the centre line. Zero gives
         `curve_set_plasma_distance` to the third order of the step along a coil, as
-        the Notes say, and a negative value has no meaning.
+        the Notes say. The derivative at zero is the slope from above: a piece is
+        given sides of 2e-30 m there. A negative value has no meaning.
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
@@ -825,8 +826,8 @@ def winding_pack_set_plasma_clearance(
         # as the ratio goes to zero from above, and do not change with that side: it is
         # given as it comes out, without a derivative.
         half_sides = (
-            0.5 * pack_width,
-            guarded(jnp.divide, pack_ratio != 0.0, 0.5 * pack_width, pack_ratio),
+            _side_from_above(0.5 * pack_width),
+            _side_from_above(guarded(jnp.divide, pack_ratio != 0.0, 0.5 * pack_width, pack_ratio)),
         )
         # The gaps to one coil are worked out again where a gradient needs them, so that
         # they are not kept for every coil.

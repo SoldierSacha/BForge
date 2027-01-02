@@ -3262,6 +3262,28 @@ def test_slope_of_the_coil_clearance_in_the_width_at_zero_is_the_slope_from_abov
         )
 
 
+def test_slope_of_the_plasma_clearance_in_the_width_at_zero_is_the_slope_from_above() -> None:
+    # Point 3 of issue 134: the docstring says which derivative a width of zero has. The
+    # clearance to the plasma takes the gap to the same pieces as the clearance between
+    # coils, and had the same mean of two slopes at a width of zero. The coil is the first
+    # of point 1 and the points of the plasma are the eight points of the second, with a
+    # smoothing length of 1e-2 m. The slope from above, taken from difference quotients,
+    # is -0.444697 and the one from below -0.451407. Up to that issue -0.448052 was
+    # returned, their mean.
+    plasma = np.asarray(curve_position(KINKED_COILS[1], 8))
+
+    def clearance(width: float) -> jax.Array:
+        return winding_pack_set_plasma_clearance(
+            KINKED_COILS[:1], 8, width, 1.5, 0.2, plasma, 1.0e-2
+        )
+
+    expected = slope_from_above(clearance)
+    from_below = -slope_from_above(lambda width: clearance(-width))
+    assert_allclose([expected, from_below], [-0.444697, -0.451407], rtol=2e-6)
+    assert_allclose(jax.grad(clearance)(0.0), expected, rtol=1e-6)
+    assert_allclose(jax.jacfwd(clearance)(0.0), expected, rtol=1e-6)
+
+
 @pytest.mark.parametrize(("width", "ratio"), [(0.0, 1.5), (-0.06, 1.5), (0.06, -1.5)])
 def test_slope_of_the_coil_clearance_with_the_coils_at_sides_that_are_not_positive(
     width: float, ratio: float
