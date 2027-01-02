@@ -636,6 +636,37 @@ def test_element_without_area_has_a_derivative_of_zero() -> None:
     )
 
 
+def test_element_area_at_the_edges_of_a_flat_ring_is_zero_or_rounding() -> None:
+    # Point 8 of issue 134. R = 3 + cos(theta) and Z = 0, with one field period, four
+    # poloidal angles and one toroidal angle: the area of an element is
+    # R |dR/dtheta| (2 pi / 4) pi, with R = R_00 + R_10 cos(theta) and
+    # dR/dtheta = -R_10 sin(theta). Between the edges that is 3 pi^2 / 2, 14.80 m^2. At
+    # the outer edge the sine is zero, and so are the area and its derivatives. At the
+    # inner edge, where the two derivatives of the surface are parallel too, the angle
+    # is pi to rounding and its sine is 1.2e-16: the area is 2 sin(pi) pi^2 / 2, which
+    # is 1.2e-15 m^2 as computed, and not zero. Its derivatives there are those of that
+    # product: sin(pi) pi^2 / 2 with R_00, and (-1 + 2) sin(pi) pi^2 / 2 with R_10, both
+    # 6.0e-16 m. They are zero with the two coefficients of Z: the first does not enter
+    # the area vector, and the second changes it along the radius, across its direction
+    # there, which is along z.
+    flat_ring = np.array([[[3.0, 0.0]], [[1.0, 0.0]]])
+    area = np.asarray(surface_element_area(flat_ring, 1, 4, 1))
+    jacobian = np.asarray(
+        jax.jacrev(lambda coefficients: surface_element_area(coefficients, 1, 4, 1))(
+            jnp.asarray(flat_ring)
+        )
+    )
+    rounding = np.sin(np.pi) * 0.5 * np.pi**2
+
+    assert_allclose(area[[1, 3]], [1.5 * np.pi**2, 1.5 * np.pi**2], rtol=1e-15)
+    assert_allclose(area[0], 0.0, atol=0.0)
+    assert_allclose(area[2], 2.0 * rounding, rtol=1e-12)
+    assert_allclose(rounding, 6.0e-16, rtol=1e-2)
+    assert np.all(np.isnan(np.asarray(surface_normal(flat_ring, 1, 4, 1))[[0, 2]]))
+    assert_allclose(jacobian[0], np.zeros(flat_ring.shape), atol=0.0)
+    assert_allclose(jacobian[2], [[[rounding, 0.0]], [[rounding, 0.0]]], rtol=1e-12, atol=1e-30)
+
+
 def test_no_field_periods_leave_the_derivative_of_the_height() -> None:
     # Without field periods a point has no toroidal angle, and its x and y are nan. Its
     # height is the series of Z, of which the test takes the term Z_10 sin(theta): its

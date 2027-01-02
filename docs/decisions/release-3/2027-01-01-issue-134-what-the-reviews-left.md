@@ -60,3 +60,10 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
   where it gave `nan`. `bremsstrahlung_power` is not changed: its `nan` comes from the
   root of the temperature on the axis, outside the integral over the profiles, and it
   gives `nan` at the six peakings from 0 to 1e30 that the test of `fusion_power` takes.
+- **Point 8.** The docstring of `surface_element_area` says that an area which is zero in
+  exact arithmetic is zero or a rounding error as it is computed, no larger than the
+  bound of `surface_normal` times the two steps of the grid, that the derivatives of an
+  area computed as zero are returned as zero, and that those of a rounding error are
+  finite and without meaning. It said that the area was zero with derivatives of zero. A
+  test holds the flat ring of the issue: 0 at its outer edge, 1.2e-15 m^2 at its inner
+  edge, with derivatives of 6.0e-16 m there.

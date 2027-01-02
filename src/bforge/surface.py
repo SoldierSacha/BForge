@@ -283,10 +283,15 @@ def surface_element_area(
     Returns
     -------
     Array
-        The area of the element of each point, in m^2, of shape ``(P,)``. It is zero
-        where the two derivatives of the surface are parallel or one of them is zero.
-        It is not differentiable there, and its derivatives with respect to the
-        coefficients are returned as zero.
+        The area of the element of each point, in m^2, of shape ``(P,)``. Where the
+        two derivatives of the surface are parallel or one of them is zero the area is
+        zero, and it is not differentiable. As it is computed there, it is zero or a
+        rounding error, no larger than the bound of the Notes of `surface_normal` times
+        the two steps of the grid, as at the inner edge of the flat ring of those
+        Notes. Where it is computed as zero, its derivatives with respect to the
+        coefficients are returned as zero. Where it is computed as a rounding error,
+        they are those of the length of a vector whose direction is rounding: finite,
+        and without meaning.
 
     Raises
     ------
