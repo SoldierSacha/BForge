@@ -3381,9 +3381,9 @@ def test_one_coil_is_at_infinity_from_the_other_coils() -> None:
 
 
 def test_derivatives_of_a_result_of_infinity_are_zero_but_in_the_smoothing_length() -> None:
-    # The docstrings of the two clearances: a result of infinity does not change with
-    # the coils, the winding packs or the plasma, and its derivative in the smoothing
-    # length is not a number.
+    # The docstring of the clearance between coils: a result of infinity does not change
+    # with the coils or the winding packs, and its derivative in the smoothing length is
+    # nan or inf. It is nan here.
     def between_coils(coil_set: ArrayLike, width: ArrayLike, length: ArrayLike) -> jax.Array:
         return winding_pack_set_coil_clearance(coil_set, 8, width, 1.0, 0.0, 2, length)
 
@@ -3395,19 +3395,89 @@ def test_derivatives_of_a_result_of_infinity_are_zero_but_in_the_smoothing_lengt
     assert_allclose(in_the_width, 0.0, atol=1e-300)
     assert np.isnan(in_the_length)
 
-    def to_the_plasma(coil_set: ArrayLike, plasma: ArrayLike, length: ArrayLike) -> jax.Array:
-        return winding_pack_set_plasma_clearance(coil_set, 8, 0.1, 1.0, 0.0, plasma, length)
 
-    in_the_coil, _, in_the_length = jax.grad(to_the_plasma, argnums=(0, 1, 2))(
-        one_coil, jnp.zeros((0, 3)), 1.0e-3
+# The three ways in which `winding_pack_set_plasma_clearance` has no gap to take: no coil,
+# no point on the coils and no point of the plasma. Each is the coil set, the number of
+# points on a coil and the points of the plasma.
+NO_GAPS = [
+    (np.zeros((0, 5, 3)), 8, "the plasma"),
+    ("the coils", 0, "the plasma"),
+    ("the coils", 8, np.zeros((0, 3))),
+]
+
+
+@pytest.mark.parametrize(("coil_set", "point_count", "plasma"), NO_GAPS)
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_plasma_clearance_without_a_gap_is_a_constant_infinity(
+    differentiate: Callable[..., Callable[..., tuple[jax.Array, ...]]],
+    coil_set: FloatArray | str,
+    point_count: int,
+    plasma: FloatArray | str,
+) -> None:
+    # Point 2 of issue 134. Without a coil, without a point on the coils or without a
+    # point of the plasma there is no gap, which the shapes say, and the result is a
+    # constant: its derivatives are zero in every argument, in both modes. Up to that
+    # issue some of them were nan or inf, in forward mode and in the smoothing length,
+    # as the issue has it: each of the three cases fails in both modes without the change.
+    coils = jnp.asarray(THREE_COILS if isinstance(coil_set, str) else coil_set)
+    points = jnp.asarray(PLASMA_POINTS if isinstance(plasma, str) else plasma)
+
+    def clearance(*arguments: ArrayLike) -> jax.Array:
+        centre_lines, width, ratio, rotation, places, length = arguments
+        return winding_pack_set_plasma_clearance(
+            centre_lines, point_count, width, ratio, rotation, places, length
+        )
+
+    arguments = (coils, 0.1, 1.5, 0.3, points, 1.0e-3)
+    assert clearance(*arguments) == jnp.inf
+    for derivative in differentiate(clearance, argnums=tuple(range(6)))(*arguments):
+        assert_allclose(derivative, np.zeros(np.shape(derivative)), atol=0.0)
+    # The constant does not depend on the smoothing length: as the smooth minimum of no
+    # gaps the result was nan at a length of zero and minus infinity at a negative one.
+    for length in (0.0, -1.0e-3):
+        assert clearance(coils, 0.1, 1.5, 0.3, points, length) == jnp.inf
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_plasma_clearance_without_a_gap_leaves_the_derivative_of_the_one_beside_it(
+    differentiate: Callable[..., Callable[..., jax.Array]],
+) -> None:
+    # The case of point 2 of issue 134: one coil of four points and one point of the
+    # plasma, with a clearance of 5.14083249 m, beside the clearance of the same coil to
+    # no point of the plasma, which is inf, both with the same smoothing length. Up to
+    # that issue reverse mode gave nan for the derivative of the first in that length:
+    # it passes a zero back through the second, whose own derivative was not finite. The
+    # derivative is compared with a central difference.
+    coil = np.array(
+        [
+            [
+                [0.19, 0.18, 0.02],
+                [-0.01, -0.11, -1.13],
+                [1.32, -0.04, 0.23],
+                [0.06, 0.0, 0.35],
+                [0.19, 0.06, 0.0],
+            ]
+        ]
     )
-    assert_allclose(in_the_coil, np.zeros(one_coil.shape), atol=1e-300)
-    assert np.isnan(in_the_length)
-    _, in_the_plasma, in_the_length = jax.grad(to_the_plasma, argnums=(0, 1, 2))(
-        jnp.zeros((0, 5, 3)), jnp.asarray(PLASMA_POINTS), 1.0e-3
-    )
-    assert_allclose(in_the_plasma, np.zeros(PLASMA_POINTS.shape), atol=1e-300)
-    assert in_the_length == jnp.inf
+
+    def both(length: jax.Array) -> jax.Array:
+        return jnp.stack(
+            [
+                winding_pack_set_plasma_clearance(coil, 4, 0.06, 1.5, 0.42, plasma, length)
+                for plasma in (np.array([[5.45, -3.41, 1.43]]), np.zeros((0, 3)))
+            ]
+        )
+
+    values = both(jnp.asarray(0.3))
+    assert_allclose(values[0], 5.14083249, rtol=1e-9)
+    assert values[1] == jnp.inf
+    step = 1.0e-5
+    central_difference = float(
+        both(jnp.asarray(0.3 + step))[0] - both(jnp.asarray(0.3 - step))[0]
+    ) / (2.0 * step)
+    by_length = differentiate(both)(jnp.asarray(0.3))
+    assert_allclose(by_length[0], central_difference, rtol=1e-8)
+    assert_allclose(by_length[1], 0.0, atol=0.0)
 
 
 @pytest.mark.parametrize("side_point_count", [1, 0, -1])

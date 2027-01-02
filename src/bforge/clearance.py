@@ -678,17 +678,19 @@ def winding_pack_set_plasma_clearance(
         knows the plasma at these points alone. No point gives ``inf``.
     smoothing_length : ArrayLike
         Length :math:`\ell` of the smooth minimum, in m, a scalar: the gaps that are
-        within a few :math:`\ell` of the smallest share its weight. Zero gives ``nan``,
-        and a negative value has no meaning.
+        within a few :math:`\ell` of the smallest share its weight. Zero gives ``nan``
+        where there is a gap to take, and a negative value has no meaning.
 
     Returns
     -------
     Array
         The smooth minimum of the sampled gaps, in m, a scalar. It is at most the
         smallest of them and below it by at most :math:`\ell \ln K`. No coil gives
-        ``inf``. The derivatives of a result of ``inf`` are zero in the coils, in the
-        winding packs and in the plasma, and ``nan`` or ``inf`` in
-        ``smoothing_length``. A coil with a cross-section at which
+        ``inf``. Without a coil, without a point on the coils or without a point of
+        the plasma there is no gap, which is known from the shapes of the arguments
+        and from ``point_count``: the result is then a constant ``inf``, whatever
+        ``smoothing_length`` is, and its derivatives are zero in every argument.
+        Otherwise a coil with a cross-section at which
         `winding_pack_normal` is ``nan`` gives ``nan``, and so does a coil whose
         tangent turns by a right angle or more within half a step of the curve
         parameter.
@@ -803,6 +805,12 @@ def winding_pack_set_plasma_clearance(
         winding_pack_ratio,
         winding_pack_rotation,
     )
+    # There is no gap without a coil, without a point on the coils or without a point of
+    # the plasma. The shapes and the number of points say so, and the result is a
+    # constant: as the smooth minimum of no gaps it would take its sign, and derivatives
+    # that are not finite, from the smoothing length.
+    if coefficients.shape[0] == 0 or point_count < 1 or plasma.shape[0] == 0:
+        return jnp.asarray(jnp.inf, dtype=jnp.float64)
 
     def _clearance(
         centre_lines: Array,

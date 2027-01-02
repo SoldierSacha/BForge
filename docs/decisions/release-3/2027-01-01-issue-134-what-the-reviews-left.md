@@ -34,3 +34,15 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
   inputs that `CLAUDE.md` asks a result for, a width of 1e-30 m would be a side of 1 m.
   For a ratio of the order of one the results are the same. Half a side that is not a
   number, as at a width and a ratio of zero, is left as it is.
+- **Point 2.** `winding_pack_set_plasma_clearance` returns a constant `inf` where its
+  arguments say that there is no gap: no coil or no point of the plasma, which the
+  shapes say, and also no point on the coils, a `point_count` below 1, which gave `inf`
+  in the same way. Its derivatives are zero in every argument, the smoothing length
+  included, in both modes. As a constant it no longer depends on the smoothing length:
+  the smooth minimum of no gaps was `nan` at a length of zero and `-inf` at a negative
+  one, and is `inf` at both now. The three other functions that give `inf` where they
+  have nothing to compare, `winding_pack_set_coil_clearance`, `curve_set_coil_distance`
+  and `curve_set_plasma_distance`, are as they were. The docstring of the first says
+  that the derivative of that `inf` in the smoothing length is `nan` or `inf`, those of
+  the two distances say nothing of it, and the point names the clearance to the plasma
+  alone.
