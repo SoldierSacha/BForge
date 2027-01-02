@@ -1297,6 +1297,20 @@ def test_wrong_shapes_of_the_currents_raise(wrong_shape: tuple[int, ...]) -> Non
             function()
 
 
+@pytest.mark.parametrize("wrong_shape", [(3,), (2, 3), (3, 4), (2, 4, 1)])
+def test_wrong_shapes_of_the_rotation_raise(wrong_shape: tuple[int, ...]) -> None:
+    # A rotation is one angle, or one for each of the four points of each of the two
+    # coils: a shape that does not broadcast to (2, 4) is refused by name.
+    with pytest.raises(
+        ValueError,
+        match=r"winding_pack_rotation must be a scalar or have a shape that broadcasts to "
+        r"\(2, 4\)",
+    ):
+        winding_pack_set_peak_field(
+            TWO_COILS, 4, TWO_CURRENTS, PACK_WIDTH, PACK_RATIO, np.zeros(wrong_shape), 3
+        )
+
+
 # The field of a coil set at given points.
 
 # Where the field of a circular coil is taken, with the radius of the coil as the unit of

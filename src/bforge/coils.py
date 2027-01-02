@@ -12,7 +12,12 @@ from numpy.typing import ArrayLike
 from bforge._axis import magnetic_axis
 from bforge._guard import guarded, none_is_nan
 from bforge._smooth import smooth_maximum, smooth_minimum
-from bforge._validation import as_scalar_set, as_surface_coefficients, as_vector_sets
+from bforge._validation import (
+    as_scalar_grid,
+    as_scalar_set,
+    as_surface_coefficients,
+    as_vector_sets,
+)
 from bforge.assembly import Assembly, ModelFunction, assemble
 from bforge.bend_radius import curve_bend_radius, winding_pack_bend_radius
 from bforge.clearance import (
@@ -570,9 +575,8 @@ def _rotation_of_each_coil(
     ValueError
         If ``winding_pack_rotation`` does not broadcast to the shape ``(C, N)``.
     """
-    rotation = jnp.broadcast_to(
-        jnp.asarray(winding_pack_rotation, dtype=jnp.float64),
-        (coil_count, max(grid.point_count, 0)),
+    rotation = as_scalar_grid(
+        winding_pack_rotation, (coil_count, max(grid.point_count, 0)), "winding_pack_rotation"
     )
     image_count = 2 * max(grid.field_period_count, 0) if with_images else 1
     return jnp.tile(rotation, (image_count, 1))

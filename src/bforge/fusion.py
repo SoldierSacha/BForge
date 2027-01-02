@@ -206,8 +206,8 @@ def fusion_power(
     has_finite_profiles = is_in_profile_domain(density_exponent, temperature_exponent)
     # The power is not finite where the volume, a density or the temperature is not, and
     # a product of the volume or of a density with a reactivity that is nan would have a
-    # derivative that is. The power of a negative temperature is that of the formula
-    # itself.
+    # derivative that is. A negative temperature gives nan here, and not through the
+    # formula, which gives zero where the temperature peaking is large.
     power = guarded(
         _fusion_power_of_profiles,
         jnp.isfinite(volume)
@@ -224,7 +224,7 @@ def fusion_power(
         temperature_exponent,
         hold=True,
     )
-    return jnp.where(has_finite_profiles, power, jnp.nan)
+    return jnp.where(has_finite_profiles & ~(core_temperature < 0.0), power, jnp.nan)
 
 
 def _fusion_power_of_profiles(

@@ -11,6 +11,7 @@ Run it with the project's interpreter, from the root of the repository::
     uv run python validation/clearance_lines.py beside
     uv run python validation/clearance_lines.py swept
     uv run python validation/clearance_lines.py search
+    uv run python validation/clearance_lines.py in_plane
 
 ``cost`` prints the time and the memory of one compiled call of the clearance between
 winding packs and of its gradient with respect to the coefficients of the coils. The
@@ -75,6 +76,20 @@ to one and a half long. The lowest place of a line is taken over 4001 places of 
 4001 more about the lowest of those. It prints the same for a search that takes the
 line as it lies in the frame of the piece in the middle of its part, without the motion
 of that frame along the line, which the functions do not use.
+
+``in_plane`` counts the gaps at which the clearance of two winding packs without sides
+leaves its closed form, by the rotation of the winding pack, which a pack without sides
+does not have. Two circles with 64 points each pass each other at a right angle, each
+turned by half a step, at 64 gaps from 0.05 m to 0.71 m, with two places on a side and a
+smoothing length of 1e-9 m times the scale of the set. The chord of each circle between
+the two points beside its nearest place lies in the plane in which two pieces of the
+other circle end. With ``x = pi / 64`` the chord of the circle of radius ``R`` is
+``g + R (1 - cos(x)) - R' (1 / cos(x) - 1)`` from the place where the pieces of the
+circle of radius ``R'`` end, and the clearance is the smaller of the two less
+``l ln(8 n)``, with ``n`` the number of chords that have it. The circles have radii of
+2 m and 2 m and of 3 m and 2 m, and the set is taken as it is, moved, turned by the
+rotation of ``tests/test_clearance.py`` and scaled, the smoothing length with it. It
+runs on any revision, so that two revisions can be compared.
 """
 
 import hashlib
@@ -123,6 +138,33 @@ SEARCH_LINE_COUNT = 4000
 SEARCH_PLACE_COUNT = 4001
 SWEPT_SIDE_POINT_COUNT = 5
 BOUND_GRID = 4096
+IN_PLANE_POINT_COUNT = 64
+IN_PLANE_SIDE_POINT_COUNT = 2
+IN_PLANE_LENGTH = 1.0e-9
+IN_PLANE_GAPS = [0.05 + 0.01 * index for index in range(60)] + [
+    0.123456,
+    0.2718281828,
+    0.31415926,
+    0.7071,
+]
+IN_PLANE_RADII = ((2.0, 2.0), (3.0, 2.0))
+IN_PLANE_ROTATIONS = (0.0, 0.3, 1.1, -0.7)
+# A proper rotation: 0.7 rad about z, then 1.1 rad about x, as in tests/test_clearance.py.
+IN_PLANE_TURN = np.array(
+    [[1.0, 0.0, 0.0], [0.0, np.cos(1.1), -np.sin(1.1)], [0.0, np.sin(1.1), np.cos(1.1)]]
+) @ np.array([[np.cos(0.7), -np.sin(0.7), 0.0], [np.sin(0.7), np.cos(0.7), 0.0], [0.0, 0.0, 1.0]])
+# What is done to the set: its scale, whether it is turned, and by what it is moved, in m.
+IN_PLANE_MOVES = {
+    "as it is": (1.0, False, (0.0, 0.0, 0.0)),
+    "moved by (0.4, -1.3, 2.2) m": (1.0, False, (0.4, -1.3, 2.2)),
+    "turned": (1.0, True, (0.0, 0.0, 0.0)),
+    "turned and moved by (0.4, -1.3, 2.2) m": (1.0, True, (0.4, -1.3, 2.2)),
+    "moved by (30, -20, 10) m": (1.0, False, (30.0, -20.0, 10.0)),
+    "turned and moved by (30, -20, 10) m": (1.0, True, (30.0, -20.0, 10.0)),
+    "moved by (1000, 0, 0) m": (1.0, False, (1000.0, 0.0, 0.0)),
+    "a thousandth of the size": (1.0e-3, False, (0.0, 0.0, 0.0)),
+    "a thousand times the size": (1.0e3, False, (0.0, 0.0, 0.0)),
+}
 
 
 def ring_of_circles(coil_count: int) -> np.ndarray:
@@ -852,6 +894,93 @@ def print_search() -> None:
             )
 
 
+def circles_that_cross(radii: tuple[float, float], gap: float) -> np.ndarray:
+    """Return two circles that pass each other at a right angle, each turned by half a step.
+
+    Parameters
+    ----------
+    radii : tuple[float, float]
+        Radii of the two circles, in m.
+    gap : float
+        Distance between their nearest places, in m.
+
+    Returns
+    -------
+    np.ndarray
+        Fourier coefficients of the two centre lines, in m, of shape ``(2, 3, 3)``. The
+        first circle lies in the plane z = 0 about the origin and the second in the plane
+        y = 0, with its nearest place at the gap from that of the first along x. The
+        nearest place of each lies midway between two of its ``IN_PLANE_POINT_COUNT``
+        points.
+    """
+    first_radius, second_radius = radii
+    half_step = np.pi / IN_PLANE_POINT_COUNT
+    phase = np.pi + half_step
+    return np.array(
+        [
+            [
+                [0.0, 0.0, 0.0],
+                [-first_radius * np.sin(half_step), first_radius * np.cos(half_step), 0.0],
+                [first_radius * np.cos(half_step), first_radius * np.sin(half_step), 0.0],
+            ],
+            [
+                [first_radius + second_radius + gap, 0.0, 0.0],
+                [-second_radius * np.sin(phase), 0.0, second_radius * np.cos(phase)],
+                [second_radius * np.cos(phase), 0.0, second_radius * np.sin(phase)],
+            ],
+        ]
+    )
+
+
+def print_in_plane() -> None:
+    """Print at how many gaps the clearance without sides leaves its closed form."""
+    clear = jax.jit(
+        lambda coil_set, rotation, length: bforge.winding_pack_set_coil_clearance(
+            coil_set, IN_PLANE_POINT_COUNT, 0.0, 1.0, rotation, IN_PLANE_SIDE_POINT_COUNT, length
+        )
+    )
+    half_step = np.pi / IN_PLANE_POINT_COUNT
+    for radii in IN_PLANE_RADII:
+        smaller, larger = min(radii), max(radii)
+        chord_count = 2 if smaller == larger else 1
+        for name, (scale, is_turned, shift) in IN_PLANE_MOVES.items():
+            matrix = scale * (IN_PLANE_TURN if is_turned else np.eye(3))
+            length = scale * IN_PLANE_LENGTH
+            counts = []
+            furthest = 0.0
+            for rotation in IN_PLANE_ROTATIONS:
+                count = 0
+                for gap in IN_PLANE_GAPS:
+                    coil_set = circles_that_cross(radii, gap) @ matrix.T
+                    coil_set[:, 0, :] += np.asarray(shift)
+                    lowest_gap = (
+                        gap
+                        + smaller * (1.0 - np.cos(half_step))
+                        - larger * (1.0 / np.cos(half_step) - 1.0)
+                    )
+                    expected = scale * lowest_gap - length * np.log(
+                        4 * IN_PLANE_SIDE_POINT_COUNT * chord_count
+                    )
+                    relative_difference = abs(
+                        float(clear(coil_set, rotation, length)) / expected - 1.0
+                    )
+                    # A chord that is not counted leaves the closed form by l ln 2, which
+                    # is 1e-9 to 1.4e-8 of it, or by 2.4 mm at the size as given. The
+                    # section validation-a-line-in-the-plane-of-an-end of docs/validation.md
+                    # has the one row in which `main` is off by another amount.
+                    if relative_difference > 1.0e-10:
+                        count += 1
+                    else:
+                        furthest = max(furthest, relative_difference)
+                counts.append(count)
+            sys.stdout.write(
+                f"radii {radii[0]:g} m and {radii[1]:g} m, {name}: off the closed form at "
+                f"{', '.join(str(count) for count in counts)} of {len(IN_PLANE_GAPS)} gaps with a "
+                f"rotation of {', '.join(f'{rotation:g}' for rotation in IN_PLANE_ROTATIONS)} rad, "
+                f"and within {furthest:.1e} of it at the others\n"
+            )
+
+
 MODES = {
     "cost": print_costs,
     "slope": print_slopes,
@@ -862,6 +991,7 @@ MODES = {
     "beside": print_beside,
     "swept": print_swept,
     "search": print_search,
+    "in_plane": print_in_plane,
 }
 
 

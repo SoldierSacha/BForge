@@ -2915,6 +2915,14 @@ section 13, the decisions that hold for every release.
   since they would be as many gaps again. The derivative of a clearance jumps where a line begins
   to count. A width of zero gives the distance of the centre lines only to the second order of
   the step where a line counts and to the third elsewhere, where the plan said the third.
+  Corrected 2027-01-01, with issue 152: since issue 128 the distance of the centre lines
+  counts the lines between its points too, so the lowering through a line that counts is
+  gone. The lengths of a piece and of a tangent segment differ in the second order of the
+  step where the speed along a coil changes and in the third where it is even, as on a
+  circle, which the part "A width of zero" of section 12.8 of `docs/validation.md` has.
+  And the gap that is found on a line beside a piece can be above its lowest gap in the
+  second order, on a circle too:
+  [`validation-the-gap-found-on-a-line-beside-a-piece`](#validation-the-gap-found-on-a-line-beside-a-piece).
 - Added 2026-12-23, at the approval of the plan of issues 112 and 115: the gaps from one coil to
   one other coil, and from the plasma to one coil, are worked out again in the backward pass of a
   gradient with `jax.checkpoint` and not kept for every pair of coils, in the two clearances

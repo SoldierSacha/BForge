@@ -18,7 +18,11 @@ the tests of the turn of a piece, of the share of a line and of its search, whic
 written before those were built. Its part
 validation-lines-between-the-points-of-a-centre-line has the cases of the tests of the
 lines between the points of a centre line: two closed forms and two bounds that were
-written before the function was changed, and the rest with the tests or after them.
+written before the function was changed, and the rest with the tests or after them. Its
+part validation-a-line-in-the-plane-of-an-end has the cases of the tests of a line that
+lies in the plane in which two pieces end, which were written with the change, and its
+part validation-the-gap-found-on-a-line-beside-a-piece those of the tests of the gap that
+is found on a line beside a piece, which were written after the search that they hold.
 
 Expected values come from closed forms that are stated beside each test, from NumPy
 over the points, the pieces and the lines that is written here from the definitions of
@@ -66,6 +70,7 @@ from bforge.clearance import (
     _line_segment_gaps,
     _lowest_gaps_of_lines,
     _lowest_segment_gap_of_lines,
+    _part_between_ends,
     _piece_gaps,
     _smallest_pack_gap,
 )
@@ -1648,24 +1653,28 @@ def test_winding_pack_is_nearer_than_its_centre_line() -> None:
 # The sampled points: the consistency checks of section 12.6 of docs/validation.md.
 
 
-def crossing_circles(gap: float, point_count: int) -> FloatArray:
-    """Two circles of radius 2 m that pass each other at a right angle, at a distance.
+def crossing_circles(
+    gap: float, point_count: int, radii: tuple[float, float] = (2.0, 2.0)
+) -> FloatArray:
+    """Two circles that pass each other at a right angle, at a distance.
 
-    The first lies in the plane z = 0 about the origin and the second in the plane y = 0
-    about (4 + gap, 0, 0). Their nearest points are (2, 0, 0) and (2 + gap, 0, 0), where
-    the first runs along y and the second along z. Each circle is turned by half a step,
-    so that its nearest point lies midway between two points of its grid.
+    The radii are R1 and R2, both 2 m unless they are given. The first circle lies in
+    the plane z = 0 about the origin and the second in the plane y = 0 about
+    (R1 + R2 + gap, 0, 0). Their nearest points are (R1, 0, 0) and (R1 + gap, 0, 0),
+    where the first runs along y and the second along z. Each circle is turned by half
+    a step, so that its nearest point lies midway between two points of its grid.
     """
+    first_radius, second_radius = radii
     half_step = math.pi / point_count
     phase = math.pi + half_step
     second = np.array(
         [
-            [4.0 + gap, 0.0, 0.0],
-            [-2.0 * np.sin(phase), 0.0, 2.0 * np.cos(phase)],
-            [2.0 * np.cos(phase), 0.0, 2.0 * np.sin(phase)],
+            [first_radius + second_radius + gap, 0.0, 0.0],
+            [-second_radius * np.sin(phase), 0.0, second_radius * np.cos(phase)],
+            [second_radius * np.cos(phase), 0.0, second_radius * np.sin(phase)],
         ]
     )
-    coil_set: FloatArray = np.stack([circle(2.0, phase=half_step), second])
+    coil_set: FloatArray = np.stack([circle(first_radius, phase=half_step), second])
     return coil_set
 
 
@@ -2140,7 +2149,7 @@ def circles_crossing_at_a_point(
     in a plane through the x axis that is turned from the plane z = 0 by ``angle``, so
     that the two centre lines cross at that angle. The crossing lies ``first_offset``
     steps of the grid after the first point of the first coil and ``second_offset``
-    steps after that of the second: at 0.5 it is midway between two points.
+    steps before that of the second: at 0.5 it is midway between two points.
     """
     first_phase = 2.0 * math.pi / point_count * first_offset
     second_phase = 2.0 * math.pi / point_count * second_offset
@@ -2203,6 +2212,295 @@ def test_clearance_without_sides_of_turned_circles_is_their_distance_less_the_of
         coil_set, point_count, 0.0, 1.0, 0.3, side_point_count, length
     )
     assert_allclose(clearance, distance - length * math.log(4 * side_point_count), rtol=1e-12)
+
+
+# A line in the plane of an end: validation-a-line-in-the-plane-of-an-end (issue 152).
+
+# The sixty-four gaps, in m, at which the clearance without sides was found to change
+# with the rotation of the winding pack.
+IN_PLANE_GAPS = [0.05 + 0.01 * index for index in range(60)] + [
+    0.123456,
+    0.2718281828,
+    0.31415926,
+    0.7071,
+]
+
+
+@pytest.mark.parametrize("radii", [(2.0, 2.0), (3.0, 2.0)])
+def test_clearance_without_sides_of_crossing_circles_does_not_change_with_the_rotation(
+    radii: tuple[float, float],
+) -> None:
+    # Two circles that pass each other at a right angle, with 64 points each and each
+    # turned by half a step of x = pi / 64, so that the line between the two points
+    # beside its nearest place is the chord at R cos(x) from its centre. That chord lies
+    # in the plane in which the two pieces of the other circle beside its nearest place
+    # end, and they end where their axes meet, R' / cos(x) from the centre of that
+    # circle. The lowest gap of the chord of the circle of radius R to the pieces of the
+    # circle of radius R' is therefore g + R (1 - cos(x)) - R' (1 / cos(x) - 1). With
+    # equal radii both chords have it. With 3 m and 2 m the chord of the smaller circle
+    # is lower than that of the larger by 1 m (1 / cos(x) - cos(x)), 2.4 mm, and holds
+    # the smallest gap alone. With a width of zero every place of a cross-section is its
+    # centre, so each chord is in the clearance 4 S times, and with a length of 1e-9 m
+    # nothing else counts: the clearance is the lowest gap less l ln(4 S n), with n the
+    # number of chords that have it. A winding pack without sides has no rotation, so the
+    # result is the same at every rotation. Up to issue 152 it was l ln 2 higher, or
+    # 2.4 mm higher with the two radii, at 5 to 19 of these gaps with each of the three
+    # rotations that are not zero, where the place at which the plane cut the chord was
+    # made of rounding.
+    point_count, side_point_count, length = 64, 2, 1.0e-9
+    half_step = math.pi / point_count
+    smaller, larger = min(radii), max(radii)
+    chord_count = 2 if smaller == larger else 1
+    clearance = jax.jit(
+        lambda coil_set, rotation: winding_pack_set_coil_clearance(
+            coil_set, point_count, 0.0, 1.0, rotation, side_point_count, length
+        )
+    )
+    for gap in IN_PLANE_GAPS:
+        lowest_gap = (
+            gap + smaller * (1.0 - math.cos(half_step)) - larger * (1.0 / math.cos(half_step) - 1.0)
+        )
+        expected = lowest_gap - length * math.log(4 * side_point_count * chord_count)
+        coil_set = crossing_circles(gap, point_count, radii)
+        for rotation in (0.0, 0.3, 1.1, -0.7):
+            assert_allclose(clearance(coil_set, rotation), expected, rtol=1e-12)
+
+
+def places(
+    along: ArrayLike, across_normal: ArrayLike, across_binormal: ArrayLike
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Ends of lines by their offsets from a piece, in m, as `_part_between_ends` takes them."""
+    return jnp.asarray(along), jnp.asarray(across_normal), jnp.asarray(across_binormal)
+
+
+def test_line_in_the_plane_of_an_end_is_not_cut_where_its_ends_differ_by_rounding() -> None:
+    # Two thousand lines in the plane w = 0.1 + 0.3 u - 0.2 v, in which a piece ends after
+    # its cross-section. Each end of a line is put in the plane as floating-point numbers
+    # can, and then moved off it by up to three epsilons of its w, which is up to six
+    # units in its last place. Every line lies on the side of the other plane on which the
+    # piece is, so the whole of it is between the two planes, from the fraction 0 to the
+    # fraction 1.
+    random = np.random.default_rng(152)
+    across = random.uniform(-0.5, 0.5, (2, 2, 2000, 1))
+    units = random.integers(-3, 4, (2, 2000, 1))
+    along = (0.1 + 0.3 * across[:, 0] - 0.2 * across[:, 1]) * (
+        1.0 + units * np.finfo(np.float64).eps
+    )
+    first, last = _part_between_ends(
+        places(along[0], across[0, 0], across[0, 1]),
+        places(along[1], across[1, 0], across[1, 1]),
+        numbers_of_a_piece([0.1, 0.3, -0.2, 0.4, -0.1, 0.25], NO_TURN),
+    )
+    assert_allclose(first, np.zeros((2000, 1)), atol=0.0)
+    assert_allclose(last, np.ones((2000, 1)), rtol=0.0)
+
+
+@pytest.mark.parametrize(
+    ("after", "before", "across", "along", "largest_count"),
+    [
+        ((1.0, 0.0, 0.0), (1.0e3, 0.0, 0.0), (0.3, 0.2), 1.0, 96),
+        ((1.0, 0.5, 0.0), (1.0e3, 0.0, 0.0), (2.0, 0.3), 2.0, 112),
+        ((1.0, 0.0, 0.25), (1.0e3, 0.0, 0.0), (0.3, 4.0), 2.0, 112),
+        ((1.0e3, 0.0, 0.0), (1.0, 0.0, 0.0), (0.3, 0.2), -1.0, 96),
+    ],
+)
+def test_line_is_in_the_plane_of_an_end_up_to_64_roundings_of_the_terms_of_its_distance(
+    after: tuple[float, float, float],
+    before: tuple[float, float, float],
+    across: tuple[float, float],
+    along: float,
+    largest_count: int,
+) -> None:
+    # A line starts in the plane of an end, exactly, and ends k units in the last place
+    # of its w beyond it, at the same u and v. The distance beyond the plane changes by
+    # those k units. The rule of validation-a-line-in-the-plane-of-an-end takes the
+    # change as zero up to 64 rounding errors, each half an epsilon, of
+    # |h_0| + |w| + |k_u u| + |k_v v| with the last three of both ends: 32 epsilons of 3,
+    # 7, 7 and 3 here, with one epsilon the unit of a w of 1 and two the unit of a w of
+    # 2. That is 96, 112, 112 and 96 units. Up to there the plane does not cut the line,
+    # which is whole. One unit further it does, at the start of the line, where the line
+    # is in the plane: nothing of it is left. The other plane is 1 km away.
+    unit = float(np.spacing(abs(along)))
+    for count, last_fraction in ((largest_count, 1.0), (largest_count + 1, 0.0)):
+        first, last = _part_between_ends(
+            places([[along]], [[across[0]]], [[across[1]]]),
+            places([[along + math.copysign(count * unit, along)]], [[across[0]]], [[across[1]]]),
+            numbers_of_a_piece([*after, *before], NO_TURN),
+        )
+        assert_allclose(first, np.zeros((1, 1)), atol=0.0)
+        assert_allclose(last, np.full((1, 1), last_fraction), rtol=0.0, atol=0.0)
+
+
+# The gap that is found on a line beside a piece:
+# validation-the-gap-found-on-a-line-beside-a-piece (issue 152).
+
+# A straight piece whose two ends lean away from its cross-section beside its side at
+# u = 0.15 m: it ends at w = 2 + 0.5 u after the cross-section and at -w = 1.5 + 0.25 u
+# before it.
+LEANING_ENDS = [2.0, 0.5, 0.0, 1.5, 0.25, 0.0]
+
+
+def gaps_beside_an_untwisted_piece(
+    offsets: tuple[FloatArray, FloatArray, FloatArray], ends: list[float]
+) -> tuple[FloatArray, FloatArray]:
+    """Gap of places beside the straight piece of 0.3 m by 0.2 m, and their distance across it.
+
+    Section 12.1, for a piece that does not turn and for places that are not between its
+    sides. The offsets are those along the piece, along its normal and along its
+    binormal, in m. The distance across the piece is that to its cross-section in the
+    plane of the cross-section. The gap has, beside it, the part by which the place is
+    beyond an end of the piece, with the end taken as it is at the place of the
+    cross-section that is nearest to the place.
+    """
+    along, normal, binormal = offsets
+    held_normal, held_binormal = np.clip(normal, -0.15, 0.15), np.clip(binormal, -0.1, 0.1)
+    across = np.hypot(normal - held_normal, binormal - held_binormal)
+    beyond = np.maximum(
+        np.maximum(
+            along - (ends[0] + ends[1] * held_normal + ends[2] * held_binormal),
+            -along - (ends[3] + ends[4] * held_normal + ends[5] * held_binormal),
+        ),
+        0.0,
+    )
+    return np.hypot(across, beyond), across
+
+
+@pytest.mark.parametrize(("direction", "slope"), [(1.0, 0.25), (-1.0, 0.5)])
+def test_gap_found_on_a_line_along_a_piece_has_the_part_beyond_the_end_at_the_nearest_edge(
+    direction: float, slope: float
+) -> None:
+    # By hand. A line runs along the piece with LEANING_ENDS, 0.4 m beside its side at
+    # u = 0.15 m, from 3 m before the cross-section to 3 m after it, and back. Between
+    # the two planes as they are at the line, at u = 0.55 m, it runs from w = -1.6375 m
+    # to w = 2.275 m. Every place of it is 0.4 m from the piece across it, so the search,
+    # which looks across the piece, takes the first place of that part: the place in the
+    # plane of the end that the line comes from. At the edge nearest to the line the
+    # piece ends at w = -1.5375 m and at w = 2.075 m, so that place is 0.25 times 0.4 m,
+    # or 0.5 times 0.4 m, beyond the end, and its gap is 0.4 sqrt(1 + k^2) m with the
+    # slope k of that plane: 0.4123 m and 0.4472 m. The lowest gap of the line is 0.4 m,
+    # at its places beside the piece that are not beyond an end. So the gap that is found
+    # is above the lowest gap of the line by 0.4 (sec(beta) - 1) m, with tan(beta) = k.
+    beside = 0.4
+    found = _lowest_gaps_of_lines(
+        places([[-3.0 * direction]], [[0.15 + beside]], [[0.0]]),
+        places([[3.0 * direction]], [[0.15 + beside]], [[0.0]]),
+        numbers_of_a_piece(LEANING_ENDS, NO_TURN),
+        STRAIGHT_HALF_SIDES,
+    )
+    assert_allclose(found, [[beside * math.hypot(1.0, slope)]], rtol=1e-12)
+    along = np.linspace(-3.0, 3.0, 6001)
+    gaps, _ = gaps_beside_an_untwisted_piece(
+        (along, np.full(6001, 0.15 + beside), np.zeros(6001)), LEANING_ENDS
+    )
+    assert_allclose(np.min(gaps), beside, rtol=1e-15)
+
+
+def test_gap_found_on_a_line_beside_a_piece_is_within_the_lean_of_its_ends_of_the_lowest() -> None:
+    # Three hundred straight pieces of 0.3 m by 0.2 m that do not turn, each with ends
+    # 1 m to 2 m from its cross-section that lean by slopes of up to 0.5 along the normal
+    # and along the binormal, and beside each a straight line whose two ends are 0.05 m
+    # to 1 m beyond the side at u = 0.15 m, up to 1 m from the axis along the binormal
+    # and up to 4 m from the cross-section along the piece. A place of the part of the
+    # line between the two planes is beyond the end of the piece, as that end is at the
+    # nearest edge, by no more than its distance across the piece times the slope of the
+    # plane, k = hypot(k_u, k_v): the plane of an end, taken at the place and taken at
+    # that edge, differs by k_u and k_v times the offsets of the place from the edge. So
+    # the gap of the place is at most sqrt(1 + k^2) times its distance across. The search
+    # takes the place of the part that is nearest across the piece, at the distance d,
+    # and no place of the part has a gap below d. The gap found is therefore at least the
+    # lowest gap of the part and at most d sqrt(1 + k^2), with k the larger of the slopes
+    # of the two planes. The part, its lowest gap and d are taken here from 20,001 places
+    # of each line, which are up to 4e-4 m apart: the lowest gap and d of the places are
+    # above those of the line by 2e-4 m at the most.
+    random = np.random.default_rng(1522)
+    fraction = np.linspace(0.0, 1.0, 20001)
+    compared = 0
+    largest_share = 0.0
+    for _ in range(300):
+        ends = [
+            random.uniform(1.0, 2.0),
+            *random.uniform(-0.5, 0.5, 2),
+            random.uniform(1.0, 2.0),
+            *random.uniform(-0.5, 0.5, 2),
+        ]
+        first, last = (
+            (random.uniform(-4.0, 4.0), 0.15 + random.uniform(0.05, 1.0), random.uniform(-1.0, 1.0))
+            for _ in range(2)
+        )
+        found = float(
+            _lowest_gaps_of_lines(
+                places(*([[offset]] for offset in first)),
+                places(*([[offset]] for offset in last)),
+                numbers_of_a_piece(ends, NO_TURN),
+                STRAIGHT_HALF_SIDES,
+            )[0, 0]
+        )
+        along, normal, binormal = (
+            first[axis] + fraction * (last[axis] - first[axis]) for axis in range(3)
+        )
+        in_the_part = (along <= ends[0] + ends[1] * normal + ends[2] * binormal) & (
+            -along <= ends[3] + ends[4] * normal + ends[5] * binormal
+        )
+        if np.sum(in_the_part) < 1000:
+            continue
+        gaps, across = gaps_beside_an_untwisted_piece((along, normal, binormal), ends)
+        nearest_across = float(np.min(across[in_the_part]))
+        slope = max(math.hypot(ends[1], ends[2]), math.hypot(ends[4], ends[5]))
+        assert found >= float(np.min(gaps[in_the_part])) - 2.0e-4
+        assert found <= nearest_across * math.hypot(1.0, slope) + 1.0e-12
+        compared += 1
+        largest_share = max(
+            largest_share,
+            (found - nearest_across) / (nearest_across * (math.hypot(1.0, slope) - 1.0)),
+        )
+    # Of the 300 lines, 251 have a part of a twentieth of their length or more, and the
+    # gap found on one of them is 0.98 of the way from its distance across to the bound.
+    assert compared >= 200
+    assert largest_share >= 0.9
+
+
+@pytest.mark.parametrize("point_count", [64, 128])
+@pytest.mark.parametrize("width", [0.0, 0.1, 0.2])
+def test_clearance_of_circles_about_one_centre_is_the_gap_found_at_the_ends_of_their_lines(
+    point_count: int, width: float
+) -> None:
+    # Two circles in one plane about one centre, of the radii R = 2 m and R' = 2.6 m,
+    # with square winding packs of the width a that do not twist, the outer one turned
+    # by half a step x = pi / N. A cross-section of the outer pack then lies in the plane
+    # in which two pieces of the inner one end, and a line from one cross-section to the
+    # next runs along the piece between them. On the inner face of the outer pack, at
+    # r = R' - a / 2 from the centre, that line is the chord at r cos(x), and the piece
+    # has its outer side at R + a / 2: the line is d = r cos(x) - R - a / 2 from the piece
+    # across it, at every place. The piece ends at (R + a / 2) tan(x) from its
+    # cross-section along that side and at (R + a / 2 + d) tan(x) where the line is, so
+    # the two ends of the line are d tan(x) beyond its end, and their gap is d sec(x).
+    # The search of the line looks across the piece, where every place is as near, to
+    # rounding, and takes one of its two ends: the gap found is d sec(x) too, the line
+    # is no lower than its ends and adds nothing. Each place of the inner face has that
+    # gap to the two pieces that end in its plane: the three places of that side and the
+    # corner of each side beside it, five, or all twelve places for a width of zero. With
+    # a length of 1e-6 m nothing else counts, so the clearance is d sec(x) - l ln(2 N P)
+    # with P = 5 or 12. The lowest gap of the line itself is d, in the middle of the
+    # chord: d (sec(x) - 1) lower, which is 7.2e-4, 6.0e-4 and 4.8e-4 m with 64 points
+    # for the three widths and 1.8e-4, 1.5e-4 and 1.2e-4 m with 128.
+    length, side_point_count = 1.0e-6, 3
+    half_step = math.pi / point_count
+    across = (2.6 - 0.5 * width) * math.cos(half_step) - 2.0 - 0.5 * width
+    place_count = 5 if width > 0.0 else 4 * side_point_count
+    clearance = winding_pack_set_coil_clearance(
+        np.stack([circle(2.0), circle(2.6, phase=half_step)]),
+        point_count,
+        width,
+        1.0,
+        0.0,
+        side_point_count,
+        length,
+    )
+    expected = across / math.cos(half_step) - length * math.log(2 * point_count * place_count)
+    assert_allclose(clearance, expected, rtol=1e-11)
+    above_the_lowest = across * (1.0 / math.cos(half_step) - 1.0)
+    in_the_comment = {64: (7.2e-4, 6.0e-4, 4.8e-4), 128: (1.8e-4, 1.5e-4, 1.2e-4)}
+    assert_allclose(above_the_lowest, in_the_comment[point_count][round(10.0 * width)], rtol=5e-3)
 
 
 def test_no_winding_packs_that_cross_have_a_positive_clearance() -> None:
@@ -2271,7 +2569,7 @@ def test_clearance_is_that_of_the_deepest_place_of_a_line_through_a_winding_pack
     # l ln(4 / 3) at most, and by what the search of a line leaves: the lowest place of a
     # line in a piece is searched on the straight line that touches the path of the line
     # in the frame that turns with the piece, in the middle of the part of the line in
-    # that piece, so it can be higher than the lowest place of the line. The bound of
+    # that piece, so it can be less deep than the deepest place of the line. The bound of
     # section 12.1 on that is no use as a tolerance here: with lines 1 m long, across
     # pieces that turn by 0.155 rad, it is of the order of the depth itself. As a
     # consistency check, which section 12.8 records, the place found is above the lowest
@@ -2892,6 +3190,88 @@ def test_plasma_clearance_at_a_ratio_of_zero_is_its_limit_from_above_with_its_sl
         assert float(by_width) < -0.1
 
 
+# The two coils of point 1 of issue 134, with eight points each.
+KINKED_CURVE: FloatArray = np.array(
+    [[0.1, 0.2, 0.0], [0.0, 1.0, 0.1], [1.3, 0.0, 0.2], [0.05, 0.1, 0.15], [0.1, -0.05, 0.1]]
+)
+KINKED_COILS: FloatArray = np.stack(
+    [
+        KINKED_CURVE,
+        KINKED_CURVE
+        + np.array(
+            [[0.0, 0.0, 0.9], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.02, 0.0, 0.0], [0.0, 0.03, 0.0]]
+        ),
+    ]
+)
+
+
+def slope_from_above(result: Callable[[float], jax.Array]) -> float:
+    """Slope of a result at zero from above, from its values at 0, 1e-7 and 1e-6.
+
+    The difference quotient with the step h is the slope plus a term in h, to the
+    leading order, so ten times the quotient of 1e-7 less that of 1e-6, over nine, is
+    the slope without that term.
+    """
+    at_zero = float(result(0.0))
+    coarse = (float(result(1.0e-6)) - at_zero) / 1.0e-6
+    fine = (float(result(1.0e-7)) - at_zero) / 1.0e-7
+    return (10.0 * fine - coarse) / 9.0
+
+
+@pytest.mark.parametrize(
+    ("smoothing_length", "in_the_issue"), [(1.0e-3, -0.425988), (1.0e-2, -0.431877)]
+)
+def test_slope_of_the_coil_clearance_in_the_width_at_zero_is_the_slope_from_above(
+    smoothing_length: float, in_the_issue: float
+) -> None:
+    # Point 1 of issue 134. A width of zero is an edge of the domain, at which the
+    # clearance is finite, so its derivative in the width is the slope from inside, which
+    # is from above. Up to that issue it was the mean of the slopes on the two sides of
+    # zero, -0.425516 and -0.438478 here, where the slopes from below are -0.425044 and
+    # -0.445080: the place of a piece that is nearest to a point is held between two
+    # bounds, which are equal at a width of zero. The slope from above is taken here from
+    # difference quotients, and the issue has it to six digits.
+    def clearance(width: float) -> jax.Array:
+        return winding_pack_set_coil_clearance(
+            KINKED_COILS, 8, width, 1.5, 0.2, 2, smoothing_length
+        )
+
+    expected = slope_from_above(clearance)
+    assert_allclose(expected, in_the_issue, rtol=2e-6)
+    assert_allclose(jax.grad(clearance)(0.0), expected, rtol=1e-6)
+    assert_allclose(jax.jacfwd(clearance)(0.0), expected, rtol=1e-6)
+    # A winding pack without a width has no other side either, whatever the ratio of the
+    # two is: the clearance at a width of zero does not change with the ratio.
+    for ratio in (1.0e-30, 1.0e30):
+        assert_allclose(
+            winding_pack_set_coil_clearance(KINKED_COILS, 8, 0.0, ratio, 0.2, 2, smoothing_length),
+            clearance(0.0),
+            rtol=1e-12,
+        )
+
+
+def test_slope_of_the_plasma_clearance_in_the_width_at_zero_is_the_slope_from_above() -> None:
+    # Point 3 of issue 134: the docstring says which derivative a width of zero has. The
+    # clearance to the plasma takes the gap to the same pieces as the clearance between
+    # coils, and had the same mean of two slopes at a width of zero. The coil is the first
+    # of point 1 and the points of the plasma are the eight points of the second, with a
+    # smoothing length of 1e-2 m. The slope from above, taken from difference quotients,
+    # is -0.444697 and the one from below -0.451407. Up to that issue -0.448052 was
+    # returned, their mean.
+    plasma = np.asarray(curve_position(KINKED_COILS[1], 8))
+
+    def clearance(width: float) -> jax.Array:
+        return winding_pack_set_plasma_clearance(
+            KINKED_COILS[:1], 8, width, 1.5, 0.2, plasma, 1.0e-2
+        )
+
+    expected = slope_from_above(clearance)
+    from_below = -slope_from_above(lambda width: clearance(-width))
+    assert_allclose([expected, from_below], [-0.444697, -0.451407], rtol=2e-6)
+    assert_allclose(jax.grad(clearance)(0.0), expected, rtol=1e-6)
+    assert_allclose(jax.jacfwd(clearance)(0.0), expected, rtol=1e-6)
+
+
 @pytest.mark.parametrize(("width", "ratio"), [(0.0, 1.5), (-0.06, 1.5), (0.06, -1.5)])
 def test_slope_of_the_coil_clearance_with_the_coils_at_sides_that_are_not_positive(
     width: float, ratio: float
@@ -3011,9 +3391,9 @@ def test_one_coil_is_at_infinity_from_the_other_coils() -> None:
 
 
 def test_derivatives_of_a_result_of_infinity_are_zero_but_in_the_smoothing_length() -> None:
-    # The docstrings of the two clearances: a result of infinity does not change with
-    # the coils, the winding packs or the plasma, and its derivative in the smoothing
-    # length is not a number.
+    # The docstring of the clearance between coils: a result of infinity does not change
+    # with the coils or the winding packs, and its derivative in the smoothing length is
+    # nan or inf. It is nan here.
     def between_coils(coil_set: ArrayLike, width: ArrayLike, length: ArrayLike) -> jax.Array:
         return winding_pack_set_coil_clearance(coil_set, 8, width, 1.0, 0.0, 2, length)
 
@@ -3025,19 +3405,89 @@ def test_derivatives_of_a_result_of_infinity_are_zero_but_in_the_smoothing_lengt
     assert_allclose(in_the_width, 0.0, atol=1e-300)
     assert np.isnan(in_the_length)
 
-    def to_the_plasma(coil_set: ArrayLike, plasma: ArrayLike, length: ArrayLike) -> jax.Array:
-        return winding_pack_set_plasma_clearance(coil_set, 8, 0.1, 1.0, 0.0, plasma, length)
 
-    in_the_coil, _, in_the_length = jax.grad(to_the_plasma, argnums=(0, 1, 2))(
-        one_coil, jnp.zeros((0, 3)), 1.0e-3
+# The three ways in which `winding_pack_set_plasma_clearance` has no gap to take: no coil,
+# no point on the coils and no point of the plasma. Each is the coil set, the number of
+# points on a coil and the points of the plasma.
+NO_GAPS = [
+    (np.zeros((0, 5, 3)), 8, PLASMA_POINTS),
+    (THREE_COILS, 0, PLASMA_POINTS),
+    (THREE_COILS, 8, np.zeros((0, 3))),
+]
+
+
+@pytest.mark.parametrize(("coil_set", "point_count", "plasma"), NO_GAPS)
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_plasma_clearance_without_a_gap_is_a_constant_infinity(
+    differentiate: Callable[..., Callable[..., tuple[jax.Array, ...]]],
+    coil_set: FloatArray,
+    point_count: int,
+    plasma: FloatArray,
+) -> None:
+    # Point 2 of issue 134. Without a coil, without a point on the coils or without a
+    # point of the plasma there is no gap, which the shapes say, and the result is a
+    # constant: its derivatives are zero in every argument, in both modes. Up to that
+    # issue some of them were nan or inf, in forward mode and in the smoothing length,
+    # as the issue has it: each of the three cases fails in both modes without the change.
+    coils = jnp.asarray(coil_set)
+    points = jnp.asarray(plasma)
+
+    def clearance(*arguments: ArrayLike) -> jax.Array:
+        centre_lines, width, ratio, rotation, places, length = arguments
+        return winding_pack_set_plasma_clearance(
+            centre_lines, point_count, width, ratio, rotation, places, length
+        )
+
+    arguments = (coils, 0.1, 1.5, 0.3, points, 1.0e-3)
+    assert clearance(*arguments) == jnp.inf
+    for derivative in differentiate(clearance, argnums=tuple(range(6)))(*arguments):
+        assert_allclose(derivative, np.zeros(np.shape(derivative)), atol=0.0)
+    # The constant does not depend on the smoothing length: as the smooth minimum of no
+    # gaps the result was nan at a length of zero and minus infinity at a negative one.
+    for length in (0.0, -1.0e-3):
+        assert clearance(coils, 0.1, 1.5, 0.3, points, length) == jnp.inf
+
+
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_plasma_clearance_without_a_gap_leaves_the_derivative_of_the_one_beside_it(
+    differentiate: Callable[..., Callable[..., jax.Array]],
+) -> None:
+    # The case of point 2 of issue 134: one coil of four points and one point of the
+    # plasma, with a clearance of 5.14083249 m, beside the clearance of the same coil to
+    # no point of the plasma, which is inf, both with the same smoothing length. Up to
+    # that issue reverse mode gave nan for the derivative of the first in that length:
+    # it passes a zero back through the second, whose own derivative was not finite. The
+    # derivative is compared with a central difference.
+    coil = np.array(
+        [
+            [
+                [0.19, 0.18, 0.02],
+                [-0.01, -0.11, -1.13],
+                [1.32, -0.04, 0.23],
+                [0.06, 0.0, 0.35],
+                [0.19, 0.06, 0.0],
+            ]
+        ]
     )
-    assert_allclose(in_the_coil, np.zeros(one_coil.shape), atol=1e-300)
-    assert np.isnan(in_the_length)
-    _, in_the_plasma, in_the_length = jax.grad(to_the_plasma, argnums=(0, 1, 2))(
-        jnp.zeros((0, 5, 3)), jnp.asarray(PLASMA_POINTS), 1.0e-3
-    )
-    assert_allclose(in_the_plasma, np.zeros(PLASMA_POINTS.shape), atol=1e-300)
-    assert in_the_length == jnp.inf
+
+    def both(length: jax.Array) -> jax.Array:
+        return jnp.stack(
+            [
+                winding_pack_set_plasma_clearance(coil, 4, 0.06, 1.5, 0.42, plasma, length)
+                for plasma in (np.array([[5.45, -3.41, 1.43]]), np.zeros((0, 3)))
+            ]
+        )
+
+    values = both(jnp.asarray(0.3))
+    assert_allclose(values[0], 5.14083249, rtol=1e-9)
+    assert values[1] == jnp.inf
+    step = 1.0e-5
+    central_difference = float(
+        both(jnp.asarray(0.3 + step))[0] - both(jnp.asarray(0.3 - step))[0]
+    ) / (2.0 * step)
+    by_length = differentiate(both)(jnp.asarray(0.3))
+    assert_allclose(by_length[0], central_difference, rtol=1e-8)
+    assert_allclose(by_length[1], 0.0, atol=0.0)
 
 
 @pytest.mark.parametrize("side_point_count", [1, 0, -1])
@@ -3175,11 +3625,13 @@ def test_wrong_shapes_of_the_plasma_and_of_the_rotation_raise() -> None:
         with pytest.raises(ValueError, match="plasma_surface_position must have shape"):
             winding_pack_set_plasma_clearance(THREE_COILS, 8, 0.1, 1.0, 0.0, wrong_plasma, 1.0e-3)
     # A rotation is one angle, or one for each point of each coil: it is broadcast to
-    # the shape (C, N), as `winding_pack_set_peak_field` does.
+    # the shape (C, N), as `winding_pack_set_peak_field` does, and the error names it
+    # since issue 134.
+    rotation_error = r"winding_pack_rotation must be a scalar or have a shape that broadcasts to"
     for wrong_rotation in [np.zeros(5), np.zeros((2, 8)), np.zeros((3, 8, 1))]:
-        with pytest.raises(ValueError, match="broadcast"):
+        with pytest.raises(ValueError, match=rotation_error):
             winding_pack_set_coil_clearance(THREE_COILS, 8, 0.1, 1.0, wrong_rotation, 2, 1.0e-3)
-        with pytest.raises(ValueError, match="broadcast"):
+        with pytest.raises(ValueError, match=rotation_error):
             winding_pack_set_plasma_clearance(
                 THREE_COILS, 8, 0.1, 1.0, wrong_rotation, PLASMA_POINTS, 1.0e-3
             )

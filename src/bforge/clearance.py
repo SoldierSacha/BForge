@@ -1,7 +1,7 @@
 """Clearances between the coils of a set and from the coils to the plasma."""
 
 from collections.abc import Callable
-from functools import partial, reduce
+from functools import partial
 from typing import Any
 
 import jax
@@ -11,17 +11,28 @@ from jax.lax import stop_gradient
 from jax.scipy.special import logsumexp
 from numpy.typing import ArrayLike
 
-from bforge._guard import guarded
+from bforge._guard import every_entry_is_finite, guarded
 from bforge._smooth import smooth_minimum
-from bforge._validation import as_vector_sets, as_vectors
+from bforge._validation import as_scalar_grid, as_vector_sets, as_vectors
 from bforge.coil_set import _coil_set_derivative
-from bforge.curve import _norm, _unit_vectors
+from bforge.curve import _ROUNDING_UNIT, _norm, _unit_vectors
 from bforge.winding_pack import _frame, _surface_fractions, _surface_places
 
 # The smooth minimum of the gaps from points of one coil, or of the plasma, to one
 # coil, a scalar in m, given those points and the arrays that describe the tangent
 # segments or the pieces of that coil.
 _SmallestGap = Callable[[Array, tuple[Array, ...]], Array]
+
+# Number of rounding errors of the terms of the difference by which a straight line
+# goes beyond the plane of an end of a piece, from one of its ends to the other, up to
+# which `_part_between_ends` takes the line as one that keeps its distance from the
+# plane. The number is this package's choice.
+_IN_PLANE_ROUNDINGS = 64.0
+
+# Half a side, in m, that the two clearances of winding packs give a piece whose side is
+# zero, so that their derivative in the width at a width of zero is the slope from above.
+# It is below the rounding of the coordinates of any coil set larger than 1e-14 m.
+_SIDE_ABOVE_ZERO = 1.0e-30
 
 
 def curve_set_coil_distance(
@@ -305,8 +316,9 @@ def winding_pack_set_coil_clearance(
         scalar. The pieces stand for the winding pack where both sides are small
         compared with the radius of curvature of the centre line. Zero puts every
         place at the centre of its cross-section, and the result is then near
-        `curve_set_coil_distance` less :math:`\ell \ln(4 S)`, as the Notes say. A
-        negative value has no meaning.
+        `curve_set_coil_distance` less :math:`\ell \ln(4 S)`, as the Notes say. The
+        derivative at zero is the slope from above: a piece is given sides of 2e-30 m
+        there. A negative value has no meaning.
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
@@ -494,8 +506,8 @@ def winding_pack_set_coil_clearance(
     only a line passes through, less deep than :math:`\ell \ln(4 / 3)`, or, where
     the winding pack twists, less deep than the search of a line leaves: the path of
     the line in the frame that turns with a piece leaves the straight line of the
-    search, and the place that is found can be higher than the lowest place of the
-    line in that piece by up to
+    search, and the place that is found can be less deep below the sides of that
+    piece than the deepest place of the line by up to
     :math:`(L^2 / 4) \, (|\omega| + (\omega^2 + |\mathrm{d}\omega / \mathrm{d}s|) \, \rho)`
     to the leading order, with :math:`L` the length of the part of the line between
     the ends of the piece, :math:`\rho` its largest distance from the centre line and
@@ -531,7 +543,19 @@ def winding_pack_set_coil_clearance(
     :math:`|\mathrm{d} \omega / \mathrm{d} s| \, \Delta s^2 / 16` times that side
     on a coil of even speed. A line is a chord of the path of its place and stands
     off the surface by up to :math:`(\Delta s^2 / 8) \, \bigl(\kappa (1 + \kappa D)
-    + (|\mathrm{d} \omega / \mathrm{d} s| + \omega^2) D\bigr)`. The gap to a piece
+    + (|\mathrm{d} \omega / \mathrm{d} s| + \omega^2) D\bigr)`. The search of a
+    line looks across the piece, and beside a piece the gap of a place also has the
+    part by which the place is beyond the end of the piece, as that end is at the
+    edge nearest to the place. A place between the two planes can have such a part
+    where the planes lean away from the cross-section beside the piece, as on the
+    outside of a bend. Where the winding pack does not twist, the gap that is found
+    for a line beside a piece is therefore above the lowest gap of the line in that
+    piece by up to :math:`\eta \, (\sec \beta - 1)`, with :math:`\eta` the distance of
+    the place that is found from the piece across it and :math:`\beta` the angle by
+    which the plane of an end leans against the cross-section: that is
+    :math:`\eta \, (\kappa \Delta s)^2 / 8` to the leading order, and a line that runs
+    along a piece can have all of it. Where the winding pack twists, what the search
+    leaves, above, comes on top of it. The gap to a piece
     is taken in the plane of the cross-section through the point, and beside a
     winding pack that twists the nearest place of the pack can lie in another
     cross-section: a gap there is too large by up to the factor
@@ -558,7 +582,9 @@ def winding_pack_set_coil_clearance(
 
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_coil_distance`, half the spacing of
-    the points from them: the two lengths differ in the third order of the step. Each
+    the points from them: the two lengths differ in the second order of the step where
+    the speed along the centre line changes, and in the third where it is even, as on a
+    circle. Each
     place and each line of `curve_set_coil_distance` is then counted :math:`4 S` times,
     and the result is near that distance less :math:`\ell \ln(4 S)`.
 
@@ -636,8 +662,9 @@ def winding_pack_set_plasma_clearance(
         Length of the side of every cross-section along `winding_pack_normal`, in m, a
         scalar. The pieces stand for the winding pack where both sides are small
         compared with the radius of curvature of the centre line. Zero gives
-        `curve_set_plasma_distance` to the third order of the step along a coil, as
-        the Notes say, and a negative value has no meaning.
+        `curve_set_plasma_distance` to the second order of the step along a coil, as
+        the Notes say. The derivative at zero is the slope from above: a piece is
+        given sides of 2e-30 m there. A negative value has no meaning.
     winding_pack_ratio : ArrayLike
         ``winding_pack_width`` over the length of the side along
         `winding_pack_binormal`, dimensionless, a scalar. Zero, for which that side
@@ -654,17 +681,19 @@ def winding_pack_set_plasma_clearance(
         knows the plasma at these points alone. No point gives ``inf``.
     smoothing_length : ArrayLike
         Length :math:`\ell` of the smooth minimum, in m, a scalar: the gaps that are
-        within a few :math:`\ell` of the smallest share its weight. Zero gives ``nan``,
-        and a negative value has no meaning.
+        within a few :math:`\ell` of the smallest share its weight. Zero gives ``nan``
+        where there is a gap to take, and a negative value has no meaning.
 
     Returns
     -------
     Array
         The smooth minimum of the sampled gaps, in m, a scalar. It is at most the
         smallest of them and below it by at most :math:`\ell \ln K`. No coil gives
-        ``inf``. The derivatives of a result of ``inf`` are zero in the coils, in the
-        winding packs and in the plasma, and ``nan`` or ``inf`` in
-        ``smoothing_length``. A coil with a cross-section at which
+        ``inf``. Without a coil, without a point on the coils or without a point of
+        the plasma there is no gap, which is known from the shapes of the arguments
+        and from ``point_count``: the result is then a constant ``inf``, whatever
+        ``smoothing_length`` is, and its derivatives are zero in every argument.
+        Otherwise a coil with a cross-section at which
         `winding_pack_normal` is ``nan`` gives ``nan``, and so does a coil whose
         tangent turns by a right angle or more within half a step of the curve
         parameter.
@@ -736,8 +765,9 @@ def winding_pack_set_plasma_clearance(
 
     With sides of zero the pieces are parts of the tangents, which end in those planes
     and not, as the tangent segments of `curve_set_plasma_distance`, half the spacing
-    of the points from them. The two lengths differ in the third order of the step,
-    and the result is `curve_set_plasma_distance` to that difference.
+    of the points from them. The two lengths differ in the second order of the step
+    where the speed along the centre line changes, and in the third where it is even, as
+    on a circle, and the result is `curve_set_plasma_distance` to that difference.
 
     The gap is that to the winding pack. The layers of `required_coil_distance` between
     the plasma and the winding pack are not in it: a design asks for a clearance that
@@ -779,6 +809,12 @@ def winding_pack_set_plasma_clearance(
         winding_pack_ratio,
         winding_pack_rotation,
     )
+    # There is no gap without a coil, without a point on the coils or without a point of
+    # the plasma. The shapes and the number of points say so, and the result is a
+    # constant: as the smooth minimum of no gaps it would take its sign, and derivatives
+    # that are not finite, from the smoothing length.
+    if coefficients.shape[0] == 0 or point_count < 1 or plasma.shape[0] == 0:
+        return jnp.asarray(jnp.inf, dtype=jnp.float64)
 
     def _clearance(
         centre_lines: Array,
@@ -793,8 +829,8 @@ def winding_pack_set_plasma_clearance(
         # as the ratio goes to zero from above, and do not change with that side: it is
         # given as it comes out, without a derivative.
         half_sides = (
-            0.5 * pack_width,
-            guarded(jnp.divide, pack_ratio != 0.0, 0.5 * pack_width, pack_ratio),
+            _side_from_above(0.5 * pack_width),
+            _side_from_above(guarded(jnp.divide, pack_ratio != 0.0, 0.5 * pack_width, pack_ratio)),
         )
         # The gaps to one coil are worked out again where a gradient needs them, so that
         # they are not kept for every coil.
@@ -934,7 +970,10 @@ def _first_coils_clearance(
                 binormal_fraction,
             )
         )(centre_lines[:first_coil_count], pack_rotation[:first_coil_count])
-        half_sides = (0.5 * pack_width, 0.5 * pack_width / pack_ratio)
+        half_sides = (
+            _side_from_above(0.5 * pack_width),
+            _side_from_above(0.5 * pack_width / pack_ratio),
+        )
         # The gaps between two coils are worked out again where a gradient needs them, so
         # that they are not kept for every pair of coils.
         smallest_gap = jax.checkpoint(
@@ -956,6 +995,27 @@ def _first_coils_clearance(
     return guarded(
         _clearance, is_defined, coefficients, width, ratio, rotation, smoothing_length, hold=True
     )
+
+
+def _side_from_above(half_side: Array) -> Array:
+    """Half a side of a cross-section, with a side of zero taken as one just above zero.
+
+    A side of zero holds a place of a piece between two bounds that are equal, and the
+    derivative that JAX gives for that is the mean of the slopes on the two sides of
+    zero. A negative side has no meaning, so the slope at zero is the one from above.
+
+    Parameters
+    ----------
+    half_side : Array
+        Half the length of a side of a cross-section, in m, a scalar.
+
+    Returns
+    -------
+    Array
+        The same, in m, with a derivative of one everywhere, and `_SIDE_ABOVE_ZERO`
+        where it is zero. Half a side that is ``nan`` or infinite is left as it is.
+    """
+    return half_side + jnp.where(half_side == 0.0, _SIDE_ABOVE_ZERO, 0.0)
 
 
 def _has_a_result(smoothing_length: ArrayLike, *arrays: Array) -> Array:
@@ -981,7 +1041,7 @@ def _has_a_result(smoothing_length: ArrayLike, *arrays: Array) -> Array:
         or infinite, a scalar.
     """
     is_smoothed = jnp.asarray(smoothing_length, dtype=jnp.float64) != 0.0
-    return reduce(jnp.logical_and, (jnp.all(jnp.isfinite(array)) for array in arrays), is_smoothed)
+    return is_smoothed & every_entry_is_finite(*arrays)
 
 
 def _winding_pack(
@@ -1018,8 +1078,8 @@ def _winding_pack(
     ValueError
         If ``winding_pack_rotation`` does not broadcast to the shape ``(C, N)``.
     """
-    rotation = jnp.broadcast_to(
-        jnp.asarray(winding_pack_rotation, dtype=jnp.float64), (coil_count, max(point_count, 0))
+    rotation = as_scalar_grid(
+        winding_pack_rotation, (coil_count, max(point_count, 0)), "winding_pack_rotation"
     )
     return (
         jnp.asarray(winding_pack_width, dtype=jnp.float64),
@@ -1505,7 +1565,7 @@ def _ratio(numerator: Array, denominator: Array) -> Array:
 def _part_between_ends(
     start: tuple[Array, Array, Array], end: tuple[Array, Array, Array], numbers: tuple[Array, ...]
 ) -> tuple[Array, Array]:
-    """Part of each straight line that lies between the planes of the two ends of each piece.
+    r"""Part of each straight line that lies between the planes of the two ends of each piece.
 
     Parameters
     ----------
@@ -1526,13 +1586,45 @@ def _part_between_ends(
         shape ``(..., N)`` and from 0 to 1: the last at which it enters the side of a
         plane on which the piece lies and the first at which it leaves one, held
         within the line and in rising order. A line that leaves the side of one plane
-        before it enters that of the other has the part between the two crossings.
+        before it enters that of the other has the part between the two crossings. A
+        line whose two ends are equally far beyond a plane, to the rounding of the
+        Notes, is not cut by that plane.
+
+    Notes
+    -----
+    A line crosses a plane at the distance of its first end beyond the plane over the
+    change of that distance to its other end. For a line that lies in the plane both
+    are rounding errors, and their quotient is a place that means nothing. The
+    distance beyond a plane is :math:`\pm w - h_0 - k_u u - k_v v`, with the numbers
+    :math:`h_0`, :math:`k_u` and :math:`k_v` of the plane as `_end_planes` gives them
+    and the offsets :math:`w`, :math:`u` and :math:`v` of the place. The change counts
+    as zero where it is no larger than `_IN_PLANE_ROUNDINGS` rounding errors, each
+    half the machine epsilon, of
+
+    .. math::
+
+        |h_0| + \sum_\mathrm{ends} \bigl( |w| + |k_u u| + |k_v v| \bigr),
+
+    the sum of the sizes of its terms, with the terms of both ends of the line. The
+    rounding of the offsets themselves, which are differences of positions, is not
+    in that sum. :ref:`The validation record <validation-a-line-in-the-plane-of-an-end>`
+    has the cases that it was tried on.
     """
     first = jnp.full_like(start[0], -jnp.inf)
     last = jnp.full_like(start[0], jnp.inf)
     for plane, side in ((numbers[0:3], 1.0), (numbers[3:6], -1.0)):
         beyond_at_start = _beyond_end(start, plane, side)
         change = _beyond_end(end, plane, side) - beyond_at_start
+        size_of_terms = jnp.abs(plane[0])
+        for place in (start, end):
+            size_of_terms = (
+                size_of_terms
+                + jnp.abs(place[0])
+                + jnp.abs(plane[1] * place[1])
+                + jnp.abs(plane[2] * place[2])
+            )
+        keeps_its_distance = jnp.abs(change) <= _IN_PLANE_ROUNDINGS * _ROUNDING_UNIT * size_of_terms
+        change = jnp.where(keeps_its_distance, 0.0, change)
         crossing = -_ratio(beyond_at_start, change)
         first = jnp.where(change < 0.0, jnp.maximum(first, crossing), first)
         last = jnp.where(change > 0.0, jnp.minimum(last, crossing), last)

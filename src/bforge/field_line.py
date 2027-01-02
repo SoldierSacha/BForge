@@ -166,7 +166,14 @@ def poincare_section(
         that is for. Such a line leaves the
         derivatives of the other lines finite, unless ``field_function`` itself
         returns a derivative that is not finite for the point at which it has no
-        field.
+        field. A line that starts on the z axis, at a distance from it that is not
+        finite, or where the field is not finite, is known not to be followed before
+        its first step: the field is asked at the starts once, for its value alone.
+        Where ``steps_per_turn`` is 1 or more and another line starts at a finite
+        place and can be followed, every step asks the field for it at the start of
+        the first such line and at no place of its own, and it leaves the derivatives
+        of the other lines finite whatever derivative ``field_function`` returns at
+        its start.
 
     Raises
     ------
@@ -237,20 +244,41 @@ def poincare_section(
     >>> float(section[-1, 0, 2])
     0.62832
     """
-    start = _held_where_not_finite(as_vectors(start_position, "start_position"))
-    # A line that starts on the z axis has no toroidal angle. It is held at its start,
-    # and its points are set to nan at the end.
-    off_axis = ((start[:, 0] != 0.0) | (start[:, 1] != 0.0))[:, None]
-    start_radius = guarded(jnp.hypot, off_axis, start[:, :1], start[:, 1:2], otherwise=0.0)
-    start_angle = guarded(jnp.arctan2, off_axis, start[:, 1:2], start[:, :1], otherwise=0.0)
-    start_state = jnp.concatenate([start_radius, start[:, 2:]], axis=-1)
+    given_start = _held_where_not_finite(as_vectors(start_position, "start_position"))
+    # A line that starts on the z axis has no toroidal angle. One that starts at a
+    # distance from the axis that is not finite has a slope that is not finite, and one
+    # at whose start the field is not finite has no sense of the toroidal field for its
+    # steps to keep: each ends in its first step. None of them can be followed, which
+    # is known before the first step: from the start, and from the field there, which
+    # is asked once for its value alone. Where `steps_per_turn` is 1 or more and a line
+    # that can be followed starts at a finite place, the steps ask the field for such a
+    # line at the start of the first line that does, at every place of every step, so
+    # that such a line brings to the other lines no derivative of the field from its own
+    # start, or from a place at which no line that is followed asks the field. Its points
+    # are those of its own start, as they were: nan from its first step, and throughout
+    # on the z axis.
+    given_angle, given_state, off_axis = _cylindrical_start(given_start)
+    field_at_start = stop_gradient(field_function(given_start))
+    has_field = jnp.all(jnp.isfinite(field_at_start), axis=-1, keepdims=True)
+    is_followed = off_axis & jnp.isfinite(given_state[:, :1]) & has_field
+    can_stand_in = is_followed & jnp.isfinite(given_start[:, 2:])
+    is_stand_in = can_stand_in & (jnp.cumsum(can_stand_in, axis=0) == 1)
+    stand_in = jnp.sum(jnp.where(is_stand_in, stop_gradient(given_start), 0.0), axis=0)
+    has_a_stand_in = jnp.any(can_stand_in) & (steps_per_turn >= 1)
+    asks_on_its_way = is_followed | ~has_a_stand_in
+    start = jnp.where(asks_on_its_way, given_start, stand_in)
+    start_angle, start_state, _ = _cylindrical_start(start)
+    goes_on_at_first = jnp.where(has_a_stand_in, is_followed, off_axis)
     angle_step = 2.0 * jnp.pi / jnp.maximum(steps_per_turn, 1)
 
     def _field_on_lines(angle_offset: Array, radius_and_height: Array) -> tuple[Array, ...]:
         """Return each line's radius, the field on it, and the cosine and sine of its angle."""
+        # A line that has another's start for its own stays there, in its angle too.
+        angle = start_angle + jnp.where(asks_on_its_way, angle_offset, 0.0)
+        radius_and_height = jnp.where(asks_on_its_way, radius_and_height, start_state)
         radius, height = radius_and_height[:, :1], radius_and_height[:, 1:]
-        cosine = jnp.cos(start_angle + angle_offset)
-        sine = jnp.sin(start_angle + angle_offset)
+        cosine = jnp.cos(angle)
+        sine = jnp.sin(angle)
         field = field_function(jnp.concatenate([radius * cosine, radius * sine, height], axis=-1))
         return radius, field, cosine, sine
 
@@ -280,7 +308,7 @@ def poincare_section(
     # angle, against it, or neither: 1, -1, and 0 or nan. A line of neither ends in its
     # first step, where its slope is not finite.
     start_direction = _cylindrical_direction(
-        field_function(start), jnp.cos(start_angle), jnp.sin(start_angle)
+        field_at_start, jnp.cos(given_angle), jnp.sin(given_angle)
     )
     start_sign = jnp.sign(start_direction[:, 1:2])
 
@@ -316,9 +344,9 @@ def poincare_section(
         return lines, lines
 
     _, (turn_states, turn_is_traced) = jax.lax.scan(
-        _advance_one_turn, (start_state, off_axis), None, length=max(turn_count, 0)
+        _advance_one_turn, (start_state, goes_on_at_first), None, length=max(turn_count, 0)
     )
-    states = jnp.concatenate([start_state[None, :, :], turn_states])
+    states = jnp.concatenate([given_state[None, :, :], turn_states])
     is_traced = jnp.concatenate([off_axis[None, :, :], turn_is_traced])
     return guarded(
         lambda radius, height, cosine, sine: jnp.concatenate(
@@ -327,10 +355,32 @@ def poincare_section(
         is_traced,
         states[:, :, :1],
         states[:, :, 1:],
-        jnp.cos(start_angle),
-        jnp.sin(start_angle),
+        jnp.cos(given_angle),
+        jnp.sin(given_angle),
         otherwise=jnp.nan,
     )
+
+
+def _cylindrical_start(start: Array) -> tuple[Array, Array, Array]:
+    """Toroidal angle, radius and height of the starting points of field lines.
+
+    Parameters
+    ----------
+    start : Array
+        Starting point of each line, in m, of shape ``(N, 3)``.
+
+    Returns
+    -------
+    tuple[Array, Array, Array]
+        The toroidal angle of each start, in rad and of shape ``(N, 1)``; its distance
+        from the z axis and its height, in m and of shape ``(N, 2)``; and whether it is
+        off the z axis, of shape ``(N, 1)``. A start on the z axis has no angle: its
+        angle and its distance are zero, with derivatives of zero.
+    """
+    off_axis = ((start[:, 0] != 0.0) | (start[:, 1] != 0.0))[:, None]
+    radius = guarded(jnp.hypot, off_axis, start[:, :1], start[:, 1:2], otherwise=0.0)
+    angle = guarded(jnp.arctan2, off_axis, start[:, 1:2], start[:, :1], otherwise=0.0)
+    return angle, jnp.concatenate([radius, start[:, 2:]], axis=-1), off_axis
 
 
 def _held_where_not_finite(start: Array) -> Array:
@@ -344,9 +394,8 @@ def _held_where_not_finite(start: Array) -> Array:
     Returns
     -------
     Array
-        The same points. A line whose start has a coordinate that is ``nan`` or
-        infinite is followed from it as it is, and passes no derivative on to it: the
-        field at such a place has none.
+        The same points. No derivative passes to a start that has a coordinate that
+        is ``nan`` or infinite: the field at such a place has none.
     """
     is_finite = jnp.all(jnp.isfinite(start), axis=-1, keepdims=True)
     return jnp.where(is_finite, start, stop_gradient(start))

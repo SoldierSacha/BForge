@@ -8,7 +8,7 @@ from jax import Array
 from numpy.typing import ArrayLike
 
 from bforge._guard import guarded
-from bforge._validation import as_scalar_set, as_vector_sets, as_vectors
+from bforge._validation import as_scalar_grid, as_scalar_set, as_vector_sets, as_vectors
 from bforge.coil_force import (
     _CIRCULAR_REGULARIZATION,
     _regularized_magnetic_field,
@@ -401,9 +401,10 @@ def winding_pack_set_peak_field(
     Raises
     ------
     ValueError
-        If ``coil_set_coefficients`` does not have shape ``(C, M, 3)``, or
+        If ``coil_set_coefficients`` does not have shape ``(C, M, 3)``, if
         ``coil_currents`` does not have shape ``(C,)`` for the same number of coils
-        ``C``.
+        ``C``, or if ``winding_pack_rotation`` is neither a scalar nor of a shape that
+        broadcasts to ``(C, N)``.
 
     Notes
     -----
@@ -470,9 +471,8 @@ def winding_pack_set_peak_field(
     5.18
     """
     coefficients, currents = _coil_set(coil_set_coefficients, coil_currents)
-    rotation = jnp.broadcast_to(
-        jnp.asarray(winding_pack_rotation, dtype=jnp.float64),
-        (coefficients.shape[0], max(point_count, 0)),
+    rotation = as_scalar_grid(
+        winding_pack_rotation, (coefficients.shape[0], max(point_count, 0)), "winding_pack_rotation"
     )
     winding_pack = (
         jnp.asarray(winding_pack_width, dtype=jnp.float64),

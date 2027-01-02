@@ -160,3 +160,28 @@ def all_positive(*quantities: ArrayLike) -> Array:
         jnp.logical_and,
         (jnp.asarray(quantity, dtype=jnp.float64) > 0.0 for quantity in quantities),
     )
+
+
+def every_entry_is_finite(*quantities: ArrayLike) -> Array:
+    """Whether no entry of some quantities is ``nan`` or infinite.
+
+    A result that is taken from whole arrays, as a sum over the points of a surface or a
+    smooth minimum over the pieces of a coil set is, has no value where one entry of
+    them has none. This is the part of ``is_defined`` of `guarded` that finds it.
+
+    Parameters
+    ----------
+    *quantities : ArrayLike
+        The quantities, in any units and of any shapes, which need not broadcast.
+
+    Returns
+    -------
+    Array
+        True where every entry of every quantity is finite, a scalar. It is true for no
+        quantities and for quantities without entries.
+    """
+    return reduce(
+        jnp.logical_and,
+        (jnp.all(jnp.isfinite(jnp.asarray(quantity))) for quantity in quantities),
+        jnp.asarray(True),
+    )

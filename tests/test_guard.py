@@ -17,7 +17,13 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from bforge._guard import all_positive, guarded, guarded_formula, none_is_nan
+from bforge._guard import (
+    all_positive,
+    every_entry_is_finite,
+    guarded,
+    guarded_formula,
+    none_is_nan,
+)
 
 Mode = Callable[..., Callable[..., tuple[jax.Array, ...]]]
 
@@ -157,6 +163,20 @@ def test_all_positive_is_false_at_zero_below_it_and_for_no_number() -> None:
         [[True, True], [False, False]],
         rtol=0.0,
     )
+
+
+def test_every_entry_is_finite_is_one_answer_for_arrays_of_any_shapes() -> None:
+    grid, row = jnp.asarray([[1.0, -2.0], [0.0, 3.0]]), jnp.asarray([1.0e300, -1.0e-300, 0.0])
+
+    assert every_entry_is_finite(grid, row, 2).shape == ()
+    assert bool(every_entry_is_finite(grid, row, 2))
+    for not_finite in (jnp.nan, jnp.inf, -jnp.inf):
+        assert not bool(every_entry_is_finite(grid.at[1, 0].set(not_finite), row, 2))
+        assert not bool(every_entry_is_finite(grid, row.at[2].set(not_finite), 2))
+        assert not bool(every_entry_is_finite(grid, row, not_finite))
+    # Nothing is not finite where there is nothing: no quantity, and one without entries.
+    assert bool(every_entry_is_finite())
+    assert bool(every_entry_is_finite(jnp.zeros((0, 3)), 1.0))
 
 
 def test_derivative_of_a_value_that_is_put_in_is_its_own() -> None:

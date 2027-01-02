@@ -2339,6 +2339,11 @@ which stood as straight boxes until then.
 [`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line)
 has what issue 128 corrected: the lines between the points of a centre line, which
 `curve_set_coil_distance` counts since then.
+[`validation-a-line-in-the-plane-of-an-end`](#validation-a-line-in-the-plane-of-an-end)
+has what issue 152 corrected: a line that lies in the plane in which two pieces end.
+[`validation-the-gap-found-on-a-line-beside-a-piece`](#validation-the-gap-found-on-a-line-beside-a-piece)
+has what it corrected in this record: how far the gap that is found on a line beside a
+piece is above the lowest gap of the line.
 
 The tolerances of sections 12.2 and 12.4 were fixed in the plan of pull request 8, which
 the maintainer approved on 2026-12-02, and were committed here before the functions and
@@ -2455,7 +2460,11 @@ of the next cross-section of its coil, which stands for the surface between the 
 a piece of another coil a line has the gap of one of its places: of the part of the line
 between the two planes in which the piece ends, the place at which the distance to the
 cross-section of the piece is least, taken in the plane of the cross-section and
-negative inside it, by the depth below the nearest side. The search is made in the frame
+negative inside it, by the depth below the nearest side. A plane cuts the line where the
+line crosses it, and does not cut a line whose two ends are equally far beyond it, to the
+rounding of
+[`validation-a-line-in-the-plane-of-an-end`](#validation-a-line-in-the-plane-of-an-end).
+The search is made in the frame
 of the piece as it is turned in the middle of that part of the line. The frame turns
 along the line, so in it the line also moves about the axis of the piece, against the
 turn, and is not straight. It is taken as the straight line that touches its path in
@@ -2500,7 +2509,7 @@ gradient costs about what it costs on `main` (section 12.8). Where two pieces ho
 smallest gap of a line, the derivative is that of the later one.
 
 The axis of a piece and a line are straight and the winding pack is not. Between two
-cross-sections they differ from it, and with them a gap, in six ways that this section
+cross-sections they differ from it, and with them a gap, in seven ways that this section
 bounds and sections 12.3 and 12.8 test. `D` is half the diagonal of the cross-section,
 `theta` the angle of the frame along the coil, measured from a frame that is carried
 along it without turning about the tangent, and `omega = d theta / ds` its rate per
@@ -2548,14 +2557,16 @@ length:
   `(ds^2 / 8) (kappa (1 + kappa D) + (|d omega / ds| + omega^2) D)`: on the outside of
   a bend it lies inside the pack, and on the inside of a bend outside it. Until the
   second version of that pull request this bound was without the twist.
-- *The search of a line* finds the lowest place of the straight line that touches the
-  path of the line in the turning frame, and not of the path. Per square of the
-  fraction of the line, the path bends by `2 |alpha'| |d| + (alpha'^2 + |alpha''|) rho`
-  at the most, with `d` the step of the line across the piece and `rho` its distance
-  from the axis, and the straight line leaves it by one eighth of that times the square
-  of the part of the line, at the place that is found and at the lowest place alike. A
-  gap changes by no more than the place moves across the piece, so the gap of the place
-  that is found is above the lowest gap of the line in that piece by up to
+- *The search of a line* looks across the piece: it finds the place at which the
+  straight line that touches the path of the line in the turning frame is nearest to the
+  cross-section, or deepest in it, and not the place at which the path is. Per square of
+  the fraction of the line, the path bends by
+  `2 |alpha'| |d| + (alpha'^2 + |alpha''|) rho` at the most, with `d` the step of the
+  line across the piece and `rho` its distance from the axis, and the straight line
+  leaves it by one eighth of that times the square of the part of the line, at the place
+  that is found and at the nearest place alike. So the distance across the piece of the
+  place that is found, or minus its depth, is above the lowest of the line in that piece
+  by up to
 
       (2 P A + rho (A^2 + A2)) / 4,
 
@@ -2567,6 +2578,31 @@ length:
   is zero where the pack does not twist. The approval of 2026-12-24 had the search in
   the frame of the middle, with the line as it lies in that frame: section 12.8 has
   what a scan of lines past the corner of a twisting pack found with it.
+- *The gap that is found on a line beside a piece* can be more than its distance across
+  the piece. Beside a piece the gap of a place also has the part by which the place is
+  beyond the end of the piece, as that end is at the edge nearest to the place, and the
+  search does not look at that part. A place of the part of a line lies between the two
+  planes as they are at the place itself. The plane of an end differs there from what it
+  is at that edge by its slopes `k_u` and `k_v` times the offsets of the place from the
+  edge, so the place is beyond the end by up to `tan(beta)` times its distance across,
+  with `tan(beta) = hypot(k_u, k_v)`: `beta` is the angle by which the plane leans against
+  the cross-section, which is the angle between the tangent at the cross-section and the
+  tangent half a step from it, `kappa ds / 2` to the leading order. The gap of the place
+  that is found, at the distance `eta` across, is therefore at most `eta sec(beta)`.
+  Where the pack does not twist, no place of the part has a gap below `eta`, so the gap
+  that is found is above the lowest gap of the line in that piece by up to
+
+      eta (sec(beta) - 1),
+
+  which is `eta (kappa ds)^2 / 8` to the leading order: of the second order of the
+  spacing, and not zero. Where the pack twists, what the search leaves, above, comes on
+  top of it. A line that runs along a piece, beside it, can have all of it. A line that
+  passes between the sides of the piece has none: the place that is found is then its
+  deepest, and between the sides a place between the two planes is not beyond an end.
+  Up to issue 152 this record said of the bound of the search that the gap found was
+  above the lowest gap by no more than it, and so by nothing without twist.
+  [`validation-the-gap-found-on-a-line-beside-a-piece`](#validation-the-gap-found-on-a-line-beside-a-piece)
+  has the cases.
 - *A centre line* lies inside its tangent segments, which are outside the curve by up
   to `ds^2 kappa / 8` at their ends: a distance to something on the inside of the bend
   is too large by up to that. The straight line between two of its points, which
@@ -3049,7 +3085,8 @@ set: where an expected value is not a closed form, the comparison is a consisten
 | `test_gradient_through_a_line_matches_a_finite_difference` | The first of those crossings, moved along a direction in which both coils move, turn and change their shape | Central differences of the clearance and of its derivative over a step of 1e-6, and the derivative in forward mode | 1e-6, 1e-5 and 1e-12 |
 | `test_optimizer_converges_where_a_line_begins_to_count` | The case of the maintainer: one coil of three harmonics is moved and turned to the least cost at a clearance of 0.016 m to another, with 24 points and `l = 1 cm` | Converged at the bound, and the multiplier is the change of the least cost with the bound, taken from the least costs at bounds of 0.0155 and 0.0165 m | 1e-6 for the clearance, 1e-3 for the multiplier |
 | `test_piece_turns_about_its_tangent_along_its_length`, `test_place_along_a_piece_follows_the_length_of_the_piece_at_the_place` | Points beside a straight piece whose numbers are set by hand | The distance to the corner of the turned cross-section, by hand: the angle `2 atan(tau)` at the place `w / mu` | 1e-12 |
-| `test_derivatives_of_a_result_of_infinity_are_zero_but_in_the_smoothing_length`, `test_fewer_than_two_places_on_a_side_count_as_one` | One coil, no points on a coil, no points of the plasma. `side_point_count` of 1, 0 and -1 against 2 | `inf` with derivatives of zero in the coils, the winding pack and the plasma. The same result for 1, 0 and -1, above that for 2 by `l ln 2`, since every gap is then taken twice | 1e-300 for the zeros, 1e-9 |
+| `test_derivatives_of_a_result_of_infinity_are_zero_but_in_the_smoothing_length`, `test_fewer_than_two_places_on_a_side_count_as_one` | One coil in the clearance between coils. `side_point_count` of 1, 0 and -1 against 2 | `inf` with derivatives of zero in the coil and the winding pack, and `nan` in the smoothing length. The same result for 1, 0 and -1, above that for 2 by `l ln 2`, since every gap is then taken twice | 1e-300 for the zeros, 1e-9 |
+| `test_plasma_clearance_without_a_gap_is_a_constant_infinity`, `test_plasma_clearance_without_a_gap_leaves_the_derivative_of_the_one_beside_it`, since issue 134 | The clearance to the plasma without a coil, without a point on the coils and without a point of the plasma, in forward and in reverse mode. The coil and the point of the plasma of point 2 of the issue, beside the same coil without a point of the plasma, with one smoothing length | A constant `inf`, at a smoothing length of zero and below too, with derivatives of zero in every argument. 5.14083249 m, as the issue has it, with a derivative in the smoothing length that is a central difference over a step of 1e-5 m, and zero for the `inf` beside it | Zero exactly. 1e-9 for the value and 1e-8 for the derivative |
 | `test_winding_packs_that_overlap_like_a_plus_sign_need_places_a_shorter_side_apart` | Coaxial winding packs of 0.3 m by 0.1 m, one turned by a quarter turn, with centres up to 0.1 m apart along the radius and the axis, twelve offsets | At most zero with 4 places on a side and below zero with 5. With 3 places and centres 0.065 m and 0.06 m apart, the closed form `0.01 m - l ln 64` of the nearest place, which is positive | None, and 1e-6 |
 | `test_gap_has_its_whole_slope_where_it_is_zero`, `test_optimizer_finds_the_multiplier_of_a_gap_of_zero` | The point and the winding pack of part 2 | A slope of -1 on the face and on both sides of it, and the multipliers `2 (target - x)`, 2.125 and 1.125 | 1e-9, 1e-6 |
 | `test_clearance_of_flat_coils_has_no_kink_in_the_rotation`, `test_clearance_of_flat_coils_has_no_kink_in_a_bend_out_of_their_plane` | The two coaxial coils of part 3, at a rotation of 0 and of a quarter turn, and with a second harmonic out of the plane | By symmetry the clearance is even in the rotation and in the height of the harmonic, so its slope is zero if it has one: the slopes below and above are equal | 1e-5 m/rad over a step of 1e-6 rad. For the bend 1e-4 over a step of 1e-6 m and 2e-5 over 1e-7 m, since the curvature of the clearance makes the two slopes differ by the step times itself |
@@ -3126,9 +3163,9 @@ section 19.2, 0.23779 m where it was 0.23777 m, which no section records.
   positive result, because the line and its two ends add `3 X / 4` at the least. The
   test of the share of a line has the case: 0.005 m inside a corner, a result of
   +0.0116 m at the `l` of 0.0577 m of that test, where `l ln(4 / 3)` is 0.0166 m.
-- *The search of a line in a twisting winding pack* finds a place that is above the
-  lowest place of the line by up to the bound of section 12.1, of the second order of
-  the length of the line. `validation/clearance_lines.py search` takes 4000 straight
+- *The search of a line in a twisting winding pack* finds a place whose distance across
+  the piece, or minus its depth, is above the lowest of the line by up to the bound of
+  section 12.1, of the second order of the length of the line. `validation/clearance_lines.py search` takes 4000 straight
   lines past a corner of the winding pack of 0.2 m by 0.3 m on the circle of radius 2 m
   of section 12.3, within 0.03 m of it, in random directions and half a spacing to one
   and a half long, and compares the place found with the lowest of 4001 places on the
@@ -3231,10 +3268,19 @@ section 19.2, 0.23779 m where it was 0.23777 m, which no section records.
   repository prints these jumps and no test holds them.
 - *A width of zero* does not give the distance of the centre lines exactly, as it did:
   the pieces end in planes and the tangent segments at half the spacing of the points,
-  which differ in the third order of the step, and where a line is lower than its ends
-  the clearance between coils is lower by up to `ds^2 / (8 g)`, of the second order. The
-  plan said the third order for both. Since issue 128 the distance of the centre lines
-  counts its lines too, and that second part is gone:
+  which differ in the second order of the step where the speed along a coil changes and
+  in the third where it is even, and where a line is lower than its ends the clearance
+  between coils is lower by up to `ds^2 / (8 g)`, of the second order. The plan said the
+  third order for both, and this record said it of the two lengths until issue 152. With
+  `s` the speed along the curve and `delta` half a step of its parameter, a piece reaches
+  `s delta + s' delta^2 / 2` after its cross-section and `s delta - s' delta^2 / 2` before
+  it, to the third order, and a tangent segment `s delta` either way. The physics reviewer
+  of pull request 150 measured the largest difference of the two lengths: 6.33e-4, 7.89e-5
+  and 9.86e-6 m on circles of 2 m with 32, 64 and 128 points, which is `R (tan(x) - x)`
+  with `x` half a step and falls to an eighth with twice the points, and 1.259e-2,
+  3.079e-3, 7.490e-4 and 1.847e-4 m with 24, 48, 96 and 192 points on the three coils of
+  the tests, which falls to a quarter. Since issue 128 the distance of the centre lines
+  counts its lines too, and the lowering through a line is gone:
   [`validation-lines-between-the-points-of-a-centre-line`](#validation-lines-between-the-points-of-a-centre-line).
 - *One or two points on a coil* give `nan`, where the boxes gave a number.
 
@@ -3504,6 +3550,176 @@ section 18.2 with the variance bounded converges after its 27 iterations, which 
 request records. With the change each prints what it printed with the change at `b1fc89f`,
 with the same exception. So the comparison above holds on `main` as it is now, in every
 number of it.
+
+(validation-a-line-in-the-plane-of-an-end)=
+### 12.10 A line in the plane in which two pieces end: issue 152
+
+To a piece, a line of `winding_pack_set_coil_clearance` has the gap of one of its places,
+which is searched on the part of the line between the two planes in which the piece ends
+(section 12.8). That part is cut where the line crosses a plane, at the distance of its
+first end beyond the plane over the change of that distance to its other end. For a line
+that lies in the plane both are rounding errors, and the quotient cut the line at a place
+that meant nothing: a line whose lowest place was then outside the part that was left was
+not counted. The maintainer found that cause on 2027-01-01, for what pull request 150 had
+found: without sides, where a winding pack has no rotation, the result changed with the
+rotation.
+
+**The rule.** The distance of a place beyond a plane is `±w - h_0 - k_u u - k_v v`, with
+the three numbers `h_0`, `k_u` and `k_v` of the plane and the offsets `w`, `u` and `v` of
+the place along the tangent, the normal and the binormal of the piece. The change of
+that distance from one end of a line to the other now counts as zero where it is no larger
+than 64 rounding errors, each half the machine epsilon, of the sum of the sizes of its
+terms, `|h_0|` and `|w| + |k_u u| + |k_v v|` of each of the two ends. A plane does not cut
+such a line, as it does not cut a line whose change is zero. The maintainer set the rule
+and the number with the issue. That a rounding error is half the machine epsilon, as
+`_ROUNDING_UNIT` of the library has it, is how the rule was read here. The sum has the
+rounding of the terms as they are added and not that of the offsets themselves, which are
+differences of positions and are rounded by the size of the positions.
+
+**The crossing circles.** `validation/clearance_lines.py in_plane` takes two circles
+with 64 points each that pass each other at a right angle, each turned by half a step
+`x = π / 64`, so that the chord between the two points beside the nearest place of each
+lies in the plane in which two pieces of the other end. The chord of the circle of radius
+`R` is `g + R (1 - cos x) - R' (1 / cos x - 1)` from the place where those pieces of the
+circle of radius `R'` end, at the gap `g` of the circles. Without sides each chord is in
+the clearance `4 S` times, and with a smoothing length of 1e-9 m nothing else counts: the
+clearance is the smaller of the two gaps less `l ln(4 S n)`, with `n` the number of chords
+that have it, at every rotation of the winding pack. With radii of 3 m and 2 m the chord of
+the smaller circle is 2.4 mm lower than the other and has it alone. The script counts, over 64 gaps
+from 0.05 m to 0.71 m and with two places on a side, the gaps at which the result is not
+within 1e-10 of that closed form: a chord that is not counted leaves it by `l ln 2`, 1e-9
+to 1.4e-8 of it, or by 2.4 mm at the size as given. The script does not print by how much
+a result is off. The first review round of the pull request measured it on `main`: by one
+of those two amounts in every row of the table below but one, and by 0.43 mm to 0.76 mm
+in the nine results that are off in the row with radii of 3 m and 2 m, turned and moved
+by (0.4, -1.3, 2.2) m. Each entry has the four counts for the rotations 0, 0.3,
+1.1 and -0.7 rad. The set is taken as it is, moved, turned by the rotation of the tests
+(0.7 rad about z, then 1.1 rad about x) and scaled, the smoothing length with it. It ran
+on `main` at `c8dc959` and with the change, on one machine, on 2027-01-01.
+
+| Radii, in m | The set | Off the closed form on `main` | With the change | Elsewhere within |
+|---|---|---|---|---|
+| 2 and 2 | as it is | 0, 8, 12, 12 | 0, 0, 0, 0 | 9.1e-15 |
+| 2 and 2 | moved by (0.4, -1.3, 2.2) m | 0, 0, 4, 0 | 0, 0, 0, 0 | 7.3e-15 |
+| 2 and 2 | turned | 2, 4, 3, 1 | 0, 0, 0, 0 | 6.9e-15 |
+| 2 and 2 | turned and moved by (0.4, -1.3, 2.2) m | 7, 1, 2, 3 | 0, 0, 0, 0 | 1.0e-14 |
+| 2 and 2 | moved by (30, -20, 10) m | 0, 14, 5, 8 | 0, 0, 0, 0 | 7.7e-14 |
+| 2 and 2 | turned and moved by (30, -20, 10) m | 1, 0, 0, 0 | 1, 0, 0, 0 | 5.7e-14 |
+| 2 and 2 | moved by (1000, 0, 0) m | 0, 7, 13, 15 | 0, 0, 0, 0 | 2.1e-12 |
+| 2 and 2 | a thousandth of the size | 5, 13, 12, 14 | 0, 0, 0, 0 | 1.1e-14 |
+| 2 and 2 | a thousand times the size | 1, 4, 6, 2 | 0, 0, 0, 0 | 1.1e-14 |
+| 3 and 2 | as it is | 0, 5, 19, 19 | 0, 0, 0, 0 | 6.2e-15 |
+| 3 and 2 | moved by (0.4, -1.3, 2.2) m | 0, 3, 8, 21 | 0, 0, 0, 0 | 6.8e-15 |
+| 3 and 2 | turned | 0, 0, 0, 0 | 0, 0, 0, 0 | 5.6e-15 |
+| 3 and 2 | turned and moved by (0.4, -1.3, 2.2) m | 3, 4, 1, 1 | 0, 0, 0, 0 | 9.3e-15 |
+| 3 and 2 | moved by (30, -20, 10) m | 0, 8, 0, 14 | 0, 0, 0, 0 | 8.5e-14 |
+| 3 and 2 | turned and moved by (30, -20, 10) m | 0, 0, 0, 0 | 0, 0, 0, 0 | 6.9e-14 |
+| 3 and 2 | moved by (1000, 0, 0) m | 0, 6, 17, 15 | 0, 0, 0, 0 | 1.3e-12 |
+| 3 and 2 | a thousandth of the size | 9, 15, 10, 20 | 0, 0, 0, 0 | 1.1e-14 |
+| 3 and 2 | a thousand times the size | 1, 5, 8, 5 | 0, 0, 0, 0 | 3.6e-15 |
+
+The last column is the largest relative distance from the closed form at the gaps that
+are on it, with the change. On `main` the result is off the closed form at 396 of the
+4,608 clearances of the table, also with a rotation of zero once the set is turned or
+scaled. With the
+change it is off at one.
+
+**What the rule leaves.** The one is the set of two circles of 2 m, turned and moved by
+(30, -20, 10) m, at the gap of 0.25 m with a rotation of zero: the result is `l ln 2`
+above the closed form, on `main` too. The whole of each circle lies in a plane in which
+two pieces of the other end, so every line of it is in such a plane. A scratch script
+that takes the function apart shows the change of the distance beyond that plane for the
+512 pairs of a line and such a plane there: it is above 64 rounding errors of its terms
+at 29 of them, and up to 103. The set is 37 m from the origin, where a position is rounded
+by 4e-15 m and the sum of the terms of a line is 0.34 to 1.52 m. The rule counts the rounding of the
+terms, as the maintainer set it, and a set that far from the origin can leave it. This
+is recorded and not changed.
+
+**The tests.** `tests/test_clearance.py` has three, written with the change.
+
+| Test | What it holds | Source of the expected value |
+|---|---|---|
+| `test_clearance_without_sides_of_crossing_circles_does_not_change_with_the_rotation` | The first and the tenth row of the table: the closed form to 1e-12 at all 64 gaps and the four rotations | The closed form above |
+| `test_line_in_the_plane_of_an_end_is_not_cut_where_its_ends_differ_by_rounding` | 2,000 lines in the plane of an end, each end moved off it by up to three epsilons of its `w`, are whole | The definition of the part between two planes |
+| `test_line_is_in_the_plane_of_an_end_up_to_64_roundings_of_the_terms_of_its_distance` | A line that starts in a plane and ends `k` units in the last place beyond it is whole up to 96, 112, 112 and 96 units and is cut one unit further, for the two planes and for a plane that slopes along the normal or along the binormal | The rule above, worked out for the four cases in the comment of the test |
+
+On `main` the first fails at both pairs of radii, the second fails, and the third fails in
+its four cases. Twelve changes of the rule were each made in a copy of the function, and
+the three tests were run on it: 63 and 65 rounding errors in place of 64, a whole epsilon
+for each, the sum without `|h|`, without `|w|`, without `|k_u u|` or without `|k_v v|`,
+with the terms of one end alone (either), the rule for one of the two planes alone
+(either), and no rule. Each fails a test. A thirteenth, "smaller than" in place of "no
+larger than", passes them all: no line was found whose change is the bound itself.
+
+**Coil sets drawn at random.** On 120 sets of three coils, with 24 points each, two
+harmonics, a width of zero, of 0.05 m or of 0.2 m, one to three places on a side and a
+smoothing length from 1e-6 to 1e-2 m, the clearance on `main` and with the change is the
+same in every bit at 119. At one it differs by 2.2e-16 m, with a
+value of 0.273 m. The gradients in the coils, the two sizes, the rotation and the
+smoothing length are the same in every bit at the 119 and differ by 6.6e-24 at the most
+at the one. The script is scratch. The maintainer reported a trial of the same kind with
+the issue, on a copy of `14dc3c0`: on 120 random sets of three coils every value the same in
+every bit and the gradients to 2e-44, and on crossing circles of 2 and 2 m, 3 and 2 m and
+2 and 3 m, with 64 and 128 points, 64 gaps and a smoothing length of 1e-6 m, no result
+that changes with the rotation, to 3.3e-16 m, where 4 to 15 of the 64 gaps changed by up
+to 2.4e-3 m wherever it failed before.
+
+(validation-the-gap-found-on-a-line-beside-a-piece)=
+### 12.11 The gap that is found on a line beside a piece: issue 152
+
+Section 12.1 said that the place which the search of a line finds is above the lowest
+place of the line by a bound that is zero where the pack does not twist, and the
+docstring of `winding_pack_set_coil_clearance` gave that bound for the gap. The physics
+reviewer of pull request 150 found that it does not hold for the gap: on two circles in
+one plane about one centre, of 2.0 m and 2.6 m with 64 points and no twist, the place
+found was 7.2e-4 m above the lowest gap of the line with a width of zero and 6.0e-4 m with
+a width of 0.1 m, with the outer circle turned by half a step, and 1.8e-4 m and 1.5e-4 m
+with it turned by a quarter of a step. The maintainer's answer of 2027-01-01, with issue
+152: only the statement is wrong. The place is the nearest across the piece, but the gap
+also has a part beyond the end of the piece, so the gap found can lie above the lowest
+one. The search stays as it is, and section 12.1 and the docstring now say what it
+leaves. The maintainer measured 7.2e-4 m with 64 points and 1.8e-4 m with 128 on those
+circles without sides, and noted that this is of the second order, and about an eighth
+of how far the two polygons are from their circles, 5.5e-3 m with 64 points.
+
+**The size, in closed form.** With the outer circle turned by half a step `x = π / N`,
+a cross-section of the outer pack lies in the plane in which two pieces of the inner one
+end, and the line from one cross-section to the next runs along the piece between them.
+For square packs of the width `a`, the line on the inner face of the outer pack is the
+chord at `r cos x` from the centre, `r = R' - a / 2`, and the outer side of the piece is
+at `R + a / 2`: every place of the line is `d = r cos x - R - a / 2` from the piece
+across it. The planes of the ends lean by `x`, so the two ends of the line are `d tan x`
+beyond the end of the piece as it is at that side, and their gap is `d sec x`. Every
+place of the line is as near across the piece, to rounding, and the search takes one of
+its two ends. The gap found is `d sec x`, and the lowest gap of the line is `d`, in the
+middle of the chord. In the terms of section 12.1, `eta` is `d` and `beta` is `x`:
+
+| Points | Width, in m | `d`, in m | The gap found, in m | Above the lowest gap of the line, in m |
+|---|---|---|---|---|
+| 64 | 0 | 0.5968682 | 0.5975880 | 7.20e-4 |
+| 64 | 0.1 | 0.4969284 | 0.4975277 | 5.99e-4 |
+| 64 | 0.2 | 0.3969886 | 0.3974674 | 4.79e-4 |
+| 128 | 0 | 0.5992169 | 0.5993975 | 1.81e-4 |
+| 128 | 0.1 | 0.4992320 | 0.4993824 | 1.50e-4 |
+| 128 | 0.2 | 0.3992470 | 0.3993673 | 1.20e-4 |
+
+The last column is `d (sec x - 1)`, which is `d x^2 / 2` to the leading order: a quarter
+with twice the points, so of the second order of the spacing, and proportional to the
+distance across. The numbers are those of the closed form, and the third test below
+holds the clearance of the library to them. The line adds nothing to that clearance: its
+gap found is that of its two ends. So the clearance is `d sec x` less its offset, and
+`d sec x` is `(R + a / 2) (sec x - 1)` below the gap of the winding packs themselves,
+`R' - R - a`: that is the distance by which the pieces reach beyond the winding pack on
+the outside of a bend, which section 12.1 has, 2.4e-3 to 2.5e-3 m with 64 points here.
+
+**The tests.** `tests/test_clearance.py` has three, written with the correction. They
+hold what the search does, which is not changed.
+
+| Test | What it holds | Source of the expected value |
+|---|---|---|
+| `test_gap_found_on_a_line_along_a_piece_has_the_part_beyond_the_end_at_the_nearest_edge` | A line 0.4 m beside a straight piece whose ends lean by slopes of 0.25 and 0.5: the gap found is `0.4 sqrt(1 + k^2)` m to 1e-12, with `k` the slope of the plane that the line comes from, and the lowest gap of the line is 0.4 m | By hand, in the comment of the test, and 6,001 places of the line by the definition of section 12.1 |
+| `test_gap_found_on_a_line_beside_a_piece_is_within_the_lean_of_its_ends_of_the_lowest` | 300 straight pieces with ends that lean by slopes of up to 0.5 either way, and a line beside each: at the 251 whose part is a twentieth of the line or more, the gap found is at least the lowest gap of the part, to 2e-4 m, and at most `sqrt(1 + k^2)` times the least distance across, which one of them reaches to 0.98 | The bound of section 12.1, with the part, its lowest gap and its least distance across from 20,001 places of each line by the definition |
+| `test_clearance_of_circles_about_one_centre_is_the_gap_found_at_the_ends_of_their_lines` | The six rows of the table: the clearance is `d sec x - l ln(2 N P)` to 1e-11, with a smoothing length of 1e-6 m, three places on a side and `P` the 5 places of a cross-section on the inner face, or all 12 for a width of zero | The closed form above |
 
 ## 13. The optimizer: its batteries, a judge without feasibility slack, and what they settle
 

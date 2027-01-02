@@ -7,6 +7,7 @@ from numpy.testing import assert_array_equal
 from bforge._validation import (
     as_counted_or_uniform_vectors,
     as_counted_vectors,
+    as_scalar_grid,
     as_scalar_or_scalar_set,
     as_scalar_set,
     as_scalars,
@@ -161,6 +162,38 @@ def test_wrong_shape_of_surface_coefficients_raises_value_error_naming_the_argum
         ValueError, match=r"plasma_surface_coefficients must have shape \(M \+ 1, 2N \+ 1, 2\)"
     ):
         as_surface_coefficients(np.zeros(shape), "plasma_surface_coefficients")
+
+
+def test_scalar_or_one_value_for_each_item_stands_for_every_item_of_every_set() -> None:
+    name = "winding_pack_rotation"
+    grid = as_scalar_grid(2, (2, 3), name)
+
+    assert isinstance(grid, jax.Array)
+    assert grid.dtype == jnp.float64
+    assert_array_equal(grid, [[2.0, 2.0, 2.0], [2.0, 2.0, 2.0]])
+    assert_array_equal(as_scalar_grid([1, 2, 3], (2, 3), name), [[1.0, 2.0, 3.0], [1.0, 2.0, 3.0]])
+    assert_array_equal(as_scalar_grid([[1], [2]], (2, 3), name), [[1.0, 1.0, 1.0], [2.0, 2.0, 2.0]])
+    assert_array_equal(as_scalar_grid([[7]], (2, 3), name), [[7.0, 7.0, 7.0], [7.0, 7.0, 7.0]])
+    assert_array_equal(
+        as_scalar_grid([[1, 2, 3], [4, 5, 6]], (2, 3), name), [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+    )
+    assert as_scalar_grid(0.5, (0, 3), name).shape == (0, 3)
+    assert as_scalar_grid(0.5, (2, 0), name).shape == (2, 0)
+    assert as_scalar_grid(np.empty((0, 3)), (0, 3), name).shape == (0, 3)
+
+
+@pytest.mark.parametrize("shape", [(2,), (5,), (3, 3), (2, 4), (3, 1), (1, 2, 3), (2, 3, 1)])
+def test_wrong_shape_of_a_scalar_grid_raises_value_error_naming_the_argument(
+    shape: tuple[int, ...],
+) -> None:
+    # A shape broadcasts where it has no more axes and each axis, from the last, has a
+    # length of one or the length asked for: two values do not stand for three points.
+    with pytest.raises(
+        ValueError,
+        match=r"winding_pack_rotation must be a scalar or have a shape that broadcasts to "
+        r"\(2, 3\), got",
+    ):
+        as_scalar_grid(np.zeros(shape), (2, 3), "winding_pack_rotation")
 
 
 def test_scalar_stands_for_every_item_of_a_set() -> None:
