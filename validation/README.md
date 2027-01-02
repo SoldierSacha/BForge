@@ -105,14 +105,18 @@ clearance, prints the gap between the eighteen coils of section 20.5 with more p
 a coil, and prints how far the corners of two twisting winding packs are from their
 pieces, how much larger the gaps beside those winding packs are than the distances to
 them, and how far the place that the search of a line finds in a twisting winding pack
-is above the lowest place of the line. Its `swept` prints the clearances of the coils of
+is above the lowest place of the line. Its `in_plane` counts the gaps at which the
+clearance of two crossing circles without sides leaves its closed form, where a line of
+one circle lies in the plane in which two pieces of the other end. Its `swept` prints the
+clearances of the coils of
 NCSX, HSX and W7-X beside the distances between their swept winding packs, which
 `simsopt_swept_packs.py` takes with SIMSOPT and writes to
 `output/simsopt_swept_packs.json`: run that script first. Its `cost` and its `search`
 call private functions of `src/bforge/clearance.py`, the first so that
 the coils of a part of a set are taken against all of them, as `stellarator_coils` takes
 them, and the second for the pieces of one coil and the gap of a place to them. `cost`,
-`slope`, `pinned`, `finer`, `corners`, `beside` and `swept` run on another revision of
+`slope`, `pinned`, `finer`, `corners`, `beside`, `swept` and `in_plane` run on another
+revision of
 the package too, given with `PYTHONPATH`, which is how two revisions are compared. `cost`
 takes three minutes, `finer` five and the other modes less.
 `w7x_coil_spacing.py` evaluates the gap between the coils of Wendelstein 7-X with their cases, for
@@ -150,7 +154,7 @@ with such a part the lines of `scan` that turn back.
 | `w7x_coil_spacing.py` | The gap between the coils of W7-X with their cases at four times their size, by `coil_coil_clearance` and by a sampling in NumPy, and the plant's `coil_coil_gap` against both; and the six numbers of those coils in the notebook of `examples/`, with the smallest plant that the notebook finds | 21.4, `validation-notebook-coils-and-quench-limit` |
 | `axis_from_circles.py` | `optimize` from circles to coils with a magnetic axis and a given field strength | 20.7 |
 | `axis_scan.py` | The magnetic axis and the field strength along it on 800 coil sets drawn at random, against closed field lines of SciPy | 20.8 |
-| `clearance_lines.py` | The time and the memory of a clearance between winding packs and of its gradient, the largest change of its derivative as one coil passes another, two quantities of the coils of section 19.2 bit for bit, the overlaps like a plus sign that have a positive clearance, the gap between the eighteen coils with more points, the gaps from the corners of twisting winding packs to their pieces, the gaps beside those winding packs against the distance to them, the clearances of the coils of NCSX, HSX and W7-X against the swept winding packs of `simsopt_swept_packs.py`, and how far the place that the search of a line finds is above its lowest place | 12.5, 12.8, 20.5 |
+| `clearance_lines.py` | The time and the memory of a clearance between winding packs and of its gradient, the largest change of its derivative as one coil passes another, two quantities of the coils of section 19.2 bit for bit, the overlaps like a plus sign that have a positive clearance, the gap between the eighteen coils with more points, the gaps from the corners of twisting winding packs to their pieces, the gaps beside those winding packs against the distance to them, the clearances of the coils of NCSX, HSX and W7-X against the swept winding packs of `simsopt_swept_packs.py`, how far the place that the search of a line finds is above its lowest place, and the gaps at which the clearance of two crossing circles without sides leaves its closed form | 12.5, 12.8, 20.5, [`validation-a-line-in-the-plane-of-an-end`](#validation-a-line-in-the-plane-of-an-end) |
 | `field_line_turning.py` | `poincare_section` on the lines of a wire and a uniform field across it, against their closed form and against the same method in NumPy with and without the conditions that end a line; and the sections of two revisions bit for bit | [`validation-field-lines-that-turn-back`](#validation-field-lines-that-turn-back) |
 
 ## Batteries of the optimizer

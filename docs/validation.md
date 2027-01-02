@@ -3588,7 +3588,11 @@ that have it, at every rotation of the winding pack. With radii of 3 m and 2 m t
 the smaller circle is 2.4 mm lower than the other and has it alone. The script counts, over 64 gaps
 from 0.05 m to 0.71 m and with two places on a side, the gaps at which the result is not
 within 1e-10 of that closed form: a chord that is not counted leaves it by `l ln 2`, 1e-9
-to 1.4e-8 of it, or by 2.4 mm at the size as given. Each entry has the four counts for the rotations 0, 0.3,
+to 1.4e-8 of it, or by 2.4 mm at the size as given. The script does not print by how much
+a result is off. The first review round of the pull request measured it on `main`: by one
+of those two amounts in every row of the table below but one, and by 0.43 mm to 0.76 mm
+in the nine results that are off in the row with radii of 3 m and 2 m, turned and moved
+by (0.4, -1.3, 2.2) m. Each entry has the four counts for the rotations 0, 0.3,
 1.1 and -0.7 rad. The set is taken as it is, moved, turned by the rotation of the tests
 (0.7 rad about z, then 1.1 rad about x) and scaled, the smoothing length with it. It ran
 on `main` at `c8dc959` and with the change, on one machine, on 2027-01-01.

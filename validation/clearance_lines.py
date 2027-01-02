@@ -965,7 +965,9 @@ def print_in_plane() -> None:
                         float(clear(coil_set, rotation, length)) / expected - 1.0
                     )
                     # A chord that is not counted leaves the closed form by l ln 2, which
-                    # is 1e-9 to 1.4e-8 of it, or by 2.4 mm at the size as given.
+                    # is 1e-9 to 1.4e-8 of it, or by 2.4 mm at the size as given. The
+                    # section validation-a-line-in-the-plane-of-an-end of docs/validation.md
+                    # has the one row in which `main` is off by another amount.
                     if relative_difference > 1.0e-10:
                         count += 1
                     else:

@@ -33,7 +33,15 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
   the width over the ratio, and with a ratio of 1e-30, which is within the range of
   inputs that `CLAUDE.md` asks a result for, a width of 1e-30 m would be a side of 1 m.
   For a ratio of the order of one the results are the same. Half a side that is not a
-  number, as at a width and a ratio of zero, is left as it is.
+  number, as at a width and a ratio of zero, is left as it is. The value at a width of
+  zero is that of a piece with sides of 2e-30 m, which is the value without sides to
+  rounding for a coil set larger than 1e-14 m and not for a smaller one. The first review
+  round of the pull request measured it on the two coils of the test of the slope, with
+  8 points, a ratio of 1.5, a rotation of 0.2 rad, two places on a side and a smoothing
+  length of a hundredth of the size: scaled with their smoothing length to 1e-20 m,
+  1e-27 m and 1e-28 m, the value over the scale is lower than at the size as given by a
+  relative 1.6e-10, 1.6e-3 and 1.5e-2, where it was the same to 6e-16 before the point.
+  The 1e-30 m is the maintainer's number and is kept.
 - **Point 2.** `winding_pack_set_plasma_clearance` returns a constant `inf` where its
   arguments say that there is no gap: no coil or no point of the plasma, which the
   shapes say, and also no point on the coils, a `point_count` below 1, which gave `inf`
