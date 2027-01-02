@@ -20,7 +20,9 @@ validation-lines-between-the-points-of-a-centre-line has the cases of the tests 
 lines between the points of a centre line: two closed forms and two bounds that were
 written before the function was changed, and the rest with the tests or after them. Its
 part validation-a-line-in-the-plane-of-an-end has the cases of the tests of a line that
-lies in the plane in which two pieces end, which were written with the change.
+lies in the plane in which two pieces end, which were written with the change, and its
+part validation-the-gap-found-on-a-line-beside-a-piece those of the tests of the gap that
+is found on a line beside a piece, which were written after the search that they hold.
 
 Expected values come from closed forms that are stated beside each test, from NumPy
 over the points, the pieces and the lines that is written here from the definitions of
@@ -2341,6 +2343,178 @@ def test_line_is_in_the_plane_of_an_end_up_to_64_roundings_of_the_terms_of_its_d
         assert_allclose(last, np.full((1, 1), last_fraction), rtol=0.0, atol=0.0)
 
 
+# The gap that is found on a line beside a piece:
+# validation-the-gap-found-on-a-line-beside-a-piece (issue 152).
+
+# A straight piece whose two ends lean away from its cross-section beside its side at
+# u = 0.15 m: it ends at w = 2 + 0.5 u after the cross-section and at -w = 1.5 + 0.25 u
+# before it.
+LEANING_ENDS = [2.0, 0.5, 0.0, 1.5, 0.25, 0.0]
+
+
+def gaps_beside_an_untwisted_piece(
+    offsets: tuple[FloatArray, FloatArray, FloatArray], ends: list[float]
+) -> tuple[FloatArray, FloatArray]:
+    """Gap of places beside the straight piece of 0.3 m by 0.2 m, and their distance across it.
+
+    Section 12.1, for a piece that does not turn and for places that are not between its
+    sides. The offsets are those along the piece, along its normal and along its
+    binormal, in m. The distance across the piece is that to its cross-section in the
+    plane of the cross-section. The gap has, beside it, the part by which the place is
+    beyond an end of the piece, with the end taken as it is at the place of the
+    cross-section that is nearest to the place.
+    """
+    along, normal, binormal = offsets
+    held_normal, held_binormal = np.clip(normal, -0.15, 0.15), np.clip(binormal, -0.1, 0.1)
+    across = np.hypot(normal - held_normal, binormal - held_binormal)
+    beyond = np.maximum(
+        np.maximum(
+            along - (ends[0] + ends[1] * held_normal + ends[2] * held_binormal),
+            -along - (ends[3] + ends[4] * held_normal + ends[5] * held_binormal),
+        ),
+        0.0,
+    )
+    return np.hypot(across, beyond), across
+
+
+@pytest.mark.parametrize(("direction", "slope"), [(1.0, 0.25), (-1.0, 0.5)])
+def test_gap_found_on_a_line_along_a_piece_has_the_part_beyond_the_end_at_the_nearest_edge(
+    direction: float, slope: float
+) -> None:
+    # By hand. A line runs along the piece with LEANING_ENDS, 0.4 m beside its side at
+    # u = 0.15 m, from 3 m before the cross-section to 3 m after it, and back. Between
+    # the two planes as they are at the line, at u = 0.55 m, it runs from w = -1.6375 m
+    # to w = 2.275 m. Every place of it is 0.4 m from the piece across it, so the search,
+    # which looks across the piece, takes the first place of that part: the place in the
+    # plane of the end that the line comes from. At the edge nearest to the line the
+    # piece ends at w = -1.5375 m and at w = 2.075 m, so that place is 0.25 times 0.4 m,
+    # or 0.5 times 0.4 m, beyond the end, and its gap is 0.4 sqrt(1 + k^2) m with the
+    # slope k of that plane: 0.4123 m and 0.4472 m. The lowest gap of the line is 0.4 m,
+    # at its places beside the piece that are not beyond an end. So the gap that is found
+    # is above the lowest gap of the line by 0.4 (sec(beta) - 1) m, with tan(beta) = k.
+    beside = 0.4
+    found = _lowest_gaps_of_lines(
+        places([[-3.0 * direction]], [[0.15 + beside]], [[0.0]]),
+        places([[3.0 * direction]], [[0.15 + beside]], [[0.0]]),
+        numbers_of_a_piece(LEANING_ENDS, NO_TURN),
+        STRAIGHT_HALF_SIDES,
+    )
+    assert_allclose(found, [[beside * math.hypot(1.0, slope)]], rtol=1e-12)
+    along = np.linspace(-3.0, 3.0, 6001)
+    gaps, _ = gaps_beside_an_untwisted_piece(
+        (along, np.full(6001, 0.15 + beside), np.zeros(6001)), LEANING_ENDS
+    )
+    assert_allclose(np.min(gaps), beside, rtol=1e-15)
+
+
+def test_gap_found_on_a_line_beside_a_piece_is_within_the_lean_of_its_ends_of_the_lowest() -> None:
+    # Three hundred straight pieces of 0.3 m by 0.2 m that do not turn, each with ends
+    # 1 m to 2 m from its cross-section that lean by slopes of up to 0.5 along the normal
+    # and along the binormal, and beside each a straight line whose two ends are 0.05 m
+    # to 1 m beyond the side at u = 0.15 m, up to 1 m from the axis along the binormal
+    # and up to 4 m from the cross-section along the piece. A place of the part of the
+    # line between the two planes is beyond the end of the piece, as that end is at the
+    # nearest edge, by no more than its distance across the piece times the slope of the
+    # plane, k = hypot(k_u, k_v): the plane of an end, taken at the place and taken at
+    # that edge, differs by k_u and k_v times the offsets of the place from the edge. So
+    # the gap of the place is at most sqrt(1 + k^2) times its distance across. The search
+    # takes the place of the part that is nearest across the piece, at the distance d,
+    # and no place of the part has a gap below d. The gap found is therefore at least the
+    # lowest gap of the part and at most d sqrt(1 + k^2), with k the larger of the slopes
+    # of the two planes. The part, its lowest gap and d are taken here from 20,001 places
+    # of each line, which are up to 4e-4 m apart: the lowest gap and d of the places are
+    # above those of the line by 2e-4 m at the most.
+    random = np.random.default_rng(1522)
+    fraction = np.linspace(0.0, 1.0, 20001)
+    compared = 0
+    largest_share = 0.0
+    for _ in range(300):
+        ends = [
+            random.uniform(1.0, 2.0),
+            *random.uniform(-0.5, 0.5, 2),
+            random.uniform(1.0, 2.0),
+            *random.uniform(-0.5, 0.5, 2),
+        ]
+        first, last = (
+            (random.uniform(-4.0, 4.0), 0.15 + random.uniform(0.05, 1.0), random.uniform(-1.0, 1.0))
+            for _ in range(2)
+        )
+        found = float(
+            _lowest_gaps_of_lines(
+                places(*([[offset]] for offset in first)),
+                places(*([[offset]] for offset in last)),
+                numbers_of_a_piece(ends, NO_TURN),
+                STRAIGHT_HALF_SIDES,
+            )[0, 0]
+        )
+        along, normal, binormal = (
+            first[axis] + fraction * (last[axis] - first[axis]) for axis in range(3)
+        )
+        in_the_part = (along <= ends[0] + ends[1] * normal + ends[2] * binormal) & (
+            -along <= ends[3] + ends[4] * normal + ends[5] * binormal
+        )
+        if np.sum(in_the_part) < 1000:
+            continue
+        gaps, across = gaps_beside_an_untwisted_piece((along, normal, binormal), ends)
+        nearest_across = float(np.min(across[in_the_part]))
+        slope = max(math.hypot(ends[1], ends[2]), math.hypot(ends[4], ends[5]))
+        assert found >= float(np.min(gaps[in_the_part])) - 2.0e-4
+        assert found <= nearest_across * math.hypot(1.0, slope) + 1.0e-12
+        compared += 1
+        largest_share = max(
+            largest_share,
+            (found - nearest_across) / (nearest_across * (math.hypot(1.0, slope) - 1.0)),
+        )
+    # Of the 300 lines, 251 have a part of a twentieth of their length or more, and the
+    # gap found on one of them is 0.98 of the way from its distance across to the bound.
+    assert compared >= 200
+    assert largest_share >= 0.9
+
+
+@pytest.mark.parametrize("point_count", [64, 128])
+@pytest.mark.parametrize("width", [0.0, 0.1, 0.2])
+def test_clearance_of_circles_about_one_centre_is_the_gap_found_at_the_ends_of_their_lines(
+    point_count: int, width: float
+) -> None:
+    # Two circles in one plane about one centre, of the radii R = 2 m and R' = 2.6 m,
+    # with square winding packs of the width a that do not twist, the outer one turned
+    # by half a step x = pi / N. A cross-section of the outer pack then lies in the plane
+    # in which two pieces of the inner one end, and a line from one cross-section to the
+    # next runs along the piece between them. On the inner face of the outer pack, at
+    # r = R' - a / 2 from the centre, that line is the chord at r cos(x), and the piece
+    # has its outer side at R + a / 2: the line is d = r cos(x) - R - a / 2 from the piece
+    # across it, at every place. The piece ends at (R + a / 2) tan(x) from its
+    # cross-section along that side and at (R + a / 2 + d) tan(x) where the line is, so
+    # the two ends of the line are d tan(x) beyond its end, and their gap is d sec(x).
+    # The search of the line looks across the piece, where every place is as near, to
+    # rounding, and takes one of its two ends: the gap found is d sec(x) too, the line
+    # is no lower than its ends and adds nothing. Each place of the inner face has that
+    # gap to the two pieces that end in its plane: the three places of that side and the
+    # corner of each side beside it, five, or all twelve places for a width of zero. With
+    # a length of 1e-6 m nothing else counts, so the clearance is d sec(x) - l ln(2 N P)
+    # with P = 5 or 12. The lowest gap of the line itself is d, in the middle of the
+    # chord: d (sec(x) - 1) lower, which is 7.2e-4, 6.0e-4 and 4.8e-4 m with 64 points
+    # for the three widths and 1.8e-4, 1.5e-4 and 1.2e-4 m with 128.
+    length, side_point_count = 1.0e-6, 3
+    half_step = math.pi / point_count
+    across = (2.6 - 0.5 * width) * math.cos(half_step) - 2.0 - 0.5 * width
+    place_count = 5 if width > 0.0 else 4 * side_point_count
+    clearance = winding_pack_set_coil_clearance(
+        np.stack([circle(2.0), circle(2.6, phase=half_step)]),
+        point_count,
+        width,
+        1.0,
+        0.0,
+        side_point_count,
+        length,
+    )
+    expected = across / math.cos(half_step) - length * math.log(2 * point_count * place_count)
+    assert_allclose(clearance, expected, rtol=1e-11)
+    above_the_lowest = across * (1.0 / math.cos(half_step) - 1.0)
+    in_the_comment = {64: (7.2e-4, 6.0e-4, 4.8e-4), 128: (1.8e-4, 1.5e-4, 1.2e-4)}
+    assert_allclose(above_the_lowest, in_the_comment[point_count][round(10.0 * width)], rtol=5e-3)
+
+
 def test_no_winding_packs_that_cross_have_a_positive_clearance() -> None:
     # Issue 115, part 1: the centre lines cross anywhere between the points of the grid,
     # at 90, 45 and 20 degrees, with square winding packs of a quarter of the spacing of
@@ -2407,7 +2581,7 @@ def test_clearance_is_that_of_the_deepest_place_of_a_line_through_a_winding_pack
     # l ln(4 / 3) at most, and by what the search of a line leaves: the lowest place of a
     # line in a piece is searched on the straight line that touches the path of the line
     # in the frame that turns with the piece, in the middle of the part of the line in
-    # that piece, so it can be higher than the lowest place of the line. The bound of
+    # that piece, so it can be less deep than the deepest place of the line. The bound of
     # section 12.1 on that is no use as a tolerance here: with lines 1 m long, across
     # pieces that turn by 0.155 rad, it is of the order of the depth itself. As a
     # consistency check, which section 12.8 records, the place found is above the lowest

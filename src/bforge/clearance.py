@@ -500,8 +500,8 @@ def winding_pack_set_coil_clearance(
     only a line passes through, less deep than :math:`\ell \ln(4 / 3)`, or, where
     the winding pack twists, less deep than the search of a line leaves: the path of
     the line in the frame that turns with a piece leaves the straight line of the
-    search, and the place that is found can be higher than the lowest place of the
-    line in that piece by up to
+    search, and the place that is found can be less deep below the sides of that
+    piece than the deepest place of the line by up to
     :math:`(L^2 / 4) \, (|\omega| + (\omega^2 + |\mathrm{d}\omega / \mathrm{d}s|) \, \rho)`
     to the leading order, with :math:`L` the length of the part of the line between
     the ends of the piece, :math:`\rho` its largest distance from the centre line and
@@ -537,7 +537,19 @@ def winding_pack_set_coil_clearance(
     :math:`|\mathrm{d} \omega / \mathrm{d} s| \, \Delta s^2 / 16` times that side
     on a coil of even speed. A line is a chord of the path of its place and stands
     off the surface by up to :math:`(\Delta s^2 / 8) \, \bigl(\kappa (1 + \kappa D)
-    + (|\mathrm{d} \omega / \mathrm{d} s| + \omega^2) D\bigr)`. The gap to a piece
+    + (|\mathrm{d} \omega / \mathrm{d} s| + \omega^2) D\bigr)`. The search of a
+    line looks across the piece, and beside a piece the gap of a place also has the
+    part by which the place is beyond the end of the piece, as that end is at the
+    edge nearest to the place. A place between the two planes can have such a part
+    where the planes lean away from the cross-section beside the piece, as on the
+    outside of a bend. Where the winding pack does not twist, the gap that is found
+    for a line beside a piece is therefore above the lowest gap of the line in that
+    piece by up to :math:`\eta \, (\sec \beta - 1)`, with :math:`\eta` the distance of
+    the place that is found from the piece across it and :math:`\beta` the angle by
+    which the plane of an end leans against the cross-section: that is
+    :math:`\eta \, (\kappa \Delta s)^2 / 8` to the leading order, and a line that runs
+    along a piece can have all of it. Where the winding pack twists, what the search
+    leaves, above, comes on top of it. The gap to a piece
     is taken in the plane of the cross-section through the point, and beside a
     winding pack that twists the nearest place of the pack can lie in another
     cross-section: a gap there is too large by up to the factor

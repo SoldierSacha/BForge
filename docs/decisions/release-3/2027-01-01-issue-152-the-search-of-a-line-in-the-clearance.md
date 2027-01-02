@@ -34,3 +34,20 @@ Added 2027-01-01, with the pull request of issue 152: the cure as it was built.
 - A line whose change is within the bound is treated as a line whose change is zero was
   before: that plane does not cut it. On 120 coil sets drawn at random one clearance changes, by
   2.2e-16 m.
+
+Added 2027-01-01, with the pull request of issue 152: the statement as it was corrected.
+
+- The bound of section 12.1 is one on the distance across the piece of the place that is
+  found, and is zero without twist. The gap of a place beside a piece also has the part
+  beyond the end of the piece as that end is at the nearest edge, which is up to
+  `tan(beta)` times the distance across, with `beta` the angle by which the plane of an
+  end leans against the cross-section. Where the pack does not twist, the gap found, at
+  the distance `eta` across, is above the lowest gap of the line in that piece by up to
+  `eta (sec(beta) - 1)`, which is `eta (kappa ds)^2 / 8` to the leading order: of the
+  second order of the spacing. Where it twists, the bound of the search comes on top.
+- [`validation-the-gap-found-on-a-line-beside-a-piece`](#validation-the-gap-found-on-a-line-beside-a-piece)
+  has the size in closed form, without sides and with sides of 0.1 and 0.2 m: 7.2e-4,
+  6.0e-4 and 4.8e-4 m with 64 points on the two circles of the issue, and a quarter of
+  that with 128. Three tests hold it. The measurements are closed forms that the tests
+  hold the library to, and not runs of a script: beside the long runs of another session
+  the machine ran tests alone.
