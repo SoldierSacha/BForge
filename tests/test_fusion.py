@@ -327,6 +327,22 @@ def test_fusion_power_of_a_profile_that_diverges_at_the_edge_is_nan(
     assert np.isnan(float(power))
 
 
+@pytest.mark.parametrize("temperature_peaking", [0.0, 1.2, 4.0e5, 5.0e5, 1.0e6, 1.0e30])
+@pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+def test_fusion_power_at_a_negative_temperature_is_nan_at_every_peaking(
+    differentiate: Callable[..., Callable[..., tuple[jax.Array, ...]]], temperature_peaking: float
+) -> None:
+    # Point 6 of issue 134. A negative temperature on the axis is outside the domain
+    # whatever the profiles are, and the docstring gives nan for it. Up to that issue
+    # the power was nan for a temperature peaking up to 4e5 and 0 from 5e5.
+    arguments = (1000.0, 5.0e19, 5.0e19, -15.0 * KEV, 1.0, temperature_peaking)
+
+    derivatives = differentiate(fusion_power, argnums=tuple(range(6)))(*arguments)
+
+    assert np.isnan(float(fusion_power(*arguments)))
+    assert_allclose(np.asarray(derivatives), 0.0, atol=0.0)
+
+
 @pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
 @pytest.mark.parametrize(
     ("core_ion_temperature", "density_peaking", "temperature_peaking"),

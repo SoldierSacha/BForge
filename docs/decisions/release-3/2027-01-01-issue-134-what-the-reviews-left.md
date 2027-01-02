@@ -54,3 +54,9 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
   gives its pieces the half sides of point 1. The other sentence of the point, on the
   derivative of a result of `inf` in the smoothing length, went with point 2: a result
   of `inf` is now a constant there.
+- **Point 6.** `fusion_power` itself gives `nan` for a negative temperature on the axis,
+  and no longer leaves that to its formula, which gave 0 from a temperature peaking of
+  5e5 at -15 keV, the case of the issue. The derivatives there are zero, as they were
+  where it gave `nan`. `bremsstrahlung_power` is not changed: its `nan` comes from the
+  root of the temperature on the axis, outside the integral over the profiles, and it
+  gives `nan` at the six peakings from 0 to 1e30 that the test of `fusion_power` takes.
