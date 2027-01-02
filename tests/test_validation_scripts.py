@@ -6983,6 +6983,80 @@ TOTALS_OF_A_BAR = {
 }
 
 
+NAN = float("nan")
+INFINITE = float("inf")
+
+
+@pytest.mark.parametrize(
+    ("old_ends", "new_ends", "others", "counted"),
+    [
+        # The same ends, ``nan`` for ``nan`` and an infinite end for an infinite one.
+        ([[1.0, 2.0], [NAN, INFINITE]], [[1.0, 2.0], [NAN, INFINITE]], {}, {}),
+        # Two ends that were not known are numbers, one of them infinite.
+        ([[NAN, NAN], [0.0, 3.0]], [[1.0, INFINITE], [0.0, 3.0]], {}, {"ENDS_FOUND": 2}),
+        # Three ends that were numbers are not known.
+        ([[1.0, 2.0], [0.0, INFINITE]], [[NAN, NAN], [0.0, NAN]], {}, {"ENDS_UNKNOWN": 3}),
+        # An end that is another number by its last digit, and one that was infinite.
+        (
+            [[1.0, 2.0], [0.0, INFINITE]],
+            [[1.0, 2.0 + 2.0**-51], [0.0, 3.0]],
+            {},
+            {"ENDS_OTHER": 2},
+        ),
+        # One of each.
+        (
+            [[1.0, NAN], [0.0, 3.0]],
+            [[2.0, 5.0], [NAN, 3.0]],
+            {},
+            {"ENDS_FOUND": 1, "ENDS_UNKNOWN": 1, "ENDS_OTHER": 1},
+        ),
+        # Other multipliers with the same ends.
+        (
+            [[1.0, 2.0], [0.0, 3.0]],
+            [[1.0, 2.0], [0.0, 3.0]],
+            {"multipliers": (1.5, 1.0)},
+            {"MULTIPLIERS_OTHER": 1},
+        ),
+        # Another point by the last digit of a variable, or a result that is not converged
+        # one of the two times: nothing is compared.
+        ([[1.0, 2.0], [0.0, 3.0]], [[NAN, 7.0], [0.0, 3.0]], {"point": (0.5, 0.25 + 2.0**-54)}, {}),
+        ([[1.0, 2.0], [0.0, 3.0]], [[NAN, 7.0], [0.0, 3.0]], {"converged": False}, {}),
+    ],
+)
+def test_the_ends_of_the_ranges_are_compared_where_a_result_stayed_at_its_point(
+    gained_and_lost: ModuleType,
+    old_ends: list[list[float]],
+    new_ends: list[list[float]],
+    others: dict[str, Any],
+    counted: dict[str, int],
+) -> None:
+    script = gained_and_lost
+    before = replace(
+        refinement((0.5, 0.25), multipliers=(1.0, 1.0)), multiplier_ranges=np.array(old_ends)
+    )
+    after = replace(
+        refinement(
+            others.get("point", (0.5, 0.25)),
+            multipliers=others.get("multipliers", (1.0, 1.0)),
+            converged=others.get("converged", True),
+        ),
+        multiplier_ranges=np.array(new_ends),
+    )
+
+    counts = script.ends_counted(before, after)
+    the_other_way = script.ends_counted(after, before)
+
+    names = ("ENDS_FOUND", "ENDS_UNKNOWN", "ENDS_OTHER", "MULTIPLIERS_OTHER")
+    assert counts == {getattr(script, name): counted.get(name, 0) for name in names}
+    # Compared the other way round, what was found is what is no longer known.
+    turned = {"ENDS_FOUND": "ENDS_UNKNOWN", "ENDS_UNKNOWN": "ENDS_FOUND"}
+    assert the_other_way == {
+        getattr(script, turned.get(name, name)): counted.get(name, 0) for name in names
+    }
+    # The counts of a pair have them, with the rest.
+    assert script.counted(before, after, (1.0, 1.0)).items() >= counts.items()
+
+
 def named_totals(script: ModuleType, changed: dict[tuple[str, str], int]) -> dict[str, Any]:
     """Return `TOTALS_OF_A_BAR` under the names of the script, with some counts changed."""
     totals = {}
@@ -6999,24 +7073,28 @@ def named_totals(script: ModuleType, changed: dict[tuple[str, str], int]) -> dic
 @pytest.mark.parametrize(
     ("changed", "met"),
     [
-        ({}, [True] * 6),
+        ({}, [True] * 7),
         # Lost: three of 400, in whichever group, or two of 399.
-        ({("FOUR", "LOST"): 2, ("BATTERIES", "GAINED"): 12}, [False, True, True, True, True, True]),
-        ({("BATTERIES", "LOST"): 1, ("BATTERIES", "GAINED"): 12}, [False] + [True] * 5),
-        ({("OLDER", "BEFORE"): 199}, [False, True, True, True, True, True]),
+        ({("FOUR", "LOST"): 2, ("BATTERIES", "GAINED"): 12}, [False] + [True] * 6),
+        ({("BATTERIES", "LOST"): 1, ("BATTERIES", "GAINED"): 12}, [False] + [True] * 6),
+        ({("OLDER", "BEFORE"): 199}, [False] + [True] * 6),
         # Gained: 19 for two that are lost.
-        ({("BATTERIES", "GAINED"): 1}, [True, False, True, True, True, True]),
+        ({("BATTERIES", "GAINED"): 1}, [True, False, True, True, True, True, True]),
         # The share, in each group apart: 4 of 30 gained against 1 of 10, then 1 of 5 against
         # 1 of 10, and 3 of 30 against none of 10.
-        ({("FOUR", "SAMPLED_GAINED_LOWER"): 4}, [True, True, False, True, True, True]),
-        ({("OLDER", "SAMPLED_GAINED_LOWER"): 1}, [True, True, True, False, True, True]),
-        ({("FOUR", "SAMPLED_BEFORE_LOWER"): 0}, [True, True, False, True, True, True]),
-        ({("FOUR", "SAMPLED_GAINED"): 29}, [True, True, False, True, True, True]),
-        ({("FOUR", "SAMPLED_GAINED"): 31}, [True] * 6),
+        ({("FOUR", "SAMPLED_GAINED_LOWER"): 4}, [True, True, False, True, True, True, True]),
+        ({("OLDER", "SAMPLED_GAINED_LOWER"): 1}, [True, True, True, False, True, True, True]),
+        ({("FOUR", "SAMPLED_BEFORE_LOWER"): 0}, [True, True, False, True, True, True, True]),
+        ({("FOUR", "SAMPLED_GAINED"): 29}, [True, True, False, True, True, True, True]),
+        ({("FOUR", "SAMPLED_GAINED"): 31}, [True] * 7),
         # What is converged now, gained or not, decides nothing of it.
-        ({("OLDER", "SAMPLED_NOW"): 20, ("OLDER", "SAMPLED_NOW_LOWER"): 9}, [True] * 6),
-        ({("OLDER", "SADDLES"): 1}, [True, True, True, True, False, True]),
-        ({("FOUR", "RAISED_NOW"): 1}, [True, True, True, True, True, False]),
+        ({("OLDER", "SAMPLED_NOW"): 20, ("OLDER", "SAMPLED_NOW_LOWER"): 9}, [True] * 7),
+        ({("OLDER", "SADDLES"): 1}, [True, True, True, True, False, True, True]),
+        ({("FOUR", "RAISED_NOW"): 1}, [True, True, True, True, True, False, True]),
+        # An end of a range that was a number and is another number, in whichever group. One
+        # that was not known and is a number, or the other way round, decides nothing.
+        ({("OLDER", "ENDS_OTHER"): 1}, [True] * 6 + [False]),
+        ({("FOUR", "ENDS_FOUND"): 5, ("OLDER", "ENDS_UNKNOWN"): 3}, [True] * 7),
         # Nothing lost: nothing has to be gained.
         (
             {
@@ -7026,7 +7104,7 @@ def named_totals(script: ModuleType, changed: dict[tuple[str, str], int]) -> dic
                 ("OLDER", "GAINED"): 0,
                 ("BATTERIES", "GAINED"): 0,
             },
-            [True] * 6,
+            [True] * 7,
         ),
     ],
 )
@@ -7050,8 +7128,12 @@ def test_the_lines_of_the_bar_are_decided_by_the_counts(
     assert lines[1][0] == f"{gained} are gained, and the bar asks for {10 * lost}"
     assert lines[2][0].startswith(f"in {script.FOUR}, ")
     assert lines[3][0].startswith(f"in {script.OLDER}, ")
+    assert lines[6][0] == (
+        f"{counts[script.ENDS_OTHER]} ends of ranges that were numbers are other numbers at "
+        "the same point"
+    )
     # A group that no output is of has no share, and its line is met.
-    assert [is_met for _, is_met in script.lines_met({})] == [True] * 6
+    assert [is_met for _, is_met in script.lines_met({})] == [True] * 7
 
 
 def test_the_share_among_all_that_are_converged_is_reported_and_is_no_line(

@@ -287,7 +287,7 @@ def found_ranges(corner: Corner, gradient: NDArray[np.float64]) -> NDArray[np.fl
         is_equality=corner.is_equality,
         offsets=np.zeros(point.size),
     )
-    return _multiplier_ranges(_expand(problem, point, 1.0), corner.multipliers)
+    return _multiplier_ranges(_expand(problem, point, 1.0), corner.multipliers).ends
 
 
 def exact_null_space(columns: list[list[Fraction]]) -> list[list[Fraction]]:
