@@ -1145,14 +1145,21 @@ def wire_and_rising_field(position: jax.Array, coil_current: float | jax.Array) 
 
 
 def rising_field_without_a_derivative_in_a_region(
-    position: jax.Array, strength: float | jax.Array, region: tuple[float, float, float, float]
+    position: jax.Array,
+    strength: float | jax.Array,
+    region: tuple[float, float, float, float],
+    drift: float,
 ) -> jax.Array:
-    """The field (-y, x, 0.1), with a derivative in ``strength`` that is nan in a region.
+    """The field (d x - y, d y + x, 0.1), without a derivative in ``strength`` in a region.
+
+    With the drift d, its radial part is d R and its toroidal part R, so Frerichs,
+    arXiv:2402.05225, Eq. (13) gives dR/dphi = d R and dz/dphi = 0.1 m: a line from the
+    distance R_0 from the z axis is at R_0 exp(d phi) and rises by 0.1 m per radian.
 
     The region is given by the bounds between which its x and its z lie, in m:
     ``(x_low, x_high, z_low, z_high)``. There the part along z has the root of zero times
     the strength added to it, which is zero and whose derivative in the strength is
-    infinity times zero. Elsewhere the field does not depend on the strength.
+    infinity times zero, nan. Elsewhere the field does not depend on the strength.
     """
     x_low, x_high, z_low, z_high = region
     in_region = (
@@ -1163,7 +1170,14 @@ def rising_field_without_a_derivative_in_a_region(
     )
     under_the_root = jnp.where(in_region, 0.0 * strength, 1.0)
     added = jnp.where(in_region, jnp.sqrt(under_the_root), 0.0)
-    return jnp.stack([-position[:, 1], position[:, 0], 0.1 + added], axis=-1)
+    return jnp.stack(
+        [
+            drift * position[:, 0] - position[:, 1],
+            drift * position[:, 1] + position[:, 0],
+            0.1 + added,
+        ],
+        axis=-1,
+    )
 
 
 @pytest.mark.parametrize("first_coordinate", [0.0, np.nan, np.inf])
@@ -1230,17 +1244,23 @@ def test_line_without_a_field_at_its_start_leaves_the_derivatives_in_a_parameter
 @pytest.mark.parametrize("first_coordinate", [0.0, np.nan, np.inf])
 @pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
 @pytest.mark.parametrize(
-    "region",
-    [(-np.inf, -0.5, -np.inf, -0.1), (0.99, np.inf, -0.19, 0.0)],
-    ids=["on the circle through the start", "beside the start"],
+    ("region", "drift"),
+    [
+        ((-np.inf, -0.5, -np.inf, -0.1), 0.0),
+        ((0.99, np.inf, -0.19, 0.0), 0.0),
+        ((1.005, 1.05, -0.21, -0.19), 0.1),
+    ],
+    ids=["on the circle through the start", "above the start", "outward from the start"],
 )
 def test_line_that_cannot_be_followed_asks_the_field_at_no_place_of_its_own(
     region: tuple[float, float, float, float],
+    drift: float,
     differentiate: Callable[..., Callable[..., jax.Array]],
     first_coordinate: float,
 ) -> None:
-    # The second line starts at (1, 0, -0.2) m and rises by 0.1 m per radian at its
-    # radius of 1 m. `rising_field_without_a_derivative_in_a_region` has no derivative in
+    # The second line starts at (1, 0, -0.2) m and rises by 0.1 m per radian, at its
+    # radius of 1 m where the field has no drift.
+    # `rising_field_without_a_derivative_in_a_region` has no derivative in
     # the strength in a region at none of whose places the steps ask the field for that
     # line, so its derivative in the strength is zero. The first line cannot be followed,
     # and every step asks the field for it at the start of the second. Where the field is
@@ -1259,12 +1279,23 @@ def test_line_that_cannot_be_followed_asks_the_field_at_no_place_of_its_own(
     # end of the turn, at 0.43 m. A line that is held at the angle of that start and is
     # asked at the four places of a step from it is asked at (1, 0, -0.180) m and at
     # (1, 0, -0.161) m, in the region.
+    #
+    # The third region is x between 1.005 m and 1.05 m with z between -0.21 m and -0.19 m,
+    # in the field with a drift of 0.1: the second line goes outward as exp(0.1 phi) and
+    # ends the turn at exp(0.2 pi) = 1.874 m from the axis, which sixteen steps of the
+    # fourth order give to 1.2e-8 of it. The field is asked for it within 0.01 m of the
+    # height of its start only at its start, where its x is 1 m. A line that is held at
+    # the angle and the height of that start, and not at its radius, is asked at
+    # (1.0196, 0, -0.2) m, (1.0200, 0, -0.2) m and (1.0401, 0, -0.2) m, in the region.
     start_position = jnp.asarray([[first_coordinate, 0.0, 0.1], [1.0, 0.0, -0.2]])
 
     def section(strength: jax.Array) -> jax.Array:
         return poincare_section(
             partial(
-                rising_field_without_a_derivative_in_a_region, strength=strength, region=region
+                rising_field_without_a_derivative_in_a_region,
+                strength=strength,
+                region=region,
+                drift=drift,
             ),
             start_position,
             1,
@@ -1274,7 +1305,8 @@ def test_line_that_cannot_be_followed_asks_the_field_at_no_place_of_its_own(
     points = np.asarray(section(jnp.asarray(1.0)))
     by_strength = np.asarray(differentiate(section)(jnp.asarray(1.0)))
 
-    assert_allclose(points[1, 1], [1.0, 0.0, -0.2 + 0.2 * np.pi], rtol=1e-13, atol=1e-13)
+    end_of_the_turn = [np.exp(2.0 * np.pi * drift), 0.0, -0.2 + 0.2 * np.pi]
+    assert_allclose(points[1, 1], end_of_the_turn, rtol=1e-13 if drift == 0.0 else 1e-7, atol=1e-13)
     assert np.all(np.isnan(points[1, 0]))
     assert_allclose(by_strength[:, 1], np.zeros((2, 3)), atol=1e-15)
 
