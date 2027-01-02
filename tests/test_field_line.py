@@ -1145,15 +1145,22 @@ def wire_and_rising_field(position: jax.Array, coil_current: float | jax.Array) 
 
 
 def rising_field_without_a_derivative_in_a_region(
-    position: jax.Array, strength: float | jax.Array
+    position: jax.Array, strength: float | jax.Array, region: tuple[float, float, float, float]
 ) -> jax.Array:
     """The field (-y, x, 0.1), with a derivative in ``strength`` that is nan in a region.
 
-    The region is x < -0.5 m with z < -0.1 m. There the part along z has the root of
-    zero times the strength added to it, which is zero and whose derivative in the
-    strength is infinity times zero. Elsewhere the field does not depend on the strength.
+    The region is given by the bounds between which its x and its z lie, in m:
+    ``(x_low, x_high, z_low, z_high)``. There the part along z has the root of zero times
+    the strength added to it, which is zero and whose derivative in the strength is
+    infinity times zero. Elsewhere the field does not depend on the strength.
     """
-    in_region = (position[:, 0] < -0.5) & (position[:, 2] < -0.1)
+    x_low, x_high, z_low, z_high = region
+    in_region = (
+        (position[:, 0] > x_low)
+        & (position[:, 0] < x_high)
+        & (position[:, 2] > z_low)
+        & (position[:, 2] < z_high)
+    )
     under_the_root = jnp.where(in_region, 0.0 * strength, 1.0)
     added = jnp.where(in_region, jnp.sqrt(under_the_root), 0.0)
     return jnp.stack([-position[:, 1], position[:, 0], 0.1 + added], axis=-1)
@@ -1222,24 +1229,43 @@ def test_line_without_a_field_at_its_start_leaves_the_derivatives_in_a_parameter
 
 @pytest.mark.parametrize("first_coordinate", [0.0, np.nan, np.inf])
 @pytest.mark.parametrize("differentiate", [jax.jacfwd, jax.jacrev])
+@pytest.mark.parametrize(
+    "region",
+    [(-np.inf, -0.5, -np.inf, -0.1), (0.99, np.inf, -0.19, 0.0)],
+    ids=["on the circle through the start", "beside the start"],
+)
 def test_line_that_cannot_be_followed_asks_the_field_at_no_place_of_its_own(
-    differentiate: Callable[..., Callable[..., jax.Array]], first_coordinate: float
+    region: tuple[float, float, float, float],
+    differentiate: Callable[..., Callable[..., jax.Array]],
+    first_coordinate: float,
 ) -> None:
     # The second line starts at (1, 0, -0.2) m and rises by 0.1 m per radian at its
-    # radius of 1 m. Its x is below -0.5 m from a third of a turn to two thirds, where it
-    # is 0.009 m to 0.22 m high, so it is never in the region below -0.1 m in which
-    # `rising_field_without_a_derivative_in_a_region` has no derivative in the strength:
-    # its derivative in the strength is zero. The first line cannot be followed, and the
-    # steps ask the field for it at the start of the second, at every step. Asked on the
-    # circle about the z axis through that start, at the angle of each step, the field
-    # is asked in that region, and reverse mode multiplies its derivative there by the
-    # zero that the first line passes back: the derivative of the second line is then
-    # nan.
+    # radius of 1 m. `rising_field_without_a_derivative_in_a_region` has no derivative in
+    # the strength in a region at none of whose places the steps ask the field for that
+    # line, so its derivative in the strength is zero. The first line cannot be followed,
+    # and every step asks the field for it at the start of the second. Where the field is
+    # asked for it in the region, reverse mode multiplies the derivative there by the zero
+    # that the first line passes back, and the derivative of the second line is nan.
+    #
+    # The first region is x below -0.5 m with z below -0.1 m. The second line has an x
+    # below -0.5 m from a third of a turn to two thirds, where it is 0.009 m to 0.22 m
+    # high. A line that begins every step at the radius and the height of that start, at
+    # the angle of the step, is asked on the circle about the z axis through that start,
+    # in the region.
+    #
+    # The second region is x above 0.99 m with z between -0.19 m and 0. The second line
+    # has an x above 0.99 m within 0.14 rad of a whole turn, and half a step is 0.196
+    # rad: there the field is asked for it only at its start, at z = -0.2 m, and at the
+    # end of the turn, at 0.43 m. A line that is held at the angle of that start and is
+    # asked at the four places of a step from it is asked at (1, 0, -0.180) m and at
+    # (1, 0, -0.161) m, in the region.
     start_position = jnp.asarray([[first_coordinate, 0.0, 0.1], [1.0, 0.0, -0.2]])
 
     def section(strength: jax.Array) -> jax.Array:
         return poincare_section(
-            partial(rising_field_without_a_derivative_in_a_region, strength=strength),
+            partial(
+                rising_field_without_a_derivative_in_a_region, strength=strength, region=region
+            ),
             start_position,
             1,
             16,

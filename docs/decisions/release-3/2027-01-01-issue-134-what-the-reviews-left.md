@@ -116,9 +116,9 @@ Added 2027-01-01, with the pull request of issues 152 and 134: how each point wa
   axis through that start. The first review round of the pull request found a field whose
   derivative in a parameter is not finite on a part of that circle to which no line that
   is followed comes: reverse mode then gave `nan` for the derivative of the other line,
-  where it had given zero before the point. Its points are those that
-  its own start gave before: `nan` throughout on the z axis, and otherwise `nan` from its
-  first step, with its first point as it was. No value changes by more than a rounding
+  where it had given zero before the point. The points of a line that cannot be followed
+  are those that its own start gave before: `nan` throughout on the z axis, and otherwise
+  `nan` from its first step, with its first point as it was. No value changes by more than a rounding
   error: a start whose height alone is not finite is still followed by a field that does
   not read the height. In a comparison made for that review round, of 280 sections of five
   fields with one to eleven lines, of which some cannot be followed, the points were
