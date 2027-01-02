@@ -10167,39 +10167,63 @@ def test_the_direction_of_a_missing_move_is_tried_up_to_the_first_limit_along_it
     )
 
 
-def test_a_set_of_conditions_with_a_rate_that_is_not_finite_in_its_units_is_not_solved() -> None:
-    # Three sets of two conditions in two unknowns. The first has the rates of the identity in
-    # units of 1: its singular values are both 1, and the matrix that gives its shares is the
-    # identity. The two others have a unit of 1e-200 for their first unknown and for their
-    # first condition, whose product underflows to zero. The second has a rate of 1 from each
-    # unknown to the other condition and none to its own: the rate of zero between the two is
-    # 0/0 in those units, which is not a number. The third has the rates of the identity: its
-    # rate of 1 between the two is 1/0, which is infinite. The decomposition can take neither.
-    # The ratio of each is zero, so that it counts as not solved, and the first set is as it
-    # is without them.
-    rates = np.stack([np.eye(2), np.eye(2)[::-1], np.eye(2)])
-    unknown_scales = np.array([[1.0, 1.0], [1.0e-200, 1.0], [1.0e-200, 1.0]])
-    condition_scales = np.array([[1.0, 1.0], [1.0e-200, 1.0], [1.0e-200, 1.0]])
+@pytest.mark.parametrize("second", [np.eye(2)[::-1], np.eye(2)], ids=["not a number", "infinite"])
+def test_a_set_of_conditions_with_a_rate_that_is_not_finite_in_its_units_is_refused(
+    second: Any,
+) -> None:
+    # Two sets of two conditions in two unknowns. The first has the rates of the identity in
+    # units of 1: alone, its singular values are both 1, and the matrix that gives its shares
+    # is the identity. The second has a unit of 1e-200 for its first unknown and for its first
+    # condition, whose product underflows to zero. With a rate of 1 from each unknown to the
+    # other condition and none to its own, its rate of zero between the two is 0/0 in those
+    # units, which is not a number. With the rates of the identity, its rate of 1 between the
+    # two is 1/0, which is infinite. The decomposition can take neither, and the two sets
+    # together are refused for either.
+    rates = np.stack([np.eye(2), second])
+    unknown_scales = np.array([[1.0, 1.0], [1.0e-200, 1.0]])
+    condition_scales = np.array([[1.0, 1.0], [1.0e-200, 1.0]])
 
-    with np.errstate(divide="ignore", invalid="ignore"):
-        scaling = active_set._scaling(rates, unknown_scales, condition_scales)
+    alone = active_set._scaling(rates[:1], unknown_scales[:1], condition_scales[:1])
+    with (
+        np.errstate(divide="ignore", invalid="ignore"),
+        pytest.raises(active_set._RateNotFiniteError),
+    ):
+        active_set._scaling(rates, unknown_scales, condition_scales)
 
-    assert scaling.ratio.tolist() == [1.0, 0.0, 0.0]
-    assert_allclose(scaling.inverse[0], np.eye(2), rtol=1e-15, atol=1e-15)
-    assert np.all(np.isfinite(scaling.inverse[1:]))
+    assert alone.ratio.tolist() == [1.0]
+    assert_allclose(alone.inverse[0], np.eye(2), rtol=1e-15, atol=1e-15)
 
 
-def test_a_chain_of_gradients_with_entries_of_1e30_and_1e_minus_30_has_its_ends() -> None:
-    # The case of issue 149. Seven variables, the first six on their lower limits and the
-    # last free at 1/2, a cost of 1e30 u0, and six inequalities that vanish at the point:
-    # margin j is 1e-30 u_j - 1e30 u_(j+1), and the last is 1e-30 u5. No margin has a part
-    # along the free variable. The limit holds u0 where 1e30 - 1e-30 m0 is not negative, and
-    # u_j where 1e30 m_(j-1) - 1e-30 m_j is not: m0 goes up to 1e60, and each multiplier after
-    # it up to 1e60 times the one before, which is beyond the floats for the last, whose end
-    # the search leaves open. No multiplier is negative. On its way the search solves sets of
-    # conditions in units so far apart that the product of two of them underflows to zero: a
-    # rate of zero is then not a number in those units, and the decomposition raised an error.
-    big, count = 1.0e30, 6
+@pytest.mark.parametrize(
+    ("is_equality", "lowest"),
+    [
+        ([False] * 6, [0.0] * 6),
+        ([True] * 10, [-math.inf] * 10),
+        ([False] + [True] * 8, [0.0] + [-math.inf] * 8),
+    ],
+    ids=["the six inequalities of issue 149", "ten equalities", "an inequality before equalities"],
+)
+def test_a_chain_of_gradients_with_entries_of_1e30_and_1e_minus_30_has_its_ends(
+    is_equality: list[bool], lowest: list[float]
+) -> None:
+    # One variable more than there are margins, all but the last on their lower limits and
+    # the last free at 1/2, a cost of 1e30 u0, and margins that vanish at the point: margin j
+    # is 1e-30 u_j - 1e30 u_(j+1), and the last is 1e-30 times the last variable on a limit.
+    # No margin has a part along the free variable. The limit holds u0 where
+    # 1e30 - 1e-30 m0 is not negative, and u_j where 1e30 m_(j-1) - 1e-30 m_j is not: m0
+    # goes up to 1e60, and each multiplier after it up to 1e60 times the one before, which
+    # is beyond the floats from the sixth on. Nothing else bounds a multiplier but its sign:
+    # that of an inequality is not negative, and that of an equality has no lower end, since
+    # the conditions hold with every multiplier as far below zero as the one before it asks.
+    #
+    # On its way the search for the ends meets a set of conditions in units so far apart that
+    # the product of two of them underflows to zero, and a rate of zero is then not a number
+    # in those units. It stops there, and the ends are those of the program of balance, which
+    # are exact and give the largest float for an end beyond the floats. The first case is
+    # that of issue 149, in which the decomposition of such a set raised an error. In the two
+    # others a search that went on without the set gave a lower end of zero for multipliers
+    # of equalities: the first four of the ten, and the second of the nine.
+    big, count = 1.0e30, len(is_equality)
     rows = np.zeros((count, count + 1))
     rows[np.arange(count), np.arange(count)] = 1.0 / big
     rows[np.arange(count - 1), np.arange(1, count)] = -big
@@ -10211,29 +10235,40 @@ def test_a_chain_of_gradients_with_entries_of_1e30_and_1e_minus_30_has_its_ends(
         count + 1,
         lambda point: big * point[0],
         [margin(row) for row in jnp.asarray(rows)],
-        [False] * count,
+        is_equality,
     )
     expansion = _expand(problem, np.array([0.0] * count + [0.5]), 1.0)
 
     ranges = _multiplier_ranges(expansion, np.zeros(count)).ends
 
     assert _working_set(expansion).is_free.tolist() == [False] * count + [True]
-    assert ranges[:, 0].tolist() == [0.0] * count
-    assert_allclose(ranges[:-1, 1], [1.0e60, 1.0e120, 1.0e180, 1.0e240, 1.0e300], rtol=1e-12)
-    assert math.isnan(ranges[-1, 1])
+    assert ranges[:, 0].tolist() == lowest
+    assert_allclose(ranges[:5, 1], [1.0e60, 1.0e120, 1.0e180, 1.0e240, 1.0e300], rtol=1e-12)
+    assert ranges[5:, 1].tolist() == [np.finfo(np.float64).max] * (count - 5)
 
 
-def test_a_chain_of_such_gradients_along_free_variables_raises_no_warning() -> None:
-    # The six margins of the chain above along seven variables that are all free at 1/2, with
-    # the last margin given twice, and the multipliers 1, 0, 1, 0, 1 for the first five and 0
-    # for the two copies. Along each variable one of the two gradients that have an entry
-    # there then has a multiplier of zero, so that the gradient of the cost is their sum to
-    # the letter in floats. The six gradients that differ are independent, since each has an
-    # entry along a variable that no later one has: the first five multipliers are those
-    # given and no others, and the two of the copies come to 0 together with neither below
-    # zero, so that each is 0. Which gradients depend on which is found from sets of
-    # conditions in the same units as the ends are, and a rate that is not finite in them
-    # raised a warning there, which the tests take for an error.
+def test_a_chain_of_such_gradients_along_free_variables_has_the_ends_of_the_program() -> None:
+    # The six margins of the chain of issue 149 along seven variables that are all free at
+    # 1/2, with the last margin given twice, and the multipliers 1, 0, 1, 0, 1 for the first
+    # five and 0 for the two copies. Along each of the variables 0 to 5 only one of the
+    # gradients that have an entry there then has a multiplier that is not zero, so that the
+    # gradient of the cost is their sum to the letter in floats: 1e-30 along the variables 0,
+    # 2 and 4, and -1e30 along 1, 3 and 5. No gradient has a part along the last variable.
+    # Which gradients depend on which is found from sets of conditions in the same units as
+    # the ends are, and a rate is not finite in them: the ends are those of the program of
+    # balance, with no warning on the way.
+    #
+    # That program allows the pull along each variable 64 roundings of its terms with the
+    # multipliers given, which are 2e-30 along the variables 0, 2 and 4, 2e30 along 1, 3 and
+    # 5, and nothing along the last. With d for 128 roundings, and the multipliers of
+    # inequalities not negative:
+    #
+    # - along u0, 1e-30 (1 - m0) is within 1e-30 d: m0 goes from 1 - d to 1 + d;
+    # - along u1, 1e30 (m0 - 1) - 1e-30 m1 is within 1e30 d: m1 goes from 0 to 2e60 d;
+    # - along u2, 1e-30 (1 - m2) + 1e30 m1 is within 1e-30 d: m2 goes from 1 - d to
+    #   1 + d + 1e60 m1, which is 2e120 d as far as floats tell;
+    # - and so on: m3 from 0 to 2e180 d, m4 from 1 - d to 2e240 d, and the two copies, whose
+    #   sum takes the place of one multiplier, each from 0 to 2e300 d.
     big, count = 1.0e30, 6
     rows = np.zeros((count + 1, count + 1))
     rows[np.arange(count), np.arange(count)] = 1.0 / big
@@ -10241,9 +10276,20 @@ def test_a_chain_of_such_gradients_along_free_variables_raises_no_warning() -> N
     rows[count] = rows[count - 1]
     multipliers = np.array([1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0])
     expansion = linear_corner(rows, multipliers, [False] * (count + 1), [0.5] * (count + 1))
+    allowed = 128.0 * np.finfo(np.float64).eps
 
     ranges = _multiplier_ranges(expansion, multipliers).ends
 
     assert _working_set(expansion).is_free.tolist() == [True] * (count + 1)
     assert expansion.gradient.tolist() == [1.0 / big, -big, 1.0 / big, -big, 1.0 / big, -big, 0.0]
-    assert_allclose(ranges, np.stack([multipliers, multipliers], axis=1), rtol=1e-12, atol=1e-12)
+    assert_allclose(
+        ranges[:, 0],
+        [1.0 - allowed, 0.0, 1.0 - allowed, 0.0, 1.0 - allowed, 0.0, 0.0],
+        rtol=1e-12,
+        atol=0.0,
+    )
+    assert_allclose(
+        ranges[:, 1],
+        [1.0 + allowed, *(2.0 * allowed * 1.0e60**power for power in (1, 2, 3, 4, 5, 5))],
+        rtol=1e-12,
+    )

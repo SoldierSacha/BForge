@@ -3651,7 +3651,8 @@ def _multiplier_ranges(
         side, and ``nan`` where it is not resolved: where the search does not
         resolve it (see `_furthest`), and for every constraint of the working set
         where the gradients cannot be told apart or from combinations of one
-        another, or the multipliers given do not balance the gradient, and the
+        another, the multipliers given do not balance the gradient, or a set of
+        conditions cannot be solved in its units, and the
         program of balance has no point or is not asked for the ends, and where
         gradients that count as independent depend on one another to the letter and
         that program has no point or is not asked for the ends (see the notes). With them,
@@ -3686,6 +3687,14 @@ def _multiplier_ranges(
     apart, or whether a gradient is a combination of the others, the ranges are
     those of the program of balance (see `_program_ranges`), which takes every
     derivative as it is and asks nothing of a factorization.
+
+    The second step and the search for the ends solve sets of conditions, each in
+    units of its own. Where the rates of a set are very far apart, one of them can be
+    not finite in those units, and the set cannot be solved in them (see `_scaling`).
+    Neither goes on without such a set, and the ranges are those of the program of
+    balance as well
+    (:ref:`the validation record <validation-one-definition-of-balanced>` has ends
+    that were wrong numbers when the search went on without one).
 
     The ranges of the search are measured from the multipliers given, and they are
     found so only where those balance the gradient as far as the point is known (see
@@ -3747,36 +3756,40 @@ def _multiplier_ranges(
             return _Ranges(multipliers, ranges)
         return _program_ranges(expansion, working, multipliers)
     # Where the rates of a set of conditions are very far apart, so are the units that it is
-    # solved in, and a rate can be not finite in them. Such a set counts as not solved there
-    # (see `_scaling`), which says nothing against what the other sets give, and the flags
-    # that it raises on the way are no warnings of the result: they are ignored from here on,
-    # where the dependence of the gradients and the ends are found from such sets.
+    # solved in, and a rate can be not finite in them. The flags that NumPy raises on the way
+    # to such a set are no warnings of the result: they are ignored from here on, where the
+    # dependence of the gradients and the ends are found from sets of conditions. The set
+    # itself cannot be solved (see `_scaling`): the ranges are then those of the program of
+    # balance.
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-        dependence = _dependence((gradients, bends, scales), order[:rank], order[rank:])
-        if dependence is None or not _balances(
-            expansion, working, multipliers, dependence.is_as_followed
-        ):
-            return _program_ranges(expansion, working, multipliers)
+        try:
+            dependence = _dependence((gradients, bends, scales), order[:rank], order[rank:])
+            if dependence is None or not _balances(
+                expansion, working, multipliers, dependence.is_as_followed
+            ):
+                return _program_ranges(expansion, working, multipliers)
 
-        programs = _range_programs(expansion, working, multipliers, dependence, scales)
-        doubts = programs.condition_doubts
-        shared = _SharedWork()
-        for shift, shift_doubts, constraint, tolerance in zip(
-            programs.shifts, programs.shift_doubts, active, programs.tolerances, strict=True
-        ):
-            ends = programs.conditions, programs.room, tolerance, (shift_doubts, doubts), shared
-            fall = _furthest(-shift, *ends)
-            rise = _furthest(shift, *ends)
-            # A fall or a rise that is not resolved is not a number, and no comparison
-            # with it holds: the ends are then given apart, with the one not resolved.
-            if not fall + rise <= 2.0 * tolerance:
-                lowest = multipliers[constraint] - fall
-                # The multiplier of an inequality falls by no more than itself: its own
-                # condition says so. A fall that is the multiplier within the accuracy of
-                # the search leaves a lower end of zero.
-                if not expansion.is_equality[constraint] and lowest <= _END_ACCURACY * fall:
-                    lowest = 0.0
-                ranges[constraint] = lowest, multipliers[constraint] + rise
+            programs = _range_programs(expansion, working, multipliers, dependence, scales)
+            doubts = programs.condition_doubts
+            shared = _SharedWork()
+            for shift, shift_doubts, constraint, tolerance in zip(
+                programs.shifts, programs.shift_doubts, active, programs.tolerances, strict=True
+            ):
+                ends = programs.conditions, programs.room, tolerance, (shift_doubts, doubts), shared
+                fall = _furthest(-shift, *ends)
+                rise = _furthest(shift, *ends)
+                # A fall or a rise that is not resolved is not a number, and no comparison
+                # with it holds: the ends are then given apart, with the one not resolved.
+                if not fall + rise <= 2.0 * tolerance:
+                    lowest = multipliers[constraint] - fall
+                    # The multiplier of an inequality falls by no more than itself: its own
+                    # condition says so. A fall that is the multiplier within the accuracy of
+                    # the search leaves a lower end of zero.
+                    if not expansion.is_equality[constraint] and lowest <= _END_ACCURACY * fall:
+                        lowest = 0.0
+                    ranges[constraint] = lowest, multipliers[constraint] + rise
+        except _RateNotFiniteError:
+            return _program_ranges(expansion, working, multipliers)
     return _Ranges(multipliers, ranges)
 
 
@@ -4444,6 +4457,13 @@ def _dependence(
         because the gradients it is to be a combination of cannot be told apart, and
         where it cannot be told whether one of them is a combination of the others.
 
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a component of one of the gradients that another is to be a combination
+        of is not finite in the units that the coefficients are solved in (see
+        `_scaling`).
+
     Notes
     -----
     Each gradient that is not followed is taken in turn, with the coefficients that
@@ -4560,7 +4580,14 @@ def _combination(
         are larger than their doubts give it within what its components and theirs
         are known within, false where no coefficients within their doubts do, and
         None where that cannot be told. The coefficients are empty with no rows. The
-        whole is None where floating point cannot solve for them.
+        whole is None where floating point cannot solve for them, because it cannot
+        tell the rows apart.
+
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a component of ``rows`` is not finite in the units that the coefficients
+        are solved in (see `_scaling`).
 
     Notes
     -----
@@ -4864,6 +4891,12 @@ def _furthest(
         `_PART_LIMIT` choices of unknowns to solve in rational arithmetic. A value is
         never below zero.
 
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a set of conditions has a rate that is not finite in the units that it is
+        solved in (see `_scaling`).
+
     Notes
     -----
     Give each condition a share, none negative, such that the rates of the conditions,
@@ -5132,6 +5165,12 @@ def _solved_sets(
         The shares of every set, their doubts, and whether they give the gains. None
         where a set would take more than `_PART_LIMIT` choices of unknowns to solve.
 
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a set has a rate that is not finite in the units that it is solved in
+        (see `_scaling`).
+
     Notes
     -----
     The sets are solved in floating point (see `_solved_in_floats`). A set that this
@@ -5238,6 +5277,12 @@ def _solved_in_floats(
         For each set, whether floating point solves it. The shares of a set that it
         does not solve are zero and give nothing.
 
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a set has a rate that is not finite in the units of the second solve
+        (see `_scaling`).
+
     Notes
     -----
     The shares of a set are the ones for which its rates times the shares add up to
@@ -5252,7 +5297,9 @@ def _solved_in_floats(
       `_SHARE_NOISE` of each rate and gain allowed, that is the unit of the terms of
       the sum and of the gain. The shares of that second solve are the ones kept
       wherever it can be made. Least squares otherwise gives up a sum of small
-      terms for sums of large ones, and a sum that is well known for one that is not;
+      terms for sums of large ones, and a sum that is well known for one that is not.
+      Where a rate of a set is not finite in the units of that second solve, the
+      function raises, and the first shares are not kept;
     - the shares give the gains to rounding where, for every unknown, the sum misses
       the gain by no more than `_SHARE_NOISE` of the magnitudes of its terms and of
       the gain, whatever the doubts: a set of fewer conditions than unknowns bounds
@@ -5776,6 +5823,10 @@ class _Solve(NamedTuple):
     missed: NDArray[np.float64]
 
 
+class _RateNotFiniteError(ArithmeticError):
+    """A set of conditions has a rate that is not finite in the units that it is solved in."""
+
+
 def _first_scaling(rates: NDArray[np.float64]) -> _Scaling:
     """Put sets of conditions in the units that they are first solved in.
 
@@ -5794,6 +5845,12 @@ def _first_scaling(rates: NDArray[np.float64]) -> _Scaling:
         the units are far apart, and the second where the rates themselves are
         (section 13.6 of ``docs/validation.md`` has a program of each kind). The
         function that the sets are to give has no part in it.
+
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a set has a rate that is not finite in the units of either scaling (see
+        `_scaling`).
     """
     largest = _scaling(rates, *_set_scales(rates))
     logarithm = _scaling(rates, *_logarithm_scales(rates))
@@ -5822,17 +5879,20 @@ def _scaling(
     _Scaling
         The units, the pseudo-inverse of the rates in them, and the smallest singular
         value of those rates over the largest. Where that ratio is no more than
-        `_SINGULAR_NOISE` the pseudo-inverse means nothing. The ratio is zero for a set
-        with a rate that is not finite in those units, as where the product of the units
-        of an unknown and of a condition underflows to zero: the decomposition is given
-        zeros for such a set, which it cannot take as it is.
+        `_SINGULAR_NOISE` the pseudo-inverse means nothing.
+
+    Raises
+    ------
+    _RateNotFiniteError
+        Where a set has a rate that is not finite in those units, as where the product
+        of the units of an unknown and of a condition underflows to zero. The
+        decomposition cannot take such a set.
     """
     scaled = rates / (unknown_scales[:, :, None] * condition_scales[:, None, :])
-    is_finite = np.all(np.isfinite(scaled), axis=(1, 2))
-    left, lengths, right = np.linalg.svd(
-        np.where(is_finite[:, None, None], scaled, 0.0), full_matrices=False
-    )
-    ratio = np.divide(lengths[:, -1], lengths[:, 0], out=np.zeros(len(rates)), where=is_finite)
+    if not np.all(np.isfinite(scaled)):
+        raise _RateNotFiniteError
+    left, lengths, right = np.linalg.svd(scaled, full_matrices=False)
+    ratio = lengths[:, -1] / lengths[:, 0]
     lengths = np.where((ratio > _SINGULAR_NOISE)[:, None], lengths, 1.0)
     inverse = np.einsum("sjc,sj,suj->scu", right, 1.0 / lengths, left)
     return _Scaling(unknown_scales, condition_scales, inverse, ratio)

@@ -190,10 +190,13 @@ class OptimizationResult:
         told whether such a gradient depends on the others, or where the multipliers
         that the refinement ended with leave more of the gradient than a part in a
         million of its terms plus what the tolerance on the optimum allows, as they
-        can where the variables are in units very far apart. The ends are then found
-        in exact arithmetic, with no search: each is the smallest or the largest value
-        of the multiplier among the sets of multipliers of the right signs that
-        balance the gradient at some point within 1e-7 of the optimum in each variable
+        can where the variables are in units very far apart. And it is given up where
+        one of the effects that it takes together is not finite in the units in which
+        it takes them, as it can be where they are very far apart in size. The ends are
+        then found in exact arithmetic, with no search: each is the smallest or the
+        largest value of the multiplier among the sets of multipliers of the right
+        signs that balance the gradient at some point within 1e-7 of the optimum in
+        each variable
         over its range, the gradient there taken to first order from the derivatives
         at the optimum, and each of its components known within 64 roundings of its
         terms. ``multipliers`` are then those of such a set, one for which the largest
